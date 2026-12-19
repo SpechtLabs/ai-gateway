@@ -14,7 +14,7 @@ Every port is bound to your machine only, because the mock issuer signs a token 
 | `mock` | `http://localhost:9000` | Three fake providers, a fake OIDC issuer and a fake web search |
 | `redis` | `localhost:6380` | Valkey with the shared state |
 | `postgres` | `localhost:5433` | Usage, sessions, grants and the audit log |
-| `traces` | `http://localhost:3001` | Grafana; the traces are under Explore, Tempo |
+| `traces` | `http://localhost:3001` | Grafana with the gateway's dashboard, and Loki, Tempo and Prometheus behind it |
 
 The configuration is `deploy/local/aigw.yaml`.
 After a change, check it with `mise run config:check` and restart `serve`, `candidate`, `worker` and `admin`.
@@ -168,6 +168,21 @@ Anthropic's API only gives one for a `workspace`, which the local config doesn't
 It does go to Vercel if that key is set, because the gateway demands zero data retention there in every request.
 The log line of each request names the `upstream` that served it.
 
+## Watch the traffic
+
+Grafana at `http://localhost:3001` opens with the gateway's dashboard, without a sign-in.
+The container behind it also runs Prometheus for the metrics, Tempo for the traces and Loki for the logs, and it keeps its data across restarts.
+
+The dashboard shows requests, latency, tokens and spend by model, by provider and by program, and the failovers between providers.
+Its last row lists the gateway's log lines and the slowest requests.
+A click on a trace shows where the time of that request went, and a log line links to its trace.
+
+The dashboard is empty until the gateway has traffic.
+Use a coding agent through the gateway, or run the end-to-end tests with `mise run e2e`.
+
+The file Grafana shows is `deploy/dashboards/aigw-gateway.json`.
+Don't edit it: the panels are described in `pkg/dashboard`, and `mise run dashboards` writes the file again.
+
 ## Find out why a request failed
 
 The response header `X-Aigw-Request-Id` is also in the logs:
@@ -177,4 +192,5 @@ docker compose -f deploy/compose.yaml logs serve | grep req_
 ```
 
 Prompts and answers are in neither the logs nor the traces.
+The same lines are in Grafana under Explore, Loki, where `{service_name="aigw"} |= "req_..."` finds a request on every replica at once.
 For a refused token, the line `token refused` has the `cause`.

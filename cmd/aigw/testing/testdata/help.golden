@@ -8,6 +8,7 @@ Available Commands:
   admin       Serve the web UI and the usage API
   completion  Generate the autocompletion script for the specified shell
   config      Work with the configuration file
+  dashboard   Write the gateway's dashboard for Grafana
   help        Help about any command
   login       Sign in through the browser
   logout      Remove the session from the keychain

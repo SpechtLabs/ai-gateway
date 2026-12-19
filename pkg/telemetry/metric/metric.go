@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -22,6 +23,7 @@ import (
 	prometheusexporter "go.opentelemetry.io/otel/exporters/prometheus"
 	otelmetric "go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/resource"
 )
 
 const scope = "github.com/spechtlabs/ai-gateway"
@@ -33,8 +35,9 @@ type Meters struct {
 	registry *prometheus.Registry
 }
 
-// New sets up metrics.
-func New(ctx context.Context) (*Meters, humane.Error) {
+// New sets up metrics. described names the process in what leaves through
+// OTLP. Nil uses the description of the environment.
+func New(ctx context.Context, described *resource.Resource) (*Meters, humane.Error) {
 	registry := prometheus.NewRegistry()
 
 	exporter, exporterErr := prometheusexporter.New(prometheusexporter.WithRegisterer(registry), prometheusexporter.WithoutScopeInfo(),
@@ -44,6 +47,9 @@ func New(ctx context.Context) (*Meters, humane.Error) {
 	}
 
 	options := []sdkmetric.Option{sdkmetric.WithReader(exporter)}
+	if described != nil {
+		options = append(options, sdkmetric.WithResource(described))
+	}
 
 	if endpoint := cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"), os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")); endpoint != "" {
 		sender, senderErr := otlpmetricgrpc.New(ctx, destination(endpoint)...)
@@ -51,12 +57,26 @@ func New(ctx context.Context) (*Meters, humane.Error) {
 			return nil, humane.Wrap(senderErr, "The metrics can't be sent.", "Check OTEL_EXPORTER_OTLP_ENDPOINT.")
 		}
 
-		options = append(options, sdkmetric.WithReader(sdkmetric.NewPeriodicReader(sender)))
+		options = append(options, sdkmetric.WithReader(sdkmetric.NewPeriodicReader(sender, pace()...)))
 	}
 
 	provider := sdkmetric.NewMeterProvider(options...)
 
 	return &Meters{meter: provider.Meter(scope), provider: provider, registry: registry}, nil
+}
+
+// sendEvery is how often the metrics leave through OTLP. The 60 seconds of
+// OpenTelemetry are too rare for dashboards, which expect a value every 15
+// seconds and show nothing for a rate over a shorter time.
+const sendEvery = 15 * time.Second
+
+// pace returns how often to send. OTEL_METRIC_EXPORT_INTERVAL still wins.
+func pace() []sdkmetric.PeriodicReaderOption {
+	if os.Getenv("OTEL_METRIC_EXPORT_INTERVAL") != "" {
+		return nil
+	}
+
+	return []sdkmetric.PeriodicReaderOption{sdkmetric.WithInterval(sendEvery)}
 }
 
 // destination reads the endpoint as the traces do: host:port, with

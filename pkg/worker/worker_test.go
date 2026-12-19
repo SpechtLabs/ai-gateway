@@ -219,7 +219,7 @@ func (fullness fullness) Health(_ context.Context, candidates []state.Candidate,
 func TestQuotaMetric(t *testing.T) {
 	t.Parallel()
 
-	meters, metersErr := metric.New(t.Context())
+	meters, metersErr := metric.New(t.Context(), nil)
 	if metersErr != nil {
 		t.Fatal(metersErr.Display())
 	}

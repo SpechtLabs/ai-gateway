@@ -4,10 +4,15 @@ package telemetry
 
 import (
 	"context"
+	"errors"
+	"os"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/spechtlabs/go-otel-utils/otelprovider"
 	"github.com/spechtlabs/go-otel-utils/otelzap"
+	"go.opentelemetry.io/otel/attribute"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
+	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
@@ -18,17 +23,23 @@ const scope = "github.com/spechtlabs/ai-gateway"
 
 // Telemetry holds the logger and the tracer of a process.
 type Telemetry struct {
-	// Logger writes JSON to stderr.
+	// Logger writes JSON to stderr, and to OTLP if that is turned on.
 	Logger *otelzap.Logger
 
 	// Tracer records spans.
 	Tracer trace.Tracer
 
+	// Resource describes the process, for the metrics.
+	Resource *resource.Resource
+
 	provider *sdktrace.TracerProvider
+	logs     *sdklog.LoggerProvider
 }
 
 // New sets up telemetry. Traces go to OTEL_EXPORTER_OTLP_ENDPOINT, and
-// nowhere when it is not set.
+// nowhere when it is not set. Logs go there too with
+// OTEL_LOGS_EXPORTER=otlp. That is a choice of its own, because the logs
+// name the person behind a request and traces and metrics don't.
 func New(role, version string) (*Telemetry, humane.Error) {
 	settings := zap.NewProductionConfig()
 	settings.Sampling = nil
@@ -39,19 +50,50 @@ func New(role, version string) (*Telemetry, humane.Error) {
 		return nil, humane.Wrap(buildErr, "The logger could not be set up.", "Report this as a bug.")
 	}
 
-	provider := otelprovider.NewTracer(otelprovider.WithTraceAutomaticEnv(), otelprovider.WithoutRegisterTraceProvider())
+	described := describe(role, version)
+	provider := otelprovider.NewTracer(otelprovider.WithTraceAutomaticEnv(), otelprovider.WithTraceResources(described), otelprovider.WithoutRegisterTraceProvider())
 
-	return &Telemetry{
-		Logger:   otelzap.New(logger, otelzap.WithMinLevel(zap.InfoLevel)),
-		Tracer:   provider.Tracer(scope, trace.WithInstrumentationVersion(version)),
-		provider: provider,
-	}, nil
+	telemetry := &Telemetry{Tracer: provider.Tracer(scope, trace.WithInstrumentationVersion(version)), Resource: described, provider: provider}
+	bridge := []otelzap.Option{otelzap.WithMinLevel(zap.InfoLevel)}
+
+	if os.Getenv("OTEL_LOGS_EXPORTER") == "otlp" {
+		telemetry.logs = otelprovider.NewLogger(otelprovider.WithLogAutomaticEnv(), otelprovider.WithLogResources(described), otelprovider.WithoutRegisterLogProvider())
+		bridge = append(bridge, otelzap.WithLoggerProvider(telemetry.logs))
+	}
+
+	telemetry.Logger = otelzap.New(logger, bridge...)
+
+	return telemetry, nil
+}
+
+// describe names the process in every signal: the service, its version, the
+// role, and the replica. Without the replica, the counters of several
+// replicas would overwrite each other in a metrics store.
+func describe(role, version string) *resource.Resource {
+	replica, _ := os.Hostname()
+
+	described, mergeErr := resource.Merge(resource.Default(), resource.NewSchemaless(
+		attribute.String("service.version", version),
+		attribute.String("service.instance.id", replica),
+		attribute.String("aigw.role", role),
+	))
+	if mergeErr != nil {
+		// Merging only fails for two different schemas, and one side has none.
+		return resource.Default()
+	}
+
+	return described
 }
 
 // Close sends what is still waiting.
 func (telemetry *Telemetry) Close(ctx context.Context) humane.Error {
-	if shutdownErr := telemetry.provider.Shutdown(ctx); shutdownErr != nil {
-		return humane.Wrap(shutdownErr, "The last traces could not be sent.", "Check OTEL_EXPORTER_OTLP_ENDPOINT.")
+	problems := []error{telemetry.provider.Shutdown(ctx)}
+	if telemetry.logs != nil {
+		problems = append(problems, telemetry.logs.Shutdown(ctx))
+	}
+
+	if shutdownErr := errors.Join(problems...); shutdownErr != nil {
+		return humane.Wrap(shutdownErr, "The last traces or logs could not be sent.", "Check OTEL_EXPORTER_OTLP_ENDPOINT.")
 	}
 
 	return nil

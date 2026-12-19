@@ -90,6 +90,7 @@ func TestGolden(t *testing.T) {
 		{name: "version-json", args: []string{"version", "-o", "json"}},
 		{name: "unknown-output", args: []string{"version", "-o", "xml"}, wantExit: 1},
 		{name: "unknown-command", args: []string{"frobnicate"}, wantExit: 1},
+		{name: "dashboard-unknown-format", args: []string{"dashboard", "get", "--format", "kibana"}, wantExit: 1},
 
 		{name: "config-validate", args: []string{"config", "validate", "--config", local}},
 		{name: "config-validate-broken", args: []string{"config", "validate", "--config", broken}, wantExit: 1},

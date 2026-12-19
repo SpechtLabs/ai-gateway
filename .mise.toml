@@ -228,6 +228,10 @@ depends = ["docs:install"]
 dir = "docs"
 run = "bun run dev"
 
+[tasks.dashboards]
+description = "Write the dashboard files from the code"
+run = "go run ./cmd/aigw dashboard get > deploy/dashboards/aigw-gateway.json"
+
 [tasks."docs:build"]
 description = "Build the documentation website"
 depends = ["docs:install"]

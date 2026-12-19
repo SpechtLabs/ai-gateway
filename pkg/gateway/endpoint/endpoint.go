@@ -280,7 +280,7 @@ func hostOf(request *http.Request) string {
 func (handler *Handler) refuse(writer http.ResponseWriter, request *http.Request, codec protocol.Codec, failure protocol.Failure, requestID string) {
 	failure.RequestID = requestID
 	trace.SpanFromContext(request.Context()).SetAttributes(attribute.Int("http.response.status_code", failure.Status))
-	handler.metrics.Refuse(request.Context(), failure.Status)
+	handler.metrics.Refuse(request.Context(), failure.Status, failure.Reason())
 	handler.logger.Ctx(request.Context()).Info("request not served", zap.String("request_id", requestID), zap.Int("status", failure.Status), zap.Error(failure.Problem))
 	codec.WriteError(writer, failure)
 }

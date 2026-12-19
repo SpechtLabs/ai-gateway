@@ -73,6 +73,26 @@ type Failure struct {
 	Problem humane.Error
 }
 
+// Reason says in one word why the request is refused, for a metric.
+func (failure Failure) Reason() string {
+	switch {
+	case failure.Budget:
+		return "budget"
+	case failure.Status == http.StatusUnauthorized:
+		return "sign_in"
+	case failure.Status == http.StatusForbidden:
+		return "access"
+	case failure.Status == http.StatusNotFound:
+		return "not_found"
+	case failure.Status == http.StatusTooManyRequests:
+		return "limit"
+	case failure.Status >= http.StatusInternalServerError:
+		return "gateway"
+	default:
+		return "request"
+	}
+}
+
 // Meter reads the token usage out of a response while it passes through.
 type Meter interface {
 	// Feed takes the next bytes of a stream of server-sent events.

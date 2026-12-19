@@ -26,6 +26,15 @@ Start with the metric, and then read the logs of the role it belongs to.
 | Valkey is more than 70% full | Nothing until it's full, then the gateway stops | If events pile up, fix the workers. Otherwise choose a larger node |
 | Postgres uses more than 85% CPU | Nothing, usage appears later | Look for slow queries in Query Insights, or choose a larger machine |
 
+## Open the dashboard
+
+`aigw dashboard get` prints a Grafana dashboard for the metrics, logs and traces of the gateway.
+Import it under Dashboards, New, Import, or provision it from a file, and pick the three data sources at the top.
+It belongs to the version of `aigw` that printed it, so print it again after an upgrade.
+
+The same file is in the repository as `deploy/dashboards/aigw-gateway.json`.
+Its last row needs the logs, which the gateway only sends with `OTEL_LOGS_EXPORTER=otlp`.
+
 ## Find one request
 
 Every answer has the header `X-Aigw-Request-Id`.

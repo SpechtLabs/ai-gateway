@@ -18,6 +18,7 @@ type Request struct {
 	requests  otelmetric.Int64Counter
 	overhead  otelmetric.Float64Histogram
 	firstByte otelmetric.Float64Histogram
+	duration  otelmetric.Float64Histogram
 	errors    otelmetric.Int64Counter
 	failovers otelmetric.Int64Counter
 	spend     otelmetric.Int64Counter
@@ -74,6 +75,7 @@ func newRequest(meter otelmetric.Meter) (*Request, humane.Error) {
 	count(&request.rejected, "aigw_encrypted_content_rejected", "Encrypted content an upstream refused although the gateway had checked it.")
 	measure(&request.overhead, "aigw_request_overhead", "Time the gateway adds before it calls the upstream.", 0.001, 0.0025, 0.005, 0.01, 0.015, 0.025, 0.05, 0.1, 0.25, 1)
 	measure(&request.firstByte, "aigw_first_byte", "Time until the upstream answers.", 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120, 300)
+	measure(&request.duration, "aigw_request_duration", "Time until the last byte of an answer.", 0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1800)
 
 	return request, wrap(problems...)
 }
@@ -94,26 +96,46 @@ func (request *Request) Overhead(ctx context.Context, taken time.Duration) {
 func (request *Request) Finish(ctx context.Context, event state.Event) {
 	place := []attribute.KeyValue{attribute.String("upstream", event.Upstream), attribute.String("model", event.Model)}
 	at := otelmetric.WithAttributes(place...)
+	from := otelmetric.WithAttributes(attribute.String("client", Client(event.Client)))
 
-	request.requests.Add(ctx, 1, at, otelmetric.WithAttributes(attribute.Int("status", event.Status)))
-	request.spend.Add(ctx, int64(event.Cost), at)
+	request.requests.Add(ctx, 1, at, from, otelmetric.WithAttributes(attribute.Int("status", event.Status)))
+	request.spend.Add(ctx, int64(event.Cost), at, from)
 
 	if event.FirstByteMillis > 0 {
 		request.firstByte.Record(ctx, float64(event.FirstByteMillis)/1000, at)
+	}
+
+	if event.DurationMillis > 0 {
+		request.duration.Record(ctx, float64(event.DurationMillis)/1000, at)
 	}
 
 	for kind, tokens := range map[string]int64{
 		"input": event.Usage.Input, "output": event.Usage.Output, "cache_read": event.Usage.CacheRead, "cache_write": event.Usage.CacheWrite + event.Usage.CacheWrite1h,
 	} {
 		if tokens > 0 {
-			request.tokens.Add(ctx, tokens, at, otelmetric.WithAttributes(attribute.String("kind", kind)))
+			request.tokens.Add(ctx, tokens, at, from, otelmetric.WithAttributes(attribute.String("kind", kind)))
 		}
 	}
 }
 
-// Refuse counts a request that never left the gateway.
-func (request *Request) Refuse(ctx context.Context, status int) {
-	request.refused.Add(ctx, 1, otelmetric.WithAttributes(attribute.Int("status", status)))
+// Refuse counts a request that never left the gateway. reason is one of a
+// few words, such as `budget`.
+func (request *Request) Refuse(ctx context.Context, status int, reason string) {
+	request.refused.Add(ctx, 1, otelmetric.WithAttributes(attribute.Int("status", status), attribute.String("reason", reason)))
+}
+
+// Client names the program behind a request for a label. Programs name
+// themselves, so every name the gateway doesn't know counts as `other`: a
+// label must not have as many values as there are scripts.
+func Client(name string) string {
+	switch name {
+	case "claude-code", "codex":
+		return name
+	case "":
+		return "unknown"
+	default:
+		return "other"
+	}
 }
 
 // UpstreamError counts a failed call.

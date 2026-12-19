@@ -1,0 +1,10 @@
+# Shows the gateway's dashboard in the Grafana of the local stack. The file
+# it reads is the one `aigw dashboard get` writes.
+apiVersion: 1
+
+providers:
+  - name: AI gateway
+    type: file
+    allowUiUpdates: true
+    options:
+      path: /etc/aigw-dashboards

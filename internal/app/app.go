@@ -135,7 +135,7 @@ func (app *App) newSignals(ctx context.Context, role string) (*signals, humane.E
 		return nil, telemetryErr
 	}
 
-	meters, metersErr := metric.New(ctx)
+	meters, metersErr := metric.New(ctx, logs.Resource)
 	if metersErr != nil {
 		return nil, metersErr
 	}

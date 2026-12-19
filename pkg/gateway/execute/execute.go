@@ -370,6 +370,6 @@ func (executor *Executor) refuse(ctx context.Context, writer http.ResponseWriter
 	run.event.Status = failure.Status
 	run.event.Error = errorCode(failure)
 
-	executor.metrics.Refuse(ctx, failure.Status)
+	executor.metrics.Refuse(ctx, failure.Status, failure.Reason())
 	run.job.Codec.WriteError(writer, failure)
 }

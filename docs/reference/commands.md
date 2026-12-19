@@ -41,6 +41,7 @@ icon: mdi:console
 
 | Command | Does |
 |---|---|
+| `aigw dashboard get` | Prints the gateway's Grafana dashboard, to import or to provision from a file |
 | `aigw usage get [filter]` | Shows your usage, or everyone's with `--everyone` for viewers and admins |
 | `aigw usage import` | Charges requests that only a log remembers, after an outage of Redis |
 
