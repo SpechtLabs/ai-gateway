@@ -27,8 +27,17 @@ func AddAddressFlag(cmd *cobra.Command) {
 // `aigw login`, or with the token of a pipeline.
 func AdminClient(cmd *cobra.Command) (*admin.Client, humane.Error) {
 	address := cmp.Or(cmd.Flag(flagAddress).Value.String(), os.Getenv(envAddress))
+	if address == "" && os.Getenv(envToken) == "" {
+		// A sign-in at a gateway remembers where its admin role is. A
+		// pipeline with a token of its own has no such session.
+		if store, storeErr := SessionStore(); storeErr == nil {
+			_, address, _ = store.Addresses()
+		}
+	}
+
 	if address == "" {
-		return nil, humane.New("The address of the admin role is missing.", "Pass `--address https://admin.example.com`, or set "+envAddress+".")
+		return nil, humane.New("The address of the admin role is missing.",
+			"Sign in with `aigw login https://ai.example.com`, which remembers it.", "Or pass `--address https://admin.example.com`, or set "+envAddress+".")
 	}
 
 	return admin.New(address, func(ctx context.Context) (string, humane.Error) {

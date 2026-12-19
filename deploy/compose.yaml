@@ -22,6 +22,16 @@ x-aigw: &aigw
     AI_GATEWAY_API_KEY: ${AI_GATEWAY_API_KEY:-}
     AIGW_TSIDP_ISSUER: ${AIGW_TSIDP_ISSUER:-}
     AIGW_TSIDP_CLIENT_ID: ${AIGW_TSIDP_CLIENT_ID:-}
+    AIGW_ADMIN_PUBLIC_URL: ${AIGW_ADMIN_PUBLIC_URL:-}
+    AIGW_ADMIN_GROUP: ${AIGW_ADMIN_GROUP:-}
+    AIGW_PUBLIC_URL: ${AIGW_PUBLIC_URL:-}
+    AIGW_CLI_ISSUER: ${AIGW_CLI_ISSUER:-}
+    AIGW_CLI_CLIENT_ID: ${AIGW_CLI_CLIENT_ID:-}
+    AIGW_CLI_TOKEN: ${AIGW_CLI_TOKEN:-}
+    AIGW_UI_ISSUER: ${AIGW_UI_ISSUER:-}
+    AIGW_UI_CLIENT_ID: ${AIGW_UI_CLIENT_ID:-}
+    AIGW_UI_CLIENT_SECRET: ${AIGW_UI_CLIENT_SECRET:-}
+    AIGW_LOGIN_CLIENT_SECRET: ${AIGW_LOGIN_CLIENT_SECRET:-}
     AIGW_CONFIG: /etc/aigw/aigw.yaml
     # Not secret: everything here only holds made-up data.
     AIGW_POSTGRES_PASSWORD: local
@@ -36,6 +46,8 @@ x-aigw: &aigw
 services:
   gateway:
     image: caddy:2-alpine
+    # Watching picks up a changed Caddyfile without starting the stack again.
+    command: [caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile, --watch]
     ports: ["127.0.0.1:${AIGW_PORT:-8080}:8080"]
     volumes: ["./local/Caddyfile:/etc/caddy/Caddyfile:ro"]
     depends_on: [serve]

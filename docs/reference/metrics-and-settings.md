@@ -47,7 +47,8 @@ The workers all watch the same shared state, so combine them with `max` and not 
 | Variable | Used by | Meaning |
 |---|---|---|
 | `AIGW_CONFIG` | every command | The configuration: a path, or `gs://bucket/object#generation`. The flag `--config` wins |
-| `AIGW_ADMIN_URL` | `shadow`, `usage get` | The address of the admin role. The flag `--address` wins |
+| `AIGW_GATEWAY` | `login`, `setup` | The address of the gateway. An address on the command line wins |
+| `AIGW_ADMIN_URL` | `shadow`, `usage get` | The address of the admin role. The flag `--address` wins. Without both, the commands use the one `aigw login <gateway>` remembered |
 | `AIGW_TOKEN` | `shadow`, `usage get` | A token for pipelines. Without it, the commands use the session of `aigw login` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve`, `worker`, `admin` | Where traces and metrics go, over gRPC |
 

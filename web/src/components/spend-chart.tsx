@@ -1,7 +1,7 @@
 "use client";
 
 import { type KeyboardEvent, type PointerEvent, useState } from "react";
-import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Money } from "@/components/values";
 import type { UsageSummaryRow } from "@/lib/api/types.gen";
 import { dayLabel, money, shortMoney } from "@/lib/format";
@@ -50,10 +50,10 @@ export function SpendChart(props: { rows: UsageSummaryRow[]; days: string[]; asT
   if (props.asTable) return <DayTable days={days} lines={lines} />;
   return (
     <>
-      <ul className="mb-1 flex flex-wrap gap-x-4 text-ink-soft">
+      <ul className="mb-1 flex flex-wrap gap-x-4 text-muted-foreground">
         {lines.map((line) => (
           <li key={line.id} className="flex items-center gap-1.5">
-            <span aria-hidden className={cn("size-2 rounded-sm", backgroundClass[line.slot])} />
+            <span aria-hidden className={cn("size-2 rounded-xs", backgroundClass[line.slot])} />
             {line.label}
           </li>
         ))}
@@ -116,14 +116,14 @@ function Columns({ days, lines }: { days: Day[]; lines: ModelLine[] }) {
               x2={width}
               y1={Math.round(y(tick)) + 0.5}
               y2={Math.round(y(tick)) + 0.5}
-              className={tick === 0 ? "stroke-line-strong" : "stroke-line"}
+              className={tick === 0 ? "stroke-foreground/30" : "stroke-border"}
             />
             <text
               x={axisWidth - 8}
               y={y(tick)}
               dy="0.32em"
               textAnchor="end"
-              className="fill-ink-soft text-small tabular-nums"
+              className="fill-muted-foreground text-xs tabular-nums"
             >
               {shortMoney(tick)}
             </text>
@@ -135,7 +135,7 @@ function Columns({ days, lines }: { days: Day[]; lines: ModelLine[] }) {
             return (
               <g key={day.day}>
                 {index === active && (
-                  <rect x={axisWidth + band * index} y={top} width={band} height={plotHeight} className="fill-wash" />
+                  <rect x={axisWidth + band * index} y={top} width={band} height={plotHeight} className="fill-muted" />
                 )}
                 <Stack day={day} x={x} width={barWidth} y={y} />
                 {(days.length - 1 - index) % labelEvery === 0 && (
@@ -143,7 +143,7 @@ function Columns({ days, lines }: { days: Day[]; lines: ModelLine[] }) {
                     x={axisWidth + band * (index + 0.5)}
                     y={height - 5}
                     textAnchor="middle"
-                    className="fill-ink-soft text-small"
+                    className="fill-muted-foreground text-xs"
                   >
                     {dayLabel(day.day)}
                   </text>
@@ -184,11 +184,11 @@ function Readout({ day, lines, x, width }: { day: Day; lines: ModelLine[]; x: nu
   const left = x < width / 2;
   return (
     <div
-      className="pointer-events-none absolute top-0 z-10 min-w-40 rounded-md border border-line bg-raised px-2.5 py-1.5 shadow-[0_4px_12px_rgb(0_0_0/0.15)]"
+      className="pointer-events-none absolute top-0 z-10 min-w-40 rounded-md border border-border bg-card px-2.5 py-1.5 shadow-[0_4px_12px_rgb(0_0_0/0.15)]"
       style={left ? { left: x + 16 } : { right: width - x + 16 }}
     >
       <p className="flex justify-between gap-4">
-        <span className="text-ink-soft">{dayLabel(day.day)}</span>
+        <span className="text-muted-foreground">{dayLabel(day.day)}</span>
         <Money micros={day.total} className="font-semibold tabular-nums" />
       </p>
       {lines
@@ -197,7 +197,7 @@ function Readout({ day, lines, x, width }: { day: Day; lines: ModelLine[]; x: nu
         .map(({ id, slot, label }) => (
           <p key={id} className="flex items-center gap-1.5">
             <span className={cn("h-0.5 w-2.5", backgroundClass[slot])} />
-            <span className="mr-4 text-ink-soft">{label}</span>
+            <span className="mr-4 text-muted-foreground">{label}</span>
             <Money micros={day.costs.get(slot) ?? 0} className="ml-auto tabular-nums" />
           </p>
         ))}
@@ -208,8 +208,8 @@ function Readout({ day, lines, x, width }: { day: Day; lines: ModelLine[]; x: nu
 function DayTable({ days, lines }: { days: Day[]; lines: ModelLine[] }) {
   return (
     <Table>
-      <thead>
-        <tr>
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
           <TableHead>Day (UTC)</TableHead>
           {lines.map((line) => (
             <TableHead key={line.id} numeric>
@@ -217,9 +217,9 @@ function DayTable({ days, lines }: { days: Day[]; lines: ModelLine[] }) {
             </TableHead>
           ))}
           <TableHead numeric>Total</TableHead>
-        </tr>
-      </thead>
-      <tbody>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
         {[...days].reverse().map((day) => (
           <TableRow key={day.day}>
             <TableCell className="whitespace-nowrap">{dayLabel(day.day)}</TableCell>
@@ -233,7 +233,7 @@ function DayTable({ days, lines }: { days: Day[]; lines: ModelLine[] }) {
             </TableCell>
           </TableRow>
         ))}
-      </tbody>
+      </TableBody>
     </Table>
   );
 }

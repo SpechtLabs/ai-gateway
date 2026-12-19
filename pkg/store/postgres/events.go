@@ -41,7 +41,11 @@ func scanEvent(found pgx.CollectableRow) (v1alpha1.UsageEvent, error) {
 // Events implements store.Reader. Events without a cursor are left out: they
 // appear once a worker has numbered them.
 func (database *Database) Events(ctx context.Context, filter store.EventFilter) ([]v1alpha1.UsageEvent, humane.Error) {
-	where := eventConditions(filter.Scope)
+	where, filterErr := eventConditions(filter.Scope)
+	if filterErr != nil {
+		return nil, filterErr
+	}
+
 	where.add("cursor IS NOT NULL")
 
 	order := "ASC"

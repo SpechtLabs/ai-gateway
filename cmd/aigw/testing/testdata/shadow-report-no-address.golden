@@ -1,2 +1,3 @@
 Error: The address of the admin role is missing.
-  - Pass `--address https://admin.example.com`, or set AIGW_ADMIN_URL.
+  - Sign in with `aigw login https://ai.example.com`, which remembers it.
+  - Or pass `--address https://admin.example.com`, or set AIGW_ADMIN_URL.

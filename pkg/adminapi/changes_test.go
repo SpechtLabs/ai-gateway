@@ -457,6 +457,11 @@ func TestReads(t *testing.T) {
 			`"name":"bedrock","type":"bedrock","residency":"","retention":"none"`, `"skipped":[{"model":"opus"`,
 			`"name":"foundry","type":"foundry","residency":"","retention":"standard"`, `"pools":[{"model":"gpt","used":7,"limit":80,"configuredLimit":100}]`,
 		}},
+		{path: "/api/v1/models", want: []string{
+			`"name":"opus"`, `"allowed":true`, `{"upstream":"bedrock","type":"bedrock","residency":"","retention":"none","skippedUntil":"2026-12-16T12:01:00Z","modelId":"o"}`,
+			`"modelId":"g","pool":{"model":"g","used":7,"limit":80,"configuredLimit":100}`,
+		}},
+		{path: "/api/v1/models?all=true", want: []string{`"name":"fable","displayName":"","allowed":false,"grantedTo":["research"]`}},
 		{path: "/api/v1/config", want: []string{"budgets.weekly: eva@example.com never signed in", "userLimits: max@example.com"}},
 		{path: "/api/v1/usage/summary", want: []string{`"groupBy":["model"]`, `"from":"2026-11-17T00:00:00Z","to":"2026-12-17T00:00:00Z"`, `"items":[]`}},
 		{path: "/api/v1/usage/events?cursor=7", want: []string{`"nextCursor":7`}},
@@ -472,7 +477,7 @@ func TestReads(t *testing.T) {
 	}
 
 	for _, path := range []string{
-		"usage/events?q=cost:1", "usage/events?limit=0", "usage/events?cursor=-1", "usage/events?order=x", "usage/events?from=yesterday",
+		"usage/events?q=cost:1", "usage/events?q=nothing+%3D%3D+1", "usage/events?limit=0", "usage/events?cursor=-1", "usage/events?order=x", "usage/events?from=yesterday",
 		"usage/events?from=2026-12-02T00:00:00Z&to=2026-12-01T00:00:00Z", "sessions?sort=x", "sessions?scope=x",
 	} {
 		if status, body := send(t, test.handler, "admin-1", http.MethodGet, "/api/v1/"+path, "", nil); status != http.StatusBadRequest {

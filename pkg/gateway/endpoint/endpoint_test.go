@@ -20,6 +20,8 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
+	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/clients/codex"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/endpoint"
@@ -82,7 +84,9 @@ func newGateway(t *testing.T, answer func(ctx context.Context, call provider.Cal
 		}},
 		Aliases: map[string]string{"best": "fable"},
 		Models: []config.Model{
-			{Name: "fable"}, {Name: "opus", DisplayName: "Opus", Metadata: map[string]any{"setup": map[string]any{"priority": 5}}}, {Name: "haiku"},
+			{Name: "fable"},
+			{Name: "opus", DisplayName: "Opus", Description: "For hard problems.", Metadata: map[string]any{"setup": map[string]any{"priority": 5}, "priority": 300, "codex": map[string]any{"responses_lite": true}}},
+			{Name: "haiku", Metadata: map[string]any{"defaultFor": []any{"claude", "codex"}}},
 		},
 	}
 
@@ -348,6 +352,113 @@ func TestModels(t *testing.T) {
 	}
 }
 
+func TestModelsForClaudeCode(t *testing.T) {
+	t.Parallel()
+
+	gateway := newGateway(t, nil)
+
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/models?limit=1000", http.NoBody)
+	request.Header.Set("X-Api-Key", "other-"+tokenMarker)
+	request.Header.Set("Authorization", "Bearer other-"+tokenMarker)
+
+	recorder := httptest.NewRecorder()
+	gateway.handler.ServeHTTP(recorder, request)
+
+	// Claude Code reads `id`, `display_name` and `description`.
+	want := `{"type":"model","id":"opus","display_name":"Opus","description":"For hard problems.","created_at":"2026-01-01T00:00:00Z","max_input_tokens":1000000,"max_tokens":128000}`
+	if body := recorder.Body.String(); !strings.Contains(body, want) || strings.Contains(body, "fable") {
+		t.Errorf("models = %s, want %s", body, want)
+	}
+}
+
+func TestCodexCatalog(t *testing.T) {
+	t.Parallel()
+
+	catalog, catalogErr := codex.New(nil)
+	if catalogErr != nil {
+		t.Fatal(catalogErr.Display())
+	}
+
+	gateway := newGateway(t, nil, endpoint.WithCodexCatalog(catalog))
+
+	ask := func(token, tag string) *httptest.ResponseRecorder {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/models?client_version=0.179.0", http.NoBody)
+		request.Header.Set("Authorization", "Bearer "+token)
+		request.Header.Set("If-None-Match", tag)
+
+		recorder := httptest.NewRecorder()
+		gateway.handler.ServeHTTP(recorder, request)
+
+		return recorder
+	}
+
+	first := ask("other-"+tokenMarker, "")
+
+	var list struct {
+		Models []struct {
+			Slug          string `json:"slug"`
+			DisplayName   string `json:"display_name"`
+			Priority      int    `json:"priority"`
+			ContextWindow int64  `json:"context_window"`
+			Lite          bool   `json:"use_responses_lite"`
+		} `json:"models"`
+	}
+
+	if decodeErr := json.Unmarshal(first.Body.Bytes(), &list); decodeErr != nil {
+		t.Fatal(decodeErr)
+	}
+
+	// haiku is the default for Codex, and opus is preferred over nothing.
+	if len(list.Models) != 2 || list.Models[0].Slug != "haiku" || list.Models[1].Slug != "opus" || list.Models[1].Priority != 1 {
+		t.Fatalf("models = %+v", list.Models)
+	}
+
+	if opus := list.Models[1]; opus.DisplayName != "Opus" || opus.ContextWindow != 1_000_000 || !opus.Lite {
+		t.Errorf("opus = %+v", opus)
+	}
+
+	tag := first.Header().Get("ETag")
+	if again := ask("other-"+tokenMarker, tag); tag == "" || again.Code != http.StatusNotModified || again.Body.Len() != 0 {
+		t.Errorf("the same list again = %d with %d bytes, tag %q", again.Code, again.Body.Len(), tag)
+	}
+
+	// Someone with other models has another list, so the tag differs.
+	if other := ask("seller-"+tokenMarker, tag); other.Code != http.StatusOK || strings.Contains(other.Body.String(), `"slug":"opus"`) {
+		t.Errorf("the seller's list = %d %s", other.Code, other.Body.String()[:min(200, other.Body.Len())])
+	}
+
+	if unsigned := ask("nobody", ""); unsigned.Code != http.StatusUnauthorized {
+		t.Errorf("without a sign-in = %d", unsigned.Code)
+	}
+}
+
+func TestDiscovery(t *testing.T) {
+	t.Parallel()
+
+	document := v1alpha1.Discovery{
+		Gateway: "https://ai.example.com", Formats: []string{"messages"}, Version: "1.2.3",
+		SignIn: &v1alpha1.DiscoverySignIn{Issuer: "https://login.example.com", ClientID: "cli", Scopes: []string{"openid"}, Token: "access"},
+	}
+
+	get := func(gateway *gateway) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		gateway.handler.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, endpoint.DiscoveryPath, http.NoBody))
+
+		return recorder
+	}
+
+	// It answers without a sign-in, because programs read it to sign in. So
+	// it holds what that takes and nothing else: no version, no formats.
+	want := `{"gateway":"https://ai.example.com","signIn":{"issuer":"https://login.example.com","clientId":"cli","scopes":["openid"],"token":"access"}}`
+	if answer := get(newGateway(t, nil, endpoint.WithDiscovery(document))); answer.Code != http.StatusOK || strings.TrimSpace(answer.Body.String()) != want {
+		t.Errorf("discovery = %d %s", answer.Code, answer.Body.String())
+	}
+
+	if answer := get(newGateway(t, nil)); answer.Code != http.StatusNotFound {
+		t.Errorf("without a document = %d", answer.Code)
+	}
+}
+
 func TestModelsForCodex(t *testing.T) {
 	t.Parallel()
 
@@ -362,5 +473,37 @@ func TestModelsForCodex(t *testing.T) {
 	// Codex logs an error at every start if this list is missing.
 	if body := recorder.Body.String(); !strings.Contains(body, `"models":[]`) || !strings.Contains(body, `"object":"list"`) {
 		t.Errorf("models = %s, want both lists", body)
+	}
+}
+
+// Which models exist is for people who signed in. Nothing a stranger can ask
+// may name one, whatever shape of list they ask for.
+func TestStrangersLearnNoModels(t *testing.T) {
+	t.Parallel()
+
+	document := v1alpha1.Discovery{Gateway: "https://ai.example.com", Formats: []string{"messages"}, Version: "1.2.3"}
+	gateway := newGateway(t, nil, endpoint.WithDiscovery(document))
+
+	for _, path := range []string{"/v1/models", "/v1/models?limit=1000", "/v1/models?client_version=0.179.0", "/v1/models/opus", endpoint.DiscoveryPath} {
+		for _, header := range []string{"", "Authorization", "x-api-key"} {
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody)
+			if header != "" {
+				request.Header.Set(header, "Bearer made-up")
+			}
+
+			recorder := httptest.NewRecorder()
+			gateway.handler.ServeHTTP(recorder, request)
+
+			body := recorder.Body.String()
+			if path != endpoint.DiscoveryPath && recorder.Code != http.StatusUnauthorized && recorder.Code != http.StatusNotFound {
+				t.Errorf("%s with %q = %d, want a refusal", path, header, recorder.Code)
+			}
+
+			for _, private := range []string{"opus", "haiku", "claude", "1.2.3", "formats"} {
+				if strings.Contains(body, private) {
+					t.Errorf("%s with %q names %q: %s", path, header, private, body)
+				}
+			}
+		}
 	}
 }

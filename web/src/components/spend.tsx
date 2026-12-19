@@ -1,5 +1,6 @@
 "use client";
 
+import { ChartColumn, Table2 } from "lucide-react";
 import { useState } from "react";
 import { Segmented } from "@/components/segmented";
 import { SpendChart } from "@/components/spend-chart";
@@ -18,11 +19,14 @@ export function RangePicker({ value, onChange }: { value: string; onChange: (val
 export function SpendOverTime({ summary }: { summary: UsageSummary }) {
   const [asTable, setAsTable] = useState(false);
   const total = summary.items.reduce((sum, row) => sum + row.costMicros, 0);
+  const Icon = asTable ? ChartColumn : Table2;
   return (
     <Section
-      title={`${money(total)} spent`}
+      title="Spend over time"
+      description={`${money(total)} spent, by day and model line`}
       aside={
-        <Button variant="ghost" onClick={() => setAsTable(!asTable)}>
+        <Button variant="outline" size="sm" onClick={() => setAsTable(!asTable)}>
+          <Icon aria-hidden />
           {asTable ? "Show the chart" : "Show as a table"}
         </Button>
       }

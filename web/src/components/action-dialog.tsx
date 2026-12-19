@@ -1,9 +1,9 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { ErrorNote } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ApiError } from "@/lib/api/client";
 
 /** A button that opens a form. It stays open with the error when the change fails. */
@@ -28,12 +28,15 @@ export function ActionDialog({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError>();
+  const form = useRef<HTMLFormElement>(null);
+  // Start in the form instead of on the close button.
+  const firstField = () => form.current?.querySelector<HTMLElement>("input, select, textarea") ?? true;
 
-  const submit = async (form: FormData) => {
+  const submit = async (data: FormData) => {
     setBusy(true);
     setError(undefined);
     try {
-      await run(form);
+      await run(data);
       setOpen(false);
       onDone();
     } catch (cause) {
@@ -46,6 +49,8 @@ export function ActionDialog({
   return (
     <>
       <Button
+        variant={danger ? "destructive" : "outline"}
+        size="sm"
         className="relative"
         onClick={() => {
           setError(undefined);
@@ -55,19 +60,26 @@ export function ActionDialog({
         {trigger}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent title={title}>
+        <DialogContent initialFocus={firstField} className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+          </DialogHeader>
           <form
-            className="space-y-3"
+            ref={form}
+            className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault();
               submit(new FormData(event.currentTarget));
             }}
           >
-            {children}
+            <div className="space-y-3 text-muted-foreground [&_label]:text-foreground">{children}</div>
             {error && <ErrorNote error={error} />}
-            <Button type="submit" variant={danger ? "danger" : "primary"} disabled={busy}>
-              {action}
-            </Button>
+            <DialogFooter>
+              <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
+              <Button type="submit" variant={danger ? "destructive" : "default"} disabled={busy}>
+                {action}
+              </Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
@@ -78,10 +90,10 @@ export function ActionDialog({
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     // biome-ignore lint/a11y/noLabelWithoutControl: the control is the child.
-    <label className="block">
-      <span className="mb-0.5 block">{label}</span>
+    <label className="grid gap-1.5">
+      <span className="font-medium">{label}</span>
       {children}
-      {hint && <span className="mt-0.5 block text-small text-ink-soft">{hint}</span>}
+      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
     </label>
   );
 }

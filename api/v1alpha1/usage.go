@@ -138,6 +138,13 @@ type UsageSummaryRow struct {
 
 	// CostMicros is the total.
 	CostMicros int64 `json:"costMicros"`
+
+	// DurationMillis adds up the time until the last byte of every
+	// request. Divide it by Requests for the average.
+	DurationMillis int64 `json:"durationMillis"`
+
+	// FirstByteMillis adds up the time until the provider answered.
+	FirstByteMillis int64 `json:"firstByteMillis"`
 }
 
 // UsageSummary groups usage.
@@ -149,10 +156,10 @@ type UsageSummary struct {
 	To time.Time `json:"to"`
 
 	// GroupBy lists the dimensions: user, group, model, upstream, client,
-	// session or day.
+	// session, day or hour.
 	GroupBy []string `json:"groupBy"`
 
-	// Items are the rows, most expensive first; by day when that is the
+	// Items are the rows, most expensive first; by time when day or hour is the
 	// first dimension.
 	Items []UsageSummaryRow `json:"items"`
 }

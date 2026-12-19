@@ -7,9 +7,11 @@ import { useState } from "react";
 import { Fact, Facts, RequestTable, rowId } from "@/components/request-table";
 import { useMe } from "@/components/session-context";
 import { Empty, PageHeader, Result, Section } from "@/components/states";
+import { Stat } from "@/components/stats";
 import { Timeline } from "@/components/timeline";
 import { TokenMix } from "@/components/token-mix";
 import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
 import { Money, TimeSpan } from "@/components/values";
 import { useApi } from "@/lib/api/hooks";
 import type { SessionDetail, UsageEvent } from "@/lib/api/types.gen";
@@ -25,19 +27,13 @@ export function SessionView() {
   if (!id) {
     return (
       <Empty title="The link names no session">
-        Open one from the{" "}
-        <Link href="/sessions" className="underline">
-          list of sessions
-        </Link>
-        .
+        Open one from the <Link href="/sessions">list of sessions</Link>.
       </Empty>
     );
   }
   return (
     <>
-      <PageHeader title="Session">
-        <span className="font-mono break-all text-ink-soft">{id}</span>
-      </PageHeader>
+      <PageHeader title="Session" description={<span className="font-mono break-all">{id}</span>} />
       <Result from={session} rows={10}>
         {(detail) => <Detail key={detail.id} session={detail} />}
       </Result>
@@ -62,68 +58,75 @@ function Detail({ session }: { session: SessionDetail }) {
 
   return (
     <>
-      <div className="mb-6 grid gap-x-10 gap-y-1 border-y border-line py-3 md:grid-cols-[auto_1fr_1fr]">
-        <div className="pr-6">
-          <Money micros={session.costMicros} className="text-figure font-semibold" />
-          <p className="text-ink-soft">
-            {count(session.requests)} {session.requests === 1 ? "request" : "requests"},{" "}
-            {compact(totalTokens(session.usage))} tokens
-          </p>
-        </div>
-        <Facts>
-          <Fact name="User">
-            {canView ? (
-              <Link href={userHref(session.user)} className="underline">
-                {session.userName ?? session.user}
-              </Link>
-            ) : (
-              (session.userName ?? session.user)
-            )}
-          </Fact>
-          <Fact name="Client">{session.client ?? "unknown"}</Fact>
-          <Fact name="Started">{fullTime(session.startedAt)}</Fact>
-        </Facts>
-        <Facts>
-          <Fact name="Duration">
-            <TimeSpan millis={Date.parse(session.endedAt) - Date.parse(session.startedAt)} />
-          </Fact>
-          <Fact name="Subagents">{agents.size || "none"}</Fact>
-          <Fact name="Cache hits">{cacheHits === undefined ? "no input" : percent(cacheHits)}</Fact>
-          {(session.errors > 0 || findings > 0) && (
-            <Fact name="Attention">
-              <span className="inline-flex gap-1.5">
-                {session.errors > 0 && (
-                  <Badge variant="critical">
-                    <TriangleAlert aria-hidden />
-                    {session.errors} failed
-                  </Badge>
-                )}
-                {findings > 0 && (
-                  <Badge variant="warning">
-                    <Flag aria-hidden />
-                    {findings} with findings
-                  </Badge>
-                )}
-              </span>
-            </Fact>
-          )}
-        </Facts>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat
+          label="Cost"
+          value={<Money micros={session.costMicros} />}
+          hint={`${count(session.requests)} ${session.requests === 1 ? "request" : "requests"}`}
+        />
+        <Stat
+          label="Duration"
+          value={<TimeSpan millis={Date.parse(session.endedAt) - Date.parse(session.startedAt)} />}
+          hint={`Started ${fullTime(session.startedAt)}`}
+        />
+        <Stat
+          label="Tokens"
+          value={compact(totalTokens(session.usage))}
+          hint={agents.size ? `${agents.size} ${agents.size === 1 ? "subagent" : "subagents"}` : "No subagents"}
+        />
+        <Stat
+          label="Cache hits"
+          value={cacheHits === undefined ? "none" : percent(cacheHits)}
+          hint="Share of the input that came from a cache"
+        />
       </div>
+
+      <Card size="sm">
+        <CardContent className="flex flex-wrap items-center gap-x-8 gap-y-2">
+          <Facts>
+            <Fact name="User">
+              {canView ? (
+                <Link href={userHref(session.user)} className="underline underline-offset-4">
+                  {session.userName ?? session.user}
+                </Link>
+              ) : (
+                (session.userName ?? session.user)
+              )}
+            </Fact>
+          </Facts>
+          <Facts>
+            <Fact name="Client">{session.client ?? "unknown"}</Fact>
+          </Facts>
+          {(session.errors > 0 || findings > 0) && (
+            <span className="ml-auto inline-flex gap-1.5">
+              {session.errors > 0 && (
+                <Badge variant="critical">
+                  <TriangleAlert aria-hidden />
+                  {session.errors} failed
+                </Badge>
+              )}
+              {findings > 0 && (
+                <Badge variant="warning">
+                  <Flag aria-hidden />
+                  {findings} with findings
+                </Badge>
+              )}
+            </span>
+          )}
+        </CardContent>
+      </Card>
 
       {events.length === 0 ? (
         <Empty title="No requests are stored for this session">They may be older than the gateway keeps them.</Empty>
       ) : (
         <>
-          <Section
-            title="Timeline"
-            aside={<span className="text-small text-ink-soft">Gray gaps are pauses, not to scale</span>}
-          >
+          <Section title="Timeline" description="Each bar is a request. Gray gaps are pauses, not to scale.">
             <Timeline events={events} selected={open} onSelect={select} />
           </Section>
           <Section title="Tokens">
             <TokenMix usage={session.usage} />
           </Section>
-          <Section title="Requests">
+          <Section title="Requests" flush>
             <RequestTable events={events} now={now} inSession open={open} onToggle={setOpen} />
           </Section>
         </>

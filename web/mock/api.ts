@@ -6,6 +6,8 @@ import type {
   Budget,
   BudgetList,
   Config,
+  Discovery,
+  FilterPropertyList,
   Grant,
   GrantList,
   Me,
@@ -20,10 +22,9 @@ import type {
   UsageSummaryRow,
   UserList,
 } from "../src/lib/api/types.gen.ts";
-import { matchesEvent, matchesSession } from "../src/lib/query/evaluate.ts";
-import { parseQuery } from "../src/lib/query/grammar.ts";
 import { emptyUsage } from "../src/lib/usage.ts";
-import { configYAML, generateData, type MockData, me, models } from "./data.ts";
+import { configYAML, generateData, type MockData, me, modelsFor } from "./data.ts";
+import { FilterError, matchesEvent, matchesSession, parseFilter, properties } from "./filter.ts";
 
 export interface MockRequest {
   method: string;
@@ -59,6 +60,12 @@ export function createMock(now: () => number = Date.now): (request: MockRequest)
     try {
       return { status: 200, body: route(data, request, now()) };
     } catch (cause) {
+      if (cause instanceof FilterError) {
+        return {
+          status: 400,
+          body: { message: cause.message, advice: ["Correct the filter. Press ? for the syntax."] },
+        };
+      }
       if (!(cause instanceof Failure)) throw cause;
       return { status: cause.status, body: { message: cause.message, advice: cause.advice } };
     }
@@ -94,7 +101,7 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
   };
 
   const path = url.pathname.split("/").slice(3).map(decodeURIComponent);
-  const endpoint = `${method} ${path[0]}${path.length > 1 ? `/${path[0] === "usage" || path[0] === "budgets" || path[0] === "shadow" ? path.slice(1, 2) : "*"}` : ""}${path.length > 2 ? "/*" : ""}`;
+  const endpoint = `${method} ${path[0]}${path.length > 1 ? `/${["usage", "budgets", "shadow", "filter"].includes(path[0]) ? path.slice(1, 2) : "*"}` : ""}${path.length > 2 ? "/*" : ""}`;
 
   switch (endpoint) {
     case "GET me": {
@@ -103,11 +110,26 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
     }
     case "GET budgets/me":
       return budgets(data, me, now, empty);
+    case "GET filter/properties":
+      return { items: properties } satisfies FilterPropertyList;
     case "GET models":
-      return { items: models } satisfies ModelList;
+      return { items: modelsFor(role, params.get("all") === "true", now) } satisfies ModelList;
+    case "GET connect":
+      return {
+        gateway: "https://ai.example.com",
+        dashboard: "https://ai.example.com",
+        signIn: {
+          issuer: "https://login.example.com/tenant/v2.0",
+          clientId: "00000000-0000-4000-8000-0000000000c1",
+          scopes: ["openid", "email", "profile", "offline_access"],
+          token: "access",
+        },
+        formats: ["messages", "responses", "chat"],
+        version: "1.4.0",
+      } satisfies Discovery;
 
     case "GET usage/summary": {
-      const terms = parse(params.get("q"));
+      const terms = parseFilter(params.get("q") ?? "", now);
       const user = params.get("user");
       const events = visible().filter(
         (event) => (!user || event.user === user) && inRange(event.startedAt) && matchesEvent(terms, event),
@@ -115,7 +137,7 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
       return summarize(events, params, now);
     }
     case "GET usage/events": {
-      const terms = parse(params.get("q"));
+      const terms = parseFilter(params.get("q") ?? "", now);
       const limit = Math.min(1_000, Number(params.get("limit")) || pageSize);
       const cursor = Number(params.get("cursor")) || 0;
       const descending = params.get("order") === "desc";
@@ -128,7 +150,7 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
     }
 
     case "GET sessions": {
-      const terms = parse(params.get("q"));
+      const terms = parseFilter(params.get("q") ?? "", now);
       const bySession = Map.groupBy(visible(), (event) => event.session);
       const matching = data.sessions.filter((session) => {
         const events = bySession.get(session.id);
@@ -265,12 +287,6 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
   throw new Failure(404, "There is no such endpoint.", ["Check the path."]);
 }
 
-function parse(query: string | null) {
-  const { terms, errors } = parseQuery(query ?? "");
-  if (errors.length) throw new Failure(400, errors[0].message, ["Correct the filter. The syntax is in web/README.md."]);
-  return terms;
-}
-
 function page<T>(items: T[], params: URLSearchParams): { items: T[]; nextPage?: string } {
   const start = Number(params.get("page")) || 0;
   const end = start + pageSize;
@@ -290,6 +306,8 @@ function dimensions(event: UsageEvent, name: string): string[] {
   switch (name) {
     case "day":
       return [event.startedAt.slice(0, 10)];
+    case "hour":
+      return [`${event.startedAt.slice(0, 13)}:00:00Z`];
     case "group":
       return event.groups?.length ? event.groups : [""];
     case "model":
@@ -300,7 +318,7 @@ function dimensions(event: UsageEvent, name: string): string[] {
       return [event[name] ?? ""];
     default:
       throw new Failure(400, `Usage can't be grouped by "${name}".`, [
-        "Use user, group, model, upstream, client, session or day.",
+        "Use user, group, model, upstream, client, session, day or hour.",
       ]);
   }
 }
@@ -318,17 +336,28 @@ function summarize(events: UsageEvent[], params: URLSearchParams, now: number): 
       let row = rows.get(id);
       if (!row) {
         if (key.user && event.userName) key.userName = event.userName;
-        row = { key, requests: 0, errors: 0, usage: emptyUsage(), costMicros: 0 };
+        row = {
+          key,
+          requests: 0,
+          errors: 0,
+          usage: emptyUsage(),
+          costMicros: 0,
+          durationMillis: 0,
+          firstByteMillis: 0,
+        };
         rows.set(id, row);
       }
       row.requests++;
       if (event.status >= 400) row.errors++;
       row.costMicros += event.costMicros;
+      row.durationMillis += event.durationMillis;
+      row.firstByteMillis += event.firstByteMillis;
       for (const field of Object.keys(row.usage) as (keyof typeof row.usage)[]) row.usage[field] += event.usage[field];
     }
   }
   const items = [...rows.values()].sort((left, right) => right.costMicros - left.costMicros);
-  if (groupBy[0] === "day") items.sort((left, right) => left.key.day.localeCompare(right.key.day));
+  const time = groupBy[0];
+  if (time === "day" || time === "hour") items.sort((left, right) => left.key[time].localeCompare(right.key[time]));
   return {
     from: params.get("from") ?? new Date(now - 30 * day).toISOString(),
     to: params.get("to") ?? new Date(now).toISOString(),

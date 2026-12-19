@@ -26,7 +26,7 @@ func newGetCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "get [filter]",
 		Short:   "Show what you used and what it cost",
-		Example: "  aigw usage get --by day,model --since 168h\n  aigw usage get 'model:opus cost:>5' --by session",
+		Example: "  aigw usage get --by day,model --since 168h\n  aigw usage get 'model contains \"opus\" && cost > 5' --by session",
 		Args:    cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg.query.Filter = strings.Join(args, " ")
@@ -36,7 +36,7 @@ func newGetCommand() *cobra.Command {
 	}
 
 	support.AddAddressFlag(cmd)
-	cmd.Flags().StringVar(&cfg.query.GroupBy, "by", "model", "dimensions separated by commas: user, group, model, upstream, client, session, day")
+	cmd.Flags().StringVar(&cfg.query.GroupBy, "by", "model", "dimensions separated by commas: user, group, model, upstream, client, session, day, hour")
 	cmd.Flags().DurationVar(&cfg.since, "since", 0, "how far to look back, 30 days if not set")
 	cmd.Flags().BoolVar(&cfg.query.Everyone, "everyone", false, "count all users, for viewers and admins")
 

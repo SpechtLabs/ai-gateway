@@ -24,11 +24,22 @@ state:
   redis: { address: "redis:6379" }
 
 store:
-  postgres: { address: "postgres:5432", database: aigw, username: postgres, password: "env://AIGW_POSTGRES_PASSWORD", tls: disable }
+  postgres:
+    {
+      address: "postgres:5432",
+      database: aigw,
+      username: postgres,
+      password: "env://AIGW_POSTGRES_PASSWORD",
+      tls: disable,
+    }
 
 admin:
   listen: ":8082"
-  publicURL: "http://localhost:8082"
+  publicURL: "${AIGW_ADMIN_PUBLIC_URL:-http://localhost:8082}"
+
+# What the gateway tells Claude Code, Codex and `aigw setup` about itself.
+clients:
+  gateway: "${AIGW_PUBLIC_URL:-http://localhost:8080}"
 
 # Content that only one provider can read is sealed with this key. A real one
 # comes from a secret store: openssl rand -base64 32
@@ -41,7 +52,14 @@ policies: ./policies
 userLimits: ./limits.csv
 secrets: { mode: enforce }
 
-webSearch: { provider: mock, gateway: "http://mock:9000", pricePerThousand: 10, maxUses: 5, retention: none }
+webSearch:
+  {
+    provider: mock,
+    gateway: "http://mock:9000",
+    pricePerThousand: 10,
+    maxUses: 5,
+    retention: none,
+  }
 
 failover: { encryptedAgentMessages: true }
 
@@ -52,9 +70,21 @@ shadow:
   candidates: { candidate: "http://candidate:8080" }
 
 auth:
-  adminGroups: [admin]
+  adminGroups: [admin, "${AIGW_ADMIN_GROUP:-admin}", "grafana-admins"]
   viewerGroups: [viewer]
-  login: { issuer: mock, clientID: aigw-admin, scopes: [openid, email, profile] }
+  # The web UI signs in at the mock, or at tsidp with the AIGW_UI_* settings
+  # in deploy/.env.
+  login:
+    issuer: "${AIGW_UI_ISSUER:-mock}"
+    clientID: "${AIGW_UI_CLIENT_ID:-aigw-admin}"
+    clientSecret: "${AIGW_UI_CLIENT_SECRET:-}"
+    scopes: [openid, email, profile]
+  # What `aigw login <gateway>` signs in with. Set the AIGW_CLI_* settings in
+  # deploy/.env to try it with tsidp.
+  cli:
+    issuer: "${AIGW_CLI_ISSUER:-}"
+    clientID: "${AIGW_CLI_CLIENT_ID:-}"
+    token: "${AIGW_CLI_TOKEN:-}"
   issuers:
     - name: mock
       issuer: "http://localhost:9000"
@@ -69,7 +99,7 @@ auth:
       audiences: ["${AIGW_TSIDP_CLIENT_ID:-not-configured}"]
       userClaim: sub
       nameClaim: email
-      groupsClaim: groups                # from `extraClaims` in the tailnet policy
+      groupsClaim: groups # from `extraClaims` in the tailnet policy
       maxTokenAge: 2h
 
 upstreams:
@@ -77,15 +107,54 @@ upstreams:
     type: anthropic
     apiKey: env://ANTHROPIC_API_KEY
     residency: global
-    models: &claude                      # US dollars per million tokens
+    models: &claude # US dollars per million tokens
       - model: claude-fable-5-2
-        price: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, cacheWrite1h: 16 }
+        price:
+          {
+            input: 8,
+            output: 40,
+            cacheRead: 0.2,
+            cacheWrite: 10,
+            cacheWrite1h: 16,
+          }
       - model: claude-opus-5-5
-        price: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 }
+        price:
+          {
+            input: 4,
+            output: 20,
+            cacheRead: 0.2,
+            cacheWrite: 5,
+            cacheWrite1h: 8,
+          }
       - model: claude-sonnet-5-5
-        price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 }
+        price:
+          {
+            input: 2,
+            output: 10,
+            cacheRead: 0.1,
+            cacheWrite: 2.5,
+            cacheWrite1h: 4,
+          }
       - model: claude-haiku-5-5
-        price: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWrite1h: 0.2, tiers: [{ aboveInputTokens: 100000, input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625, cacheWrite1h: 1 }] }
+        price:
+          {
+            input: 0.1,
+            output: 0.5,
+            cacheRead: 0.01,
+            cacheWrite: 0.125,
+            cacheWrite1h: 0.2,
+            tiers:
+              [
+                {
+                  aboveInputTokens: 100000,
+                  input: 0.5,
+                  output: 2.5,
+                  cacheRead: 0.05,
+                  cacheWrite: 0.625,
+                  cacheWrite1h: 1,
+                },
+              ],
+          }
   vercel:
     type: vercel
     apiKey: env://AI_GATEWAY_API_KEY
@@ -93,36 +162,109 @@ upstreams:
     models:
       - model: claude-fable-5-2
         id: anthropic/claude-fable-5.2
-        price: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, cacheWrite1h: 16 }
+        price:
+          {
+            input: 8,
+            output: 40,
+            cacheRead: 0.2,
+            cacheWrite: 10,
+            cacheWrite1h: 16,
+          }
       - model: claude-opus-5-5
         id: anthropic/claude-opus-5.5
-        price: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 }
+        price:
+          {
+            input: 4,
+            output: 20,
+            cacheRead: 0.2,
+            cacheWrite: 5,
+            cacheWrite1h: 8,
+          }
       - model: claude-sonnet-5-5
         id: anthropic/claude-sonnet-5.5
-        price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 }
+        price:
+          {
+            input: 2,
+            output: 10,
+            cacheRead: 0.1,
+            cacheWrite: 2.5,
+            cacheWrite1h: 4,
+          }
       - model: claude-haiku-5-5
         id: anthropic/claude-haiku-5.5
-        price: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWrite1h: 0.2, tiers: [{ aboveInputTokens: 100000, input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625, cacheWrite1h: 1 }] }
+        price:
+          {
+            input: 0.1,
+            output: 0.5,
+            cacheRead: 0.01,
+            cacheWrite: 0.125,
+            cacheWrite1h: 0.2,
+            tiers:
+              [
+                {
+                  aboveInputTokens: 100000,
+                  input: 0.5,
+                  output: 2.5,
+                  cacheRead: 0.05,
+                  cacheWrite: 0.625,
+                  cacheWrite1h: 1,
+                },
+              ],
+          }
   mock:
     type: mock
     baseURL: "http://mock:9000"
     residency: global
     models:
       - model: claude-fable-5-2
-        price: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, cacheWrite1h: 16 }
+        price:
+          {
+            input: 8,
+            output: 40,
+            cacheRead: 0.2,
+            cacheWrite: 10,
+            cacheWrite1h: 16,
+          }
       - model: claude-opus-5-5
-        price: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 }
+        price:
+          {
+            input: 4,
+            output: 20,
+            cacheRead: 0.2,
+            cacheWrite: 5,
+            cacheWrite1h: 8,
+          }
       - model: claude-sonnet-5-5
-        price: { input: 2, output: "${AIGW_SONNET_OUTPUT:-10}", cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 }
+        price:
+          {
+            input: 2,
+            output: "${AIGW_SONNET_OUTPUT:-10}",
+            cacheRead: 0.1,
+            cacheWrite: 2.5,
+            cacheWrite1h: 4,
+          }
       - model: claude-haiku-5-5
-        price: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWrite1h: 0.2 }
+        price:
+          {
+            input: 0.1,
+            output: 0.5,
+            cacheRead: 0.01,
+            cacheWrite: 0.125,
+            cacheWrite1h: 0.2,
+          }
   # Two providers that can't read each other's encrypted content, as Bedrock
   # and Foundry. The first one is filled up to its quota.
   mock-bedrock:
     type: mock
     baseURL: "http://mock:9000/bedrock"
     residency: global
-    quota: { source: auto, counting: bedrock, newSessionsUntil: 80%, runningSessionsUntil: 95% }
+    quota:
+      {
+        source: auto,
+        counting: bedrock,
+        newSessionsUntil: 80%,
+        runningSessionsUntil: 95%,
+      }
     models:
       - model: gpt-6.1-sol
         formats: [responses, chat]
@@ -168,7 +310,7 @@ modelAccess:
     - { group: engineering, models: [general, fable] }
     - { group: sales, models: [sonnet, haiku] }
 
-budgets:                                 # US dollars per user
+budgets: # US dollars per user
   - { name: session, window: { type: session, duration: 5h }, default: 25 }
   - name: weekly
     window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
@@ -180,13 +322,33 @@ aliases:
   claude-opus-5: claude-opus-5-5
 
 models:
-  - { name: claude-fable-5-2, displayName: Claude Fable 5.2 }
-  - { name: claude-opus-5-5, displayName: Claude Opus 5.5 }
-  - { name: claude-sonnet-5-5, displayName: Claude Sonnet 5.5 }
-  - { name: claude-haiku-5-5, displayName: Claude Haiku 5.5 }
-  - { name: gpt-6.1-sol, displayName: GPT-6.1 Sol }
-  - { name: gpt-6-luna, displayName: GPT-6 Luna }
-  - { name: decision-1, displayName: Decision 1 }
+  - name: claude-fable-5-2
+    displayName: Claude Fable 5.2
+    description: Anthropic's most capable model, for the hardest reasoning and long agentic work.
+    metadata: { priority: 365 }
+  - name: claude-opus-5-5
+    displayName: Claude Opus 5.5
+    description: For hard problems and large changes across a codebase.
+    metadata: { priority: 380 }
+  - name: claude-sonnet-5-5
+    displayName: Claude Sonnet 5.5
+    description: Fast and capable. The everyday model for coding and agents.
+    metadata: { priority: 375, defaultFor: [claude] }
+  - name: claude-haiku-5-5
+    displayName: Claude Haiku 5.5
+    description: The cheapest and fastest Claude, for small tasks and sub-agents.
+    metadata: { priority: 355 }
+  - name: gpt-6.1-sol
+    displayName: GPT-6.1 Sol
+    description: OpenAI's flagship for coding in Codex.
+    metadata: { priority: 280, defaultFor: [codex] }
+  - name: gpt-6-luna
+    displayName: GPT-6 Luna
+    description: A small, cheap GPT for simple and high-volume work.
+    metadata: { priority: 235 }
+  - name: decision-1
+    displayName: Decision 1
+    description: Answers structured questions about business data. Only for the group that owns it.
   - name: auto
     displayName: Picks a model by the first request
     auto:

@@ -17,10 +17,12 @@ import (
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
+	"github.com/spechtlabs/ai-gateway/pkg/hub"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/session"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/budget"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/cost"
+	routing "github.com/spechtlabs/ai-gateway/pkg/routing/route"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/store/mocks"
 )
@@ -167,8 +169,20 @@ func (fakeCallers) Authenticate(request *http.Request) (session.Caller, humane.E
 
 type fakeCatalog struct{}
 
-func (fakeCatalog) Models(identity.Principal) []v1alpha1.Model {
-	return []v1alpha1.Model{{Name: "opus"}}
+func (fakeCatalog) Models(_ identity.Principal, everything bool) []hub.Entry {
+	entries := []hub.Entry{{
+		Model: v1alpha1.Model{Name: "opus", Allowed: true, Route: []v1alpha1.ModelRoute{{Upstream: "bedrock", Type: "bedrock", ModelID: "o"}, {Upstream: "foundry", Type: "foundry", ModelID: "g"}}},
+		Targets: []routing.Target{
+			{Upstream: "bedrock", ModelID: "o"},
+			{Upstream: "foundry", ModelID: "g", Quota: &routing.Quota{TokensPerMinute: 100}},
+		},
+	}}
+
+	if everything {
+		entries = append(entries, hub.Entry{Model: v1alpha1.Model{Name: "fable", GrantedTo: []string{"research"}}})
+	}
+
+	return entries
 }
 
 func (fakeCatalog) Upstreams() []Upstream {

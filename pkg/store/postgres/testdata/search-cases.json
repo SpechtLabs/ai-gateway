@@ -1,0 +1,311 @@
+{
+  "events": [
+    {
+      "requestId": "req_A1",
+      "startedAt": "2026-12-01T00:00:00Z",
+      "user": "entra:11",
+      "userName": "Eva Example",
+      "groups": [
+        "engineering"
+      ],
+      "client": "claude-code",
+      "session": "s-one",
+      "requestedModel": "claude-opus-5",
+      "model": "claude-opus-5-5",
+      "upstream": "bedrock",
+      "status": 200,
+      "durationMillis": 60000,
+      "costMicros": 600000
+    },
+    {
+      "requestId": "req_A2",
+      "startedAt": "2026-12-01T00:10:00Z",
+      "user": "entra:11",
+      "userName": "Eva Example",
+      "groups": [
+        "engineering"
+      ],
+      "client": "claude-code",
+      "session": "s-one",
+      "requestedModel": "claude-haiku-5-5",
+      "model": "claude-haiku-5-5",
+      "upstream": "foundry-claude",
+      "status": 429,
+      "durationMillis": 1000,
+      "costMicros": 500000
+    },
+    {
+      "requestId": "req_B1",
+      "startedAt": "2026-12-02T08:00:00Z",
+      "user": "entra:22",
+      "userName": "Max 100% Sample",
+      "groups": [
+        "sales",
+        "engineering-eu"
+      ],
+      "client": "codex",
+      "session": "s-two",
+      "requestedModel": "gpt-6.2-sol",
+      "model": "gpt-6.2-sol",
+      "upstream": "bedrock",
+      "status": 200,
+      "durationMillis": 2000,
+      "costMicros": 1000000
+    }
+  ],
+  "match": [
+    {
+      "filter": "",
+      "events": [
+        "req_A1",
+        "req_A2",
+        "req_B1"
+      ],
+      "sessions": [
+        "s-one",
+        "s-two"
+      ]
+    },
+    {
+      "filter": "model contains \"opus\"",
+      "events": [
+        "req_A1"
+      ],
+      "sessions": [
+        "s-one"
+      ]
+    },
+    {
+      "filter": "model contains \"opus-5\" || model contains \"SOL\"",
+      "events": [
+        "req_A1",
+        "req_B1"
+      ],
+      "sessions": [
+        "s-one",
+        "s-two"
+      ]
+    },
+    {
+      "filter": "model contains \"opus\" && error",
+      "events": [],
+      "sessions": []
+    },
+    {
+      "filter": "model contains \"haiku\" && error",
+      "events": [
+        "req_A2"
+      ],
+      "sessions": [
+        "s-one"
+      ]
+    },
+    {
+      "filter": "!error",
+      "events": [
+        "req_A1",
+        "req_B1"
+      ],
+      "sessions": [
+        "s-one",
+        "s-two"
+      ]
+    },
+    {
+      "filter": "status == 429",
+      "events": [
+        "req_A2"
+      ],
+      "sessions": [
+        "s-one"
+      ]
+    },
+    {
+      "filter": "status in [429, 529]",
+      "events": [
+        "req_A2"
+      ],
+      "sessions": [
+        "s-one"
+      ]
+    },
+    {
+      "filter": "cost > 0.9",
+      "events": [
+        "req_B1"
+      ],
+      "sessions": [
+        "s-two"
+      ]
+    },
+    {
+      "filter": "session.cost > 0.9",
+      "events": null,
+      "sessions": [
+        "s-one",
+        "s-two"
+      ]
+    },
+    {
+      "filter": "session.cost >= 1 && session.cost < 1.1",
+      "events": null,
+      "sessions": [
+        "s-two"
+      ]
+    },
+    {
+      "filter": "session.duration > 5m",
+      "events": null,
+      "sessions": [
+        "s-one"
+      ]
+    },
+    {
+      "filter": "session.cost > 1 && model contains \"haiku\"",
+      "events": null,
+      "sessions": [
+        "s-one"
+      ]
+    },
+    {
+      "filter": "session.requests == 2 || client == \"codex\"",
+      "events": null,
+      "sessions": [
+        "s-one",
+        "s-two"
+      ]
+    },
+    {
+      "filter": "\"engineering\" in groups",
+      "events": [
+        "req_A1",
+        "req_A2"
+      ],
+      "sessions": [
+        "s-one"
+      ]
+    },
+    {
+      "filter": "groups contains \"SALES\"",
+      "events": [
+        "req_B1"
+      ],
+      "sessions": [
+        "s-two"
+      ]
+    },
+    {
+      "filter": "user_name contains \"eva\" || user contains \"22\"",
+      "events": [
+        "req_A1",
+        "req_A2",
+        "req_B1"
+      ],
+      "sessions": [
+        "s-one",
+        "s-two"
+      ]
+    },
+    {
+      "filter": "user_name contains \"0% s\"",
+      "events": [
+        "req_B1"
+      ],
+      "sessions": [
+        "s-two"
+      ]
+    },
+    {
+      "filter": "user_name like \"e_a*\"",
+      "events": [],
+      "sessions": []
+    },
+    {
+      "filter": "user_name like \"e?a*\"",
+      "events": [
+        "req_A1",
+        "req_A2"
+      ],
+      "sessions": [
+        "s-one"
+      ]
+    },
+    {
+      "filter": "started >= datetime(\"2026-12-01T00:05:00Z\")",
+      "events": [
+        "req_A2",
+        "req_B1"
+      ],
+      "sessions": [
+        "s-one",
+        "s-two"
+      ]
+    },
+    {
+      "filter": "session.started >= datetime(\"2026-12-01T00:05:00Z\")",
+      "events": null,
+      "sessions": [
+        "s-two"
+      ]
+    },
+    {
+      "filter": "started < datetime(\"2026-12-01\") + 5m",
+      "events": [
+        "req_A1"
+      ],
+      "sessions": [
+        "s-one"
+      ]
+    },
+    {
+      "filter": "request == \"req_a2\"",
+      "events": [
+        "req_A2"
+      ],
+      "sessions": [
+        "s-one"
+      ]
+    },
+    {
+      "filter": "session == \"s-two\"",
+      "events": [
+        "req_B1"
+      ],
+      "sessions": [
+        "s-two"
+      ]
+    },
+    {
+      "filter": "client in [\"codex\", \"zed\"]",
+      "events": [
+        "req_B1"
+      ],
+      "sessions": [
+        "s-two"
+      ]
+    },
+    {
+      "filter": "upstream startswith \"foundry\" && requested_model endswith \"5-5\"",
+      "events": [
+        "req_A2"
+      ],
+      "sessions": [
+        "s-one"
+      ]
+    },
+    {
+      "filter": "duration >= 1m && !(upstream != \"bedrock\")",
+      "events": [
+        "req_A1"
+      ],
+      "sessions": [
+        "s-one"
+      ]
+    },
+    {
+      "filter": "model == \"'; DROP TABLE usage_events; --\"",
+      "events": [],
+      "sessions": []
+    }
+  ]
+}

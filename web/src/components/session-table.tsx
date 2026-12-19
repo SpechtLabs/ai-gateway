@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { rowTarget } from "@/components/shortcuts";
 import { Badge } from "@/components/ui/badge";
-import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CacheHit, ModelName, Moment, Money, TimeSpan, UserName } from "@/components/values";
 import type { Session } from "@/lib/api/types.gen";
 import { count } from "@/lib/format";
@@ -10,8 +10,8 @@ import { sessionHref } from "@/lib/navigation";
 export function SessionTable({ sessions, now, showUser }: { sessions: Session[]; now: number; showUser: boolean }) {
   return (
     <Table>
-      <thead>
-        <tr>
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
           <TableHead>Started</TableHead>
           {showUser && <TableHead>User</TableHead>}
           <TableHead className="max-sm:hidden">Client</TableHead>
@@ -29,9 +29,9 @@ export function SessionTable({ sessions, now, showUser }: { sessions: Session[];
             Cache hits
           </TableHead>
           <TableHead numeric>Cost</TableHead>
-        </tr>
-      </thead>
-      <tbody>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
         {sessions.map((session) => (
           <TableRow key={session.id}>
             <TableCell>
@@ -59,7 +59,7 @@ export function SessionTable({ sessions, now, showUser }: { sessions: Session[];
               {session.errors ? (
                 <Badge variant="critical">{count(session.errors)}</Badge>
               ) : (
-                <span className="text-ink-soft">0</span>
+                <span className="text-muted-foreground">0</span>
               )}
             </TableCell>
             <TableCell numeric className="max-sm:hidden">
@@ -73,7 +73,7 @@ export function SessionTable({ sessions, now, showUser }: { sessions: Session[];
             </TableCell>
           </TableRow>
         ))}
-      </tbody>
+      </TableBody>
     </Table>
   );
 }

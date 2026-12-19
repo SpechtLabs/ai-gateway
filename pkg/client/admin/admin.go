@@ -74,7 +74,7 @@ type UsageQuery struct {
 	// GroupBy are dimensions separated by commas.
 	GroupBy string
 
-	// Filter is a search such as `model:opus cost:>5`.
+	// Filter is a search such as `model contains "opus" && cost > 5`.
 	Filter string
 
 	// From and To bound the time. The zero time means no bound.

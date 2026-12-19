@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { rowTarget } from "@/components/shortcuts";
-import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CacheHit, Money, Tokens } from "@/components/values";
 import { count, percent } from "@/lib/format";
 import { costOf, type Total } from "@/lib/usage";
@@ -13,7 +13,7 @@ export function UsageTable({
   totals,
   name,
   href,
-  barClass = () => "bg-ink-fill",
+  barClass = () => "bg-primary/70",
   allMicros,
 }: {
   label: string;
@@ -28,8 +28,8 @@ export function UsageTable({
   const all = (allMicros ?? costOf(totals)) || 1;
   return (
     <Table>
-      <thead>
-        <tr>
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
           <TableHead>{label}</TableHead>
           <TableHead className="w-2/5 max-md:hidden">
             <span className="sr-only">Cost as a bar</span>
@@ -48,9 +48,9 @@ export function UsageTable({
           <TableHead numeric className="max-lg:hidden">
             Cache hits
           </TableHead>
-        </tr>
-      </thead>
-      <tbody>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
         {totals.map((total) => (
           <TableRow key={total.key}>
             <TableCell className="whitespace-nowrap">
@@ -65,18 +65,18 @@ export function UsageTable({
             <TableCell className="align-middle max-md:hidden">
               <div
                 aria-hidden
-                className={cn("h-2 min-w-px rounded-r-sm", barClass(total))}
+                className={cn("h-2 min-w-px rounded-full", barClass(total))}
                 style={{ width: `${(total.costMicros / highest) * 100}%` }}
               />
             </TableCell>
             <TableCell numeric>
               <Money micros={total.costMicros} />
             </TableCell>
-            <TableCell numeric className="text-ink-soft max-sm:hidden">
+            <TableCell numeric className="text-muted-foreground max-sm:hidden">
               {percent(total.costMicros / all)}
             </TableCell>
             <TableCell numeric>{count(total.requests)}</TableCell>
-            <TableCell numeric className={cn("max-sm:hidden", total.errors === 0 && "text-ink-soft")}>
+            <TableCell numeric className={cn("max-sm:hidden", total.errors === 0 && "text-muted-foreground")}>
               {count(total.errors)}
             </TableCell>
             <TableCell numeric className="max-sm:hidden">
@@ -87,7 +87,7 @@ export function UsageTable({
             </TableCell>
           </TableRow>
         ))}
-      </tbody>
+      </TableBody>
     </Table>
   );
 }

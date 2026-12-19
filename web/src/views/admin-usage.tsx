@@ -1,18 +1,24 @@
 "use client";
 
-import { FilterBar } from "@/components/filter-bar";
+import { Download } from "lucide-react";
+import { FilterBar, filterProblem } from "@/components/filter-bar";
+import { Flow } from "@/components/flow";
 import { Segmented } from "@/components/segmented";
 import { RangePicker, SpendOverTime } from "@/components/spend";
-import { Empty, PageHeader, Result } from "@/components/states";
+import { Empty, PageHeader, Result, Section, Toolbar } from "@/components/states";
+import { UsageStats } from "@/components/stats";
+import { toast } from "@/components/toast";
+import { Button } from "@/components/ui/button";
 import { UsageTable } from "@/components/usage-table";
 import { ModelName, ShortId } from "@/components/values";
 import { withParams } from "@/lib/api/client";
 import { useApi } from "@/lib/api/hooks";
 import type { UsageSummary } from "@/lib/api/types.gen";
+import { download, toCsv } from "@/lib/csv";
+import { both, equals, since } from "@/lib/filter/language";
 import { backgroundClass, modelLine } from "@/lib/model-lines";
 import { searchHref, userHref } from "@/lib/navigation";
-import { parseQuery, withFilter } from "@/lib/query/grammar";
-import { rangeOf, useUrlState } from "@/lib/url-state";
+import { earlier, rangeOf, useUrlState } from "@/lib/url-state";
 import { costOf, sumBy } from "@/lib/usage";
 import { useNow } from "@/lib/use-now";
 
@@ -36,47 +42,116 @@ export function AdminUsageView() {
   const [by, setBy] = useUrlState("by", "user");
   const dimension = dimensions.find(({ value }) => value === by)?.value ?? "user";
   const range = rangeOf(rangeValue, now);
-  const valid = parseQuery(query).errors.length === 0;
-  const path = (groupBy: string) =>
-    valid ? withParams("/api/v1/usage/summary", { q: query, groupBy, from: range.from, to: range.to }) : null;
+  const before = earlier(range);
+  const path = (groupBy: string, from = range.from, to = range.to) =>
+    withParams("/api/v1/usage/summary", { q: query, groupBy, from, to });
 
   const daily = useApi<UsageSummary>(path("day,model"));
   const grouped = useApi<UsageSummary>(path(dimension));
+  const people = useApi<UsageSummary>(path("user"));
+  const previous = useApi<UsageSummary>(path("day", before.from, before.to));
+  const flow = useApi<UsageSummary>(path("client,model,upstream"));
+  const problem = filterProblem(daily.error);
 
   return (
     <>
-      <PageHeader title="Everyone's usage" />
-      <div className="mb-4 flex flex-wrap items-start gap-2">
+      <PageHeader title="Usage" description="What everyone spent, and where it went.">
         <RangePicker value={rangeValue} onChange={setRange} />
-        <FilterBar value={query} onChange={setQuery} placeholder="group:engineering model:opus" />
-      </div>
-      {valid && (
+      </PageHeader>
+      <Toolbar>
+        <FilterBar
+          value={query}
+          onChange={setQuery}
+          problem={problem}
+          placeholder="&quot;engineering&quot; in groups && model contains &quot;opus&quot;"
+        />
+      </Toolbar>
+      {!problem && (
         <>
           <Result from={daily} rows={8}>
             {(summary) =>
               summary.items.length ? (
-                <SpendOverTime summary={summary} />
+                <>
+                  <UsageStats
+                    rows={summary.items}
+                    before={previous.data?.items}
+                    days={range.days}
+                    people={people.data?.items.length}
+                  />
+                  <SpendOverTime summary={summary} />
+                  <Section
+                    title="Where the money went"
+                    description="From the programs people use, through the models, to the providers that ran them."
+                  >
+                    <Result from={flow} rows={6}>
+                      {({ items }) => <Flow rows={items} />}
+                    </Result>
+                  </Section>
+                </>
               ) : (
-                <Empty title="Nothing used in this time">Remove a filter or choose a longer range.</Empty>
+                <Empty title="Nothing used in this time">Loosen the filter or choose a longer range.</Empty>
               )
             }
           </Result>
-          <section className="mt-8">
-            <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h2 className="font-semibold">Split by</h2>
-              <Segmented label="Split by" value={dimension} options={dimensions} onChange={setBy} />
-            </div>
+          <Section
+            title="Breakdown"
+            description="The most expensive first. Open a row to see what is behind it."
+            aside={
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Segmented label="Split by" value={dimension} options={dimensions} onChange={setBy} />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!grouped.data?.items.length}
+                  onClick={() => grouped.data && exportSummary(grouped.data)}
+                >
+                  <Download aria-hidden />
+                  CSV
+                </Button>
+              </div>
+            }
+            flush
+          >
             <Result from={grouped} rows={8}>
               {(summary) => <Split summary={summary} query={query} since={range.from.slice(0, 10)} />}
             </Result>
-          </section>
+          </Section>
         </>
       )}
     </>
   );
 }
 
-function Split({ summary, query, since }: { summary: UsageSummary; query: string; since: string }) {
+/** Saves the breakdown as it is shown, with every row and whole numbers of micro-dollars turned into dollars. */
+function exportSummary(summary: UsageSummary) {
+  const dimension = summary.groupBy[0];
+  const header = [
+    dimension,
+    ...(dimension === "user" ? ["name"] : []),
+    "cost_usd",
+    "requests",
+    "errors",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+  ];
+  const rows = summary.items.map(({ key, costMicros, requests, errors, usage }) => [
+    key[dimension],
+    ...(dimension === "user" ? [key.userName] : []),
+    (costMicros / 1_000_000).toFixed(6),
+    requests,
+    errors,
+    usage.input,
+    usage.output,
+    usage.cacheRead,
+    usage.cacheWrite + usage.cacheWrite1h,
+  ]);
+  download(`usage-by-${dimension}-${summary.from.slice(0, 10)}-to-${summary.to.slice(0, 10)}.csv`, toCsv(header, rows));
+  toast(`Saved ${rows.length} rows`);
+}
+
+function Split({ summary, query, since: day }: { summary: UsageSummary; query: string; since: string }) {
   // The rows of the last answer stay until the new ones are here, so ask them what they are.
   const dimension = summary.groupBy[0] as Dimension;
   const label = dimensions.find(({ value }) => value === dimension)?.label ?? dimension;
@@ -90,7 +165,7 @@ function Split({ summary, query, since }: { summary: UsageSummary; query: string
         totals={totals.slice(0, longestList)}
         allMicros={costOf(totals)}
         name={({ key }) => {
-          if (!key) return <span className="text-ink-soft">unknown</span>;
+          if (!key) return <span className="text-muted-foreground">unknown</span>;
           if (dimension === "model") return <ModelName model={key} />;
           if (dimension !== "user") return key;
           const name = names.get(key);
@@ -99,17 +174,17 @@ function Split({ summary, query, since }: { summary: UsageSummary; query: string
         href={({ key }) =>
           dimension === "user"
             ? userHref(key)
-            : searchHref(withFilter(withFilter(query, "after", since), dimension, key), "all")
+            : searchHref(both(query, since(day), equals(dimension === "group" ? "groups" : dimension, key)), "all")
         }
-        barClass={({ key }) => (dimension === "model" ? backgroundClass[modelLine(key).slot] : "bg-ink-fill")}
+        barClass={({ key }) => (dimension === "model" ? backgroundClass[modelLine(key).slot] : "bg-primary/70")}
       />
       {totals.length > longestList && (
-        <p className="py-3 text-ink-soft">
+        <p className="border-t px-4 py-3 text-muted-foreground">
           The {longestList} most expensive of {totals.length}. Use a filter to see others.
         </p>
       )}
       {dimension === "group" && totals.length > 0 && (
-        <p className="py-3 text-ink-soft">People in several groups count in each of them.</p>
+        <p className="border-t px-4 py-3 text-muted-foreground">People in several groups count in each of them.</p>
       )}
     </>
   );

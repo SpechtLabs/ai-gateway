@@ -1,12 +1,12 @@
 import { cn } from "@/lib/utils";
 
 const tones = {
-  calm: { track: "bg-track", fill: "bg-ink-fill" },
+  calm: { track: "bg-muted", fill: "bg-primary" },
   warning: { track: "bg-warning-wash", fill: "bg-warning-fill" },
   critical: { track: "bg-critical-wash", fill: "bg-critical-fill" },
 };
 
-/** How much of a limit is used. It stays gray until that needs attention. */
+/** How much of a limit is used. It stays neutral until that needs attention. */
 export function Meter({
   label,
   text,
@@ -32,10 +32,13 @@ export function Meter({
       aria-valuemax={100}
       aria-valuenow={Math.round(shown * 100)}
       aria-valuetext={text}
-      className={cn("h-2.5 overflow-hidden rounded-sm", tones[tone].track)}
+      className={cn("h-2 overflow-hidden rounded-full", tones[tone].track)}
       style={{ width: `${length * 100}%` }}
     >
-      <div className={cn("h-full rounded-r-sm", tones[tone].fill)} style={{ width: `${shown * 100}%` }} />
+      <div
+        className={cn("h-full rounded-full transition-all", tones[tone].fill)}
+        style={{ width: `${shown * 100}%` }}
+      />
     </div>
   );
 }

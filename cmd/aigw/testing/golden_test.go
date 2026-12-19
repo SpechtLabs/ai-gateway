@@ -101,6 +101,10 @@ func TestGolden(t *testing.T) {
 		{name: "shadow-report-fails", args: []string{"shadow", "report", "--address", address, "--fail-on-diff"}, wantExit: 1},
 		{name: "shadow-report-accepts", args: []string{"shadow", "report", "--address", address, "--fail-on-diff", "--accept", "cost"}},
 		{name: "shadow-report-no-address", args: []string{"shadow", "report"}, wantExit: 1},
+
+		{name: "setup-help", args: []string{"setup", "--help"}},
+		{name: "setup-unknown", args: []string{"setup", "cursor"}, wantExit: 1},
+		{name: "login-help", args: []string{"login", "--help"}},
 	}
 
 	for _, tc := range cases {

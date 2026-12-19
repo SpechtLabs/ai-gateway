@@ -20,6 +20,9 @@ function sourceHash(): string {
 export default function config(phase: string): NextConfig {
   const shared: NextConfig = {
     reactStrictMode: true,
+    // The UI lives under a prefix, so that one address can serve it next to
+    // the inference API. The Go side strips it: pkg/adminapi.UIPath.
+    basePath: "/ui",
     poweredByHeader: false,
     devIndicators: false,
     // Either of these makes Next.js write an AGENTS.md next to this file.
@@ -33,8 +36,8 @@ export default function config(phase: string): NextConfig {
     return {
       ...shared,
       rewrites: async () => [
-        { source: "/api/:path*", destination: `${api}/api/:path*` },
-        { source: "/auth/:path*", destination: `${api}/auth/:path*` },
+        { source: "/api/:path*", destination: `${api}/api/:path*`, basePath: false },
+        { source: "/auth/:path*", destination: `${api}/auth/:path*`, basePath: false },
       ],
     };
   }

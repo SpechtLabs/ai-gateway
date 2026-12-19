@@ -174,6 +174,27 @@ type Pool struct {
 	ConfiguredLimit int64 `json:"configuredLimit"`
 }
 
+// FilterProperty is something a filter of the search can name.
+type FilterProperty struct {
+	// Name is what people type.
+	Name string `json:"name"`
+
+	// Kind is `text`, `number`, `bool`, `time`, `duration` or `list`.
+	Kind string `json:"kind"`
+
+	// Description is one line about it.
+	Description string `json:"description"`
+
+	// Example is a filter that uses it.
+	Example string `json:"example"`
+}
+
+// FilterPropertyList lists what a filter can name.
+type FilterPropertyList struct {
+	// Items are in the order to offer them in.
+	Items []FilterProperty `json:"items"`
+}
+
 // UpstreamList lists every upstream.
 type UpstreamList struct {
 	// Items are sorted by name.
@@ -207,7 +228,8 @@ type AuditList struct {
 	NextPage string `json:"nextPage,omitempty"`
 }
 
-// Model is a model the caller may use.
+// Model is an entry of the model hub: a model, what it can do, what it costs
+// and where it runs.
 type Model struct {
 	// Name is what to send as `model`.
 	Name string `json:"name"`
@@ -215,17 +237,152 @@ type Model struct {
 	// DisplayName is for people.
 	DisplayName string `json:"displayName"`
 
+	// Description says in a sentence what the model is good for.
+	Description string `json:"description,omitempty"`
+
+	// Vendor is who made the model, such as `Anthropic`.
+	Vendor string `json:"vendor,omitempty"`
+
+	// Aliases are other names that reach this model.
+	Aliases []string `json:"aliases,omitempty"`
+
+	// Groups are the model groups it is in. Budgets and access name them.
+	Groups []string `json:"groups,omitempty"`
+
+	// Allowed is set when the caller may use the model.
+	Allowed bool `json:"allowed"`
+
+	// Everyone is set when people need no particular group for the model.
+	Everyone bool `json:"everyone,omitempty"`
+
+	// GrantedTo are the groups of people who may use the model.
+	GrantedTo []string `json:"grantedTo,omitempty"`
+
+	// Auto is set for a name that stands for one of several models.
+	Auto *AutoModel `json:"auto,omitempty"`
+
 	// ContextWindow is in tokens. 0 means unknown.
 	ContextWindow int64 `json:"contextWindow,omitempty"`
 
 	// MaxOutput is in tokens. 0 means unknown.
 	MaxOutput int64 `json:"maxOutput,omitempty"`
 
+	// Price is what the first upstream charges. It is missing when the
+	// model has no route.
+	Price *ModelPrice `json:"price,omitempty"`
+
+	// Formats are the API formats the model speaks at its first upstream:
+	// `messages`, `responses` or `chat`. The gateway translates the others.
+	Formats []string `json:"formats,omitempty"`
+
+	// WebSearch is set when the provider runs web searches itself.
+	WebSearch bool `json:"webSearch,omitempty"`
+
+	// Retires is the date the provider announced, as `2027-01-31`.
+	Retires string `json:"retires,omitempty"`
+
+	// Route are the upstreams the caller's requests would try, in order.
+	Route []ModelRoute `json:"route,omitempty"`
+
 	// Metadata is passed on from the configuration.
 	Metadata map[string]any `json:"metadata,omitempty"`
 }
 
-// ModelList lists the caller's models.
+// AutoModel describes how a name picks its model, once per session.
+type AutoModel struct {
+	// Rules are tried in order.
+	Rules []AutoRule `json:"rules,omitempty"`
+
+	// Default is the model when no rule matches.
+	Default string `json:"default"`
+}
+
+// AutoRule picks a model by facts of a session's first request.
+type AutoRule struct {
+	// Model is the model the rule picks.
+	Model string `json:"model"`
+
+	// MaxPromptBytes matches requests up to this size. 0 matches any.
+	MaxPromptBytes int64 `json:"maxPromptBytes,omitempty"`
+
+	// Tools matches requests with tools if true, without if false.
+	Tools *bool `json:"tools,omitempty"`
+
+	// Effort matches requests that ask for one of these efforts.
+	Effort []string `json:"effort,omitempty"`
+}
+
+// ModelPrice is in US dollars per million tokens.
+type ModelPrice struct {
+	// Free is set for a model that costs nothing.
+	Free bool `json:"free,omitempty"`
+
+	// Input is the price of new input.
+	Input float64 `json:"input"`
+
+	// Output is the price of output, reasoning included.
+	Output float64 `json:"output"`
+
+	// CacheRead is the price of input read from the cache.
+	CacheRead float64 `json:"cacheRead"`
+
+	// CacheWrite is the price of input written to the five minute cache.
+	CacheWrite float64 `json:"cacheWrite"`
+
+	// Tiers replace the rates of requests with a long input.
+	Tiers []PriceTier `json:"tiers,omitempty"`
+}
+
+// PriceTier holds the rates above an input size.
+type PriceTier struct {
+	// AboveInputTokens is the input size the tier starts after.
+	AboveInputTokens int64 `json:"aboveInputTokens"`
+
+	// Input is the price of new input.
+	Input float64 `json:"input"`
+
+	// Output is the price of output.
+	Output float64 `json:"output"`
+
+	// CacheRead is the price of input read from the cache.
+	CacheRead float64 `json:"cacheRead"`
+
+	// CacheWrite is the price of input written to the five minute cache.
+	CacheWrite float64 `json:"cacheWrite"`
+}
+
+// ModelRoute is one upstream a model can run at.
+type ModelRoute struct {
+	// Upstream is the configured name.
+	Upstream string `json:"upstream"`
+
+	// Type is the provider.
+	Type string `json:"type"`
+
+	// Residency is where it processes data.
+	Residency string `json:"residency"`
+
+	// Retention is what it was proven to keep.
+	Retention string `json:"retention"`
+
+	// Formats are the API formats the model speaks there.
+	Formats []string `json:"formats,omitempty"`
+
+	// Price is what this upstream charges.
+	Price *ModelPrice `json:"price,omitempty"`
+
+	// SkippedUntil is set while the model is out there after errors.
+	SkippedUntil *time.Time `json:"skippedUntil,omitempty"`
+
+	// ModelID is the string the provider receives. Only viewers and
+	// admins get it.
+	ModelID string `json:"modelId,omitempty"`
+
+	// Pool is the token quota. Only viewers and admins get it.
+	Pool *Pool `json:"pool,omitempty"`
+}
+
+// ModelList lists the models of the hub.
 type ModelList struct {
 	// Items are in the configured order.
 	Items []Model `json:"items"`

@@ -1,68 +1,77 @@
 "use client";
 
-import { FilterBar } from "@/components/filter-bar";
+import { Search } from "lucide-react";
+import { FilterBar, filterProblem } from "@/components/filter-bar";
 import { More } from "@/components/more";
 import { RequestTable } from "@/components/request-table";
 import { ScopePicker } from "@/components/scope-picker";
 import { useScope } from "@/components/session-context";
-import { Empty, PageHeader, Result } from "@/components/states";
+import { Empty, PageHeader, Panel, Result, Toolbar } from "@/components/states";
+import { Button } from "@/components/ui/button";
 import { withParams } from "@/lib/api/client";
 import { usePages } from "@/lib/api/hooks";
 import type { UsageEventList } from "@/lib/api/types.gen";
-import { parseQuery } from "@/lib/query/grammar";
 import { useUrlState } from "@/lib/url-state";
 import { useNow } from "@/lib/use-now";
 
 const pageSize = 100;
 
-const examples = ["status:error", "cost:>1", "duration:>2m", "model:opus client:claude-code"];
+const examples = [
+  { label: "Failed requests", filter: "error" },
+  { label: "Over a dollar", filter: "cost > 1" },
+  { label: "Slower than two minutes", filter: "duration > 2m" },
+  { label: "Rate limited", filter: "status == 429" },
+  { label: "Retried elsewhere", filter: "attempts > 1" },
+  { label: "Last hour", filter: "started > ago(1h)" },
+];
 
 export function SearchView() {
   const now = useNow();
   const { everyone, param } = useScope();
-  const [query, setQuery] = useUrlState("q");
-  const valid = parseQuery(query).errors.length === 0;
+  const [filter, setFilter] = useUrlState("q");
 
   const pages = usePages<UsageEventList>(
-    valid ? withParams("/api/v1/usage/events", { q: query, scope: param, order: "desc", limit: pageSize }) : null,
+    withParams("/api/v1/usage/events", { q: filter, scope: param, order: "desc", limit: pageSize }),
     ({ items, nextCursor }) => (items.length === pageSize ? { cursor: nextCursor } : undefined),
   );
+  const problem = filterProblem(pages.error);
 
   return (
     <>
-      <PageHeader title="Search requests">
+      <PageHeader title="Requests" description="Every request that went through the gateway, newest first.">
         <ScopePicker />
       </PageHeader>
-      <div className="mb-3 flex">
-        <FilterBar value={query} onChange={setQuery} />
-      </div>
-      {!query && (
-        <p className="mb-3 flex flex-wrap gap-x-3 text-ink-soft">
-          Try
+      <div className="flex flex-col gap-2">
+        <Toolbar>
+          <FilterBar value={filter} onChange={setFilter} problem={problem} />
+        </Toolbar>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-muted-foreground">Try</span>
           {examples.map((example) => (
-            <button
-              key={example}
-              type="button"
-              onClick={() => setQuery(example)}
-              className="font-mono text-ink underline"
+            <Button
+              key={example.filter}
+              variant={filter === example.filter ? "secondary" : "outline"}
+              size="xs"
+              title={example.filter}
+              onClick={() => setFilter(filter === example.filter ? "" : example.filter)}
             >
-              {example}
-            </button>
+              {example.label}
+            </Button>
           ))}
-        </p>
-      )}
-      {valid && (
+        </div>
+      </div>
+      {!problem && (
         <Result from={{ ...pages, data: pages.items, error: pages.items ? undefined : pages.error }} rows={12}>
           {(events) =>
             events.length ? (
-              <>
+              <Panel>
                 <RequestTable events={events} now={now} showUser={everyone} />
                 <More pages={pages} />
-              </>
+              </Panel>
             ) : (
-              <Empty title={query ? "No request matches this filter" : "No requests yet"}>
-                {query
-                  ? "Remove a filter. Every filter has to match the same request."
+              <Empty icon={Search} title={filter ? "No request matches this filter" : "No requests yet"}>
+                {filter
+                  ? "Loosen the filter. With && every part has to match the same request."
                   : "Requests appear here a few seconds after they finish."}
               </Empty>
             )

@@ -32,7 +32,7 @@ func TestLoad(t *testing.T) {
 		{name: "the local configuration"},
 		{name: "unknown key", old: "modelAccess:", new: "modelAcces:", wantError: "doesn't understand"},
 		{name: "unknown nested key", old: "reapInterval:", new: "reapIntervall:", wantError: "doesn't understand"},
-		{name: "a missing price", old: "price: { input: 8, ", new: "price: { ", wantError: "is incomplete"},
+		{name: "a missing price", old: "input: 8,", new: "", wantError: "is incomplete"},
 		{name: "a mock in production", old: "development: true", new: "development: false", wantError: "Remove the mock upstream"},
 		{name: "a grant for an unknown group of models", old: "models: [sonnet, haiku]", new: "models: [sonet]", wantError: `"sonet"`},
 		{name: "an unknown upstream in a route", old: "[anthropic, vercel, mock]", new: "[antropic]", wantError: `"antropic"`},
@@ -82,7 +82,7 @@ func TestLoadKeepsDots(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "aigw.yaml")
 	content := strings.Replace(localConfig(t), "claude-opus-5: claude-opus-5-5", "opus-5.5: claude-opus-5-5", 1)
 
-	content = strings.Replace(content, "displayName: Claude Fable 5.2", "metadata: { promptCache: { short: 300 } }", 1)
+	content = strings.Replace(content, "metadata: { priority: 365 }", "metadata: { promptCache: { short: 300 } }", 1)
 
 	if writeErr := os.WriteFile(path, []byte(content), 0o600); writeErr != nil {
 		t.Fatal(writeErr)

@@ -1,2 +1,2 @@
-Groups the rules use: admin, engineering, sales, viewer. Compare them with the app roles of your identity provider.
+Groups the rules use: admin, engineering, grafana-admins, sales, viewer. Compare them with the app roles of your identity provider.
 ../../../deploy/local/aigw.yaml is valid: 8 models at 5 upstreams.

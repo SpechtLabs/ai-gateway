@@ -11,7 +11,7 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/store"
-	"github.com/spechtlabs/ai-gateway/pkg/store/query"
+	"github.com/spechtlabs/ai-gateway/pkg/store/filter"
 )
 
 const (
@@ -58,12 +58,12 @@ func scope(request call) (store.Scope, humane.Error) {
 		return store.Scope{}, badRequest("The time ends before it starts.", "Choose `to` after `from`.")
 	}
 
-	terms, queryErr := query.Parse(parameters.Get("q"))
-	if queryErr != nil {
-		return store.Scope{}, refusal(http.StatusBadRequest, queryErr)
+	typed, filterErr := filter.Parse(parameters.Get("q"))
+	if filterErr != nil {
+		return store.Scope{}, refusal(http.StatusBadRequest, filterErr)
 	}
 
-	asked.Query = terms
+	asked.Filter = typed
 
 	return asked, nil
 }
@@ -173,4 +173,19 @@ func (handler *Handler) session(ctx context.Context, request call) (reply, human
 	}
 
 	return handler.store.Session(ctx, user, request.PathValue("id"))
+}
+
+// filterProperties lists what a filter can name, for the completion in the
+// web UI.
+func filterProperties(_ context.Context, _ call) (reply, humane.Error) { //nolint:golint-sl,nolintlint // The list is fixed.
+	properties := filter.Properties()
+	listed := make([]v1alpha1.FilterProperty, 0, len(properties))
+
+	for _, property := range properties {
+		listed = append(listed, v1alpha1.FilterProperty{
+			Name: property.Name, Kind: string(property.Kind), Description: property.Description, Example: property.Example,
+		})
+	}
+
+	return v1alpha1.FilterPropertyList{Items: listed}, nil
 }

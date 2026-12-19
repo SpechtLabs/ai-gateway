@@ -4,7 +4,7 @@
 //	interface.go  the interfaces, one per role
 //	types.go      the types they speak
 //	errors.go     the problems callers tell apart
-//	query/        the filter language of the search
+//	filter/       the filter language of the search, filt-rs
 //	postgres/     all of them in Postgres
 //	mocks/        a hand-written mock
 package store

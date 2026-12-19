@@ -12,7 +12,6 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/store"
-	"github.com/spechtlabs/ai-gateway/pkg/store/query"
 )
 
 // maxRows bounds a summary. It is refused instead of cut off, because a sum
@@ -23,13 +22,13 @@ const maxRows = 50_000
 const (
 	fromHours = `
 		SELECT hour AS at, user_id, groups, client, '' AS session, model, upstream, requests, errors, input_tokens,
-		       output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, cost_micros
+		       output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, cost_micros, duration_ms, first_byte_ms
 		FROM usage_hourly `
 
 	fromEvents = `
 		SELECT started_at AS at, user_id, groups, client, session, model, upstream, 1 AS requests,
 		       (status >= 400)::integer AS errors, input_tokens, output_tokens, cache_read_tokens,
-		       cache_write_tokens, cache_write_1h_tokens, cost_micros
+		       cache_write_tokens, cache_write_1h_tokens, cost_micros, duration_ms, first_byte_ms
 		FROM usage_events `
 )
 
@@ -50,6 +49,8 @@ func column(dimension store.Dimension) (string, bool) {
 		return "session", true
 	case store.DimensionDay:
 		return "to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD')", true
+	case store.DimensionHour:
+		return `to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24":00:00Z"')`, true
 	default:
 		return "", false
 	}
@@ -68,9 +69,16 @@ func (database *Database) Summary(ctx context.Context, filter store.SummaryFilte
 		columns[index] = fmt.Sprintf("%s AS dimension_%d", expression, index)
 	}
 
-	source, where := fromEvents, eventConditions(filter.Scope)
+	source, where, filterErr := fromEvents, (*conditions)(nil), humane.Error(nil)
 	if hoursSuffice(filter) {
-		source, where = fromHours, hourConditions(filter.Scope)
+		source = fromHours
+		where, filterErr = hourConditions(filter.Scope)
+	} else {
+		where, filterErr = eventConditions(filter.Scope)
+	}
+
+	if filterErr != nil {
+		return nil, filterErr
 	}
 
 	rows, queryErr := database.pool.Query(ctx, summarySQL(filter.GroupBy, columns, source+where.sql()), where.arguments...)
@@ -113,17 +121,17 @@ func summarySQL(dimensions []store.Dimension, columns []string, source string) s
 	}
 
 	order := append([]string{"cost DESC"}, names...)
-	if len(dimensions) > 0 && dimensions[0] == store.DimensionDay {
+	if len(dimensions) > 0 && (dimensions[0] == store.DimensionDay || dimensions[0] == store.DimensionHour) {
 		order = append([]string{names[0]}, order...)
 	}
 
 	return fmt.Sprintf(`
-		SELECT %s requests, errors, input, output, cache_read, cache_write, cache_write_1h, cost, %s
+		SELECT %s requests, errors, input, output, cache_read, cache_write, cache_write_1h, cost, duration, first_byte, %s
 		FROM (
 			SELECT %s sum(requests)::bigint AS requests, sum(errors)::bigint AS errors, sum(input_tokens)::bigint AS input,
 			       sum(output_tokens)::bigint AS output, sum(cache_read_tokens)::bigint AS cache_read,
 			       sum(cache_write_tokens)::bigint AS cache_write, sum(cache_write_1h_tokens)::bigint AS cache_write_1h,
-			       sum(cost_micros)::bigint AS cost
+			       sum(cost_micros)::bigint AS cost, sum(duration_ms)::bigint AS duration, sum(first_byte_ms)::bigint AS first_byte
 			FROM (%s) AS source
 			%s
 			HAVING sum(requests) <> 0
@@ -150,14 +158,14 @@ func scanSummary(found pgx.CollectableRow, dimensions []store.Dimension) (v1alph
 	)
 
 	values := make([]string, len(dimensions))
-	targets := make([]any, 0, len(dimensions)+9)
+	targets := make([]any, 0, len(dimensions)+11)
 
 	for index := range values {
 		targets = append(targets, &values[index])
 	}
 
 	targets = append(targets, &summary.Requests, &summary.Errors, &summary.Usage.Input, &summary.Usage.Output, &summary.Usage.CacheRead,
-		&summary.Usage.CacheWrite, &summary.Usage.CacheWrite1h, &summary.CostMicros, &userName)
+		&summary.Usage.CacheWrite, &summary.Usage.CacheWrite1h, &summary.CostMicros, &summary.DurationMillis, &summary.FirstByteMillis, &userName)
 
 	scanErr := found.Scan(targets...)
 
@@ -180,16 +188,14 @@ func hoursSuffice(filter store.SummaryFilter) bool {
 		return false
 	}
 
-	return !slices.ContainsFunc(filter.Query, func(term query.Term) bool {
-		return term.Field != query.FieldUpstream && term.Field != query.FieldClient && term.Field != query.FieldGroup
-	})
+	return filter.Filter.Only(hourColumns())
 }
 
 func wholeHour(at time.Time) bool {
 	return at.Truncate(time.Hour).Equal(at)
 }
 
-func hourConditions(scope store.Scope) *conditions {
+func hourConditions(scope store.Scope) (*conditions, humane.Error) {
 	where := &conditions{}
 
 	if scope.User != "" {
@@ -198,9 +204,5 @@ func hourConditions(scope store.Scope) *conditions {
 
 	where.addRange("hour", scope)
 
-	for _, term := range scope.Query {
-		where.addRequest(term)
-	}
-
-	return where
+	return where, where.addFilter(scope.Filter, hourColumns())
 }

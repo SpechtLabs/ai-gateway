@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/spechtlabs/ai-gateway/pkg/clients/codex"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/anthropic"
-	"github.com/spechtlabs/ai-gateway/pkg/protocol/codecs"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/openai"
 )
 
@@ -20,23 +20,21 @@ func codecOf(request *http.Request) protocol.Format {
 	return protocol.FormatResponses
 }
 
-// models lists what the caller may use.
+// models lists what the caller may use, in the form the client reads:
+// Anthropic's list, OpenAI's list, or the richer one of Codex.
 func (handler *Handler) models(writer http.ResponseWriter, request *http.Request) {
-	requestID, format := newRequestID(writer), codecOf(request)
-
-	principal, failure := handler.authenticate(request)
-	if failure != nil {
-		handler.refuse(writer, request, codecs.For(format), *failure, requestID)
-
+	offers, allowed := handler.offers(writer, request)
+	if !allowed {
 		return
 	}
 
-	allowed := handler.decider.Models(principal)
-
-	if format == protocol.FormatMessages {
-		listed := make([]anthropic.ListedModel, 0, len(allowed))
-		for _, model := range allowed {
-			listed = append(listed, anthropic.ListedModel{ID: model.Name, DisplayName: model.DisplayName})
+	if codecOf(request) == protocol.FormatMessages {
+		listed := make([]anthropic.ListedModel, 0, len(offers))
+		for _, offer := range offers {
+			listed = append(listed, anthropic.ListedModel{
+				ID: offer.Model.Name, DisplayName: offer.Model.DisplayName, Description: offer.Model.Description,
+				ContextWindow: offer.Target.ContextWindow, MaxOutput: offer.Target.MaxOutput,
+			})
 		}
 
 		anthropic.WriteModels(writer, listed)
@@ -44,13 +42,19 @@ func (handler *Handler) models(writer http.ResponseWriter, request *http.Request
 		return
 	}
 
-	listed := make([]openai.ListedModel, 0, len(allowed))
-	for _, model := range allowed {
-		entry := openai.ListedModel{ID: model.Name, DisplayName: model.DisplayName}
-		if len(model.Metadata) > 0 {
+	if handler.codex != nil && codex.Asks(request.URL.RawQuery) {
+		handler.codexModels(writer, request, offers)
+
+		return
+	}
+
+	listed := make([]openai.ListedModel, 0, len(offers))
+	for _, offer := range offers {
+		entry := openai.ListedModel{ID: offer.Model.Name, DisplayName: offer.Model.DisplayName, Description: offer.Model.Description}
+		if len(offer.Model.Metadata) > 0 {
 			// Metadata comes from the configuration file, so it always
 			// has a JSON form.
-			entry.Metadata, _ = json.Marshal(model.Metadata)
+			entry.Metadata, _ = json.Marshal(offer.Model.Metadata)
 		}
 
 		listed = append(listed, entry)

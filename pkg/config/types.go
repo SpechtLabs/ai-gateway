@@ -112,6 +112,9 @@ type Config struct {
 
 	// Models lists every model on offer. Others don't exist.
 	Models []Model `mapstructure:"models"`
+
+	// Clients configures what the gateway tells coding agents.
+	Clients Clients `mapstructure:"clients"`
 }
 
 // Server configures the HTTP server of the `serve` role.
@@ -186,6 +189,46 @@ type Auth struct {
 
 	// Login is the app people use to sign in to the web UI.
 	Login Login `mapstructure:"login"`
+
+	// CLI is the app that `aigw login` signs in with. The gateway tells it
+	// to clients, so that they need nothing but the gateway's address.
+	CLI ClientLogin `mapstructure:"cli"`
+}
+
+// ClientLogin is a public app at one of the issuers, for programs on
+// people's machines. It has no secret.
+type ClientLogin struct {
+	// Issuer is the name of the issuer.
+	Issuer string `mapstructure:"issuer"`
+
+	// ClientID identifies the app.
+	ClientID string `mapstructure:"clientID"`
+
+	// Scopes are requested at sign-in. Empty asks for `openid`, `email`,
+	// `profile` and `offline_access`.
+	Scopes []string `mapstructure:"scopes"`
+
+	// Token is the token to send to the gateway: `access`, or `id` for
+	// issuers whose access tokens aren't JWTs. Empty means `access`.
+	Token string `mapstructure:"token"`
+}
+
+// Clients configures what the gateway tells coding agents about itself.
+type Clients struct {
+	// Gateway is the address to tell programs for requests to models. Empty
+	// uses `server.publicURL`.
+	Gateway string `mapstructure:"gateway"`
+
+	// Codex configures the model list that Codex reads.
+	Codex CodexClient `mapstructure:"codex"`
+}
+
+// CodexClient configures the model list that Codex reads.
+type CodexClient struct {
+	// Catalog is the path of a `models.json` from the Codex release people
+	// run. Models found in it keep the settings and instructions OpenAI
+	// tuned for them. Without it every model gets Codex's general ones.
+	Catalog string `mapstructure:"catalog"`
 }
 
 // Login is an app at one of the issuers.
@@ -530,6 +573,14 @@ type Model struct {
 
 	// DisplayName is what people see.
 	DisplayName string `mapstructure:"displayName"`
+
+	// Description says in a sentence what the model is good for. The model
+	// hub shows it.
+	Description string `mapstructure:"description"`
+
+	// Vendor is who made the model, such as `Anthropic`. Empty guesses it
+	// from the name.
+	Vendor string `mapstructure:"vendor"`
 
 	// DefaultMaxOutput is used when a translated request has no limit and
 	// the provider requires one.

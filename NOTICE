@@ -1,0 +1,12 @@
+AI gateway
+Copyright SpechtLabs and the contributors of this project.
+
+This product includes software developed by others.
+
+OpenAI Codex (https://github.com/openai/codex)
+Copyright 2025 OpenAI
+Licensed under the Apache License, Version 2.0.
+
+  pkg/clients/codex/instructions.txt is an unchanged copy of
+  codex-rs/models-manager/prompt.md. The gateway sends it to Codex as the
+  instructions of models that Codex has no entry of its own for.

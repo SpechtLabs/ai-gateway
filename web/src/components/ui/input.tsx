@@ -1,19 +1,19 @@
-import type { ComponentProps } from "react";
+import { Input as InputPrimitive } from "@base-ui/react/input";
+import type * as React from "react";
 import { cn } from "@/lib/utils";
 
-const field =
-  "w-full rounded-md border border-line bg-raised px-2 hover:border-line-strong aria-invalid:border-critical-fill disabled:opacity-50";
-
-function Input({ className, ...props }: ComponentProps<"input">) {
-  return <input data-slot="input" className={cn(field, "h-7", className)} {...props} />;
+function Input({ className, type, ...props }: React.ComponentProps<"input">) {
+  return (
+    <InputPrimitive
+      type={type}
+      data-slot="input"
+      className={cn(
+        "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
+        className,
+      )}
+      {...props}
+    />
+  );
 }
 
-function Textarea({ className, ...props }: ComponentProps<"textarea">) {
-  return <textarea data-slot="textarea" className={cn(field, "min-h-16 py-1.5", className)} {...props} />;
-}
-
-function NativeSelect({ className, ...props }: ComponentProps<"select">) {
-  return <select data-slot="native-select" className={cn(field, "h-7 w-auto pr-1", className)} {...props} />;
-}
-
-export { Input, NativeSelect, Textarea };
+export { Input };

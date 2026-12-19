@@ -21,8 +21,8 @@ import (
 // role fails the test.
 func expected(pattern string) (forUser, forViewer bool) {
 	open := []string{
-		"GET /api/v1/me", "GET /api/v1/budgets/me", "GET /api/v1/models", "GET /api/v1/usage/events",
-		"GET /api/v1/usage/summary", "GET /api/v1/sessions", "GET /api/v1/sessions/{id}",
+		"GET /api/v1/me", "GET /api/v1/budgets/me", "GET /api/v1/models", "GET /api/v1/connect", "GET /api/v1/usage/events",
+		"GET /api/v1/usage/summary", "GET /api/v1/sessions", "GET /api/v1/sessions/{id}", "GET /api/v1/filter/properties",
 	}
 
 	return slices.Contains(open, pattern), strings.HasPrefix(pattern, "GET ")
@@ -144,9 +144,9 @@ func TestOwnUsageOnly(t *testing.T) {
 	}
 
 	paths := []string{
-		"/api/v1/usage/events", "/api/v1/usage/events?q=user:user-2", "/api/v1/usage/events?order=desc&cursor=99", "/api/v1/usage/events?scope=all",
-		"/api/v1/usage/summary?groupBy=user", "/api/v1/usage/summary?groupBy=user&q=user:user-2", "/api/v1/usage/summary?groupBy=day,user,session",
-		"/api/v1/sessions", "/api/v1/sessions?q=other", "/api/v1/sessions?sort=cost", "/api/v1/sessions/shared", "/api/v1/sessions/other", "/api/v1/sessions/shared?user=entra:user-2",
+		"/api/v1/usage/events", "/api/v1/usage/events?q=user+%3D%3D+%22user-2%22", "/api/v1/usage/events?order=desc&cursor=99", "/api/v1/usage/events?scope=all",
+		"/api/v1/usage/summary?groupBy=user", "/api/v1/usage/summary?groupBy=user&q=user+%3D%3D+%22user-2%22", "/api/v1/usage/summary?groupBy=day,user,session",
+		"/api/v1/sessions", "/api/v1/sessions?q=session+%3D%3D+%22other%22", "/api/v1/sessions?sort=cost", "/api/v1/sessions/shared", "/api/v1/sessions/other", "/api/v1/sessions/shared?user=entra:user-2",
 	}
 
 	for _, path := range paths {
@@ -184,7 +184,9 @@ func TestOwnUsageOnly(t *testing.T) {
 func TestHeaders(t *testing.T) {
 	t.Parallel()
 
-	ui := http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { _, _ = writer.Write([]byte("page")) })
+	ui := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		_, _ = writer.Write([]byte("page " + request.URL.Path))
+	})
 	test := newWorld(WithWebUI(ui), WithSignIn(http.NotFoundHandler()))
 
 	for path, want := range map[string]int{"/api/v1/me": 200, "/api/v1/nothing": 404, "/api/v2/me": 404} {
@@ -200,7 +202,21 @@ func TestHeaders(t *testing.T) {
 		}
 	}
 
-	if status, body := send(t, test.handler, "", http.MethodGet, "/sessions", "", nil); status != 200 || body != "page" {
+	// The UI lives under its prefix and sees paths without it.
+	if status, body := send(t, test.handler, "", http.MethodGet, "/ui/sessions", "", nil); status != 200 || body != "page /sessions" {
 		t.Errorf("the web UI answers %d %s", status, body)
+	}
+
+	recorder := httptest.NewRecorder()
+	test.handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	if recorder.Code != http.StatusFound || recorder.Header().Get("Location") != UIPath {
+		t.Errorf("the root answers %d to %q", recorder.Code, recorder.Header().Get("Location"))
+	}
+
+	// Nothing else falls through to the UI, so that a proxy can send the rest
+	// of the address to the inference API.
+	if status, _ := send(t, test.handler, "", http.MethodGet, "/v1/models", "", nil); status != http.StatusNotFound {
+		t.Errorf("/v1/models answers %d on the admin role", status)
 	}
 }

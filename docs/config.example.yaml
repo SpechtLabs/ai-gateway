@@ -28,6 +28,14 @@ sealing:                                 # protects encrypted reasoning, see pla
     - { id: "2026-12", secret: "gcp-sm://<project>/aigw-sealing-2026-12" }   # openssl rand -base64 32
 
 auth:
+  # The app that `aigw login <gateway>` signs in with. The gateway tells it to
+  # anyone who asks, so that people only need the gateway's address. Use a
+  # public client: one without a secret, with http://127.0.0.1 redirects.
+  cli:
+    issuer: entra                        # a name from `issuers`
+    clientID: "<cli-client-id>"
+    # scopes: [openid, email, profile, offline_access]
+    # token: access                      # or `id`, for issuers such as tsidp
   issuers:
     - name: entra
       issuer: "https://login.microsoftonline.com/<tenant>/v2.0"
@@ -203,9 +211,23 @@ aliases:
   claude-opus-5: claude-opus-5-5
   deepseek-v4.1-flash: deepseek-v4.1-flash-1017
 
+# What the gateway tells Claude Code, Codex and `aigw setup` about itself.
+clients:
+  # The address people's programs use. Empty uses `server.publicURL`.
+  gateway: "https://ai.example.com"
+  # Optional: the `models.json` of the Codex release you support, from
+  # `codex debug models --bundled`. With it, GPT models get the entries
+  # OpenAI tuned for them. Without it, every model gets a general entry.
+  # codex:
+  #   catalog: /etc/aigw/codex-models.json
+
 models:
+  # `description` and `vendor` show up in the model hub and in the pickers
+  # of Claude Code and Codex. In `metadata`, `priority` orders the list of
+  # Codex and `defaultFor: [codex]` makes a model its default.
   - name: claude-fable-5-2
     displayName: Claude Fable 5.2
+    description: For the hardest reasoning and long agentic work.
     defaultMaxOutput: 64000
     metadata: { clients: [claude, codex, generic, opencode], codex: { responses_lite: true }, priority: 365, promptCache: { short: 300 } }
   - name: claude-haiku-5-5

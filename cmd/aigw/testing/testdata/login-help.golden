@@ -1,0 +1,25 @@
+Sign in through the browser and keep the session in the OS keychain.
+
+Give the address of the gateway, such as https://ai.example.com, and it says
+where to sign in. Without an address, pass `--issuer` and `--client-id`.
+
+The app at the issuer needs http://localhost:8765/callback as a redirect address.
+If the issuer needs a client secret, set AIGW_LOGIN_CLIENT_SECRET.
+
+Usage:
+  aigw login [gateway] [flags]
+
+Examples:
+  aigw login https://ai.example.com
+  aigw login --issuer https://login.example.com --client-id 1234
+
+Flags:
+      --client-id string   ID of the app at the issuer (AIGW_LOGIN_CLIENT_ID)
+  -h, --help               help for login
+      --issuer string      address of the issuer (AIGW_LOGIN_ISSUER)
+      --scope strings      scopes to request (default openid, email, profile, offline_access)
+      --token string       token to use: access, or id for tsidp (AIGW_LOGIN_TOKEN)
+
+Global Flags:
+      --config string   configuration file, or gs://bucket/object#generation (AIGW_CONFIG, or aigw.yaml)
+  -o, --output string   output format: text or json (default "text")

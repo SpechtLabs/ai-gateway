@@ -54,7 +54,7 @@ export function Timeline({
         ))}
       </div>
       <Axis scale={scale} />
-      <p className="mt-1 min-h-10 text-ink-soft sm:min-h-5" aria-hidden>
+      <p className="mt-1 min-h-10 text-muted-foreground sm:min-h-5" aria-hidden>
         {hovered ? <Summary event={hovered} /> : "Point at a request to read it, select it to open it below."}
       </p>
     </div>
@@ -80,18 +80,18 @@ function LaneRow({
   onSelect: (event: UsageEvent) => void;
 }) {
   return (
-    <div className="relative border-t border-line py-1 first:border-line-strong">
+    <div className="relative border-t border-border py-1 first:border-foreground/30">
       <div className="absolute inset-y-0 left-0 flex w-28 items-center pr-2 sm:w-52">
         {lane.agent && (
           <span aria-hidden className="relative mr-1.5 h-full w-3 shrink-0">
-            <span className={cn("absolute top-0 left-1 w-px bg-line-strong", last ? "h-1/2" : "h-full")} />
-            <span className="absolute top-1/2 left-1 h-px w-2 bg-line-strong" />
+            <span className={cn("absolute top-0 left-1 w-px bg-foreground/30", last ? "h-1/2" : "h-full")} />
+            <span className="absolute top-1/2 left-1 h-px w-2 bg-foreground/30" />
           </span>
         )}
         <span className="truncate" title={lane.agent || undefined}>
           {lane.agent || <span className="font-semibold">main</span>}
         </span>
-        <Money micros={lane.costMicros} className="ml-auto text-small tabular-nums max-sm:hidden" />
+        <Money micros={lane.costMicros} className="ml-auto text-xs tabular-nums max-sm:hidden" />
       </div>
       {lane.rows.map((row) => (
         <div key={row[0].requestId} className="relative h-5">
@@ -149,15 +149,17 @@ function Block({
     >
       <span
         className={cn(
-          "relative mt-[3px] block h-3.5 overflow-hidden rounded-sm group-hover:brightness-110",
-          selected && "ring-2 ring-ink ring-offset-1 ring-offset-surface",
+          "relative mt-[3px] block h-3.5 overflow-hidden rounded-xs group-hover:brightness-110",
+          selected && "ring-2 ring-foreground ring-offset-1 ring-offset-background",
         )}
       >
         <span className={cn("absolute inset-0", color, !failed && "opacity-40")} />
         {!failed && <span className={cn("absolute inset-y-0 right-0", color)} style={{ left: `${wait * 100}%` }} />}
       </span>
-      {failed && <TriangleAlert aria-hidden className="absolute -top-1 left-0 size-3 fill-surface text-critical" />}
-      {flagged && !failed && <Flag aria-hidden className="absolute -top-1 left-0 size-3 fill-surface text-warning" />}
+      {failed && <TriangleAlert aria-hidden className="absolute -top-1 left-0 size-3 fill-background text-critical" />}
+      {flagged && !failed && (
+        <Flag aria-hidden className="absolute -top-1 left-0 size-3 fill-background text-warning" />
+      )}
     </button>
   );
 }
@@ -171,10 +173,10 @@ function Summary({ event }: { event: UsageEvent }) {
   return (
     <>
       <ModelSwatch model={event.model} />
-      <span className="text-ink">{event.model}</span> at {timeOfDay(event.startedAt, true)},{" "}
+      <span className="text-foreground">{event.model}</span> at {timeOfDay(event.startedAt, true)},{" "}
       {duration(event.durationMillis)} with {duration(event.firstByteMillis)} to the first byte,{" "}
       {compact(inputTokens(event.usage))} in and {compact(event.usage.output)} out,{" "}
-      <span className="text-ink">{money(event.costMicros)}</span>
+      <span className="text-foreground">{money(event.costMicros)}</span>
       {event.status >= 400 && `, failed with ${event.status} ${event.error ?? ""}`}
       {event.findings?.length ? `, ${event.findings.map(({ reason }) => reason).join(", ")}` : ""}
     </>
@@ -187,7 +189,7 @@ function Breaks({ scale }: { scale: TimeScale }) {
       {scale.breaks.map((pause) => (
         <div
           key={pause.from}
-          className="absolute inset-y-0 bg-wash"
+          className="absolute inset-y-0 bg-muted/60"
           style={{ left: `${pause.from * 100}%`, width: `${(pause.to - pause.from) * 100}%` }}
         />
       ))}
@@ -209,12 +211,12 @@ function Axis({ scale }: { scale: TimeScale }) {
       return true;
     });
   return (
-    <div className="relative h-5 border-t border-line-strong" aria-hidden>
+    <div className="relative h-5 border-t border-foreground/30" aria-hidden>
       <div ref={frame} className={cn("absolute inset-y-0", inset)}>
         {ticks.map(({ start, x }) => (
           <span
             key={start}
-            className="absolute top-0 border-l border-line-strong pt-0.5 pl-1 text-small text-ink-soft tabular-nums"
+            className="absolute top-0 border-l border-foreground/30 pt-0.5 pl-1 text-xs text-muted-foreground tabular-nums"
             style={{ left: x }}
           >
             {timeOfDay(start)}

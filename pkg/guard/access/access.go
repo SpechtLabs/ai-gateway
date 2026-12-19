@@ -68,3 +68,30 @@ func (policy *Policy) granted(principal identity.Principal) []string {
 
 	return groups
 }
+
+// Restricted reports whether the model is in a group that is only open to
+// people granted it by name.
+func (policy *Policy) Restricted(model string) bool {
+	return slices.ContainsFunc(policy.rules.Restricted, func(group string) bool {
+		return match.Any(policy.groups[group], model)
+	})
+}
+
+// Audience says who may use a model: everyone that no grant matches, and the
+// groups of people whose grant covers it. Grants to single users are left
+// out, because the answer is shown to everybody.
+func (policy *Policy) Audience(model string) (bool, []string) {
+	var groups []string
+
+	for _, grant := range policy.rules.Grants {
+		if grant.Group == "" || slices.Contains(groups, grant.Group) {
+			continue
+		}
+
+		if policy.Allows(identity.Principal{Groups: []string{grant.Group}}, model) {
+			groups = append(groups, grant.Group)
+		}
+	}
+
+	return policy.Allows(identity.Principal{}, model), groups
+}

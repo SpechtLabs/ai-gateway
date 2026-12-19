@@ -37,6 +37,12 @@ export interface Range {
   to: string;
 }
 
+/** The same length of time right before a range. */
+export function earlier(range: Range): Range {
+  const from = Date.parse(range.from);
+  return { days: range.days, from: new Date(from - range.days * 86_400_000).toISOString(), to: range.from };
+}
+
 /** Whole UTC days up to the end of today, like the days in the summary. */
 export function rangeOf(value: string, now: number): Range {
   const days = ranges.some((range) => range.value === value) ? Number(value) : 30;

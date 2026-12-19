@@ -20,7 +20,8 @@ icon: mdi:console
 
 | Command | Does |
 |---|---|
-| `aigw login` | Signs in through the browser and keeps the session in the keychain of the operating system |
+| `aigw login <gateway>` | Asks the gateway where to sign in, signs in through the browser, and keeps the session in the keychain of the operating system. `--issuer` and `--client-id` replace what the gateway says |
+| `aigw setup [claude-code\|codex]` | Writes the gateway into the settings of Claude Code and Codex. `--print` only shows the result |
 | `aigw token` | Prints a token, and renews it first if needed |
 | `aigw logout` | Removes the session from the keychain |
 

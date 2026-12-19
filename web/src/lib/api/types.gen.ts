@@ -133,6 +133,24 @@ export interface Pool {
   configuredLimit: number;
 }
 
+/** FilterProperty is something a filter of the search can name. */
+export interface FilterProperty {
+  /** Name is what people type. */
+  name: string;
+  /** Kind is `text`, `number`, `bool`, `time`, `duration` or `list`. */
+  kind: string;
+  /** Description is one line about it. */
+  description: string;
+  /** Example is a filter that uses it. */
+  example: string;
+}
+
+/** FilterPropertyList lists what a filter can name. */
+export interface FilterPropertyList {
+  /** Items are in the order to offer them in. */
+  items: FilterProperty[];
+}
+
 /** UpstreamList lists every upstream. */
 export interface UpstreamList {
   /** Items are sorted by name. */
@@ -161,21 +179,119 @@ export interface AuditList {
   nextPage?: string;
 }
 
-/** Model is a model the caller may use. */
+/** Model is an entry of the model hub: a model, what it can do, what it costs and where it runs. */
 export interface Model {
   /** Name is what to send as `model`. */
   name: string;
   /** DisplayName is for people. */
   displayName: string;
+  /** Description says in a sentence what the model is good for. */
+  description?: string;
+  /** Vendor is who made the model, such as `Anthropic`. */
+  vendor?: string;
+  /** Aliases are other names that reach this model. */
+  aliases?: string[];
+  /** Groups are the model groups it is in. Budgets and access name them. */
+  groups?: string[];
+  /** Allowed is set when the caller may use the model. */
+  allowed: boolean;
+  /** Everyone is set when people need no particular group for the model. */
+  everyone?: boolean;
+  /** GrantedTo are the groups of people who may use the model. */
+  grantedTo?: string[];
+  /** Auto is set for a name that stands for one of several models. */
+  auto?: AutoModel;
   /** ContextWindow is in tokens. 0 means unknown. */
   contextWindow?: number;
   /** MaxOutput is in tokens. 0 means unknown. */
   maxOutput?: number;
+  /** Price is what the first upstream charges. It is missing when the model has no route. */
+  price?: ModelPrice;
+  /** Formats are the API formats the model speaks at its first upstream: `messages`, `responses` or `chat`. The gateway translates the others. */
+  formats?: string[];
+  /** WebSearch is set when the provider runs web searches itself. */
+  webSearch?: boolean;
+  /** Retires is the date the provider announced, as `2027-01-31`. */
+  retires?: string;
+  /** Route are the upstreams the caller's requests would try, in order. */
+  route?: ModelRoute[];
   /** Metadata is passed on from the configuration. */
   metadata?: Record<string, unknown>;
 }
 
-/** ModelList lists the caller's models. */
+/** AutoModel describes how a name picks its model, once per session. */
+export interface AutoModel {
+  /** Rules are tried in order. */
+  rules?: AutoRule[];
+  /** Default is the model when no rule matches. */
+  default: string;
+}
+
+/** AutoRule picks a model by facts of a session's first request. */
+export interface AutoRule {
+  /** Model is the model the rule picks. */
+  model: string;
+  /** MaxPromptBytes matches requests up to this size. 0 matches any. */
+  maxPromptBytes?: number;
+  /** Tools matches requests with tools if true, without if false. */
+  tools?: boolean;
+  /** Effort matches requests that ask for one of these efforts. */
+  effort?: string[];
+}
+
+/** ModelPrice is in US dollars per million tokens. */
+export interface ModelPrice {
+  /** Free is set for a model that costs nothing. */
+  free?: boolean;
+  /** Input is the price of new input. */
+  input: number;
+  /** Output is the price of output, reasoning included. */
+  output: number;
+  /** CacheRead is the price of input read from the cache. */
+  cacheRead: number;
+  /** CacheWrite is the price of input written to the five minute cache. */
+  cacheWrite: number;
+  /** Tiers replace the rates of requests with a long input. */
+  tiers?: PriceTier[];
+}
+
+/** PriceTier holds the rates above an input size. */
+export interface PriceTier {
+  /** AboveInputTokens is the input size the tier starts after. */
+  aboveInputTokens: number;
+  /** Input is the price of new input. */
+  input: number;
+  /** Output is the price of output. */
+  output: number;
+  /** CacheRead is the price of input read from the cache. */
+  cacheRead: number;
+  /** CacheWrite is the price of input written to the five minute cache. */
+  cacheWrite: number;
+}
+
+/** ModelRoute is one upstream a model can run at. */
+export interface ModelRoute {
+  /** Upstream is the configured name. */
+  upstream: string;
+  /** Type is the provider. */
+  type: string;
+  /** Residency is where it processes data. */
+  residency: string;
+  /** Retention is what it was proven to keep. */
+  retention: string;
+  /** Formats are the API formats the model speaks there. */
+  formats?: string[];
+  /** Price is what this upstream charges. */
+  price?: ModelPrice;
+  /** SkippedUntil is set while the model is out there after errors. */
+  skippedUntil?: string;
+  /** ModelID is the string the provider receives. Only viewers and admins get it. */
+  modelId?: string;
+  /** Pool is the token quota. Only viewers and admins get it. */
+  pool?: Pool;
+}
+
+/** ModelList lists the models of the hub. */
 export interface ModelList {
   /** Items are in the configured order. */
   items: Model[];
@@ -247,6 +363,32 @@ export interface Error {
   message: string;
   /** Advice says what to do. */
   advice: string[];
+}
+
+/** Discovery is what a program needs to know to use a gateway, given nothing but its address. The gateway serves the addresses and the sign-in at `/.well-known/ai-gateway` to anyone, because a program reads them before it can sign in. Everything else, and above all the list of models, is only for people who signed in. */
+export interface Discovery {
+  /** Gateway is the address for requests to models. */
+  gateway: string;
+  /** Dashboard is the address of the web UI and the admin API. */
+  dashboard?: string;
+  /** SignIn says how to get a token. It is missing when the operator didn't configure an app for programs. */
+  signIn?: DiscoverySignIn;
+  /** Formats are the API formats the gateway serves: `messages`, `responses` and `chat`. Only people who signed in get them. */
+  formats?: string[];
+  /** Version is the gateway's release. Only people who signed in get it. */
+  version?: string;
+}
+
+/** DiscoverySignIn is a public app at the company's sign-in. */
+export interface DiscoverySignIn {
+  /** Issuer is the address of the OIDC issuer. */
+  issuer: string;
+  /** ClientID identifies the app. It is not a secret. */
+  clientId: string;
+  /** Scopes are what to request. */
+  scopes: string[];
+  /** Token is the token the gateway wants: `access` or `id`. */
+  token: string;
 }
 
 /** Usage counts tokens. The fields don't overlap. */
@@ -347,6 +489,10 @@ export interface UsageSummaryRow {
   usage: Usage;
   /** CostMicros is the total. */
   costMicros: number;
+  /** DurationMillis adds up the time until the last byte of every request. Divide it by Requests for the average. */
+  durationMillis: number;
+  /** FirstByteMillis adds up the time until the provider answered. */
+  firstByteMillis: number;
 }
 
 /** UsageSummary groups usage. */
@@ -355,9 +501,9 @@ export interface UsageSummary {
   from: string;
   /** To is the end. */
   to: string;
-  /** GroupBy lists the dimensions: user, group, model, upstream, client, session or day. */
+  /** GroupBy lists the dimensions: user, group, model, upstream, client, session, day or hour. */
   groupBy: string[];
-  /** Items are the rows, most expensive first; by day when that is the first dimension. */
+  /** Items are the rows, most expensive first; by time when day or hour is the first dimension. */
   items: UsageSummaryRow[];
 }
 
@@ -404,15 +550,23 @@ export interface SessionDetail extends Session {
 /** Fields that hold lists. Go writes an empty list as null unless the server takes care. */
 export const arrayFields: ReadonlySet<string> = new Set([
   "advice",
+  "aliases",
   "differences",
+  "effort",
   "events",
   "examples",
   "findings",
+  "formats",
+  "grantedTo",
   "groupBy",
   "groups",
   "items",
   "models",
   "pools",
+  "route",
+  "rules",
+  "scopes",
   "skipped",
+  "tiers",
   "warnings",
 ]);

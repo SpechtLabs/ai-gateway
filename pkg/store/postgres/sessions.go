@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/store"
-	"github.com/spechtlabs/ai-gateway/pkg/store/query"
 )
 
 // maxSessionEvents bounds the requests of one session.
@@ -42,54 +40,6 @@ func scanSession(found pgx.CollectableRow) (v1alpha1.Session, error) {
 	return session, scanErr
 }
 
-// sessionConditions compares the totals of a session, and looks for one
-// request that satisfies all filters about requests.
-func sessionConditions(scope store.Scope) *conditions {
-	where := &conditions{}
-
-	if scope.User != "" {
-		where.add("session.user_id = %s", scope.User)
-	}
-
-	where.addRange("session.started_at", scope)
-
-	// The parameters are numbered over both, so they share the list.
-	requests := &conditions{}
-
-	for _, term := range scope.Query {
-		requests.arguments = where.arguments
-		isRequest := requests.addRequest(term)
-		where.arguments = requests.arguments
-
-		if isRequest {
-			continue
-		}
-
-		switch term.Field {
-		case query.FieldText:
-			where.addAny("strpos(lower(session.id), lower(%s)) > 0 OR "+strings.Replace(ofSession, "AND %s)", "AND "+requestContains+")", 1), term.Any)
-		case query.FieldSession:
-			where.addAny("strpos(lower(session.id), lower(%s)) > 0", term.Any)
-		case query.FieldUser:
-			where.addAny("strpos(lower(session.user_id), lower(%s)) > 0 OR strpos(lower(session.user_name), lower(%s)) > 0", term.Any)
-		case query.FieldCost:
-			where.add(compare("session.cost_micros", term.Operator), term.Number)
-		case query.FieldDuration:
-			where.add(compare("extract(epoch FROM session.ended_at - session.started_at) * 1000", term.Operator), term.Number)
-		case query.FieldAfter:
-			where.add("session.started_at >= %s", term.Time)
-		case query.FieldBefore:
-			where.add("session.started_at < %s", term.Time)
-		}
-	}
-
-	if len(requests.parts) > 0 {
-		where.parts = append(where.parts, fmt.Sprintf(ofSession, strings.Join(requests.parts, " AND ")))
-	}
-
-	return where
-}
-
 // Sessions implements store.Reader.
 func (database *Database) Sessions(ctx context.Context, filter store.SessionFilter) (v1alpha1.SessionList, humane.Error) {
 	after, pageErr := decodePage(filter.Page, 3)
@@ -97,7 +47,12 @@ func (database *Database) Sessions(ctx context.Context, filter store.SessionFilt
 		return v1alpha1.SessionList{}, pageErr
 	}
 
-	where, sorted, kind := sessionConditions(filter.Scope), "session.started_at", "timestamptz"
+	where, filterErr := sessionConditions(filter.Scope)
+	if filterErr != nil {
+		return v1alpha1.SessionList{}, filterErr
+	}
+
+	sorted, kind := "session.started_at", "timestamptz"
 	if filter.ByCost {
 		sorted, kind = "session.cost_micros", "bigint"
 	}

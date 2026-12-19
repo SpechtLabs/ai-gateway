@@ -15,6 +15,7 @@ Available Commands:
   models      Look at the configured models
   policy      Check, test and evaluate Sigil policies
   serve       Run the inference API
+  setup       Connect Claude Code and Codex to the gateway
   shadow      Compare a candidate with the live gateway on real requests
   token       Print a fresh token for the gateway
   usage       Show usage, or import it from a log

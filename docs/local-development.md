@@ -33,7 +33,9 @@ curl localhost:8080/v1/messages -H "Authorization: Bearer $TOKEN" \
 
 ## Open the web UI
 
-Go to `http://localhost:8082`.
+Go to `http://localhost:8080/ui/`.
+The load balancer of the stack sends `/ui/`, `/api/` and `/auth/` to the admin role and everything else to the gateways, so one address serves the UI and the inference API.
+The admin role also answers by itself at `http://localhost:8082/ui/`.
 The mock asks who you are: the group `admin` shows every page, `viewer` the same without changes, and without a group you see your own usage.
 
 The same numbers are available on the command line:
@@ -134,6 +136,23 @@ A shadow run calls no provider and charges nobody.
    That's why the helper has to run again after 50 seconds.
 
 No tsidp in your tailnet? Put an auth key into `TS_AUTHKEY` in `deploy/.env` and start one with `docker compose -f deploy/compose.yaml --profile tsidp up -d tsidp`.
+
+## Open the stack from another device
+
+Every port is bound to your machine, so another device in the tailnet needs `tailscale serve`.
+Port 8080 carries everything: the inference API under `/v1/` and the web UI under `/ui/`.
+
+```bash
+tailscale serve --bg --https=8443 http://127.0.0.1:8080
+```
+
+Set `AIGW_PUBLIC_URL` in `deploy/.env` to that address, so that the gateway tells `aigw login`, Claude Code and Codex the right one.
+Codex only reads the model list from an `https` address, which this gives you.
+
+The web UI signs in at the mock by default, which only works on your own machine.
+To sign in at tsidp, register `https://<machine>.<tailnet>.ts.net:8443/auth/callback` as a second redirect address of the app, set `AIGW_ADMIN_PUBLIC_URL` to the same address without the path, fill in the `AIGW_UI_*` lines from `deploy/.env.example`, and run `mise run dev:up` again.
+`AIGW_ADMIN_GROUP` names one of your groups at tsidp whose members get the admin pages.
+Never publish port 9000: the mock there signs a token for anyone.
 
 ## Add real providers
 

@@ -327,7 +327,7 @@ models:
       priority: 380
 ```
 
-`metadata` is the one place where any key is allowed. The gateway never reads it. It exists for tools that configure clients from the gateway's model list, and `GET /api/v1/models` returns it.
+`metadata` is the one place where any key is allowed. It exists for tools that configure clients from the gateway's model list, and `GET /api/v1/models` returns it. The gateway itself reads three keys when it builds the model list for Codex: `priority` orders the list, `defaultFor: [codex]` puts a model first, and `codex` replaces fields of the entry.
 
 An upstream can carry `dropParams`, for parameters a provider rejects. A rule can be limited to models or clients:
 
@@ -357,7 +357,8 @@ Global profiles are the default, as you asked. An EU profile or an EU Data Zone 
 | `POST /v1/responses`, `/v1/responses/compact` | OpenAI Responses |
 | `POST /v1/chat/completions` | Chat Completions |
 | `POST /v1/systemone` | Decisions |
-| `GET /v1/models` | Both shapes, chosen by request headers |
+| `GET /v1/models` | Anthropic's and OpenAI's shape, chosen by request headers, and the catalog of Codex when the query has `client_version` |
+| `GET /.well-known/ai-gateway` | Address and sign-in for programs, without a token. It names no model |
 
 **Same format in and out.** The gateway forwards the original bytes and edits only the fields it must, such as the model name. It never decodes and re-encodes the body. New provider fields and beta headers then work without a release, and prompt cache prefixes stay identical. Claude Code's gateway documentation requires this: forward `anthropic-beta`, the system array and error bodies untouched.
 
@@ -798,7 +799,7 @@ With `none`, the code that handles content is not given to the exporter at all, 
 
 - **Overview.** Each budget as a bar with its reset time, spend over time, spend by model.
 - **Sessions.** One row per session with client, models, cost, duration and cache hit rate. Opening it shows a timeline of requests, with subagents nested where the client reports them.
-- **Search.** Filters such as `model:opus cost:>1 client:codex status:error`, kept in the URL so a view can be shared.
+- **Search.** Filters in the [filt-rs](https://github.com/SierraSoftworks/filters) language, such as `model contains "opus" && cost > 1 && error`, kept in the URL so a view can be shared.
 - **Admin.** The same views for everyone, upstream health, the loaded config read-only, and grants.
 
 Sessions come from client headers. Claude Code documents `x-claude-code-session-id` and agent IDs. I did not find Codex's header documented, so we record real traffic (S5). The fallback is a hash of the conversation's start. A session key always includes the user and, where known, the agent, so two people can't share one. If a sealed item names another upstream than the session record, the sealed item wins.

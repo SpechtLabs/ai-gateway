@@ -11,11 +11,16 @@ import { ApiError } from "@/lib/api/client";
 import type { UsageEvent } from "@/lib/api/types.gen";
 import { emptyUsage } from "@/lib/usage";
 import { createMock } from "../mock/api";
+import { properties } from "../mock/filter";
 
 const now = Date.parse("2026-12-17T12:00:00Z");
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", async () => new Response('{"items":[{"name":"claude-opus-5-5","displayName":"Opus"}]}'));
+  vi.stubGlobal("fetch", async (path: string) =>
+    path.includes("filter/properties")
+      ? new Response(JSON.stringify({ items: properties }))
+      : new Response('{"items":[{"name":"claude-opus-5-5","displayName":"Opus"}]}'),
+  );
 });
 afterEach(cleanup);
 
@@ -40,39 +45,47 @@ test("budgets say how much is left and when they reset", () => {
   expect(rows[3].textContent).toContain("doesn't limit you");
 });
 
-test("the filter completes with the keyboard and reports valid queries", async () => {
+test("the filter completes with the keyboard and reports the filter", async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
   render(<FilterBar value="" onChange={onChange} />);
   const input = screen.getByRole("combobox");
+  await user.click(input);
+  await screen.findByRole("option", { name: /^model/ });
 
   await user.type(input, "mo{ArrowDown}{Enter}");
-  expect(input).toHaveProperty("value", "model:");
+  expect(input).toHaveProperty("value", "model ");
+  await user.type(input, "co{ArrowDown}{Enter}");
+  expect(input).toHaveProperty("value", "model contains ");
   expect(onChange).not.toHaveBeenCalled();
 
   await user.type(input, "op{ArrowDown}{Enter}");
-  expect(onChange).toHaveBeenLastCalledWith("model:claude-opus-5-5");
+  expect(onChange).toHaveBeenLastCalledWith('model contains "claude-opus-5-5"');
+
+  // The caret moves behind the chosen value on the next frame.
+  await new Promise((done) => setTimeout(done, 40));
+  await user.type(input, "&& error{Enter}");
+  expect(onChange).toHaveBeenLastCalledWith('model contains "claude-opus-5-5" && error');
 });
 
-test("the filter explains what is wrong and doesn't report it", async () => {
+test("the filter shows what the server says is wrong, until it is edited", async () => {
   const user = userEvent.setup();
-  const onChange = vi.fn();
-  render(<FilterBar value="" onChange={onChange} />);
+  const problem = new ApiError(400, "Filter included an orphaned '='.", ["Use the '==' operator."]);
+  render(<FilterBar value={'model = "opus"'} onChange={vi.fn()} problem={problem} />);
   const input = screen.getByRole("combobox");
 
-  await user.type(input, "cost:1");
-  expect(screen.queryByRole("alert")).toBeNull();
-  await user.keyboard("{Enter}");
-  expect(screen.getByRole("alert").textContent).toContain("such as >1");
+  expect(screen.getByRole("alert").textContent).toContain("Use the '==' operator.");
   expect(input.getAttribute("aria-invalid")).toBe("true");
-  expect(onChange).not.toHaveBeenCalled();
+
+  await user.type(input, "{Backspace}");
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("a request opens to show its details", async () => {
   const user = userEvent.setup();
   const { body } = createMock(() => now)({
     method: "GET",
-    url: new URL("http://localhost/api/v1/usage/events?q=status:error&limit=1"),
+    url: new URL("http://localhost/api/v1/usage/events?q=error&limit=1"),
     cookies: {},
     csrf: false,
     body: {},

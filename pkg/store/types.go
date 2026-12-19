@@ -5,7 +5,7 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
-	"github.com/spechtlabs/ai-gateway/pkg/store/query"
+	"github.com/spechtlabs/ai-gateway/pkg/store/filter"
 )
 
 // Price is what a model costs at an upstream.
@@ -39,8 +39,8 @@ type Scope struct {
 	// To is not included. Zero means until now.
 	To time.Time
 
-	// Query holds the filters people typed.
-	Query query.Query
+	// Filter is what people typed into the search.
+	Filter filter.Filter
 }
 
 // EventFilter selects usage events.
@@ -83,13 +83,16 @@ const (
 
 	// DimensionDay groups by day in UTC.
 	DimensionDay Dimension = "day"
+
+	// DimensionHour groups by hour in UTC.
+	DimensionHour Dimension = "hour"
 )
 
 // Dimensions returns all of them.
 func Dimensions() []Dimension {
 	return []Dimension{
 		DimensionUser, DimensionGroup, DimensionModel, DimensionUpstream,
-		DimensionClient, DimensionSession, DimensionDay,
+		DimensionClient, DimensionSession, DimensionDay, DimensionHour,
 	}
 }
 

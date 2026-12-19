@@ -8,7 +8,7 @@ export default function GlobalError() {
   return (
     <html lang="en">
       <body className="p-8">
-        <h1 className="text-title font-semibold">The page stopped working</h1>
+        <h1 className="text-xl font-semibold">The page stopped working</h1>
         <p className="mt-2">Reload it. If it happens again, report what you did before.</p>
       </body>
     </html>

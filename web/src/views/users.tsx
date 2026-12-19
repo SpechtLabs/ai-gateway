@@ -1,15 +1,15 @@
 "use client";
 
-import { Ban } from "lucide-react";
+import { Ban, Search, Users } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { More } from "@/components/more";
 import { rowTarget } from "@/components/shortcuts";
-import { Empty, PageHeader, Result } from "@/components/states";
+import { Empty, PageHeader, Panel, Result } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Moment, ShortId } from "@/components/values";
 import { withParams } from "@/lib/api/client";
 import { usePages } from "@/lib/api/hooks";
@@ -32,34 +32,39 @@ export function UsersView() {
 
   return (
     <>
-      <PageHeader title="Users" />
+      <PageHeader title="Users" description="Everyone who signed in or sent a request." />
       <form
-        className="mb-3 flex gap-2"
+        className="flex gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           setQuery(text.trim());
         }}
       >
-        <Input
-          type="search"
-          data-filter-input=""
-          aria-label="Name or ID"
-          placeholder="Name or ID"
-          className="max-w-80"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
-        <Button type="submit">Search</Button>
+        <div className="relative w-full max-w-80">
+          <Search aria-hidden className="absolute top-2 left-2.5 size-4 text-muted-foreground" />
+          <Input
+            type="search"
+            data-filter-input=""
+            aria-label="Name or ID"
+            placeholder="Name or ID"
+            className="pl-8"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+        </div>
+        <Button type="submit" variant="outline">
+          Search
+        </Button>
       </form>
       <Result from={{ ...pages, data: pages.items, error: pages.items ? undefined : pages.error }} rows={10}>
         {(users) =>
           users.length ? (
-            <>
+            <Panel>
               <UserTable users={users} now={now} />
               <More pages={pages} />
-            </>
+            </Panel>
           ) : (
-            <Empty title={query ? "No user matches" : "Nobody has signed in yet"}>
+            <Empty icon={Users} title={query ? "No user matches" : "Nobody has signed in yet"}>
               The gateway only knows people who sent a request or signed in here at least once.
             </Empty>
           )
@@ -72,8 +77,8 @@ export function UsersView() {
 function UserTable({ users, now }: { users: User[]; now: number }) {
   return (
     <Table>
-      <thead>
-        <tr>
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
           <TableHead>Name</TableHead>
           <TableHead className="max-md:hidden">ID</TableHead>
           <TableHead>Groups</TableHead>
@@ -83,20 +88,28 @@ function UserTable({ users, now }: { users: User[]; now: number }) {
             Estimated
           </TableHead>
           <TableHead>State</TableHead>
-        </tr>
-      </thead>
-      <tbody>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
         {users.map((user) => (
           <TableRow key={user.id}>
             <TableCell>
-              <Link href={userHref(user.id)} {...rowTarget} className="after:absolute after:inset-0">
+              <Link href={userHref(user.id)} {...rowTarget} className="font-medium after:absolute after:inset-0">
                 {user.name || "No name"}
               </Link>
             </TableCell>
             <TableCell className="max-md:hidden">
-              <ShortId id={user.id} className="text-ink-soft" />
+              <ShortId id={user.id} className="text-muted-foreground" />
             </TableCell>
-            <TableCell>{user.groups.join(", ")}</TableCell>
+            <TableCell>
+              <span className="flex flex-wrap gap-1">
+                {user.groups.map((group) => (
+                  <Badge key={group} variant="outline">
+                    {group}
+                  </Badge>
+                ))}
+              </span>
+            </TableCell>
             <TableCell className="max-lg:hidden">
               <Moment time={user.firstSeen} now={now} />
             </TableCell>
@@ -107,7 +120,7 @@ function UserTable({ users, now }: { users: User[]; now: number }) {
               {user.estimatedRequests >= manyEstimates ? (
                 <Badge variant="warning">{count(user.estimatedRequests)}</Badge>
               ) : (
-                <span className="text-ink-soft">{count(user.estimatedRequests)}</span>
+                <span className="text-muted-foreground">{count(user.estimatedRequests)}</span>
               )}
             </TableCell>
             <TableCell>
@@ -117,12 +130,12 @@ function UserTable({ users, now }: { users: User[]; now: number }) {
                   Blocked
                 </Badge>
               ) : (
-                <span className="text-ink-soft">Active</span>
+                <Badge variant="good">Active</Badge>
               )}
             </TableCell>
           </TableRow>
         ))}
-      </tbody>
+      </TableBody>
     </Table>
   );
 }

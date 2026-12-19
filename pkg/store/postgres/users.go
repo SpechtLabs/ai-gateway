@@ -42,7 +42,7 @@ func (database *Database) Users(ctx context.Context, filter store.UserFilter) (v
 	where := &conditions{arguments: []any{filter.Now.Add(-estimatedFor)}}
 
 	if filter.Text != "" {
-		where.addAny(`strpos(lower(users.id || ' ' || users.name), lower(%s)) > 0`, []string{filter.Text})
+		where.add(`strpos(lower(users.id || ' ' || users.name), lower(%s)) > 0`, filter.Text)
 	}
 
 	if after != nil {

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Fragment, type ReactNode, useState } from "react";
 import { rowTarget } from "@/components/shortcuts";
 import { Badge } from "@/components/ui/badge";
-import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CacheHit, ModelName, Moment, Money, Status, TimeSpan, UserName } from "@/components/values";
 import type { Finding, UsageEvent } from "@/lib/api/types.gen";
 import { compact, count, duration, fullTime, money, timeOfDay } from "@/lib/format";
@@ -49,8 +49,8 @@ export function RequestTable({
 
   return (
     <Table>
-      <thead>
-        <tr>
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
           <TableHead>Time</TableHead>
           {showUser && <TableHead>User</TableHead>}
           {inSession ? <TableHead>Agent</TableHead> : <TableHead className="max-lg:hidden">Client</TableHead>}
@@ -65,21 +65,21 @@ export function RequestTable({
           <TableHead numeric className="max-md:hidden">
             Output
           </TableHead>
-          <TableHead numeric className="max-lg:hidden">
+          <TableHead numeric className="max-2xl:hidden">
             First byte
           </TableHead>
           <TableHead numeric className="max-sm:hidden">
             Duration
           </TableHead>
           <TableHead numeric>Cost</TableHead>
-        </tr>
-      </thead>
-      <tbody>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
         {events.map((event) => {
           const expanded = current === event.requestId;
           return (
             <Fragment key={event.requestId}>
-              <TableRow id={rowId(event)} className={cn("scroll-mt-4", expanded && "border-b-0 bg-wash")}>
+              <TableRow id={rowId(event)} className={cn("scroll-mt-16", expanded && "border-b-0 bg-muted/50")}>
                 <TableCell>
                   <button
                     type="button"
@@ -92,7 +92,7 @@ export function RequestTable({
                     <ChevronRight
                       aria-hidden
                       className={cn(
-                        "size-3.5 shrink-0 self-center text-ink-soft transition-transform",
+                        "size-3.5 shrink-0 self-center text-muted-foreground transition-transform",
                         expanded && "rotate-90",
                       )}
                     />
@@ -112,7 +112,7 @@ export function RequestTable({
                 )}
                 {inSession ? (
                   <TableCell className="whitespace-nowrap">
-                    {event.agent ?? <span className="text-ink-soft">main</span>}
+                    {event.agent ?? <span className="text-muted-foreground">main</span>}
                   </TableCell>
                 ) : (
                   <TableCell className="whitespace-nowrap max-lg:hidden">{event.client ?? "unknown"}</TableCell>
@@ -138,7 +138,7 @@ export function RequestTable({
                 <TableCell numeric className="max-md:hidden">
                   {compact(event.usage.output)}
                 </TableCell>
-                <TableCell numeric className="max-lg:hidden">
+                <TableCell numeric className="max-2xl:hidden">
                   <TimeSpan millis={event.firstByteMillis} />
                 </TableCell>
                 <TableCell numeric className="max-sm:hidden">
@@ -149,8 +149,8 @@ export function RequestTable({
                 </TableCell>
               </TableRow>
               {expanded && (
-                <tr className="border-b border-line bg-wash">
-                  <td colSpan={11} className="pt-1 pb-3 pl-[1.125rem]">
+                <tr className="border-b bg-muted/50">
+                  <td colSpan={11} className="px-4 pt-1 pb-4 pl-9">
                     <Details event={event} inSession={inSession} />
                   </td>
                 </tr>
@@ -158,7 +158,7 @@ export function RequestTable({
             </Fragment>
           );
         })}
-      </tbody>
+      </TableBody>
     </Table>
   );
 }
@@ -221,8 +221,8 @@ function FindingLine({ finding }: { finding: Finding }) {
         {finding.decision}
       </Badge>
       <span>{finding.reason}</span>
-      {finding.detector && <span className="text-ink-soft">found by {finding.detector}</span>}
-      {finding.rule && <code className="font-mono text-small text-ink-soft">{finding.rule}</code>}
+      {finding.detector && <span className="text-muted-foreground">found by {finding.detector}</span>}
+      {finding.rule && <code className="font-mono text-xs text-muted-foreground">{finding.rule}</code>}
     </li>
   );
 }
@@ -234,7 +234,7 @@ export function Facts({ children }: { children: ReactNode }) {
 export function Fact({ name, children }: { name: string; children: ReactNode }) {
   return (
     <>
-      <dt className="text-ink-soft">{name}</dt>
+      <dt className="text-muted-foreground">{name}</dt>
       <dd>{children}</dd>
     </>
   );

@@ -19,6 +19,7 @@ package adminapi
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -26,6 +27,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/hub"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/session"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/budget"
@@ -53,8 +55,9 @@ type Budgets interface {
 
 // Catalog knows models and upstreams.
 type Catalog interface {
-	// Models returns the models the caller may use.
-	Models(principal identity.Principal) []v1alpha1.Model
+	// Models returns the entries of the model hub. With everything it
+	// includes models the caller could ask for.
+	Models(principal identity.Principal, everything bool) []hub.Entry
 
 	// Upstreams returns every upstream.
 	Upstreams() []Upstream
@@ -101,6 +104,7 @@ type Handler struct {
 	adminGroups  []string
 	viewerGroups []string
 	config       ConfigView
+	discovery    v1alpha1.Discovery
 	numbers      ShadowNumbers
 	candidates   []string
 	signIn       http.Handler
@@ -135,6 +139,12 @@ func WithConfig(config ConfigView) Option {
 	return func(handler *Handler) { handler.config = config }
 }
 
+// WithDiscovery sets what the gateway tells programs about itself. The web
+// UI shows it to people who set up a client.
+func WithDiscovery(document v1alpha1.Discovery) Option {
+	return func(handler *Handler) { handler.discovery = document }
+}
+
 // WithShadowNumbers sets where the numbers of running shadow runs come from.
 func WithShadowNumbers(numbers ShadowNumbers) Option {
 	return func(handler *Handler) { handler.numbers = numbers }
@@ -150,7 +160,10 @@ func WithSignIn(signIn http.Handler) Option {
 	return func(handler *Handler) { handler.signIn = signIn }
 }
 
-// WithWebUI mounts the web UI at `/`. web.Handler brings its own caching and
+// UIPath is where the web UI lives. The export in `web` is built for it.
+const UIPath = "/ui/"
+
+// WithWebUI mounts the web UI at UIPath. web.Handler brings its own caching and
 // security headers.
 func WithWebUI(webUI http.Handler) Option {
 	return func(handler *Handler) { handler.webUI = webUI }
@@ -187,7 +200,10 @@ func New(stored Store, shared state.Admin, callers Callers, budgets Budgets, cat
 	}
 
 	if handler.webUI != nil {
-		handler.mux.Handle("/", handler.webUI)
+		// The UI has a prefix of its own, so that one address can serve it
+		// next to the inference API, which owns `/v1/`.
+		handler.mux.Handle(UIPath, http.StripPrefix(strings.TrimSuffix(UIPath, "/"), handler.webUI))
+		handler.mux.Handle("GET /{$}", http.RedirectHandler(UIPath, http.StatusFound))
 	}
 
 	return handler

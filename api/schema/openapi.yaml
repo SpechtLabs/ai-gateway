@@ -42,13 +42,32 @@ paths:
   /api/v1/models:
     get:
       operationId: listModels
-      summary: "The models the caller may use"
+      summary: "The model hub"
+      description: "What each model can do, what it costs, who may use it and where a request for it would run. A viewer or admin also gets the provider's model ID and the quota of each upstream."
+      parameters:
+        - name: all
+          in: query
+          description: "`true` adds the models the caller may not use but could ask for, with `allowed` false. Models of a restricted group stay hidden from people outside of it."
+          schema: { type: boolean }
       responses:
         '200':
-          description: "The models the caller may use"
+          description: "The models, in the configured order"
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ModelList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/connect:
+    get:
+      operationId: getConnect
+      summary: "How programs reach the gateway"
+      description: "The document the gateway serves at `/.well-known/ai-gateway`: its address, the dashboard's address and the app to sign in with. The web UI makes setup commands from it."
+      responses:
+        '200':
+          description: "The discovery document"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Discovery' }
         '401': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
   /api/v1/usage/events:
@@ -99,7 +118,7 @@ paths:
         - $ref: '#/components/parameters/User'
         - name: groupBy
           in: query
-          description: "Dimensions separated by commas: user, group, model, upstream, client, session, day"
+          description: "Dimensions separated by commas: user, group, model, upstream, client, session, day, hour"
           schema: { type: string, default: model }
       responses:
         '200':
@@ -305,6 +324,19 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '409': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/filter/properties:
+    get:
+      operationId: listFilterProperties
+      summary: "What a filter can name"
+      description: "The properties of the filter language, for completion."
+      responses:
+        '200':
+          description: "What a filter can name"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FilterPropertyList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /api/v1/upstreams:
     get:
       operationId: listUpstreams
@@ -425,9 +457,11 @@ components:
     Query:
       name: q
       in: query
-      description: The filter language of the search, described in web/README.md
+      description: >-
+        A filter in the filt-rs language. `GET /api/v1/filter/properties` lists
+        what it can name. The names with `session.` only work for sessions.
       schema: { type: string, maxLength: 2000 }
-      example: model:opus cost:>1 status:error
+      example: model contains "opus" && cost > 1 && error
     From:
       name: from
       in: query
@@ -644,7 +678,7 @@ components:
     UsageSummaryRow:
       description: "UsageSummaryRow is a total."
       type: object
-      required: [key, requests, errors, usage, costMicros]
+      required: [key, requests, errors, usage, costMicros, durationMillis, firstByteMillis]
       properties:
         key:
           description: "Key holds the value of every dimension that was grouped by."
@@ -666,6 +700,14 @@ components:
           description: "CostMicros is the total."
           type: integer
           format: int64
+        durationMillis:
+          description: "DurationMillis adds up the time until the last byte of every request. Divide it by Requests for the average."
+          type: integer
+          format: int64
+        firstByteMillis:
+          description: "FirstByteMillis adds up the time until the provider answered."
+          type: integer
+          format: int64
     UsageSummary:
       description: "UsageSummary groups usage."
       type: object
@@ -680,12 +722,12 @@ components:
           type: string
           format: date-time
         groupBy:
-          description: "GroupBy lists the dimensions: user, group, model, upstream, client, session or day."
+          description: "GroupBy lists the dimensions: user, group, model, upstream, client, session, day or hour."
           type: array
           items:
             type: string
         items:
-          description: "Items are the rows, most expensive first; by day when that is the first dimension."
+          description: "Items are the rows, most expensive first; by time when day or hour is the first dimension."
           type: array
           items:
             $ref: '#/components/schemas/UsageSummaryRow'
@@ -976,6 +1018,33 @@ components:
           description: "ConfiguredLimit is higher than Limit while the gateway is careful after a surprising 429."
           type: integer
           format: int64
+    FilterProperty:
+      description: "FilterProperty is something a filter of the search can name."
+      type: object
+      required: [name, kind, description, example]
+      properties:
+        name:
+          description: "Name is what people type."
+          type: string
+        kind:
+          description: "Kind is `text`, `number`, `bool`, `time`, `duration` or `list`."
+          type: string
+        description:
+          description: "Description is one line about it."
+          type: string
+        example:
+          description: "Example is a filter that uses it."
+          type: string
+    FilterPropertyList:
+      description: "FilterPropertyList lists what a filter can name."
+      type: object
+      required: [items]
+      properties:
+        items:
+          description: "Items are in the order to offer them in."
+          type: array
+          items:
+            $ref: '#/components/schemas/FilterProperty'
     UpstreamList:
       description: "UpstreamList lists every upstream."
       type: object
@@ -1023,9 +1092,9 @@ components:
           description: "NextPage is empty at the end."
           type: string
     Model:
-      description: "Model is a model the caller may use."
+      description: "Model is an entry of the model hub: a model, what it can do, what it costs and where it runs."
       type: object
-      required: [name, displayName]
+      required: [name, displayName, allowed]
       properties:
         name:
           description: "Name is what to send as `model`."
@@ -1033,6 +1102,37 @@ components:
         displayName:
           description: "DisplayName is for people."
           type: string
+        description:
+          description: "Description says in a sentence what the model is good for."
+          type: string
+        vendor:
+          description: "Vendor is who made the model, such as `Anthropic`."
+          type: string
+        aliases:
+          description: "Aliases are other names that reach this model."
+          type: array
+          items:
+            type: string
+        groups:
+          description: "Groups are the model groups it is in. Budgets and access name them."
+          type: array
+          items:
+            type: string
+        allowed:
+          description: "Allowed is set when the caller may use the model."
+          type: boolean
+        everyone:
+          description: "Everyone is set when people need no particular group for the model."
+          type: boolean
+        grantedTo:
+          description: "GrantedTo are the groups of people who may use the model."
+          type: array
+          items:
+            type: string
+        auto:
+          description: "Auto is set for a name that stands for one of several models."
+          allOf:
+            - $ref: '#/components/schemas/AutoModel'
         contextWindow:
           description: "ContextWindow is in tokens. 0 means unknown."
           type: integer
@@ -1041,12 +1141,198 @@ components:
           description: "MaxOutput is in tokens. 0 means unknown."
           type: integer
           format: int64
+        price:
+          description: "Price is what the first upstream charges. It is missing when the model has no route."
+          allOf:
+            - $ref: '#/components/schemas/ModelPrice'
+        formats:
+          description: "Formats are the API formats the model speaks at its first upstream: `messages`, `responses` or `chat`. The gateway translates the others."
+          type: array
+          items:
+            type: string
+        webSearch:
+          description: "WebSearch is set when the provider runs web searches itself."
+          type: boolean
+        retires:
+          description: "Retires is the date the provider announced, as `2027-01-31`."
+          type: string
+        route:
+          description: "Route are the upstreams the caller's requests would try, in order."
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelRoute'
         metadata:
           description: "Metadata is passed on from the configuration."
           type: object
           additionalProperties: true
+    AutoModel:
+      description: "AutoModel describes how a name picks its model, once per session."
+      type: object
+      required: [default]
+      properties:
+        rules:
+          description: "Rules are tried in order."
+          type: array
+          items:
+            $ref: '#/components/schemas/AutoRule'
+        default:
+          description: "Default is the model when no rule matches."
+          type: string
+    AutoRule:
+      description: "AutoRule picks a model by facts of a session's first request."
+      type: object
+      required: [model]
+      properties:
+        model:
+          description: "Model is the model the rule picks."
+          type: string
+        maxPromptBytes:
+          description: "MaxPromptBytes matches requests up to this size. 0 matches any."
+          type: integer
+          format: int64
+        tools:
+          description: "Tools matches requests with tools if true, without if false."
+          type: boolean
+        effort:
+          description: "Effort matches requests that ask for one of these efforts."
+          type: array
+          items:
+            type: string
+    ModelPrice:
+      description: "ModelPrice is in US dollars per million tokens."
+      type: object
+      required: [input, output, cacheRead, cacheWrite]
+      properties:
+        free:
+          description: "Free is set for a model that costs nothing."
+          type: boolean
+        input:
+          description: "Input is the price of new input."
+          type: number
+          format: double
+        output:
+          description: "Output is the price of output, reasoning included."
+          type: number
+          format: double
+        cacheRead:
+          description: "CacheRead is the price of input read from the cache."
+          type: number
+          format: double
+        cacheWrite:
+          description: "CacheWrite is the price of input written to the five minute cache."
+          type: number
+          format: double
+        tiers:
+          description: "Tiers replace the rates of requests with a long input."
+          type: array
+          items:
+            $ref: '#/components/schemas/PriceTier'
+    PriceTier:
+      description: "PriceTier holds the rates above an input size."
+      type: object
+      required: [aboveInputTokens, input, output, cacheRead, cacheWrite]
+      properties:
+        aboveInputTokens:
+          description: "AboveInputTokens is the input size the tier starts after."
+          type: integer
+          format: int64
+        input:
+          description: "Input is the price of new input."
+          type: number
+          format: double
+        output:
+          description: "Output is the price of output."
+          type: number
+          format: double
+        cacheRead:
+          description: "CacheRead is the price of input read from the cache."
+          type: number
+          format: double
+        cacheWrite:
+          description: "CacheWrite is the price of input written to the five minute cache."
+          type: number
+          format: double
+    ModelRoute:
+      description: "ModelRoute is one upstream a model can run at."
+      type: object
+      required: [upstream, type, residency, retention]
+      properties:
+        upstream:
+          description: "Upstream is the configured name."
+          type: string
+        type:
+          description: "Type is the provider."
+          type: string
+        residency:
+          description: "Residency is where it processes data."
+          type: string
+        retention:
+          description: "Retention is what it was proven to keep."
+          type: string
+        formats:
+          description: "Formats are the API formats the model speaks there."
+          type: array
+          items:
+            type: string
+        price:
+          description: "Price is what this upstream charges."
+          allOf:
+            - $ref: '#/components/schemas/ModelPrice'
+        skippedUntil:
+          description: "SkippedUntil is set while the model is out there after errors."
+          type: string
+          format: date-time
+        modelId:
+          description: "ModelID is the string the provider receives. Only viewers and admins get it."
+          type: string
+        pool:
+          description: "Pool is the token quota. Only viewers and admins get it."
+          allOf:
+            - $ref: '#/components/schemas/Pool'
+    Discovery:
+      description: "Discovery is what a program needs to know to use a gateway, given nothing but its address. The gateway serves the addresses and the sign-in at `/.well-known/ai-gateway` to anyone, because a program reads them before it can sign in. Everything else, and above all the list of models, is only for people who signed in."
+      type: object
+      required: [gateway]
+      properties:
+        gateway:
+          description: "Gateway is the address for requests to models."
+          type: string
+        dashboard:
+          description: "Dashboard is the address of the web UI and the admin API."
+          type: string
+        signIn:
+          description: "SignIn says how to get a token. It is missing when the operator didn't configure an app for programs."
+          allOf:
+            - $ref: '#/components/schemas/DiscoverySignIn'
+        formats:
+          description: "Formats are the API formats the gateway serves: `messages`, `responses` and `chat`. Only people who signed in get them."
+          type: array
+          items:
+            type: string
+        version:
+          description: "Version is the gateway's release. Only people who signed in get it."
+          type: string
+    DiscoverySignIn:
+      description: "DiscoverySignIn is a public app at the company's sign-in."
+      type: object
+      required: [issuer, clientId, scopes, token]
+      properties:
+        issuer:
+          description: "Issuer is the address of the OIDC issuer."
+          type: string
+        clientId:
+          description: "ClientID identifies the app. It is not a secret."
+          type: string
+        scopes:
+          description: "Scopes are what to request."
+          type: array
+          items:
+            type: string
+        token:
+          description: "Token is the token the gateway wants: `access` or `id`."
+          type: string
     ModelList:
-      description: "ModelList lists the caller's models."
+      description: "ModelList lists the models of the hub."
       type: object
       required: [items]
       properties:

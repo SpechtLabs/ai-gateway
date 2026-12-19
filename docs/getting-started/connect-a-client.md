@@ -4,43 +4,71 @@ order: 10
 icon: mdi:connection
 ---
 
-You need `aigw` on your machine, and from your admin the address of the gateway, the issuer and the client ID.
+You need `aigw` on your machine and the address of the gateway.
+Two commands do the rest.
 
-## Sign in
+## Sign in and set up
+
+```bash
+aigw login https://ai.example.com
+aigw setup
+```
+
+`aigw login` asks the gateway where to sign in, opens your browser, and keeps the session in the keychain of your operating system.
+`aigw token` renews it when needed, so you sign in again only when your company ends the session.
+
+`aigw setup` writes the gateway into `~/.claude/settings.json` and `~/.codex/config.toml`.
+It changes only its own entries and keeps each file as it was beside it, with the ending `.bak`.
+`aigw setup --print` shows what it would write and changes nothing.
+`aigw setup codex` sets up one program only.
+
+Start the program again and type `/model`.
+The list comes from the gateway each time, so nothing on your machine changes when your admin adds a model or your groups change.
+
+If the gateway doesn't say where to sign in, pass it yourself:
 
 ```bash
 aigw login --issuer https://login.example.com --client-id <client-id>
-aigw token > /dev/null && echo "signed in"
+aigw setup --gateway https://ai.example.com
 ```
 
-The session stays in the keychain of your operating system.
-`aigw token` renews it when needed, so you sign in again only when your company ends the session.
+The web UI has the same steps with your gateway's address filled in, on its **Connect** page.
+Its **Models** page shows every model, what it costs, where it runs, and whether you may use it.
 
-## Claude Code
+## What setup writes
 
-Add this to `~/.claude/settings.json`, with the absolute path of `aigw`:
+You can also make these entries by hand.
+
+### Claude Code
+
+`~/.claude/settings.json`, with the absolute path of `aigw`:
 
 ```json
 {
   "apiKeyHelper": "/path/to/aigw token",
   "env": {
     "ANTHROPIC_BASE_URL": "https://ai.example.com",
-    "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "50000"
+    "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "50000",
+    "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"
   }
 }
 ```
 
-## Codex
+With the last line, Claude Code asks the gateway for its models at every start.
+It keeps only names that contain `claude` or `anthropic`.
+For the other models you may use, `aigw setup` adds a row each to `modelPicker.options` in the same file.
+Run it again when you want a new one of those in the picker, or pass `--other-models=false` to leave them out.
 
-Add this to `~/.codex/config.toml`.
+### Codex
+
+`~/.codex/config.toml`.
 Codex ignores these settings in the `.codex` directory of a project.
 
 ```toml
-model = "gpt-6.1-sol"
 model_provider = "aigw"
 
 [model_providers.aigw]
-name = "ai-gateway"
+name = "AI gateway"
 base_url = "https://ai.example.com/v1"
 wire_api = "responses"
 
@@ -49,6 +77,9 @@ command = "/path/to/aigw"
 args = ["token"]
 refresh_interval_ms = 50000
 ```
+
+Codex reads every model from the gateway and starts with the one your admin made its default, so the file names no model.
+It only asks a gateway whose address starts with `https`.
 
 ## Other programs
 

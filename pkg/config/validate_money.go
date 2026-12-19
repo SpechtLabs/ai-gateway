@@ -112,6 +112,8 @@ func (config *Config) checkServices(found *problems) {
 	if config.Auth.Login.Issuer != "" && !slices.ContainsFunc(config.Auth.Issuers, func(issuer Issuer) bool { return issuer.Name == config.Auth.Login.Issuer }) {
 		found.addf("`auth.login.issuer` names %q, which is not in `auth.issuers`.", config.Auth.Login.Issuer)
 	}
+
+	config.checkClientLogin(found)
 }
 
 func (config *Config) checkSealing(found *problems) {
@@ -139,5 +141,24 @@ func (config *Config) checkSealing(found *problems) {
 
 			return
 		}
+	}
+}
+
+func (config *Config) checkClientLogin(found *problems) {
+	app := config.Auth.CLI
+	if app.Issuer == "" && app.ClientID == "" {
+		return
+	}
+
+	if app.Issuer == "" || app.ClientID == "" {
+		found.addf("Set both `auth.cli.issuer` and `auth.cli.clientID`, or neither.")
+	}
+
+	if app.Issuer != "" && !slices.ContainsFunc(config.Auth.Issuers, func(issuer Issuer) bool { return issuer.Name == app.Issuer }) {
+		found.addf("`auth.cli.issuer` names %q, which is not in `auth.issuers`.", app.Issuer)
+	}
+
+	if app.Token != "" && app.Token != "access" && app.Token != "id" {
+		found.addf("`auth.cli.token` is %q. Use `access` or `id`.", app.Token)
 	}
 }

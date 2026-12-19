@@ -4,6 +4,8 @@ import type {
   AuditEntry,
   Grant,
   Model,
+  ModelPrice,
+  ModelRoute,
   Session,
   ShadowReport,
   Upstream,
@@ -39,12 +41,110 @@ const modelTable: { name: string; displayName: string; price: [number, number]; 
   { name: "grok-4.7", displayName: "Grok 4.7", price: [2, 10], upstream: "foundry-models", weight: 0.4 },
 ];
 
-export const models: Model[] = modelTable.map(({ name, displayName }) => ({
-  name,
-  displayName,
-  contextWindow: name.startsWith("claude") ? 1_000_000 : 400_000,
-  maxOutput: 64_000,
-}));
+const about: Record<string, string> = {
+  "claude-opus-5-5": "For hard problems and large changes across a codebase.",
+  "claude-sonnet-5-5": "Fast and capable. The everyday model for coding and agents.",
+  "claude-haiku-5-5": "The cheapest and fastest Claude, for small tasks and sub-agents.",
+  "claude-fable-5-2": "Anthropic's most capable model, for the hardest reasoning and long agentic work.",
+  "gpt-6.2-sol": "OpenAI's flagship for coding in Codex.",
+  "gpt-6.1-sol": "The previous GPT flagship. Fills the Bedrock quota first, then Azure.",
+  "gpt-6-luna": "A small, cheap GPT for simple and high-volume work.",
+  "deepseek-v4-pro": "An open-weight model for bulk work where cost matters most.",
+  "grok-4.7": "xAI's model, with a live view of the web.",
+};
+
+const vendors: [string, string][] = [
+  ["claude", "Anthropic"],
+  ["gpt", "OpenAI"],
+  ["deepseek", "DeepSeek"],
+  ["grok", "xAI"],
+];
+
+const kinds: Record<string, { type: string; residency: string; retention: string }> = {
+  bedrock: { type: "bedrock", residency: "eu", retention: "none" },
+  "bedrock-zdr": { type: "bedrock", residency: "eu", retention: "none" },
+  "foundry-claude": { type: "foundry", residency: "eu", retention: "30 days" },
+  "foundry-gpt": { type: "foundry", residency: "eu", retention: "none" },
+  "foundry-models": { type: "foundry", residency: "global", retention: "30 days" },
+};
+
+function routeOf(name: string, first: string, price: ModelPrice, operator: boolean): ModelRoute[] {
+  const second = name.startsWith("claude-fable")
+    ? []
+    : name.startsWith("claude")
+      ? ["foundry-claude"]
+      : name === "gpt-6.1-sol"
+        ? ["bedrock"]
+        : [];
+  const order = name === "gpt-6.1-sol" ? ["bedrock", "foundry-gpt"] : [first, ...second];
+  return order.map((upstream, index) => ({
+    upstream,
+    ...kinds[upstream],
+    formats: name.startsWith("claude") ? ["messages"] : ["responses", "chat"],
+    price,
+    ...(operator ? { modelId: `${kinds[upstream].type === "bedrock" ? "eu." : ""}${name}${index ? "-2" : ""}` } : {}),
+    ...(operator && name === "gpt-6.1-sol" && upstream === "bedrock"
+      ? { pool: { model: name, used: 1_640_000, limit: 2_000_000, configuredLimit: 2_000_000 } }
+      : {}),
+  }));
+}
+
+/** The hub as one person sees it. Viewers and admins also see where a model runs. */
+export function modelsFor(role: string, everything: boolean, now: number): Model[] {
+  const operator = role !== "user";
+  const list: Model[] = modelTable.map(({ name, displayName, price: [input, output], upstream }) => {
+    const price: ModelPrice = { input, output, cacheRead: input / 10, cacheWrite: input * 1.25 };
+    if (name === "claude-sonnet-5-5") {
+      price.tiers = [
+        {
+          aboveInputTokens: 200_000,
+          input: input * 2,
+          output: output * 1.5,
+          cacheRead: input / 5,
+          cacheWrite: input * 2.5,
+        },
+      ];
+    }
+    const claude = name.startsWith("claude");
+    const locked = name === "claude-fable-5-2" && role === "user";
+    const route = routeOf(name, upstream, price, operator);
+    if (name === "claude-opus-5-5") route[0].skippedUntil = new Date(now + 4 * minute).toISOString();
+    return {
+      name,
+      displayName,
+      description: about[name],
+      vendor: vendors.find(([prefix]) => name.startsWith(prefix))?.[1],
+      aliases: name === "claude-sonnet-5-5" ? ["sonnet", "claude-sonnet-latest"] : undefined,
+      allowed: !locked,
+      everyone: name !== "claude-fable-5-2" && name !== "grok-4.7",
+      grantedTo:
+        name === "claude-fable-5-2" ? ["research", "platform"] : name === "grok-4.7" ? ["engineering"] : undefined,
+      contextWindow: claude ? 1_000_000 : 400_000,
+      maxOutput: claude ? 128_000 : 64_000,
+      price,
+      formats: claude ? ["messages", "responses", "chat"] : ["responses", "chat", "messages"],
+      webSearch: claude || name === "grok-4.7",
+      retires: name === "gpt-6.1-sol" ? new Date(now + 41 * day).toISOString().slice(0, 10) : undefined,
+      route,
+    };
+  });
+  list.push({
+    name: "auto",
+    displayName: "Auto",
+    description: "Picks a model by the first request of a conversation, and stays with it.",
+    allowed: true,
+    everyone: true,
+    auto: {
+      default: "claude-sonnet-5-5",
+      rules: [
+        { model: "claude-haiku-5-5", maxPromptBytes: 2_000, tools: false },
+        { model: "claude-opus-5-5", effort: ["high", "xhigh", "max"] },
+      ],
+    },
+    formats: ["messages", "responses", "chat"],
+  });
+  return everything ? list : list.filter(({ allowed }) => allowed);
+}
 
 const names = [
   "Eva Example",

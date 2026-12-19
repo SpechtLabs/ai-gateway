@@ -5,6 +5,17 @@
 }
 
 :8080 {
+	# One address for everything: the web UI under /ui/, its API under /api/,
+	# the sign-in under /auth/, and the inference API everywhere else.
+	@admin path /ui /ui/* /api/* /auth/*
+	handle @admin {
+		# The admin role shares the network of the mock, so that both reach
+		# the mock issuer as `localhost:9000`.
+		reverse_proxy mock:8082
+	}
+
+	redir / /ui/ 302
+
 	reverse_proxy {
 		dynamic a {
 			name serve

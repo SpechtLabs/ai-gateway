@@ -74,6 +74,8 @@ const row = (day: string, model: string, costMicros: number) => ({
   requests: 1,
   errors: 0,
   costMicros,
+  durationMillis: 0,
+  firstByteMillis: 0,
   usage: { ...emptyUsage(), input: 1, cacheRead: 3 },
 });
 

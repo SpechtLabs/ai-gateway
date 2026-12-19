@@ -15,13 +15,28 @@ type ListedModel struct {
 
 	// DisplayName is what people see.
 	DisplayName string
+
+	// Description is one sentence about the model. Claude Code shows it in
+	// its model picker.
+	Description string
+
+	// ContextWindow is the most input, in tokens. 0 leaves it out.
+	ContextWindow int64
+
+	// MaxOutput is the most output, in tokens. 0 leaves it out.
+	MaxOutput int64
 }
 
 type modelEntry struct {
 	Type        string `json:"type"`
 	ID          string `json:"id"`
 	DisplayName string `json:"display_name"`
+	Description string `json:"description,omitempty"`
 	CreatedAt   string `json:"created_at"`
+
+	// These two have the names of Anthropic's own list.
+	MaxInputTokens int64 `json:"max_input_tokens,omitempty"`
+	MaxTokens      int64 `json:"max_tokens,omitempty"`
 }
 
 type modelPage struct {
@@ -41,7 +56,10 @@ func WriteModels(writer http.ResponseWriter, models []ListedModel) {
 			name = model.ID
 		}
 
-		page.Data = append(page.Data, modelEntry{Type: "model", ID: model.ID, DisplayName: name, CreatedAt: modelCreated})
+		page.Data = append(page.Data, modelEntry{
+			Type: "model", ID: model.ID, DisplayName: name, Description: model.Description, CreatedAt: modelCreated,
+			MaxInputTokens: model.ContextWindow, MaxTokens: model.MaxOutput,
+		})
 	}
 
 	if len(models) > 0 {

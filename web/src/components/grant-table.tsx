@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ActionDialog } from "@/components/action-dialog";
 import { useMe } from "@/components/session-context";
 import { rowTarget } from "@/components/shortcuts";
-import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Moment, Money, ShortId } from "@/components/values";
 import { mutate } from "@/lib/api/client";
 import type { Grant } from "@/lib/api/types.gen";
@@ -25,8 +25,8 @@ export function GrantTable({
   const { isAdmin } = useMe();
   return (
     <Table>
-      <thead>
-        <tr>
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
           {showUser && <TableHead>User</TableHead>}
           <TableHead>Budget</TableHead>
           <TableHead numeric>Amount</TableHead>
@@ -39,9 +39,9 @@ export function GrantTable({
               <span className="sr-only">Actions</span>
             </TableHead>
           )}
-        </tr>
-      </thead>
-      <tbody>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
         {grants.map((grant) => (
           <TableRow key={grant.id}>
             {showUser && (
@@ -57,7 +57,7 @@ export function GrantTable({
             </TableCell>
             <TableCell className="min-w-40">{grant.reason}</TableCell>
             <TableCell className="max-md:hidden">
-              <ShortId id={grant.createdBy} className="text-ink-soft" />
+              <ShortId id={grant.createdBy} className="text-muted-foreground" />
             </TableCell>
             <TableCell className="max-md:hidden">
               <Moment time={grant.createdAt} now={now} />
@@ -84,7 +84,7 @@ export function GrantTable({
             )}
           </TableRow>
         ))}
-      </tbody>
+      </TableBody>
     </Table>
   );
 }

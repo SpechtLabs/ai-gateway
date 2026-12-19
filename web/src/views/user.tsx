@@ -10,16 +10,23 @@ import { Fact, Facts } from "@/components/request-table";
 import { useMe } from "@/components/session-context";
 import { RangePicker, SpendOverTime } from "@/components/spend";
 import { Empty, PageHeader, Result, Section } from "@/components/states";
-import { Input, NativeSelect, Textarea } from "@/components/ui/input";
+import { UsageStats } from "@/components/stats";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
 import { UsageTable } from "@/components/usage-table";
 import { ModelName, Moment } from "@/components/values";
 import { ApiError, mutate, withParams } from "@/lib/api/client";
 import { useApi } from "@/lib/api/hooks";
 import type { Budget, BudgetList, GrantList, UsageSummary, User } from "@/lib/api/types.gen";
+import { both, equals, since } from "@/lib/filter/language";
 import { count } from "@/lib/format";
 import { backgroundClass, modelLine } from "@/lib/model-lines";
-import { searchHref } from "@/lib/navigation";
-import { dollarsToMicros, quote } from "@/lib/query/grammar";
+import { dollarsToMicros } from "@/lib/money";
+import { searchHref, sessionsHref } from "@/lib/navigation";
 import { rangeOf, useUrlState } from "@/lib/url-state";
 import { sumBy } from "@/lib/usage";
 import { useNow } from "@/lib/use-now";
@@ -29,11 +36,7 @@ export function UserView() {
   if (!id) {
     return (
       <Empty title="The link names no user">
-        Open one from the{" "}
-        <Link href="/admin/users" className="underline">
-          list of users
-        </Link>
-        .
+        Open one from the <Link href="/admin/users">list of users</Link>.
       </Empty>
     );
   }
@@ -59,9 +62,25 @@ function Detail({ id }: { id: string }) {
 
   return (
     <>
-      <PageHeader title={user?.name || "User"}>
+      <PageHeader title={user?.name || "User"} description={<span className="font-mono break-all">{id}</span>}>
+        <Button
+          variant="outline"
+          size="sm"
+          nativeButton={false}
+          render={<Link href={sessionsHref(equals("user", id), "all")} />}
+        >
+          Sessions
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          nativeButton={false}
+          render={<Link href={searchHref(equals("user", id), "all")} />}
+        >
+          Requests
+        </Button>
         {isAdmin && user && (
-          <div className="ml-auto flex gap-2">
+          <div className="flex gap-2">
             {limited.length > 0 && (
               <GrantDialog
                 user={id}
@@ -81,15 +100,13 @@ function Detail({ id }: { id: string }) {
         {(found) => <About user={found} now={now} />}
       </Result>
 
-      <Section title="Budgets">
-        <Result from={budgets} rows={3}>
-          {({ items }) =>
-            items.length ? <Budgets budgets={items} now={now} /> : <Empty title="No budget applies to this user" />
-          }
-        </Result>
-      </Section>
+      <Result from={budgets} rows={3}>
+        {({ items }) =>
+          items.length ? <Budgets budgets={items} now={now} /> : <Empty title="No budget applies to this user" />
+        }
+      </Result>
       {grants.data && own.length > 0 && (
-        <Section title="Grants">
+        <Section title="Grants" description="Extra money on top of a budget, until its window ends." flush>
           <GrantTable
             grants={own}
             now={now}
@@ -101,27 +118,23 @@ function Detail({ id }: { id: string }) {
         </Section>
       )}
 
-      <div className="mt-8 mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold tracking-tight">Usage</h2>
         <RangePicker value={rangeValue} onChange={setRange} />
-        <Link href={`/sessions?scope=all&q=${encodeURIComponent(`user:${quote(id)}`)}`} className="underline">
-          Sessions
-        </Link>
-        <Link href={searchHref(`user:${quote(id)}`, "all")} className="underline">
-          Requests
-        </Link>
       </div>
       <Result from={usage} rows={8}>
         {(summary) =>
           summary.items.length ? (
             <>
+              <UsageStats rows={summary.items} days={range.days} />
               <SpendOverTime summary={summary} />
-              <Section title="By model">
+              <Section title="By model" description="Open a row to see its requests." flush>
                 <UsageTable
                   label="Model"
                   totals={sumBy(summary.items, (row) => row.key.model)}
                   name={({ key }) => <ModelName model={key} />}
                   href={({ key }) =>
-                    searchHref(`user:${quote(id)} model:${quote(key)} after:${range.from.slice(0, 10)}`, "all")
+                    searchHref(both(equals("user", id), equals("model", key), since(range.from.slice(0, 10))), "all")
                   }
                   barClass={({ key }) => backgroundClass[modelLine(key).slot]}
                 />
@@ -140,26 +153,26 @@ function About({ user, now }: { user: User; now: number }) {
   return (
     <>
       {user.blocked && (
-        <p className="mb-3 flex items-center gap-2 border-l-2 border-critical-fill bg-critical-wash px-3 py-2">
-          <Ban aria-hidden className="size-3.5 shrink-0 text-critical" />
-          <span>
-            <span className="font-semibold">Blocked.</span> {user.blockReason}
-          </span>
-        </p>
+        <Alert variant="destructive">
+          <Ban aria-hidden />
+          <AlertTitle>Blocked</AlertTitle>
+          <AlertDescription>{user.blockReason}</AlertDescription>
+        </Alert>
       )}
-      <Facts>
-        <Fact name="ID">
-          <span className="font-mono break-all">{user.id}</span>
-        </Fact>
-        <Fact name="Groups">{user.groups.join(", ") || "none"}</Fact>
-        <Fact name="Seen">
-          first <Moment time={user.firstSeen} now={now} />, last <Moment time={user.lastSeen} now={now} />
-        </Fact>
-        <Fact name="Estimated">
-          {count(user.estimatedRequests)} requests in 7 days
-          {user.estimatedRequests > 0 && ". Their cost is an estimate, because the client hung up early."}
-        </Fact>
-      </Facts>
+      <Card size="sm">
+        <CardContent>
+          <Facts>
+            <Fact name="Groups">{user.groups.join(", ") || "none"}</Fact>
+            <Fact name="Seen">
+              first <Moment time={user.firstSeen} now={now} />, last <Moment time={user.lastSeen} now={now} />
+            </Fact>
+            <Fact name="Estimated">
+              {count(user.estimatedRequests)} requests in 7 days
+              {user.estimatedRequests > 0 && ". Their cost is an estimate, because the client hung up early."}
+            </Fact>
+          </Facts>
+        </CardContent>
+      </Card>
     </>
   );
 }

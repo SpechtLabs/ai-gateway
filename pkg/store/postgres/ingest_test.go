@@ -67,9 +67,34 @@ func read(t *testing.T, database *postgres.Database) books {
 		t.Fatal(eventErr.Display())
 	}
 
+	duration, firstByte := int64(0), int64(0)
+
 	for _, event := range events {
 		found.events += event.CostMicros
 		found.requests++
+		duration += event.DurationMillis
+		firstByte += event.FirstByteMillis
+	}
+
+	// The hourly totals and the events must agree on the time spent, and
+	// grouping by hour must not lose a request.
+	for _, dimension := range []store.Dimension{store.DimensionUpstream, store.DimensionHour} {
+		rows, rowErr := database.Summary(t.Context(), store.SummaryFilter{GroupBy: []store.Dimension{dimension}})
+		if rowErr != nil {
+			t.Fatal(rowErr.Display())
+		}
+
+		sum := v1alpha1.UsageSummaryRow{}
+		for _, row := range rows {
+			sum.Requests += row.Requests
+			sum.DurationMillis += row.DurationMillis
+			sum.FirstByteMillis += row.FirstByteMillis
+		}
+
+		if sum.Requests != found.requests || sum.DurationMillis != duration || sum.FirstByteMillis != firstByte {
+			t.Errorf("by %s: %d requests, %d ms, %d ms to the first byte; the events have %d, %d, %d",
+				dimension, sum.Requests, sum.DurationMillis, sum.FirstByteMillis, found.requests, duration, firstByte)
+		}
 	}
 
 	hours, hourErr := database.Summary(t.Context(), store.SummaryFilter{GroupBy: []store.Dimension{store.DimensionUpstream}})

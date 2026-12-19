@@ -43,6 +43,13 @@ type Session struct {
 
 	// RefreshToken gets the next one.
 	RefreshToken string `json:"refreshToken"`
+
+	// Gateway is the address the person signed in for. It is empty after a
+	// sign-in with an issuer alone.
+	Gateway string `json:"gateway,omitempty"`
+
+	// Dashboard is the address of the gateway's web UI and admin API.
+	Dashboard string `json:"dashboard,omitempty"`
 }
 
 // Keychain keeps one secret per service and user.
@@ -158,6 +165,17 @@ func (store *Store) Fresh(ctx context.Context) (string, humane.Error) {
 	}
 
 	return session.Token, store.Save(session)
+}
+
+// Addresses returns the gateway the person signed in for and its dashboard.
+// Both are empty when the sign-in named only an issuer.
+func (store *Store) Addresses() (string, string, humane.Error) {
+	session, loadErr := store.load()
+	if loadErr != nil {
+		return "", "", loadErr
+	}
+
+	return session.Gateway, session.Dashboard, nil
 }
 
 func (store *Store) load() (*Session, humane.Error) {

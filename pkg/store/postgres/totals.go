@@ -19,12 +19,16 @@ type totals struct {
 	requests, errors int64
 	usage            v1alpha1.Usage
 	costMicros       int64
+	durationMillis   int64
+	firstByteMillis  int64
 }
 
 // add counts a request, or takes it away again with the sign -1.
 func (sum *totals) add(event row, sign int64) {
 	sum.requests += sign
 	sum.costMicros += sign * int64(event.Cost)
+	sum.durationMillis += sign * event.DurationMillis
+	sum.firstByteMillis += sign * event.FirstByteMillis
 	sum.usage.Input += sign * event.Usage.Input
 	sum.usage.Output += sign * event.Usage.Output
 	sum.usage.CacheRead += sign * event.Usage.CacheRead
@@ -42,6 +46,7 @@ func (sum *totals) arguments(into pgx.NamedArgs) pgx.NamedArgs {
 		"input_tokens": sum.usage.Input, "output_tokens": sum.usage.Output,
 		"cache_read_tokens": sum.usage.CacheRead, "cache_write_tokens": sum.usage.CacheWrite,
 		"cache_write_1h_tokens": sum.usage.CacheWrite1h,
+		"duration_ms":           sum.durationMillis, "first_byte_ms": sum.firstByteMillis,
 	})
 
 	return into
@@ -119,10 +124,10 @@ func saveHours(ctx context.Context, transaction pgx.Tx, changes []change) error 
 		batch.Queue(`
 			INSERT INTO usage_hourly (
 				hour, key, user_id, groups, client, model, upstream, requests, errors, input_tokens, output_tokens,
-				cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, cost_micros)
+				cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, cost_micros, duration_ms, first_byte_ms)
 			VALUES (
 				@hour, @key, @user_id, @groups, @client, @model, @upstream, @requests, @errors, @input_tokens, @output_tokens,
-				@cache_read_tokens, @cache_write_tokens, @cache_write_1h_tokens, @cost_micros)
+				@cache_read_tokens, @cache_write_tokens, @cache_write_1h_tokens, @cost_micros, @duration_ms, @first_byte_ms)
 			ON CONFLICT (hour, key) DO UPDATE SET
 				requests              = usage_hourly.requests + excluded.requests,
 				errors                = usage_hourly.errors + excluded.errors,
@@ -131,7 +136,9 @@ func saveHours(ctx context.Context, transaction pgx.Tx, changes []change) error 
 				cache_read_tokens     = usage_hourly.cache_read_tokens + excluded.cache_read_tokens,
 				cache_write_tokens    = usage_hourly.cache_write_tokens + excluded.cache_write_tokens,
 				cache_write_1h_tokens = usage_hourly.cache_write_1h_tokens + excluded.cache_write_1h_tokens,
-				cost_micros           = usage_hourly.cost_micros + excluded.cost_micros`,
+				cost_micros           = usage_hourly.cost_micros + excluded.cost_micros,
+				duration_ms           = usage_hourly.duration_ms + excluded.duration_ms,
+				first_byte_ms         = usage_hourly.first_byte_ms + excluded.first_byte_ms`,
 			changed.arguments(pgx.NamedArgs{
 				"hour": time.Unix(key.unix, 0), "key": key.hash[:], userColumn: changed.example.User, "groups": changed.example.Groups,
 				clientColumn: changed.example.Client, "model": changed.example.Model, "upstream": changed.example.Upstream,

@@ -1,0 +1,25 @@
+Write the gateway into the configuration of Claude Code and Codex.
+
+The files get the gateway's address and `aigw token` as the way to sign in.
+Both programs then ask the gateway which models you may use, so nothing
+here needs to change when the models do. Everything else in the files stays,
+and the file as it was is kept beside it with the ending `.bak`.
+
+Without a name, both programs are set up.
+
+Usage:
+  aigw setup [claude-code|codex]... [flags]
+
+Examples:
+  aigw login https://ai.example.com && aigw setup
+  aigw setup codex --print
+
+Flags:
+      --gateway string   address of the gateway, if not the one you signed in for (AIGW_GATEWAY)
+  -h, --help             help for setup
+      --other-models     add models that aren't Claude to Claude Code's model picker by name (default true)
+      --print            show what would be written and change nothing
+
+Global Flags:
+      --config string   configuration file, or gs://bucket/object#generation (AIGW_CONFIG, or aigw.yaml)
+  -o, --output string   output format: text or json (default "text")

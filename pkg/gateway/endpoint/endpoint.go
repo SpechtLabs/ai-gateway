@@ -24,6 +24,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
+	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/clients/codex"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
@@ -93,11 +95,16 @@ type Handler struct {
 	autos    AutoModels
 	bodies   *bodies
 	host     string
-	metrics  *metric.Request
-	content  *content.Recorder
-	logger   *otelzap.Logger
-	tracer   trace.Tracer
-	clock    func() time.Time
+
+	// discovery and codex are nil when the gateway doesn't serve them.
+	discovery *v1alpha1.Discovery
+	codex     *codex.Catalog
+
+	metrics *metric.Request
+	content *content.Recorder
+	logger  *otelzap.Logger
+	tracer  trace.Tracer
+	clock   func() time.Time
 }
 
 // Option configures a Handler.
@@ -181,6 +188,7 @@ func (handler *Handler) Register(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /v1/models", handler.models)
 	mux.HandleFunc("GET /models", handler.models)
+	mux.HandleFunc("GET "+DiscoveryPath, handler.discover)
 
 	for _, path := range []string{"/model/info", "/v1/model/info"} {
 		mux.HandleFunc("GET "+path, handler.modelInfo)

@@ -4,13 +4,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/pkg/store"
-	"github.com/spechtlabs/ai-gateway/pkg/store/query"
+	"github.com/spechtlabs/ai-gateway/pkg/store/filter"
 )
 
 // pageSize is the length of a page.
@@ -54,22 +55,6 @@ func (where *conditions) bind(condition string, values ...any) string {
 	return fmt.Sprintf(condition, placeholders...)
 }
 
-// addAny adds a condition that has to be true for one of the values.
-func (where *conditions) addAny(condition string, values []string) {
-	where.parts = append(where.parts, where.any(condition, values))
-}
-
-func (where *conditions) any(condition string, values []string) string {
-	alternatives := make([]string, len(values))
-	for index, value := range values {
-		// Conditions on two columns use the same parameter twice.
-		where.arguments = append(where.arguments, value)
-		alternatives[index] = strings.ReplaceAll(condition, "%s", "$"+strconv.Itoa(len(where.arguments)))
-	}
-
-	return "(" + strings.Join(alternatives, " OR ") + ")"
-}
-
 func (where *conditions) sql() string {
 	if len(where.parts) == 0 {
 		return ""
@@ -78,30 +63,20 @@ func (where *conditions) sql() string {
 	return "WHERE " + strings.Join(where.parts, " AND ")
 }
 
-// The conditions on one column or two.
-const (
-	requestContains  = `strpos(lower(request_id), lower(%s)) > 0`
-	sessionContains  = `strpos(lower(session), lower(%s)) > 0`
-	userContains     = `strpos(lower(user_id), lower(%s)) > 0 OR strpos(lower(user_name), lower(%s)) > 0`
-	modelContains    = `strpos(lower(model), lower(%s)) > 0 OR strpos(lower(requested_model), lower(%s)) > 0`
-	upstreamContains = `strpos(lower(upstream), lower(%s)) > 0`
-	clientContains   = `strpos(lower(client), lower(%s)) > 0`
-	inGroup          = `EXISTS (SELECT 1 FROM unnest(groups) AS member WHERE lower(member) = lower(%s))`
-)
-
-// compare returns the condition for a number. The operator comes from a
-// closed list.
-func compare(column string, operator query.Operator) string {
-	switch operator {
-	case query.OperatorMore:
-		return column + " > %s"
-	case query.OperatorLess:
-		return column + " < %s"
-	case query.OperatorAtLeast:
-		return column + " >= %s"
-	default:
-		return column + " <= %s"
+// addFilter adds what people typed. Its values join the parameters.
+func (where *conditions) addFilter(typed filter.Filter, columns filter.Columns) humane.Error {
+	condition, arguments, sqlErr := typed.SQL(columns, where.arguments)
+	if sqlErr != nil {
+		return invalid(sqlErr.Error(), sqlErr.Advice()...)
 	}
+
+	where.arguments = arguments
+
+	if condition != "" {
+		where.parts = append(where.parts, condition)
+	}
+
+	return nil
 }
 
 // addRange limits the time a row starts at.
@@ -115,46 +90,8 @@ func (where *conditions) addRange(column string, scope store.Scope) {
 	}
 }
 
-// addRequest adds a filter that always looks at one request. It reports
-// whether the filter is of that kind.
-func (where *conditions) addRequest(term query.Term) bool {
-	switch term.Field {
-	case query.FieldModel:
-		where.addAny(modelContains, term.Any)
-	case query.FieldUpstream:
-		where.addAny(upstreamContains, term.Any)
-	case query.FieldClient:
-		where.addAny(clientContains, term.Any)
-	case query.FieldGroup:
-		where.addAny(inGroup, term.Any)
-	case query.FieldStatus:
-		where.addStatus(term.Any)
-	default:
-		return false
-	}
-
-	return true
-}
-
-func (where *conditions) addStatus(values []string) {
-	alternatives := make([]string, len(values))
-
-	for index, value := range values {
-		switch value {
-		case query.StatusError:
-			alternatives[index] = "status >= 400"
-		case query.StatusOK:
-			alternatives[index] = "status < 400"
-		default:
-			alternatives[index] = where.bind("status::text = %s", value)
-		}
-	}
-
-	where.parts = append(where.parts, "("+strings.Join(alternatives, " OR ")+")")
-}
-
 // eventConditions are for questions about single requests.
-func eventConditions(scope store.Scope) *conditions {
+func eventConditions(scope store.Scope) (*conditions, humane.Error) {
 	where := &conditions{}
 
 	if scope.User != "" {
@@ -163,30 +100,37 @@ func eventConditions(scope store.Scope) *conditions {
 
 	where.addRange("started_at", scope)
 
-	for _, term := range scope.Query {
-		if where.addRequest(term) {
-			continue
-		}
+	return where, where.addFilter(scope.Filter, filter.RequestColumns(""))
+}
 
-		switch term.Field {
-		case query.FieldText:
-			where.addAny(requestContains+" OR "+sessionContains, term.Any)
-		case query.FieldSession:
-			where.addAny(sessionContains, term.Any)
-		case query.FieldUser:
-			where.addAny(userContains, term.Any)
-		case query.FieldCost:
-			where.add(compare("cost_micros", term.Operator), term.Number)
-		case query.FieldDuration:
-			where.add(compare("duration_ms", term.Operator), term.Number)
-		case query.FieldAfter:
-			where.add("started_at >= %s", term.Time)
-		case query.FieldBefore:
-			where.add("started_at < %s", term.Time)
-		}
+// sessionConditions compares the totals of a session. A filter that names
+// something of a single request holds for a session if one of its requests
+// satisfies all of it.
+func sessionConditions(scope store.Scope) (*conditions, humane.Error) {
+	where := &conditions{}
+
+	if scope.User != "" {
+		where.add("session.user_id = %s", scope.User)
 	}
 
-	return where
+	where.addRange("session.started_at", scope)
+
+	columns := filter.SessionColumns()
+	if scope.Filter.Only(columns) {
+		return where, where.addFilter(scope.Filter, columns)
+	}
+
+	// The names both have mean the request here.
+	maps.Copy(columns, filter.RequestColumns("event."))
+
+	if filterErr := where.addFilter(scope.Filter, columns); filterErr != nil {
+		return nil, filterErr
+	}
+
+	last := len(where.parts) - 1
+	where.parts[last] = fmt.Sprintf(ofSession, where.parts[last])
+
+	return where, nil
 }
 
 // encodePage writes the last row of a page into a token.
@@ -217,4 +161,9 @@ func decodePage(page string, count int) ([]string, humane.Error) {
 
 func invalidPage() humane.Error {
 	return invalid("The page token isn't valid.", "Use `nextPage` of the previous answer, or start without one.")
+}
+
+// hourColumns are the properties the hourly totals can answer.
+func hourColumns() filter.Columns {
+	return filter.HourlyColumns()
 }

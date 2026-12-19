@@ -70,6 +70,9 @@ type ListedModel struct {
 	// DisplayName is what people see.
 	DisplayName string
 
+	// Description is one sentence about the model.
+	Description string
+
 	// Metadata is the operator's data for client tools, as a JSON object.
 	// Empty leaves it out.
 	Metadata json.RawMessage
@@ -86,13 +89,14 @@ func WriteModels(writer http.ResponseWriter, models []ListedModel) {
 		Created     int64           `json:"created"`
 		OwnedBy     string          `json:"owned_by"`
 		DisplayName string          `json:"display_name,omitempty"`
+		Description string          `json:"description,omitempty"`
 		Metadata    json.RawMessage `json:"metadata,omitempty"`
 	}
 
 	entries := make([]entry, 0, len(models))
 	for _, model := range models {
 		entries = append(entries, entry{
-			ID: model.ID, Object: "model", Created: modelCreated, OwnedBy: "aigw", DisplayName: model.DisplayName, Metadata: model.Metadata,
+			ID: model.ID, Object: "model", Created: modelCreated, OwnedBy: "aigw", DisplayName: model.DisplayName, Description: model.Description, Metadata: model.Metadata,
 		})
 	}
 

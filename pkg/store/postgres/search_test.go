@@ -2,9 +2,11 @@ package postgres_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,20 +14,31 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/metering/cost"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/store"
+	"github.com/spechtlabs/ai-gateway/pkg/store/filter"
 	"github.com/spechtlabs/ai-gateway/pkg/store/postgres"
 	"github.com/spechtlabs/ai-gateway/pkg/store/postgres/postgrestest"
-	"github.com/spechtlabs/ai-gateway/pkg/store/query"
 )
 
-func parse(t *testing.T, text string) query.Query {
+func parse(t *testing.T, text string) filter.Filter {
 	t.Helper()
 
-	terms, parseErr := query.Parse(text)
+	parsed, parseErr := filter.Parse(text)
 	if parseErr != nil {
 		t.Fatal(parseErr.Display())
 	}
 
-	return terms
+	return parsed
+}
+
+// refused reports whether the store called the question invalid.
+func refused(storeErr error) bool {
+	if storeErr == nil {
+		return false
+	}
+
+	_, isInvalid := errors.AsType[*store.InvalidError](storeErr)
+
+	return isInvalid
 }
 
 func number(t *testing.T, database *postgres.Database) {
@@ -36,11 +49,12 @@ func number(t *testing.T, database *postgres.Database) {
 	}
 }
 
-// The web UI's mock has to find the same with the same file.
+// The filters run against a real Postgres, because only that shows whether
+// the conditions mean what the filter says.
 func TestSearchCases(t *testing.T) {
 	t.Parallel()
 
-	content, readErr := os.ReadFile("../../../web/testdata/query-cases.json")
+	content, readErr := os.ReadFile("testdata/search-cases.json")
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
@@ -48,9 +62,12 @@ func TestSearchCases(t *testing.T) {
 	var shared struct {
 		Events []v1alpha1.UsageEvent `json:"events"`
 		Match  []struct {
-			Query    string   `json:"query"`
-			Events   []string `json:"events"`
-			Sessions []string `json:"sessions"`
+			Filter string `json:"filter"`
+
+			// Events is null for a filter that only the list of sessions
+			// can answer.
+			Events   *[]string `json:"events"`
+			Sessions []string  `json:"sessions"`
 		} `json:"match"`
 	}
 	if decodeErr := json.Unmarshal(content, &shared); decodeErr != nil {
@@ -70,21 +87,23 @@ func TestSearchCases(t *testing.T) {
 	number(t, database)
 
 	for _, tc := range shared.Match {
-		t.Run(tc.Query, func(t *testing.T) {
-			scope := store.Scope{Query: parse(t, tc.Query)}
+		t.Run(tc.Filter, func(t *testing.T) {
+			scope := store.Scope{Filter: parse(t, tc.Filter)}
 
 			events, eventErr := database.Events(t.Context(), store.EventFilter{Scope: scope, Limit: 10})
-			if eventErr != nil {
-				t.Fatal(eventErr.Display())
-			}
 
 			found := make([]string, 0, len(events))
 			for _, event := range events {
 				found = append(found, event.RequestID)
 			}
 
-			if !slices.Equal(found, tc.Events) {
-				t.Errorf("events = %v, want %v", found, tc.Events)
+			switch {
+			case tc.Events == nil && !refused(eventErr):
+				t.Errorf("Events() = %v, want it to refuse a filter about sessions", eventErr)
+			case tc.Events != nil && eventErr != nil:
+				t.Fatal(eventErr.Display())
+			case tc.Events != nil && !slices.Equal(found, *tc.Events):
+				t.Errorf("events = %v, want %v", found, *tc.Events)
 			}
 
 			sessions, sessionErr := database.Sessions(t.Context(), store.SessionFilter{Scope: scope})
@@ -127,7 +146,7 @@ func TestSummary(t *testing.T) {
 		{},
 		{User: "entra:1"},
 		{From: noon.Add(3 * time.Hour), To: noon.Add(20 * time.Hour)},
-		{Query: parse(t, "group:SALES client:claude")},
+		{Filter: parse(t, `"SALES" in groups && client contains "claude"`)},
 	}
 	groupings := [][]store.Dimension{
 		nil, {"day"}, {"day", "model"}, {"user"}, {"group"}, {"group", "user", "upstream", "client"},
@@ -142,7 +161,7 @@ func TestSummary(t *testing.T) {
 				}
 
 				// This filter matches everything, but needs the events.
-				scope.Query = append(slices.Clone(scope.Query), parse(t, "duration:>=0s")...)
+				scope.Filter = parse(t, strings.TrimPrefix("("+scope.Filter.String()+") && duration >= 0s", "() && "))
 
 				fromEvents, eventErr := database.Summary(t.Context(), store.SummaryFilter{Scope: scope, GroupBy: groupBy})
 				if eventErr != nil {
@@ -241,10 +260,10 @@ func TestPages(t *testing.T) {
 	}
 }
 
-func sessionPage(t *testing.T, database *postgres.Database, filter store.SessionFilter) ([]string, string) {
+func sessionPage(t *testing.T, database *postgres.Database, asked store.SessionFilter) ([]string, string) {
 	t.Helper()
 
-	list, listErr := database.Sessions(t.Context(), filter)
+	list, listErr := database.Sessions(t.Context(), asked)
 	if listErr != nil {
 		t.Fatal(listErr.Display())
 	}

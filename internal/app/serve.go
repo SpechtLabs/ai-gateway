@@ -80,7 +80,7 @@ func (app *App) Serve(ctx context.Context, settings *config.Config) humane.Error
 	gate := retention.NewGate(residencies(settings))
 	watcher := snapshot.New(store, gate, signals.Logger)
 	shared := grace.New(stateotel.New(store, signals.Tracer), watcher.Blocked, signals.Logger)
-	serving := &serving{settings: settings, connections: connections, gate: gate, watcher: watcher, shared: shared, metrics: metrics, signals: signals, counters: store, replica: processID()}
+	serving := &serving{settings: settings, connections: connections, gate: gate, watcher: watcher, shared: shared, metrics: metrics, signals: signals, counters: store, replica: processID(), version: app.build.Version}
 
 	handlers, handlersErr := serving.handlers(ctx)
 	if handlersErr != nil {
@@ -138,6 +138,7 @@ type serving struct {
 	signals     *signals
 	counters    state.Counters
 	replica     string
+	version     string
 }
 
 // handlers are what the server offers.
@@ -203,6 +204,11 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 		}))
 	}
 
+	catalog, catalogErr := codexCatalog(settings)
+	if catalogErr != nil {
+		return nil, catalogErr
+	}
+
 	verifier := jwt.New(settings.Auth.Issuers)
 	limits := endpoint.WithBodyLimits(settings.Server.MaxBodyMiB<<20, settings.Server.MaxBufferedMiB<<20)
 	found := &handlers{mirror: mirror}
@@ -210,6 +216,7 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 	found.inference = endpoint.New(verifier, decider, execute.New(serving.shared, providers, serving.replica, append(slices.Clone(executing), execute.WithMirror(mirror))...),
 		logger, serving.signals.Tracer, limits, endpoint.WithRules(screening), endpoint.WithAutoModels(serving.shared),
 		endpoint.WithPublicURL(settings.Server.PublicURL), endpoint.WithMetrics(serving.metrics),
+		endpoint.WithDiscovery(discoveryOf(settings, serving.version)), endpoint.WithCodexCatalog(catalog),
 		endpoint.WithContent(content.New(settings.Telemetry.Content, content.WithScanner(newScanner(config.Secrets{}, keys)))))
 
 	if len(settings.Shadow.Senders) == 0 {

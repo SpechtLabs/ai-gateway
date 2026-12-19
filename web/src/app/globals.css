@@ -1,70 +1,162 @@
 @import "tailwindcss";
-@import "@fontsource-variable/atkinson-hyperlegible-next";
-@import "@fontsource-variable/atkinson-hyperlegible-mono";
+@import "tw-animate-css";
+@import "@fontsource-variable/bricolage-grotesque";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+
+@custom-variant dark (&:is([data-theme="dark"] *, [data-theme="dark"]));
+/* Base UI says which way tabs and separators run in one attribute. */
+@custom-variant data-horizontal (&[data-orientation="horizontal"]);
+@custom-variant data-vertical (&[data-orientation="vertical"]);
 
 /*
- * The interface itself is gray and ink. Color is kept for the data: the line
- * a model belongs to, and states that need attention. The typeface was drawn
- * to keep 0 and O, and 1, l and I apart, which is what IDs need.
+ * The tokens of shadcn/ui with the gateway's own values. Ink navy carries the
+ * navigation in both themes, ultramarine marks what can be pressed, and the
+ * page is a cool paper. The other colors belong to the data: the line a model
+ * is part of, and states that need attention.
  */
 :root {
-  color-scheme: light dark;
-
-  --surface: light-dark(#fbfcfc, #1b1f22);
-  --rail: light-dark(#e9eced, #14171a);
-  --raised: light-dark(#ffffff, #262b2f);
-  --wash: light-dark(#eef1f1, #24292d);
-  --line: light-dark(#d8dddf, #343a3f);
-  --line-strong: light-dark(#9aa4a8, #626c72);
-  --ink: light-dark(#14181a, #eceff0);
-  --ink-soft: light-dark(#555f64, #a3adb2);
-  --ink-fill: light-dark(#3a4449, #c3cbcf);
-  --track: light-dark(#dfe4e6, #32383d);
-
-  --good: light-dark(#006c10, #53c556);
-  --warning: light-dark(#8a5300, #f5b945);
-  --critical: light-dark(#b4231f, #ff8f88);
-  --warning-fill: #fbb315;
-  --critical-fill: #dc3c3d;
-  --warning-wash: light-dark(#fdf1d6, #3a3120);
-  --critical-wash: light-dark(#fbe7e5, #412627);
-
-  /* Checked with the palette validator against --surface in both modes. */
-  --series-1: light-dark(#257de0, #338ced);
-  --series-2: light-dark(#f47230, #e76624);
-  --series-3: light-dark(#00b894, #00a888);
-  --series-4: light-dark(#f2a600, #d28e05);
-  --series-5: light-dark(#ee7fac, #e24d8b);
-  --series-6: light-dark(#008a17, #0aac23);
-  --series-7: light-dark(#6a4ce2, #9887ef);
-  --series-8: light-dark(#ec4647, #eb6263);
-}
-
-:root[data-theme="light"] {
   color-scheme: light;
+  --radius: 0.625rem;
+
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.21 0.035 264);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.21 0.035 264);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.21 0.035 264);
+  --primary: oklch(0.46 0.21 266);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.955 0.012 262);
+  --secondary-foreground: oklch(0.25 0.05 264);
+  --muted: oklch(0.96 0.008 262);
+  --muted-foreground: oklch(0.47 0.025 262);
+  --accent: oklch(0.95 0.018 264);
+  --accent-foreground: oklch(0.25 0.06 264);
+  --destructive: oklch(0.55 0.22 27);
+  --border: oklch(0.9 0.012 262);
+  --input: oklch(0.88 0.014 262);
+  --ring: oklch(0.6 0.16 266);
+
+  --sidebar: oklch(0.2 0.05 266);
+  --sidebar-foreground: oklch(0.94 0.012 262);
+  --sidebar-primary: oklch(0.62 0.19 266);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.29 0.075 266);
+  --sidebar-accent-foreground: oklch(0.99 0 0);
+  --sidebar-border: oklch(1 0 0 / 9%);
+  --sidebar-ring: oklch(0.7 0.14 266);
+
+  --page: oklch(0.972 0.008 262);
+
+  --good: #0a7a2a;
+  --warning: #8a5300;
+  --critical: #b4231f;
+  --good-fill: #1f9d48;
+  --warning-fill: #f5a50b;
+  --critical-fill: #dc3c3d;
+  --good-wash: #e6f5ea;
+  --warning-wash: #fdf1d6;
+  --critical-wash: #fbe7e5;
+
+  /* Checked with the palette validator against the card in both modes. */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
 }
 
-:root[data-theme="dark"] {
+[data-theme="dark"] {
   color-scheme: dark;
+
+  --background: oklch(0.17 0.025 266);
+  --foreground: oklch(0.95 0.01 262);
+  --card: oklch(0.215 0.03 266);
+  --card-foreground: oklch(0.95 0.01 262);
+  --popover: oklch(0.235 0.033 266);
+  --popover-foreground: oklch(0.95 0.01 262);
+  --primary: oklch(0.7 0.15 266);
+  --primary-foreground: oklch(0.16 0.04 266);
+  --secondary: oklch(0.28 0.035 266);
+  --secondary-foreground: oklch(0.95 0.01 262);
+  --muted: oklch(0.27 0.03 266);
+  --muted-foreground: oklch(0.73 0.025 262);
+  --accent: oklch(0.29 0.045 266);
+  --accent-foreground: oklch(0.97 0.01 262);
+  --destructive: oklch(0.74 0.17 22);
+  --border: oklch(1 0 0 / 11%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.62 0.14 266);
+
+  --sidebar: oklch(0.135 0.028 266);
+  --sidebar-foreground: oklch(0.94 0.012 262);
+  --sidebar-primary: oklch(0.66 0.17 266);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.26 0.06 266);
+  --sidebar-accent-foreground: oklch(0.99 0 0);
+  --sidebar-border: oklch(1 0 0 / 9%);
+  --sidebar-ring: oklch(0.62 0.14 266);
+
+  --page: oklch(0.17 0.025 266);
+
+  --good: #53c556;
+  --warning: #f5b945;
+  --critical: #ff8f88;
+  --good-wash: #1d3323;
+  --warning-wash: #3a3120;
+  --critical-wash: #412627;
+
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
 }
 
 @theme inline {
-  --color-*: initial;
-  --color-surface: var(--surface);
-  --color-rail: var(--rail);
-  --color-raised: var(--raised);
-  --color-wash: var(--wash);
-  --color-line: var(--line);
-  --color-line-strong: var(--line-strong);
-  --color-ink: var(--ink);
-  --color-ink-soft: var(--ink-soft);
-  --color-ink-fill: var(--ink-fill);
-  --color-track: var(--track);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-page: var(--page);
+
   --color-good: var(--good);
   --color-warning: var(--warning);
   --color-critical: var(--critical);
+  --color-good-fill: var(--good-fill);
   --color-warning-fill: var(--warning-fill);
   --color-critical-fill: var(--critical-fill);
+  --color-good-wash: var(--good-wash);
   --color-warning-wash: var(--warning-wash);
   --color-critical-wash: var(--critical-wash);
   --color-series-1: var(--series-1);
@@ -76,53 +168,48 @@
   --color-series-7: var(--series-7);
   --color-series-8: var(--series-8);
 
-  --font-sans: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
-  --font-mono: "Atkinson Hyperlegible Mono Variable", ui-monospace, monospace;
+  --font-sans: "IBM Plex Sans Variable", system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "IBM Plex Sans Variable", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
-  --text-*: initial;
-  --text-small: 0.75rem;
-  --text-small--line-height: 1rem;
-  --text-body: 0.8438rem;
-  --text-body--line-height: 1.1875rem;
-  --text-title: 1.25rem;
-  --text-title--line-height: 1.625rem;
-  --text-figure: 1.75rem;
-  --text-figure--line-height: 2rem;
-
-  --radius-*: initial;
-  --radius-sm: 2px;
-  --radius-md: 4px;
-  --radius-lg: 8px;
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
 @layer base {
+  * {
+    border-color: var(--border);
+    outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+
   html {
-    background: var(--surface);
-    scrollbar-color: var(--line-strong) transparent;
+    background: var(--page);
+    scrollbar-color: var(--ring) transparent;
   }
 
   body {
-    color: var(--ink);
+    background: var(--page);
+    color: var(--foreground);
     font-family: var(--font-sans);
-    font-size: var(--text-body);
-    line-height: var(--text-body--line-height);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    -webkit-font-smoothing: antialiased;
   }
 
-  :focus-visible {
-    outline: 2px solid var(--ink);
-    outline-offset: 1px;
-    border-radius: 2px;
+  h1,
+  h2 {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
   }
-
   button:not(:disabled),
   select,
   summary {
     cursor: pointer;
-  }
-
-  ::placeholder {
-    color: var(--ink-soft);
-    opacity: 1;
   }
 }
 
@@ -143,5 +230,7 @@
   ::after {
     /* biome-ignore lint/complexity/noImportantStyles: it has to win over every utility class. */
     transition-duration: 0s !important;
+    /* biome-ignore lint/complexity/noImportantStyles: it has to win over every utility class. */
+    animation-duration: 0s !important;
   }
 }

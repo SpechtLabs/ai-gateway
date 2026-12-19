@@ -106,3 +106,28 @@ func IsGPT(name string) bool {
 
 	return strings.HasPrefix(key, "gpt-") && !strings.HasPrefix(key, "gpt-oss")
 }
+
+const openAI = "OpenAI"
+
+// makers maps the start of a model's key to who made it, the longest first.
+var makers = []struct{ prefix, vendor string }{
+	{"claude-", "Anthropic"}, {"gpt-", openAI}, {"o1", openAI}, {"o3", openAI}, {"o4", openAI},
+	{"gemini-", "Google"}, {"gemma-", "Google"}, {"grok-", "xAI"}, {"deepseek-", "DeepSeek"},
+	{"kimi-", "Moonshot AI"}, {"glm-", "Z.ai"}, {"minimax-", "MiniMax"}, {"llama-", "Meta"},
+	{"mistral-", "Mistral AI"}, {"codestral-", "Mistral AI"}, {"qwen-", "Alibaba"}, {"nova-", "Amazon"},
+	{"command-", "Cohere"}, {"phi-", "Microsoft"},
+}
+
+// Vendor guesses who made a model from its name. It returns nothing for a
+// name it doesn't know, and the configuration can say it instead.
+func Vendor(name string) string {
+	key := Key(name)
+
+	for _, maker := range makers {
+		if strings.HasPrefix(key, maker.prefix) {
+			return maker.vendor
+		}
+	}
+
+	return ""
+}

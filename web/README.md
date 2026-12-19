@@ -17,7 +17,8 @@ The layout:
 
 - `src/app` holds one small file per address, `src/views` the pages behind them, `src/components` the parts they share.
 - `src/components/ui` holds shadcn components on Base UI, restyled and kept as our own source.
-- `src/lib` holds code without any markup: formatting, the filter language, the API client.
+- `src/lib` holds code without any markup: formatting, the filter helpers, the API client.
+- `src/components/ui` holds the [shadcn/ui](https://ui.shadcn.com) components (style `base-nova`, on Base UI). Add one with `pnpm dlx shadcn@latest add <name>`.
 - `mock` implements the API below with invented data.
 - `embed.go`, `handler.go` and `asset.go` serve the export.
 
@@ -41,7 +42,7 @@ Set a cookie in the browser's console, for example `document.cookie = "mock_role
 
 ## How it is served
 
-`web.NewHandler()` returns an `http.Handler`. Mount it at `/`, below the more specific `/api/`, `/auth/` and inference routes.
+`web.NewHandler()` returns an `http.Handler`. The export is built with the base path `/ui`, so mount the handler at `/ui/` and strip that prefix, as `pkg/adminapi` does. The API stays at `/api/` and the sign-in at `/auth/`, which lets one address serve the UI next to the inference API under `/v1/`.
 
 - `/sessions/view` is served from `sessions/view.html`. Details are addressed with a query parameter, because a static export has no dynamic routes.
 - Files below `/_next/static/` have their content's hash in the name and are cached for a year. Everything else is checked with an `ETag` every time.
@@ -52,11 +53,14 @@ Set a cookie in the browser's console, for example `document.cookie = "mock_role
 
 The types are in `api/v1alpha1`. These points go beyond them:
 
+- **`GET /api/v1/models?all=true`** feeds the Models pages and the command palette. Entries with `allowed: false` are shown with the groups in `grantedTo`. `route` is in the order the gateway tries, and `skippedUntil` in the future marks a provider that is passed over.
+- **`GET /api/v1/connect`** gives the Connect page the address to put into commands. Without `gateway` the UI uses the address it was loaded from.
+- **`usage/summary?groupBy=hour,upstream`** feeds the traffic of each upstream. `hour` is the start of the hour in UTC, as `2026-12-01T13:00:00Z`. `durationMillis` and `firstByteMillis` are sums, and the UI divides them by `requests`.
 - **Errors** are `{"message": "...", "advice": ["..."]}` with a fitting status. On 401 the UI goes to `/auth/login?return=<path>`. Accept only a path on this host as `return`.
 - **Changes** carry the header `X-Aigw-Csrf: 1`. `POST /auth/logout` carries it too, and the UI then shows its own `/signed-out` page.
 - **Lists** should be `[]` when empty. The UI also accepts `null`.
 - **`scope=me`** limits `usage/summary`, `usage/events` and `sessions` to the caller. Without it, viewers and admins see everyone. Users always see only themselves, also when they ask for more.
-- **`from` is included, `to` is not.** They apply to the start of a request, and for `sessions` to the start of the session. They add to `after:` and `before:` in `q`.
+- **`from` is included, `to` is not.** They apply to the start of a request, and for `sessions` to the start of the session. They add to conditions on `started` in `q`.
 - **Days** in the summary are UTC days, as `2026-12-01`.
 - **Rows grouped by user** may have an extra `userName` in `key`. Without it the UI shows the ID.
 - **`users?q=`** is plain text, not the filter language. It matches a part of the name or the ID.
@@ -67,64 +71,31 @@ The types are in `api/v1alpha1`. These points go beyond them:
 
 ## The filter language
 
-Search, Sessions and Usage send it as `q`. The UI checks and completes it, and the server interprets it.
-An invalid query must be answered with 400, never with unfiltered results.
+Requests, Sessions and Usage send a filter as `q`.
+The language is [filt-rs](https://github.com/SierraSoftworks/filters), which the server parses with [filtrs-go](https://github.com/SpechtLabs/filtrs-go) and turns into SQL in `pkg/store/filter`.
+The server is the only judge of a filter: it answers an invalid one with 400 and a message, which the filter bar shows.
 
 ```text
-model:opus cost:>1 client:codex status:error user:eva after:2026-12-01
+model contains "opus" && cost > 1 && !error
+"engineering" in groups && started > ago(1d)
+session.cost > 5 && client in ["codex", "claude-code"]
 ```
 
-### Syntax
+### What the UI does
 
-```text
-query    = [ term { space term } ]
-term     = filter | text
-filter   = name ":" value { "," value }
-value    = one or more characters or quoted parts
-quoted   = '"' { character | '\"' | '\\' } '"'
-```
+- `GET /api/v1/filter/properties` lists the names a filter can use, with their type, a description and an example. The completion and the help dialog show that list, so a new property on the server needs no change here.
+- `src/lib/filter/language.ts` splits a filter into words and builds the filters behind links, such as a model's row on the overview.
+- `src/lib/filter/complete.ts` suggests properties, the operators that fit a property's type, and known values.
 
-- Terms are separated by white space. All of them have to match, also when a name appears twice: `cost:>1 cost:<5`.
-- A comma means or: `model:opus,sonnet`. Only `model`, `upstream`, `client`, `user`, `group`, `session` and `status` accept several values.
-- Inside double quotes, spaces, commas and colons are ordinary characters, `\"` is a quote and `\\` a backslash. Any other backslash is an ordinary character, inside and outside quotes.
-- The first colon outside quotes ends the name. Names ignore case. An unknown name is an error, not text.
-- A term without such a colon is text. Commas in it are ordinary characters.
-- An empty value, empty quotes and a missing closing quote are errors.
+### Rules worth knowing
 
-### Filters
-
-| Filter     | Values                       | Matches                                              |
-| ---------- | ---------------------------- | ---------------------------------------------------- |
-| text       |                              | Part of the request ID or the session ID             |
-| `model`    | text                         | Part of `model` or `requestedModel`                  |
-| `upstream` | text                         | Part of the upstream's name                          |
-| `client`   | text                         | Part of the client's name                            |
-| `user`     | text                         | Part of the user's ID or name                        |
-| `group`    | text                         | The whole name of one of the caller's groups         |
-| `session`  | text                         | Part of the session ID                               |
-| `status`   | `error`, `ok`, or 100 to 599 | Status 400 and up, below 400, or exactly this status |
-| `cost`     | comparison with dollars      | `costMicros`                                         |
-| `duration` | comparison with a duration   | `durationMillis`                                     |
-| `after`    | date or time                 | Started at this time or later                        |
-| `before`   | date or time                 | Started earlier than this time                       |
-
-- Text ignores case. `%` and `_` are ordinary characters, so escape them for `LIKE`.
-- A comparison starts with `>`, `<`, `>=` or `<=`, which can't be left out.
-- Dollars have up to nine digits before and six after the point, with an optional `$` in front: `cost:<=$0.25`. Convert them to micros without floating point.
-- A duration is one or more numbers, each with the unit `ms`, `s`, `m` or `h`, which add up: `duration:>=1h30m`. Numbers have up to nine digits before and three after the point. `ms` takes whole numbers.
-- A date is `2026-12-01` and means 00:00 UTC. So `after:2026-12-01` includes that day, and `before:2026-12-01` ends with the day before. A time is RFC 3339 with a zone and up to three decimals: `2026-12-01T09:30:00+01:00`. Days that don't exist are errors.
-
-### Sessions
-
-For `GET /api/v1/sessions` the filters fall into two kinds:
-
-- `user`, `session`, `cost`, `duration`, `after` and `before` look at the session: its total cost, the time from its first request to the end of its last, and its start. Text matches the session ID or the ID of any of its requests.
-- `model`, `upstream`, `client`, `group` and `status` look at requests. At least one request must match all of them together. So `model:haiku status:error` finds sessions where a Haiku request failed.
-
-Totals in the answer always cover the whole session, not only the matching requests.
+- Text compares without regard to case. Operators ending in `_cs` compare exactly.
+- Text needs double quotes. Durations carry a unit: `500ms`, `30s`, `5m`, `2h`, `7d`.
+- `matches` isn't available, because the filter runs in Postgres. Use `like` with `*` and `?`.
+- The names with `session.` are totals of a conversation and only work for `GET /api/v1/sessions`.
+- For sessions, a filter that names something of a single request matches when one request of the session satisfies all of it. Totals in the answer always cover the whole session.
 
 ### Test cases
 
-`testdata/query-cases.json` holds queries with the expected result, and example events with what each query matches.
-The tests of the UI use it, and the server's parser should run the same file. `errorAt` is where the faulty term starts and ends.
-`src/lib/query/grammar.ts` and `src/lib/query/evaluate.ts` are the reference.
+`pkg/store/postgres/testdata/search-cases.json` holds example events and filters with what each one finds.
+The server runs them against Postgres, and `tests/filter.test.ts` runs them against the mock API in `mock/filter.ts`, so the two can't drift apart.

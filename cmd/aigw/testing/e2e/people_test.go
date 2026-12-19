@@ -95,9 +95,9 @@ var _ = Describe("people", Ordered, func() {
 			}
 		}
 
-		Eventually(func() string { return mine(user, "/sessions?q=cost:%3E0.003").get("items.#.requests") }).Should(Equal("[4]"))
+		Eventually(func() string { return mine(user, "/sessions?q=session.cost+%3E+0.003").get("items.#.requests") }).Should(Equal("[4]"))
 
-		list := mine(user, "/sessions?q=cost:%3E0.003")
+		list := mine(user, "/sessions?q=session.cost+%3E+0.003")
 		Expect(list.get("items.0.client")).To(Equal("claude-code"))
 		Expect(mine(unique("stranger"), "/sessions").get("items.#")).To(Equal("0"))
 	})

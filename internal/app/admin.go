@@ -13,8 +13,8 @@ import (
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/adminapi"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
-	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
+	"github.com/spechtlabs/ai-gateway/pkg/hub"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/jwt"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/session"
@@ -96,7 +96,7 @@ func (app *App) Admin(ctx context.Context, path string) humane.Error {
 	mux.Handle("GET /metrics", private(settings.Admin.PublicURL, signals.meters.Handler()))
 	mux.Handle("/", adminapi.New(database, shared, manager, budgets, newCatalog(settings),
 		adminapi.WithAdminGroups(settings.Auth.AdminGroups), adminapi.WithViewerGroups(settings.Auth.ViewerGroups),
-		adminapi.WithConfig(view), adminapi.WithLogger(signals.Logger), adminapi.WithSignIn(signIn), adminapi.WithWebUI(web.NewHandler()),
+		adminapi.WithConfig(view), adminapi.WithDiscovery(discoveryOf(settings, app.build.Version)), adminapi.WithLogger(signals.Logger), adminapi.WithSignIn(signIn), adminapi.WithWebUI(web.NewHandler()),
 		adminapi.WithShadowCandidates(slices.Sorted(maps.Keys(settings.Shadow.Candidates))), adminapi.WithShadowNumbers(&numbers{counters: shared}),
 	))
 
@@ -191,51 +191,17 @@ func (numbers *numbers) Report(ctx context.Context, run v1alpha1.ShadowRun) (v1a
 // catalogView implements adminapi.Catalog.
 type catalogView struct {
 	settings *config.Config
-	decider  *decide.Decider
+	models   *hub.Catalog
 	routes   *route.Table
 }
 
 func newCatalog(settings *config.Config) *catalogView {
-	return &catalogView{settings: settings, decider: decide.New(settings, retention.NewGate(nil), nil), routes: route.New(settings.Routes, settings.Upstreams)}
+	return &catalogView{settings: settings, models: hub.New(settings), routes: route.New(settings.Routes, settings.Upstreams)}
 }
 
-// Models implements adminapi.Catalog. A model can be smaller at one upstream
-// than at another, so the smallest counts.
-func (view *catalogView) Models(principal identity.Principal) []v1alpha1.Model {
-	models := view.decider.Models(principal)
-	listed := make([]v1alpha1.Model, 0, len(models))
-
-	for _, model := range models {
-		item := v1alpha1.Model{Name: model.Name, DisplayName: model.DisplayName, Metadata: model.Metadata}
-
-		for _, target := range view.routes.Candidates(principal, model.Name) {
-			limits := view.limits(target.Upstream, model.Name)
-			item.ContextWindow, item.MaxOutput = smaller(item.ContextWindow, limits.ContextWindow), smaller(item.MaxOutput, limits.MaxOutput)
-		}
-
-		listed = append(listed, item)
-	}
-
-	return listed
-}
-
-func (view *catalogView) limits(upstream, model string) config.Limits {
-	for _, entry := range view.settings.Upstreams[upstream].Models {
-		if entry.Model == model {
-			return entry.Limits
-		}
-	}
-
-	return config.Limits{}
-}
-
-// smaller ignores 0, which means unknown.
-func smaller(left, right int64) int64 {
-	if left == 0 || right == 0 {
-		return max(left, right)
-	}
-
-	return min(left, right)
+// Models implements adminapi.Catalog.
+func (view *catalogView) Models(principal identity.Principal, everything bool) []hub.Entry {
+	return view.models.Models(principal, everything)
 }
 
 // Upstreams implements adminapi.Catalog.
