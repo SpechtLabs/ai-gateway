@@ -9,14 +9,18 @@ issuer="${1:?Pass the address of your tsidp, such as https://idp.example.ts.net}
 issuer="${issuer%/}"
 env_file="$(cd "$(dirname "$0")/.." && pwd)/.env"
 
-if [[ -f "$env_file" ]] && grep -q '^AIGW_TSIDP_CLIENT_ID=.' "$env_file"; then
-  echo "deploy/.env already has a tsidp client. Delete its AIGW_TSIDP_* and AIGW_LOGIN_* lines to register a new one." >&2
+if [[ -f "$env_file" ]] && grep -qE '^AIGW_(OIDC|TSIDP)_CLIENT_ID=.' "$env_file"; then
+  echo "deploy/.env already has a tsidp client. Delete its AIGW_OIDC_* lines to register a new one." >&2
   exit 1
 fi
 
+# The web UI answers the sign-in at the address of the stack.
+public="$(sed -n 's/^AIGW_PUBLIC_URL=//p' "$env_file" 2>/dev/null | tail -1)"
+public="${public:-http://localhost:8080}"
+
 if ! answer="$(curl --silent --show-error --fail-with-body --max-time 15 "$issuer/register" \
   --header 'Content-Type: application/json' \
-  --data '{"client_name":"aigw local","redirect_uris":["http://localhost:8765/callback"],"grant_types":["authorization_code","refresh_token"],"response_types":["code"]}')"; then
+  --data '{"client_name":"aigw local","redirect_uris":["http://localhost:8765/callback","'"${public%/}"'/auth/callback"],"grant_types":["authorization_code","refresh_token"],"response_types":["code"]}')"; then
   echo "tsidp refused: $answer" >&2
   echo "Your tailnet policy has to grant you allow_dcr in tailscale.com/cap/tsidp." >&2
   exit 1
@@ -29,19 +33,13 @@ client_secret="$(field client_secret)"
 umask 077
 touch "$env_file"
 chmod 600 "$env_file"
-kept="$(grep -vE '^AIGW_(TSIDP_(ISSUER|CLIENT_ID)|LOGIN_(ISSUER|CLIENT_ID|CLIENT_SECRET|TOKEN))=' "$env_file" || true)"
+kept="$(grep -vE '^AIGW_(OIDC_(ISSUER|CLIENT_ID|CLIENT_SECRET)|TSIDP_(ISSUER|CLIENT_ID)|UI_(ISSUER|CLIENT_ID|CLIENT_SECRET)|CLI_(ISSUER|CLIENT_ID|TOKEN)|LOGIN_(ISSUER|CLIENT_ID|CLIENT_SECRET|TOKEN))=' "$env_file" || true)"
 cat >"$env_file" <<EOF
 $kept
 
-AIGW_TSIDP_ISSUER=$issuer
-AIGW_TSIDP_CLIENT_ID=$client_id
-
-# For \`mise run dev:login\`. tsidp's access tokens are opaque, so the gateway
-# gets the ID token.
-AIGW_LOGIN_ISSUER=$issuer
-AIGW_LOGIN_CLIENT_ID=$client_id
-AIGW_LOGIN_CLIENT_SECRET=$client_secret
-AIGW_LOGIN_TOKEN=id
+AIGW_OIDC_ISSUER=$issuer
+AIGW_OIDC_CLIENT_ID=$client_id
+AIGW_OIDC_CLIENT_SECRET=$client_secret
 EOF
 
-echo "Registered. Next: mise run dev:up && mise run dev:login"
+echo "Registered for $public and the command line. Next: mise run dev:up && mise run dev:login"

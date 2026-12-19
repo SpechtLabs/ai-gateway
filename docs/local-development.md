@@ -35,7 +35,6 @@ curl localhost:8080/v1/messages -H "Authorization: Bearer $TOKEN" \
 
 Go to `http://localhost:8080/ui/`.
 The load balancer of the stack sends `/ui/`, `/api/` and `/auth/` to the admin role and everything else to the gateways, so one address serves the UI and the inference API.
-The admin role also answers by itself at `http://localhost:8082/ui/`.
 The mock asks who you are: the group `admin` shows every page, `viewer` the same without changes, and without a group you see your own usage.
 
 The same numbers are available on the command line:
@@ -102,13 +101,15 @@ A shadow run calls no provider and charges nobody.
    ```
 
    Without `groups` you can still sign in, but Fable stays closed.
-1. Register the app once. This writes the client ID and its secret to `deploy/.env`, which git ignores:
+1. Register the app once. This writes three lines to `deploy/.env`, which git ignores: `AIGW_OIDC_ISSUER`, `AIGW_OIDC_CLIENT_ID` and `AIGW_OIDC_CLIENT_SECRET`.
+   The web UI and `aigw login` both sign in with this one app.
+   If you open the stack from another device, set `AIGW_PUBLIC_URL` first, as described below, so that the app gets the right redirect address:
 
    ```bash
    mise run dev:tsidp https://idp.example.ts.net
    ```
 
-1. Restart the stack with the new settings, and sign in. The session goes into your keychain:
+1. Restart the stack with the new settings, and sign in. `dev:login` asks the stack where to sign in, and the session goes into your keychain:
 
    ```bash
    mise run dev:up
@@ -146,11 +147,13 @@ Port 8080 carries everything: the inference API under `/v1/` and the web UI unde
 tailscale serve --bg --https=8443 http://127.0.0.1:8080
 ```
 
-Set `AIGW_PUBLIC_URL` in `deploy/.env` to that address, so that the gateway tells `aigw login`, Claude Code and Codex the right one.
+Set `AIGW_PUBLIC_URL` in `deploy/.env` to that address and run `mise run dev:up` again.
+The web UI, its sign-in, `aigw login`, Claude Code and Codex all use it.
 Codex only reads the model list from an `https` address, which this gives you.
 
 The web UI signs in at the mock by default, which only works on your own machine.
-To sign in at tsidp, register `https://<machine>.<tailnet>.ts.net:8443/auth/callback` as a second redirect address of the app, set `AIGW_ADMIN_PUBLIC_URL` to the same address without the path, fill in the `AIGW_UI_*` lines from `deploy/.env.example`, and run `mise run dev:up` again.
+With the three `AIGW_OIDC_*` lines it signs in at your issuer instead.
+An app you registered before you set `AIGW_PUBLIC_URL` also needs `https://<machine>.<tailnet>.ts.net:8443/auth/callback` as a redirect address.
 `AIGW_ADMIN_GROUP` names one of your groups at tsidp whose members get the admin pages.
 Never publish port 9000: the mock there signs a token for anyone.
 

@@ -93,7 +93,7 @@ func (app *App) Admin(ctx context.Context, path string) humane.Error {
 	manager.Register(signIn)
 
 	mux := http.NewServeMux()
-	mux.Handle("GET /metrics", private(settings.Admin.PublicURL, signals.meters.Handler()))
+	mux.Handle("GET /metrics", private(settings.DashboardURL(), signals.meters.Handler()))
 	mux.Handle("/", adminapi.New(database, shared, manager, budgets, newCatalog(settings),
 		adminapi.WithAdminGroups(settings.Auth.AdminGroups), adminapi.WithViewerGroups(settings.Auth.ViewerGroups),
 		adminapi.WithConfig(view), adminapi.WithDiscovery(discoveryOf(settings, app.build.Version)), adminapi.WithLogger(signals.Logger), adminapi.WithSignIn(signIn), adminapi.WithWebUI(web.NewHandler()),
@@ -125,11 +125,10 @@ func watchLimits(settings *config.Config, shared state.Replica, signals *signals
 }
 
 func (connections *connections) newSignIn(settings *config.Config, values session.Values, signals *signals) (*session.Manager, humane.Error) {
-	login, verifier := settings.Auth.Login, jwt.New(settings.Auth.Issuers)
-	chosen := session.Settings{Name: login.Issuer, ClientID: login.ClientID, Scopes: login.Scopes, PublicURL: settings.Admin.PublicURL}
-
-	if position := slices.IndexFunc(settings.Auth.Issuers, func(issuer config.Issuer) bool { return issuer.Name == login.Issuer }); position >= 0 {
-		chosen.Issuer = settings.Auth.Issuers[position].Issuer
+	login, verifier := settings.SignIn(), jwt.New(settings.Auth.Issuers)
+	chosen := session.Settings{
+		Name: login.Issuer, Issuer: settings.IssuerURL(login.Issuer), ClientID: login.ClientID, Scopes: login.Scopes,
+		PublicURL: settings.DashboardURL(),
 	}
 
 	reference := login.ClientSecret

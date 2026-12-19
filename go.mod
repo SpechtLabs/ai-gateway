@@ -17,7 +17,7 @@ require (
 	github.com/prometheus/client_golang v1.25.0
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/sierrasoftworks/humane-errors-go v0.0.0-20260820132314-9a466da5e0f0
-	github.com/spechtlabs/filtrs-go v1.1.4-0.20261219115140-46d3a3e6eb7f
+	github.com/spechtlabs/filtrs-go v1.1.4-0.20261219125402-7a8c1cbd2e8d
 	github.com/spechtlabs/go-otel-utils/otelprovider v0.2.3
 	github.com/spechtlabs/go-otel-utils/otelzap v0.2.3
 	github.com/spechtlabs/sigil v0.8.3

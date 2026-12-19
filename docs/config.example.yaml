@@ -20,7 +20,7 @@ store:                                   # usage, only for the admin and worker 
     members: ["aigw-worker@<project>.iam", "aigw-admin@<project>.iam"]
   keepEvents: 9600h                      # 400 days
 
-admin: { publicURL: "https://ai-admin.example.com" }
+# admin: { publicURL: "https://ai-admin.example.com" }   # only if the web UI has its own address
 
 sealing:                                 # protects encrypted reasoning, see plan.md
   active: "2026-12"
@@ -28,14 +28,16 @@ sealing:                                 # protects encrypted reasoning, see pla
     - { id: "2026-12", secret: "gcp-sm://<project>/aigw-sealing-2026-12" }   # openssl rand -base64 32
 
 auth:
-  # The app that `aigw login <gateway>` signs in with. The gateway tells it to
-  # anyone who asks, so that people only need the gateway's address. Use a
-  # public client: one without a secret, with http://127.0.0.1 redirects.
-  cli:
-    issuer: entra                        # a name from `issuers`
-    clientID: "<cli-client-id>"
-    # scopes: [openid, email, profile, offline_access]
-    # token: access                      # or `id`, for issuers such as tsidp
+  # People sign in with the first issuer below and its first audience as the
+  # client ID, in the web UI and with `aigw login <gateway>`. With one app
+  # at one issuer there is nothing more to set.
+  #
+  # `login` is for a web UI with another issuer, client ID, or a secret:
+  # login: { issuer: entra, clientID: "<client-id>", clientSecret: "gcp-sm://<project>/aigw-ui" }
+  #
+  # `cli` is for an own app for the command line. The gateway tells its
+  # client ID to anyone who asks, so use a public client without a secret.
+  # cli: { clientID: "<cli-client-id>", token: access }   # `id` for issuers such as tsidp
   issuers:
     - name: entra
       issuer: "https://login.microsoftonline.com/<tenant>/v2.0"

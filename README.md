@@ -22,7 +22,7 @@ ANTHROPIC_BASE_URL=http://localhost:8080 ANTHROPIC_AUTH_TOKEN=$TOKEN claude
 ```
 
 The mock answers every prompt with the same sentence, so this costs nothing.
-The web UI is at `http://localhost:8082`; the group `admin` shows all of it.
+The web UI is at `http://localhost:8080/ui/`, on the same address as the API; the group `admin` shows all of it.
 [Local development](docs/local-development.md) explains how to sign in through tsidp, add real providers and try the other features.
 
 ## Work on it

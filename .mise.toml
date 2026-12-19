@@ -99,9 +99,9 @@ description = "Register the local stack at your tsidp, once: mise run dev:tsidp 
 run = "deploy/local/register-tsidp.sh"
 
 [tasks."dev:login"]
-description = "Sign in with the issuer in deploy/.env"
+description = "Sign in at the local stack, which says where"
 depends = ["build"]
-run = "set -a; . deploy/.env; set +a; bin/aigw login"
+run = "set -a; . deploy/.env; set +a; AIGW_LOGIN_CLIENT_SECRET=${AIGW_OIDC_CLIENT_SECRET:-${AIGW_LOGIN_CLIENT_SECRET:-}} bin/aigw login ${AIGW_PUBLIC_URL:-http://localhost:8080}"
 
 # --- format and lint ---------------------------------------------------------
 

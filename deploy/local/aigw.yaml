@@ -35,7 +35,9 @@ store:
 
 admin:
   listen: ":8082"
-  publicURL: "${AIGW_ADMIN_PUBLIC_URL:-http://localhost:8082}"
+  # The address people open. The load balancer serves the UI and the API under
+  # one address, so this is the gateway's unless AIGW_ADMIN_PUBLIC_URL differs.
+  publicURL: "${AIGW_ADMIN_PUBLIC_URL:-http://localhost:8080}"
 
 # What the gateway tells Claude Code, Codex and `aigw setup` about itself.
 clients:
@@ -70,21 +72,18 @@ shadow:
   candidates: { candidate: "http://candidate:8080" }
 
 auth:
-  adminGroups: [admin, "${AIGW_ADMIN_GROUP:-admin}", "grafana-admins"]
+  adminGroups: [admin, "${AIGW_ADMIN_GROUP:-admin}"]
   viewerGroups: [viewer]
-  # The web UI signs in at the mock, or at tsidp with the AIGW_UI_* settings
-  # in deploy/.env.
+  # People sign in at the mock, or at your own issuer with the AIGW_OIDC_*
+  # settings in deploy/.env. `aigw login <gateway>` uses the same app.
   login:
-    issuer: "${AIGW_UI_ISSUER:-mock}"
-    clientID: "${AIGW_UI_CLIENT_ID:-aigw-admin}"
-    clientSecret: "${AIGW_UI_CLIENT_SECRET:-}"
+    issuer: "${AIGW_OIDC_ISSUER:-mock}"
+    clientID: "${AIGW_OIDC_CLIENT_ID:-aigw-admin}"
+    clientSecret: "${AIGW_OIDC_CLIENT_SECRET_REF:-}"
     scopes: [openid, email, profile]
-  # What `aigw login <gateway>` signs in with. Set the AIGW_CLI_* settings in
-  # deploy/.env to try it with tsidp.
+  # tsidp's access tokens aren't JWTs, so the command line sends the ID token.
   cli:
-    issuer: "${AIGW_CLI_ISSUER:-}"
-    clientID: "${AIGW_CLI_CLIENT_ID:-}"
-    token: "${AIGW_CLI_TOKEN:-}"
+    token: id
   issuers:
     - name: mock
       issuer: "http://localhost:9000"
@@ -95,8 +94,8 @@ auth:
       groupsClaim: roles
       maxTokenAge: 2h
     - name: tsidp
-      issuer: "${AIGW_TSIDP_ISSUER:-https://tsidp.invalid}"
-      audiences: ["${AIGW_TSIDP_CLIENT_ID:-not-configured}"]
+      issuer: "${AIGW_OIDC_ISSUER:-https://tsidp.invalid}"
+      audiences: ["${AIGW_OIDC_CLIENT_ID:-not-configured}"]
       userClaim: sub
       nameClaim: email
       groupsClaim: groups # from `extraClaims` in the tailnet policy
@@ -350,7 +349,8 @@ models:
     displayName: Decision 1
     description: Answers structured questions about business data. Only for the group that owns it.
   - name: auto
-    displayName: Picks a model by the first request
+    displayName: Auto
+    description: Picks a model by the first request.
     auto:
       default: claude-sonnet-5-5
       rules:

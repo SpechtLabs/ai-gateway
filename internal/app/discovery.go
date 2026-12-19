@@ -1,9 +1,7 @@
 package app
 
 import (
-	"cmp"
 	"os"
-	"slices"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
@@ -21,22 +19,20 @@ var defaultScopes = []string{"openid", "email", "profile", "offline_access"}
 // address. It holds nothing secret: a client ID of a public app isn't one.
 func discoveryOf(settings *config.Config, version string) v1alpha1.Discovery {
 	document := v1alpha1.Discovery{
-		Gateway:   cmp.Or(settings.Clients.Gateway, settings.Server.PublicURL),
-		Dashboard: settings.Admin.PublicURL,
+		Gateway:   settings.GatewayURL(),
+		Dashboard: settings.DashboardURL(),
 		Formats:   []string{string(protocol.FormatMessages), string(protocol.FormatResponses), string(protocol.FormatChat)},
 		Version:   version,
 	}
 
-	app := settings.Auth.CLI
+	app := settings.ClientSignIn()
 
-	position := slices.IndexFunc(settings.Auth.Issuers, func(issuer config.Issuer) bool { return issuer.Name == app.Issuer })
-	if app.ClientID == "" || position < 0 {
+	issuer := settings.IssuerURL(app.Issuer)
+	if app.ClientID == "" || issuer == "" {
 		return document
 	}
 
-	document.SignIn = &v1alpha1.DiscoverySignIn{
-		Issuer: settings.Auth.Issuers[position].Issuer, ClientID: app.ClientID, Scopes: app.Scopes, Token: app.Token,
-	}
+	document.SignIn = &v1alpha1.DiscoverySignIn{Issuer: issuer, ClientID: app.ClientID, Scopes: app.Scopes, Token: app.Token}
 
 	if len(app.Scopes) == 0 {
 		document.SignIn.Scopes = defaultScopes

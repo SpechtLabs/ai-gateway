@@ -187,18 +187,20 @@ type Auth struct {
 	// ViewerGroups may read everyone's usage.
 	ViewerGroups []string `mapstructure:"viewerGroups"`
 
-	// Login is the app people use to sign in to the web UI.
+	// Login is the app people use to sign in to the web UI. What it leaves
+	// out comes from the first issuer and its first audience.
 	Login Login `mapstructure:"login"`
 
 	// CLI is the app that `aigw login` signs in with. The gateway tells it
-	// to clients, so that they need nothing but the gateway's address.
+	// to clients, so that they need nothing but the gateway's address. What
+	// it leaves out comes from `login`.
 	CLI ClientLogin `mapstructure:"cli"`
 }
 
 // ClientLogin is a public app at one of the issuers, for programs on
 // people's machines. It has no secret.
 type ClientLogin struct {
-	// Issuer is the name of the issuer.
+	// Issuer is the name of the issuer, or its address.
 	Issuer string `mapstructure:"issuer"`
 
 	// ClientID identifies the app.
@@ -233,7 +235,7 @@ type CodexClient struct {
 
 // Login is an app at one of the issuers.
 type Login struct {
-	// Issuer is the name of the issuer.
+	// Issuer is the name of the issuer, or its address.
 	Issuer string `mapstructure:"issuer"`
 
 	// ClientID identifies the app.
@@ -624,7 +626,8 @@ type Admin struct {
 	// Listen is the address to listen on.
 	Listen string `mapstructure:"listen"`
 
-	// PublicURL is the address people open, needed for the sign-in.
+	// PublicURL is the address people open, needed for the sign-in. Empty
+	// uses the address of the gateway, for one address behind a proxy.
 	PublicURL string `mapstructure:"publicURL"`
 }
 
