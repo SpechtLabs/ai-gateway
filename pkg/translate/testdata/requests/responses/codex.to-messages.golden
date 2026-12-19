@@ -1,0 +1,266 @@
+dropped: service_tier, client_metadata, tools[].external_web_access, tools[].description, tools[].parameters.encrypted, input[].phase, input[].content[].encrypted_content, text.verbosity, prompt_cache_key, input[].content[].detail, input[].encrypted_content
+{
+  "model": "claude-opus-5-5",
+  "max_tokens": 64000,
+  "stream": true,
+  "thinking": {
+    "type": "adaptive",
+    "display": "summarized"
+  },
+  "output_config": {
+    "effort": "high"
+  },
+  "tools": [
+    {
+      "name": "exec_command",
+      "description": "Runs a command.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "cmd": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cmd"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "apply_patch",
+      "description": "Edits files.\n\nThe value of `input` must follow this lark grammar:\nstart: begin_patch hunk+ end_patch",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string",
+            "description": "The complete input of the tool as plain text."
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "local_shell",
+      "description": "Runs a command in a shell on the user's computer and returns its output.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The program and its arguments."
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "description": "The time limit in milliseconds."
+          },
+          "working_directory": {
+            "type": "string",
+            "description": "The directory to run in."
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Additional environment variables."
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    },
+    {
+      "type": "web_search_20250305",
+      "name": "web_search"
+    },
+    {
+      "name": "collaboration__send_message",
+      "description": "Sends a message.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "message"
+        ]
+      },
+      "cache_control": {
+        "type": "ephemeral"
+      }
+    }
+  ],
+  "tool_choice": {
+    "type": "auto"
+  },
+  "system": [
+    {
+      "type": "text",
+      "text": "You are Codex."
+    },
+    {
+      "type": "text",
+      "text": "Sandbox: workspace-write.",
+      "cache_control": {
+        "type": "ephemeral"
+      }
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Rename the function in a.go."
+        },
+        {
+          "type": "image",
+          "source": {
+            "type": "base64",
+            "media_type": "image/png",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+          }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "Looking.",
+          "signature": "c2ln"
+        },
+        {
+          "type": "text",
+          "text": "I'll look at the file."
+        },
+        {
+          "type": "tool_use",
+          "id": "call_1",
+          "name": "exec_command",
+          "input": {
+            "cmd": "cat a.go"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "call_2",
+          "name": "apply_patch",
+          "input": {
+            "input": "*** Begin Patch\n*** Update File: a.go\n-func a() {}\n+func b() {}\n*** End Patch"
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_1",
+          "content": [
+            {
+              "type": "text",
+              "text": "func a() {}"
+            }
+          ]
+        },
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_2",
+          "content": [
+            {
+              "type": "text",
+              "text": "Done."
+            },
+            {
+              "type": "image",
+              "source": {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+              }
+            }
+          ],
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_3",
+          "name": "collaboration__send_message",
+          "input": {
+            "target": "reviewer",
+            "message": "Please review."
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_3",
+          "content": [
+            {
+              "type": "text",
+              "text": "sent"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Message from agent /root/reviewer to agent /root:"
+        },
+        {
+          "type": "text",
+          "text": "Looks good."
+        },
+        {
+          "type": "text",
+          "text": "[This part was encrypted by another provider and could not be read. Ask for it again if you need it.]"
+        },
+        {
+          "type": "text",
+          "text": "Thanks, what's next?",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    },
+    {
+      "role": "system",
+      "content": [
+        {
+          "type": "text",
+          "text": "The user switched to read-only."
+        }
+      ]
+    }
+  ]
+}

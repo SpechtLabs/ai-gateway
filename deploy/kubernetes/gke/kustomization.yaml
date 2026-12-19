@@ -1,0 +1,59 @@
+# Example overlay for GKE, on top of deploy/terraform with platform = "none" and
+# `kubernetes` set. Copy it and fill in your project.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: aigw
+
+resources:
+  - ../base
+  - podmonitoring.yaml
+
+configMapGenerator:
+  - name: aigw
+    behavior: merge
+    literals:
+      - AIGW_CONFIG=gs://example-project-aigw-config/config.yaml#1
+
+patches:
+  # Which Google service account each role acts as.
+  - target: { kind: ServiceAccount, name: aigw-serve }
+    patch: |
+      - { op: add, path: /metadata/annotations, value: { iam.gke.io/gcp-service-account: aigw-serve@example-project.iam.gserviceaccount.com } }
+  - target: { kind: ServiceAccount, name: aigw-worker }
+    patch: |
+      - { op: add, path: /metadata/annotations, value: { iam.gke.io/gcp-service-account: aigw-worker@example-project.iam.gserviceaccount.com } }
+  - target: { kind: ServiceAccount, name: aigw-admin }
+    patch: |
+      - { op: add, path: /metadata/annotations, value: { iam.gke.io/gcp-service-account: aigw-admin@example-project.iam.gserviceaccount.com } }
+  - target: { kind: ServiceAccount, name: aigw-migrate }
+    patch: |
+      - { op: add, path: /metadata/annotations, value: { iam.gke.io/gcp-service-account: aigw-migrate@example-project.iam.gserviceaccount.com } }
+
+  # Their Cloud SQL logins.
+  - target: { kind: Deployment, name: aigw-worker }
+    patch: |
+      - { op: replace, path: /spec/template/spec/containers/0/env/0/value, value: aigw-worker@example-project.iam }
+  - target: { kind: Deployment, name: aigw-admin }
+    patch: |
+      - { op: replace, path: /spec/template/spec/containers/0/env/0/value, value: aigw-admin@example-project.iam }
+  - target: { kind: Job, name: aigw-migrate }
+    patch: |
+      - { op: replace, path: /spec/template/spec/containers/0/env/0/value, value: aigw-migrate@example-project.iam }
+
+  # The name under which the Stackdriver metrics adapter offers the metric.
+  - target: { kind: HorizontalPodAutoscaler, name: aigw-serve }
+    patch: |
+      - { op: replace, path: /spec/metrics/0/pods/metric/name, value: prometheus.googleapis.com|aigw_open_requests|gauge }
+
+  # Workload Identity answers on the node's metadata server.
+  - target: { kind: NetworkPolicy, name: aigw-default }
+    patch: |
+      - op: add
+        path: /spec/egress/-
+        value:
+          to:
+            - ipBlock: { cidr: 169.254.169.252/32 }
+            - ipBlock: { cidr: 169.254.169.254/32 }
+          ports:
+            - { protocol: TCP, port: 80 }
+            - { protocol: TCP, port: 988 }

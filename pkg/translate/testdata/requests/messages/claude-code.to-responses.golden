@@ -1,0 +1,154 @@
+dropped: metadata, context_management, system[].cache_control, tools[].eager_input_streaming, tools[].cache_control, messages[].content[].cache_control, messages[].content[].thinking
+{
+  "model": "gpt-6.1-sol",
+  "stream": true,
+  "store": false,
+  "include": [
+    "reasoning.encrypted_content"
+  ],
+  "max_output_tokens": 32000,
+  "prompt_cache_key": "aigw-970bceda2611f2a4b71a057855ded3d8",
+  "reasoning": {
+    "effort": "high"
+  },
+  "tools": [
+    {
+      "type": "function",
+      "name": "Read",
+      "description": "Reads a file.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_path"
+        ]
+      },
+      "strict": false
+    },
+    {
+      "type": "function",
+      "name": "Bash",
+      "description": "Runs a command.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "strict": false
+    }
+  ],
+  "parallel_tool_calls": false,
+  "tool_choice": "auto",
+  "input": [
+    {
+      "type": "message",
+      "role": "developer",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "You are a coding agent."
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "role": "developer",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "Work in /repo."
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "What does the logo look like, and do the tests pass?"
+        }
+      ]
+    },
+    {
+      "type": "reasoning",
+      "id": "rs_1",
+      "summary": [],
+      "encrypted_content": "gAAAA"
+    },
+    {
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "I'll check."
+        }
+      ]
+    },
+    {
+      "type": "function_call",
+      "call_id": "toolu_01",
+      "name": "Read",
+      "arguments": "{\"file_path\":\"/repo/logo.png\"}"
+    },
+    {
+      "type": "function_call",
+      "call_id": "toolu_02",
+      "name": "Bash",
+      "arguments": "{\"command\":\"go test ./...\"}"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "toolu_01",
+      "output": [
+        {
+          "type": "input_text",
+          "text": "logo.png"
+        },
+        {
+          "type": "input_image",
+          "image_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        }
+      ]
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "toolu_02",
+      "output": "The tool call failed.\nFAIL example.com/repo"
+    },
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "Keep it short."
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "role": "developer",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "The user changed the mode to plan."
+        }
+      ]
+    }
+  ]
+}

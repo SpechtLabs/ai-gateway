@@ -1,0 +1,26 @@
+{
+  "run": {
+    "id": "run_1",
+    "tag": "v2",
+    "mode": "",
+    "samplePercent": 10,
+    "startedBy": "",
+    "startedAt": "2026-12-01T08:00:00Z",
+    "endsAt": "2026-12-01T09:00:00Z"
+  },
+  "compared": 200,
+  "identical": 197,
+  "dropped": 1,
+  "failed": 0,
+  "differences": [
+    {
+      "type": "cost",
+      "summary": "15 -> 18",
+      "count": 3,
+      "examples": [
+        "req_a",
+        "req_b"
+      ]
+    }
+  ]
+}

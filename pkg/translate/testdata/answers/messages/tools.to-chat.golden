@@ -1,0 +1,72 @@
+{
+  "id": "chatcmpl-01AbC",
+  "object": "chat.completion",
+  "created": 1800000000,
+  "model": "gpt-6.1-sol",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "I'll check both — \"now\".",
+        "refusal": null,
+        "tool_calls": [
+          {
+            "id": "toolu_1",
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "arguments": "{\n    \"city\": \"Oslo\"\n   }"
+            }
+          },
+          {
+            "id": "toolu_2",
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "arguments": "{\n    \"city\": \"Rome 🌞\"\n   }"
+            }
+          },
+          {
+            "id": "toolu_3",
+            "type": "custom",
+            "custom": {
+              "name": "apply_patch",
+              "input": "*** Begin Patch\n*** Update File: ä.go\n-\"a\"\n+\\b\n*** End Patch"
+            }
+          },
+          {
+            "id": "toolu_4",
+            "type": "function",
+            "function": {
+              "name": "local_shell",
+              "arguments": "{\n    \"command\": [\n     \"ls\",\n     \"-l\"\n    ],\n    \"timeout_ms\": 1000\n   }"
+            }
+          },
+          {
+            "id": "toolu_5",
+            "type": "function",
+            "function": {
+              "name": "collaboration__send_message",
+              "arguments": "{\n    \"message\": \"Hi.\"\n   }"
+            }
+          }
+        ]
+      },
+      "logprobs": null,
+      "finish_reason": "tool_calls"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 2112,
+    "completion_tokens": 80,
+    "total_tokens": 2192,
+    "prompt_tokens_details": {
+      "cached_tokens": 2000,
+      "cache_write_tokens": 100
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 30
+    }
+  }
+}

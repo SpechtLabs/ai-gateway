@@ -1,0 +1,219 @@
+// Package admin calls the admin API of the gateway, for the commands that
+// change or show something there.
+package admin
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+
+	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+)
+
+const (
+	requestTimeout = 60 * time.Second
+
+	// maxAnswer bounds an answer.
+	maxAnswer = 64 << 20
+)
+
+// Token returns a token for a request. It is asked every time, because
+// tokens expire.
+type Token func(ctx context.Context) (string, humane.Error)
+
+// Client calls the admin API.
+type Client struct {
+	address string
+	token   Token
+	http    *http.Client
+}
+
+// Option configures a Client.
+type Option func(*Client)
+
+// WithHTTPClient replaces the HTTP client.
+func WithHTTPClient(client *http.Client) Option {
+	return func(settings *Client) { settings.http = client }
+}
+
+// New returns a client for the admin role's public address.
+func New(address string, token Token, options ...Option) *Client {
+	client := &Client{address: strings.TrimSuffix(address, "/"), token: token, http: &http.Client{Timeout: requestTimeout}}
+	for _, option := range options {
+		option(client)
+	}
+
+	return client
+}
+
+// Models returns the models the caller may use.
+func (client *Client) Models(ctx context.Context) (v1alpha1.ModelList, humane.Error) {
+	var list v1alpha1.ModelList
+
+	return list, client.call(ctx, http.MethodGet, "/api/v1/models", nil, &list)
+}
+
+// Budgets returns the caller's budgets.
+func (client *Client) Budgets(ctx context.Context) (v1alpha1.BudgetList, humane.Error) {
+	var list v1alpha1.BudgetList
+
+	return list, client.call(ctx, http.MethodGet, "/api/v1/budgets/me", nil, &list)
+}
+
+// UsageQuery selects and groups usage. Empty fields take the defaults of the
+// API.
+type UsageQuery struct {
+	// GroupBy are dimensions separated by commas.
+	GroupBy string
+
+	// Filter is a search such as `model:opus cost:>5`.
+	Filter string
+
+	// From and To bound the time. The zero time means no bound.
+	From time.Time
+	To   time.Time
+
+	// Everyone counts all users, for viewers and admins.
+	Everyone bool
+}
+
+// Usage returns totals.
+func (client *Client) Usage(ctx context.Context, query UsageQuery) (v1alpha1.UsageSummary, humane.Error) {
+	parameters := url.Values{}
+
+	if query.GroupBy != "" {
+		parameters.Set("groupBy", query.GroupBy)
+	}
+
+	if query.Filter != "" {
+		parameters.Set("q", query.Filter)
+	}
+
+	if !query.From.IsZero() {
+		parameters.Set("from", query.From.UTC().Format(time.RFC3339))
+	}
+
+	if !query.To.IsZero() {
+		parameters.Set("to", query.To.UTC().Format(time.RFC3339))
+	}
+
+	parameters.Set("scope", "me")
+
+	if query.Everyone {
+		parameters.Set("scope", "all")
+	}
+
+	var summary v1alpha1.UsageSummary
+
+	return summary, client.call(ctx, http.MethodGet, "/api/v1/usage/summary?"+parameters.Encode(), nil, &summary)
+}
+
+// ShadowOrder describes a new shadow run.
+type ShadowOrder struct {
+	// Tag names the candidate.
+	Tag string `json:"tag"`
+
+	// Mode is `replay`.
+	Mode string `json:"mode"`
+
+	// SamplePercent is the share of requests to copy.
+	SamplePercent float64 `json:"samplePercent"`
+
+	// DurationSeconds is when the run stops by itself.
+	DurationSeconds int64 `json:"durationSeconds"`
+
+	// Policies is a package of policies to compare with the live ones.
+	Policies []byte `json:"policies,omitempty"`
+}
+
+// StartShadow starts a run.
+func (client *Client) StartShadow(ctx context.Context, order ShadowOrder) (v1alpha1.ShadowRun, humane.Error) {
+	var run v1alpha1.ShadowRun
+
+	return run, client.call(ctx, http.MethodPost, "/api/v1/shadow/runs", order, &run)
+}
+
+// StopShadow ends a run early.
+func (client *Client) StopShadow(ctx context.Context, identifier string) humane.Error {
+	return client.call(ctx, http.MethodDelete, "/api/v1/shadow/runs/"+url.PathEscape(identifier), nil, nil)
+}
+
+// ShadowReports returns the runs, the newest first.
+func (client *Client) ShadowReports(ctx context.Context) (v1alpha1.ShadowReportList, humane.Error) {
+	var list v1alpha1.ShadowReportList
+
+	return list, client.call(ctx, http.MethodGet, "/api/v1/shadow/reports", nil, &list)
+}
+
+func (client *Client) call(ctx context.Context, method, path string, body, answer any) humane.Error {
+	var content io.Reader
+
+	if body != nil {
+		encoded, encodeErr := json.Marshal(body)
+		if encodeErr != nil {
+			return humane.Wrap(encodeErr, "The request can't be encoded.", "Report this as a bug.")
+		}
+
+		content = bytes.NewReader(encoded)
+	}
+
+	request, requestErr := http.NewRequestWithContext(ctx, method, client.address+path, content)
+	if requestErr != nil {
+		return humane.Wrap(requestErr, "The address of the gateway isn't valid.", "Use an address such as https://admin.example.com.")
+	}
+
+	token, tokenErr := client.token(ctx)
+	if tokenErr != nil {
+		return tokenErr
+	}
+
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Accept", "application/json")
+
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+
+	response, sendErr := client.http.Do(request)
+	if sendErr != nil {
+		return humane.Wrap(sendErr, "The admin API can't be reached.", "Check `--address` and the network.")
+	}
+	defer func() { _ = response.Body.Close() }()
+
+	received, readErr := io.ReadAll(io.LimitReader(response.Body, maxAnswer))
+	if readErr != nil {
+		return humane.Wrap(readErr, "The answer broke off.", "Try again.")
+	}
+
+	if response.StatusCode >= http.StatusBadRequest {
+		return refused(response.StatusCode, received)
+	}
+
+	if answer == nil {
+		return nil
+	}
+
+	if decodeErr := json.Unmarshal(received, answer); decodeErr != nil {
+		return humane.Wrap(decodeErr, "The answer can't be read.", "Check that `--address` is the one of the admin role.")
+	}
+
+	return nil
+}
+
+// refused passes on what the gateway said.
+func refused(status int, body []byte) humane.Error {
+	var answer v1alpha1.Error
+	if json.Unmarshal(body, &answer) != nil || answer.Message == "" {
+		return humane.New(fmt.Sprintf("The admin API answered with the status %d.", status), "Check that `--address` is the one of the admin role.")
+	}
+
+	return humane.New(answer.Message, answer.Advice...)
+}

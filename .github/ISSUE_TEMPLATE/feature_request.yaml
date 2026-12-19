@@ -1,0 +1,38 @@
+name: Feature request
+description: A provider, format, rule or view that ai-gateway should have
+title: "feat: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task behind the request, and how you solve it today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should ai-gateway do?
+      description: For a setting, write out the config you would like to write.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Providers and routing
+        - Client formats and translation
+        - Access, budgets and policies
+        - Data retention and residency
+        - Web UI and usage API
+        - Deployment
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered

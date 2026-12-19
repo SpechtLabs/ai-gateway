@@ -1,0 +1,124 @@
+package endpoint
+
+import (
+	"net/http"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+	"go.uber.org/zap"
+
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
+	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
+	"github.com/spechtlabs/ai-gateway/pkg/protocol"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
+)
+
+// prepare does everything up to the decision.
+func (handler *Handler) prepare(writer http.ResponseWriter, request *http.Request, codec protocol.Codec, operation protocol.Operation, requestID string) (*execute.Job, *protocol.Failure) {
+	principal, failure := handler.authenticate(request)
+	if failure != nil {
+		return nil, failure
+	}
+
+	body, release, status, bodyErr := handler.bodies.read(writer, request)
+	if bodyErr != nil {
+		return nil, &protocol.Failure{Status: status, Problem: bodyErr}
+	}
+
+	parsed, parseErr := codec.Parse(body)
+	if parseErr != nil {
+		release()
+
+		return nil, &protocol.Failure{Status: http.StatusBadRequest, Problem: parseErr}
+	}
+
+	job := &execute.Job{
+		RequestID: requestID, Path: request.URL.Path, Operation: operation, Principal: principal, Client: client.Detect(request.Header),
+		Header: request.Header, Request: parsed, Codec: codec, Release: release,
+	}
+
+	if failure = handler.decide(request, job, len(body)); failure != nil {
+		release()
+
+		return nil, failure
+	}
+
+	return job, nil
+}
+
+// decide finds out where the request can go.
+func (handler *Handler) decide(request *http.Request, job *execute.Job, size int) *protocol.Failure {
+	model := handler.realModel(request, job, size)
+
+	findings, failure := handler.checkRules(request, job, model)
+	if failure != nil {
+		return failure
+	}
+
+	decision, refusal := handler.decider.Decide(decide.Request{
+		Principal: job.Principal, Model: model, Format: job.Request.Format, Operation: job.Operation,
+		OtherModels: job.Request.OtherModels, Stores: job.Request.Stores,
+	})
+	if refusal != nil {
+		handler.logger.Ctx(request.Context()).Warn("request refused", zap.String("request_id", job.RequestID), zap.String("user", job.Principal.ID),
+			zap.String("model", job.Request.Model), zap.Int("status", refusal.Status), zap.Any("ruled_out", refusal.Dropped))
+
+		return &protocol.Failure{Status: refusal.Status, Problem: refusal.Problem, Final: refusal.Status == http.StatusForbidden}
+	}
+
+	job.Decision, job.Findings = decision, findings
+
+	return nil
+}
+
+// realModel replaces an auto model by a real one, always the same within a
+// session: another model would lose the cache and the reasoning.
+func (handler *Handler) realModel(request *http.Request, job *execute.Job, size int) string {
+	proposed, isAuto := handler.decider.Auto(job.Principal, job.Request.Model, decide.Facts{PromptBytes: int64(size), Tools: job.Request.Tools, Effort: job.Request.Effort})
+	if !isAuto {
+		return job.Request.Model
+	}
+
+	if handler.autos == nil {
+		return proposed
+	}
+
+	session := execute.SessionKey(job)
+
+	chosen, chooseErr := handler.autos.AutoModel(request.Context(), session, handler.decider.Resolve(job.Request.Model), proposed)
+	if chooseErr != nil {
+		handler.logger.Ctx(request.Context()).Warn("the session's model is unknown", zap.Error(chooseErr))
+
+		return proposed
+	}
+
+	return chosen
+}
+
+// checkRules evaluates the policy. If it fails, nothing goes ahead: a broken
+// rule must not open the gateway.
+func (handler *Handler) checkRules(request *http.Request, job *execute.Job, model string) ([]state.Finding, *protocol.Failure) {
+	if handler.rules == nil {
+		return nil, nil
+	}
+
+	findings, denied, failed := handler.rules.Check(request.Context(), Facts{
+		RequestID: job.RequestID, Principal: job.Principal, Client: job.Client, Format: job.Request.Format, RequestedModel: job.Request.Model,
+		Model: handler.decider.Resolve(model), ModelGroups: handler.decider.Groups(model),
+		Models: append([]string{job.Request.Model}, job.Request.OtherModels...), Header: request.Header,
+	})
+
+	switch {
+	case failed != nil:
+		handler.metrics.PolicyError(request.Context())
+		handler.logger.Ctx(request.Context()).Error("the request policy failed", zap.String("request_id", job.RequestID), zap.Error(failed))
+
+		return nil, &protocol.Failure{Status: http.StatusServiceUnavailable, Problem: humane.New("The gateway could not check its rules.", "Tell an administrator and give them the request ID.")}
+	case denied != nil:
+		handler.logger.Ctx(request.Context()).Warn("request denied by a policy", zap.String("request_id", job.RequestID), zap.String("user", job.Principal.ID), zap.Any("findings", findings))
+
+		return nil, &protocol.Failure{Status: http.StatusForbidden, Final: true, Problem: denied}
+	default:
+		return findings, nil
+	}
+}

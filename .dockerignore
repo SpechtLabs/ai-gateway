@@ -1,0 +1,11 @@
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+!pkg
+!api
+!web
+web/node_modules
+web/.next
+web/out

@@ -1,0 +1,71 @@
+# Two are active at once and share the event stream, so one can fail.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aigw-worker
+  labels: { app.kubernetes.io/component: worker }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app.kubernetes.io/component: worker }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/component: worker }
+    spec:
+      serviceAccountName: aigw-worker
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app.kubernetes.io/component: worker }
+      containers:
+        - name: aigw
+          image: ghcr.io/spechtlabs/ai-gateway
+          args: [worker]
+          envFrom:
+            - configMapRef: { name: aigw }
+          env:
+            # Each role has its own Postgres login. The config reads it with
+            # `username: "${AIGW_POSTGRES_USER:-}"`.
+            - { name: AIGW_POSTGRES_USER, value: aigw-worker }
+          ports:
+            - { name: http, containerPort: 8081 }
+          resources:
+            requests: { cpu: "500m", memory: 1Gi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          startupProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 1
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 6
+          volumeMounts:
+            - { name: ca, mountPath: /etc/aigw/ca, readOnly: true }
+      volumes:
+        # The CA of Valkey's certificate, from the Terraform output
+        # valkey_ca_certificates. Optional, for a Valkey with a public CA.
+        - name: ca
+          configMap: { name: aigw-ca, optional: true }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: aigw-worker
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/component: worker }

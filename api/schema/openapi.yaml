@@ -1,0 +1,1170 @@
+openapi: 3.1.0
+info:
+  title: AI gateway
+  version: v1alpha1
+  description: |
+    Usage, sessions, budgets and administration of the gateway. The inference
+    API isn't part of this document.
+
+    Amounts of money are whole numbers of millionths of a US dollar, in fields
+    that end in `Micros`.
+
+    People see their own usage. Viewers and admins see everyone's, and only
+    admins change things. A blocked viewer or admin counts as a user.
+security:
+  - token: []
+  - cookie: []
+paths:
+  /api/v1/me:
+    get:
+      operationId: getMe
+      summary: "Who is signed in"
+      responses:
+        '200':
+          description: "Who is signed in"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/budgets/me:
+    get:
+      operationId: getMyBudgets
+      summary: "The caller's budgets"
+      responses:
+        '200':
+          description: "The caller's budgets"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BudgetList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/models:
+    get:
+      operationId: listModels
+      summary: "The models the caller may use"
+      responses:
+        '200':
+          description: "The models the caller may use"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModelList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/usage/events:
+    get:
+      operationId: listUsageEvents
+      summary: "Single requests"
+      description: "Cursors follow the order in which events were stored, so a poller never misses a late one. Keep `nextCursor` and ask again with it. An event that was corrected appears again with a new cursor and the same `requestId`, and replaces the earlier one."
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Scope'
+        - $ref: '#/components/parameters/User'
+        - name: cursor
+          in: query
+          description: "Continues after this event"
+          schema: { type: integer, format: int64, minimum: 0 }
+        - name: limit
+          in: query
+          description: "The size of a page"
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 50 }
+        - name: order
+          in: query
+          description: "`desc` starts with the newest event"
+          schema: { type: string, enum: [asc, desc], default: asc }
+      responses:
+        '200':
+          description: "Single requests"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UsageEventList' }
+            application/x-ndjson:
+              schema: { $ref: '#/components/schemas/UsageEvent' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/usage/summary:
+    get:
+      operationId: getUsageSummary
+      summary: "Totals"
+      description: "Without a time, it covers the last 30 days up to the end of today, in UTC. A request of somebody with several groups counts in each of them. Rows by user also have a `userName`. More than 50,000 rows are refused."
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Scope'
+        - $ref: '#/components/parameters/User'
+        - name: groupBy
+          in: query
+          description: "Dimensions separated by commas: user, group, model, upstream, client, session, day"
+          schema: { type: string, default: model }
+      responses:
+        '200':
+          description: "Totals"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UsageSummary' }
+            application/x-ndjson:
+              schema: { $ref: '#/components/schemas/UsageSummaryRow' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/sessions:
+    get:
+      operationId: listSessions
+      summary: "Conversations"
+      description: "The time is about the start of a session."
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Scope'
+        - $ref: '#/components/parameters/User'
+        - $ref: '#/components/parameters/Page'
+        - name: sort
+          in: query
+          description: "The newest or the most expensive first"
+          schema: { type: string, enum: [recent, cost], default: recent }
+      responses:
+        '200':
+          description: "Conversations"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionList' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/sessions/{id}:
+    get:
+      operationId: getSession
+      summary: "One conversation with its requests"
+      description: "Clients choose the IDs. If two people have the same one, `user` picks the person."
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/User'
+      responses:
+        '200':
+          description: "One conversation with its requests"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionDetail' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/users:
+    get:
+      operationId: listUsers
+      summary: "People who sent a request"
+      description: "Needs the viewer or admin role."
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - name: q
+          in: query
+          description: "A part of the name or the ID, not the filter language"
+          schema: { type: string }
+      responses:
+        '200':
+          description: "People who sent a request"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserList' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/users/{id}:
+    get:
+      operationId: getUser
+      summary: "One person"
+      description: "Needs the viewer or admin role."
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: "One person"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/users/{id}/budgets:
+    get:
+      operationId: getUserBudgets
+      summary: "A person's budgets"
+      description: "Needs the viewer or admin role."
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: "A person's budgets"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BudgetList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/users/{id}/block:
+    post:
+      operationId: blockUser
+      summary: "Refuse a person's requests from now on"
+      description: "A 503 says whether the block is in effect, recorded, or neither. Needs the admin role."
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/CSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Reason' }
+      responses:
+        '200':
+          description: "Refuse a person's requests from now on"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: unblockUser
+      summary: "Let a person in again"
+      description: "Needs the admin role."
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/CSRF'
+      responses:
+        '200':
+          description: "Let a person in again"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/grants:
+    get:
+      operationId: listGrants
+      summary: "Grants that were not taken back"
+      description: "Needs the viewer or admin role."
+      responses:
+        '200':
+          description: "Grants that were not taken back"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GrantList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createGrant
+      summary: "Raise a limit until the budget's window ends"
+      description: "Needs the admin role."
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GrantOrder' }
+      responses:
+        '200':
+          description: "Raise a limit until the budget's window ends"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Grant' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/grants/{id}:
+    delete:
+      operationId: deleteGrant
+      summary: "Take a grant back"
+      description: "Needs the admin role."
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/CSRF'
+      responses:
+        '204':
+          description: Done
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/upstreams:
+    get:
+      operationId: listUpstreams
+      summary: "The health of the upstreams"
+      description: "Needs the viewer or admin role."
+      responses:
+        '200':
+          description: "The health of the upstreams"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UpstreamList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/config:
+    get:
+      operationId: getConfig
+      summary: "The loaded configuration, without secrets"
+      description: "Needs the viewer or admin role."
+      responses:
+        '200':
+          description: "The loaded configuration, without secrets"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Config' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/audit:
+    get:
+      operationId: listAudit
+      summary: "What admins did"
+      description: "Needs the viewer or admin role."
+      parameters:
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: "What admins did"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditList' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/shadow/reports:
+    get:
+      operationId: listShadowReports
+      summary: "Shadow runs with their numbers"
+      description: "Needs the viewer or admin role."
+      responses:
+        '200':
+          description: "Shadow runs with their numbers"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShadowReportList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/shadow/runs:
+    post:
+      operationId: startShadowRun
+      summary: "Start a shadow run"
+      description: "Only one can run at a time. Needs the admin role."
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShadowOrder' }
+      responses:
+        '200':
+          description: "Start a shadow run"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShadowRun' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/shadow/runs/{id}:
+    delete:
+      operationId: stopShadowRun
+      summary: "Stop a shadow run"
+      description: "Needs the admin role."
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/CSRF'
+      responses:
+        '204':
+          description: Done
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+components:
+  securitySchemes:
+    token:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: The token from `aigw token`, or of a service.
+    cookie:
+      type: apiKey
+      in: cookie
+      name: __Host-aigw-session
+      description: The session of the web UI, which `/auth/login` starts.
+  parameters:
+    ID:
+      name: id
+      in: path
+      required: true
+      description: The ID, encoded for a path
+      schema: { type: string }
+    Query:
+      name: q
+      in: query
+      description: The filter language of the search, described in web/README.md
+      schema: { type: string, maxLength: 2000 }
+      example: model:opus cost:>1 status:error
+    From:
+      name: from
+      in: query
+      description: The first moment
+      schema: { type: string, format: date-time }
+    To:
+      name: to
+      in: query
+      description: The end, which is not included
+      schema: { type: string, format: date-time }
+    Scope:
+      name: scope
+      in: query
+      description: "`me` limits the answer to the caller. Users always get only their own usage."
+      schema: { type: string, enum: [me, all] }
+    User:
+      name: user
+      in: query
+      description: The exact ID of one person. Users can only name themselves.
+      schema: { type: string }
+    Page:
+      name: page
+      in: query
+      description: "`nextPage` of the previous answer"
+      schema: { type: string }
+    CSRF:
+      name: X-Aigw-Csrf
+      in: header
+      description: Has to be `1` when the request uses the session cookie
+      schema: { type: string, const: '1' }
+  responses:
+    Problem:
+      description: What went wrong, and what to do
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Reason:
+      description: Why a person is blocked.
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, maxLength: 1000 }
+    GrantOrder:
+      description: A new grant.
+      type: object
+      required: [user, budget, amountMicros, reason]
+      properties:
+        user: { type: string }
+        budget: { type: string }
+        amountMicros: { type: integer, format: int64, minimum: 1, maximum: 1000000000000 }
+        reason: { type: string, maxLength: 1000 }
+    ShadowOrder:
+      description: A new shadow run.
+      type: object
+      required: [tag, samplePercent, durationSeconds]
+      properties:
+        tag:
+          description: A tag from `shadow.candidates` in the configuration, or `policies` to compare policies with the live ones.
+          type: string
+        mode:
+          description: The candidate calls no provider and gets the live answers.
+          type: string
+          enum: [replay]
+          default: replay
+        policies:
+          description: A zip file with the directories `request` and `secrets`, at most 8 MiB. Needed for the tag `policies`, and refused for others.
+          type: string
+          format: byte
+        samplePercent: { type: number, exclusiveMinimum: 0, maximum: 100 }
+        durationSeconds: { type: integer, format: int64, minimum: 60, maximum: 86400 }
+    Usage:
+      description: "Usage counts tokens. The fields don't overlap."
+      type: object
+      required: [input, output, cacheRead, cacheWrite, cacheWrite1h]
+      properties:
+        input:
+          description: "Input is new input."
+          type: integer
+          format: int64
+        output:
+          description: "Output includes reasoning."
+          type: integer
+          format: int64
+        cacheRead:
+          description: "CacheRead is input read from a cache."
+          type: integer
+          format: int64
+        cacheWrite:
+          description: "CacheWrite is input written to a cache for five minutes."
+          type: integer
+          format: int64
+        cacheWrite1h:
+          description: "CacheWrite1h is input written to a cache for an hour."
+          type: integer
+          format: int64
+    UsageEvent:
+      description: "UsageEvent is one request. It never holds prompts or answers."
+      type: object
+      required: [cursor, requestId, startedAt, user, endpoint, requestedModel, model, upstream, retention, status, firstByteMillis, durationMillis, attempts, usage, costMicros, kind]
+      properties:
+        cursor:
+          description: "Cursor orders events by when they were stored."
+          type: integer
+          format: int64
+        requestId:
+          description: "RequestID is unique. A later event with the same one replaces it."
+          type: string
+        startedAt:
+          description: "StartedAt is when the request arrived."
+          type: string
+          format: date-time
+        user:
+          description: "User is the caller's ID."
+          type: string
+        userName:
+          description: "UserName is for display."
+          type: string
+        groups:
+          description: "Groups are the caller's groups at that time."
+          type: array
+          items:
+            type: string
+        client:
+          description: "Client is the program."
+          type: string
+        clientVersion:
+          description: "ClientVersion is its version."
+          type: string
+        session:
+          description: "Session groups the requests of a conversation."
+          type: string
+        agent:
+          description: "Agent is the subagent within the session, if the client says so."
+          type: string
+        endpoint:
+          description: "Endpoint is the API that was called."
+          type: string
+        requestedModel:
+          description: "RequestedModel is the name the client sent."
+          type: string
+        model:
+          description: "Model is the model behind it."
+          type: string
+        upstream:
+          description: "Upstream is where it ran."
+          type: string
+        retention:
+          description: "Retention is what the upstream was proven to keep."
+          type: string
+        status:
+          description: "Status is the HTTP status the client received."
+          type: integer
+        error:
+          description: "Error is a short code of what went wrong, such as `budget`."
+          type: string
+        firstByteMillis:
+          description: "FirstByteMillis is the time until the provider answered."
+          type: integer
+          format: int64
+        durationMillis:
+          description: "DurationMillis is the time until the last byte."
+          type: integer
+          format: int64
+        attempts:
+          description: "Attempts counts the calls to providers."
+          type: integer
+        usage:
+          description: "Usage counts the tokens."
+          $ref: '#/components/schemas/Usage'
+        costMicros:
+          description: "CostMicros is what was charged."
+          type: integer
+          format: int64
+        kind:
+          description: "Kind is `final`, `partial` or `estimated`."
+          type: string
+        findings:
+          description: "Findings lists what policies and secret detection reported."
+          type: array
+          items:
+            $ref: '#/components/schemas/Finding'
+    Finding:
+      description: "Finding is a decision of a policy."
+      type: object
+      required: [decision, reason]
+      properties:
+        decision:
+          description: "Decision is what the policy chose, such as `flag`."
+          type: string
+        reason:
+          description: "Reason is the rule's reason code."
+          type: string
+        rule:
+          description: "Rule is the file and line of the rule."
+          type: string
+        detector:
+          description: "Detector is set for secrets."
+          type: string
+    UsageEventList:
+      description: "UsageEventList is a page of events."
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          description: "Items are in the order of their cursors."
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageEvent'
+        nextCursor:
+          description: "NextCursor continues after this page. Poll with it again later."
+          type: integer
+          format: int64
+    UsageSummaryRow:
+      description: "UsageSummaryRow is a total."
+      type: object
+      required: [key, requests, errors, usage, costMicros]
+      properties:
+        key:
+          description: "Key holds the value of every dimension that was grouped by."
+          type: object
+          additionalProperties:
+            type: string
+        requests:
+          description: "Requests counts them."
+          type: integer
+          format: int64
+        errors:
+          description: "Errors counts requests with a status of 400 or more."
+          type: integer
+          format: int64
+        usage:
+          description: "Usage counts the tokens."
+          $ref: '#/components/schemas/Usage'
+        costMicros:
+          description: "CostMicros is the total."
+          type: integer
+          format: int64
+    UsageSummary:
+      description: "UsageSummary groups usage."
+      type: object
+      required: [from, to, groupBy, items]
+      properties:
+        from:
+          description: "From and To bound the time. To is not included."
+          type: string
+          format: date-time
+        to:
+          description: "To is the end."
+          type: string
+          format: date-time
+        groupBy:
+          description: "GroupBy lists the dimensions: user, group, model, upstream, client, session or day."
+          type: array
+          items:
+            type: string
+        items:
+          description: "Items are the rows, most expensive first; by day when that is the first dimension."
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageSummaryRow'
+    Session:
+      description: "Session is a conversation."
+      type: object
+      required: [id, user, models, startedAt, endedAt, requests, errors, usage, costMicros]
+      properties:
+        id:
+          description: "ID is the session's key."
+          type: string
+        user:
+          description: "User is the caller's ID."
+          type: string
+        userName:
+          description: "UserName is for display."
+          type: string
+        client:
+          description: "Client is the program."
+          type: string
+        models:
+          description: "Models lists what it used."
+          type: array
+          items:
+            type: string
+        startedAt:
+          description: "StartedAt is the first request."
+          type: string
+          format: date-time
+        endedAt:
+          description: "EndedAt is the end of the last request."
+          type: string
+          format: date-time
+        requests:
+          description: "Requests counts them."
+          type: integer
+          format: int64
+        errors:
+          description: "Errors counts requests with a status of 400 or more."
+          type: integer
+          format: int64
+        usage:
+          description: "Usage counts the tokens."
+          $ref: '#/components/schemas/Usage'
+        costMicros:
+          description: "CostMicros is the total."
+          type: integer
+          format: int64
+    SessionList:
+      description: "SessionList is a page of sessions."
+      type: object
+      required: [items]
+      properties:
+        items:
+          description: "Items are the newest first, unless sorted by cost."
+          type: array
+          items:
+            $ref: '#/components/schemas/Session'
+        nextPage:
+          description: "NextPage is empty at the end."
+          type: string
+    SessionDetail:
+      description: "SessionDetail is a session with its requests."
+      allOf:
+        - $ref: '#/components/schemas/Session'
+        - type: object
+          required: [events]
+          properties:
+            events:
+              description: "Events are in the order they started."
+              type: array
+              items:
+                $ref: '#/components/schemas/UsageEvent'
+    Me:
+      description: "Me is the person who is signed in."
+      type: object
+      required: [user, name, groups, role]
+      properties:
+        user:
+          description: "User is the ID."
+          type: string
+        name:
+          description: "Name is for display."
+          type: string
+        groups:
+          description: "Groups come from the token."
+          type: array
+          items:
+            type: string
+        role:
+          description: "Role is `user`, `viewer` or `admin`."
+          type: string
+    Budget:
+      description: "Budget is the state of one budget of a user."
+      type: object
+      required: [name, spentMicros, limitMicros]
+      properties:
+        name:
+          description: "Name is from the configuration."
+          type: string
+        models:
+          description: "Models is the model group it counts. Empty means every model."
+          type: string
+        spentMicros:
+          description: "SpentMicros is what was spent in this window."
+          type: integer
+          format: int64
+        limitMicros:
+          description: "LimitMicros includes temporary grants."
+          type: integer
+          format: int64
+        unlimited:
+          description: "Unlimited is set when the budget doesn't apply to the user."
+          type: boolean
+        grantedMicros:
+          description: "GrantedMicros is the part that comes from temporary grants."
+          type: integer
+          format: int64
+        resetsAt:
+          description: "ResetsAt is when the window ends. It is missing for a session window that isn't open."
+          type: string
+          format: date-time
+    BudgetList:
+      description: "BudgetList holds every budget of a user."
+      type: object
+      required: [user, items]
+      properties:
+        user:
+          description: "User is the ID."
+          type: string
+        items:
+          description: "Items are in the configured order."
+          type: array
+          items:
+            $ref: '#/components/schemas/Budget'
+    Grant:
+      description: "Grant is extra money for one user until a window ends."
+      type: object
+      required: [id, user, budget, amountMicros, reason, createdBy, createdAt, expiresAt]
+      properties:
+        id:
+          description: "ID is unique."
+          type: string
+        user:
+          description: "User is the ID."
+          type: string
+        budget:
+          description: "Budget is the budget's name."
+          type: string
+        amountMicros:
+          description: "AmountMicros is added to the limit."
+          type: integer
+          format: int64
+        reason:
+          description: "Reason is required."
+          type: string
+        createdBy:
+          description: "CreatedBy is the admin's ID."
+          type: string
+        createdAt:
+          description: "CreatedAt is when it was given."
+          type: string
+          format: date-time
+        expiresAt:
+          description: "ExpiresAt is the end of the window."
+          type: string
+          format: date-time
+    GrantList:
+      description: "GrantList lists grants."
+      type: object
+      required: [items]
+      properties:
+        items:
+          description: "Items are the newest first."
+          type: array
+          items:
+            $ref: '#/components/schemas/Grant'
+    User:
+      description: "User is someone who signed in at least once."
+      type: object
+      required: [id, groups, firstSeen, lastSeen, blocked, estimatedRequests]
+      properties:
+        id:
+          description: "ID is `issuer:user`."
+          type: string
+        name:
+          description: "Name is for display."
+          type: string
+        groups:
+          description: "Groups are from the last token."
+          type: array
+          items:
+            type: string
+        firstSeen:
+          description: "FirstSeen is the first request."
+          type: string
+          format: date-time
+        lastSeen:
+          description: "LastSeen is the last request."
+          type: string
+          format: date-time
+        blocked:
+          description: "Blocked is set when an admin blocked the user."
+          type: boolean
+        blockReason:
+          description: "BlockReason says why."
+          type: string
+        estimatedRequests:
+          description: "EstimatedRequests counts requests of the last 7 days whose cost is only an estimate. Many of them can mean that someone hangs up early on purpose."
+          type: integer
+          format: int64
+    UserList:
+      description: "UserList is a page of users."
+      type: object
+      required: [items]
+      properties:
+        items:
+          description: "Items are sorted by name."
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        nextPage:
+          description: "NextPage is empty at the end."
+          type: string
+    Upstream:
+      description: "Upstream is the health of one upstream."
+      type: object
+      required: [name, type, residency, retention]
+      properties:
+        name:
+          description: "Name is from the configuration."
+          type: string
+        type:
+          description: "Type is the provider."
+          type: string
+        residency:
+          description: "Residency is where it processes data."
+          type: string
+        retention:
+          description: "Retention is what it was proven to keep."
+          type: string
+        provenBy:
+          description: "ProvenBy says how."
+          type: string
+        provenAt:
+          description: "ProvenAt is when the provider last answered."
+          type: string
+          format: date-time
+        skipped:
+          description: "SkippedUntil is set for models that are out after errors."
+          type: array
+          items:
+            $ref: '#/components/schemas/SkippedModel'
+        pools:
+          description: "Pools are the token quotas."
+          type: array
+          items:
+            $ref: '#/components/schemas/Pool'
+    SkippedModel:
+      description: "SkippedModel is a model that is out at an upstream after errors."
+      type: object
+      required: [model, until]
+      properties:
+        model:
+          description: "Model is the configured name."
+          type: string
+        until:
+          description: "Until is when it is tried again."
+          type: string
+          format: date-time
+    Pool:
+      description: "Pool is a token quota."
+      type: object
+      required: [model, used, limit, configuredLimit]
+      properties:
+        model:
+          description: "Model is the configured name."
+          type: string
+        used:
+          description: "Used is what counts right now."
+          type: integer
+          format: int64
+        limit:
+          description: "Limit is the most per minute."
+          type: integer
+          format: int64
+        configuredLimit:
+          description: "ConfiguredLimit is higher than Limit while the gateway is careful after a surprising 429."
+          type: integer
+          format: int64
+    UpstreamList:
+      description: "UpstreamList lists every upstream."
+      type: object
+      required: [items]
+      properties:
+        items:
+          description: "Items are sorted by name."
+          type: array
+          items:
+            $ref: '#/components/schemas/Upstream'
+    AuditEntry:
+      description: "AuditEntry records what an admin did."
+      type: object
+      required: [at, actor, action, target]
+      properties:
+        at:
+          description: "At is when."
+          type: string
+          format: date-time
+        actor:
+          description: "Actor is the admin's ID."
+          type: string
+        action:
+          description: "Action is such as `user.block`."
+          type: string
+        target:
+          description: "Target is what it was done to."
+          type: string
+        details:
+          description: "Details depend on the action."
+          type: object
+          additionalProperties:
+            type: string
+    AuditList:
+      description: "AuditList is a page of entries."
+      type: object
+      required: [items]
+      properties:
+        items:
+          description: "Items are the newest first."
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEntry'
+        nextPage:
+          description: "NextPage is empty at the end."
+          type: string
+    Model:
+      description: "Model is a model the caller may use."
+      type: object
+      required: [name, displayName]
+      properties:
+        name:
+          description: "Name is what to send as `model`."
+          type: string
+        displayName:
+          description: "DisplayName is for people."
+          type: string
+        contextWindow:
+          description: "ContextWindow is in tokens. 0 means unknown."
+          type: integer
+          format: int64
+        maxOutput:
+          description: "MaxOutput is in tokens. 0 means unknown."
+          type: integer
+          format: int64
+        metadata:
+          description: "Metadata is passed on from the configuration."
+          type: object
+          additionalProperties: true
+    ModelList:
+      description: "ModelList lists the caller's models."
+      type: object
+      required: [items]
+      properties:
+        items:
+          description: "Items are in the configured order."
+          type: array
+          items:
+            $ref: '#/components/schemas/Model'
+    Config:
+      description: "Config is the loaded configuration, for reading."
+      type: object
+      required: [yaml, warnings]
+      properties:
+        yaml:
+          description: "YAML is the file without comments. It holds references to secrets, never the secrets."
+          type: string
+        warnings:
+          description: "Warnings name things that don't stop the gateway, such as limits for people who never signed in."
+          type: array
+          items:
+            type: string
+    ShadowRun:
+      description: "ShadowRun is one comparison of a candidate with the live gateway."
+      type: object
+      required: [id, tag, mode, samplePercent, startedBy, startedAt, endsAt]
+      properties:
+        id:
+          description: "ID is unique."
+          type: string
+        tag:
+          description: "Tag names the candidate."
+          type: string
+        mode:
+          description: "Mode is `replay`."
+          type: string
+        samplePercent:
+          description: "SamplePercent is the share of requests that is copied."
+          type: number
+        startedBy:
+          description: "StartedBy is the admin's ID."
+          type: string
+        startedAt:
+          description: "StartedAt is when it began."
+          type: string
+          format: date-time
+        endsAt:
+          description: "EndsAt is when it stops by itself."
+          type: string
+          format: date-time
+    ShadowDifference:
+      description: "ShadowDifference is a kind of difference."
+      type: object
+      required: [type, summary, count, examples]
+      properties:
+        type:
+          description: "Type is such as `policy`, `route`, `request`, `usage` or `cost`."
+          type: string
+        summary:
+          description: "Summary describes it, such as `allow -> deny client_too_old`."
+          type: string
+        count:
+          description: "Count is how often it happened."
+          type: integer
+          format: int64
+        examples:
+          description: "Examples are request IDs."
+          type: array
+          items:
+            type: string
+    ShadowReport:
+      description: "ShadowReport compares a candidate with the live gateway."
+      type: object
+      required: [run, compared, identical, dropped, failed, differences]
+      properties:
+        run:
+          description: "Run is what was compared."
+          $ref: '#/components/schemas/ShadowRun'
+        compared:
+          description: "Compared counts the requests."
+          type: integer
+          format: int64
+        identical:
+          description: "Identical counts those without a difference."
+          type: integer
+          format: int64
+        dropped:
+          description: "Dropped counts copies that were not sent, because the candidate was slow."
+          type: integer
+          format: int64
+        failed:
+          description: "Failed counts copies the candidate didn't answer."
+          type: integer
+          format: int64
+        differences:
+          description: "Differences are the most frequent first."
+          type: array
+          items:
+            $ref: '#/components/schemas/ShadowDifference'
+    ShadowReportList:
+      description: "ShadowReportList lists the runs with their numbers."
+      type: object
+      required: [items]
+      properties:
+        items:
+          description: "Items are the newest first."
+          type: array
+          items:
+            $ref: '#/components/schemas/ShadowReport'
+    Error:
+      description: "Error is the answer to a request that failed."
+      type: object
+      required: [message, advice]
+      properties:
+        message:
+          description: "Message says what went wrong."
+          type: string
+        advice:
+          description: "Advice says what to do."
+          type: array
+          items:
+            type: string

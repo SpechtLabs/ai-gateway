@@ -1,0 +1,64 @@
+config:
+  # Default state for all rules
+  default: true
+
+  # MD010: Go snippets are gofmt-formatted and indent with tabs.
+  MD010:
+    code_blocks: false
+
+  # MD013: Disable line length rule
+  MD013: false
+  MD024: false
+  MD038: false
+  MD060: false
+
+  # MD014: The `terminal` container parses a leading `$ ` to tell a command
+  # apart from its output, so command-only blocks inside one are deliberate.
+  MD014: false
+
+  # MD033: Allow the small set of inline HTML the theme's components need
+  MD033:
+    allowed_elements:
+      - div
+      - br
+      - p
+      - img
+      - kbd
+
+  # MD036: Allow bold labels used as pseudo-headings. The generated CLI
+  # reference uses them as compact per-command labels, to keep them out of the
+  # page's table of contents.
+  MD036: false
+
+  # MD040: Every fenced code block needs a language tag.
+  MD040: true
+
+  # MD041: Pages of the documentation website carry their title in the front
+  # matter, which the rule accepts as the first heading.
+  MD041: true
+
+  # MD046: The `terminal` container wraps fenced blocks in indented context,
+  # which trips the consistency check.
+  MD046: false
+
+# Every Markdown file in the repository
+globs:
+  - "**/*.md"
+
+ignores:
+  - "**/node_modules/**"
+  - "**/.terraform/**"
+  - ".git/**"
+  - "vendor/**"
+  - "dist/**"
+  # Written by release-please.
+  - CHANGELOG.md
+  # Agent tooling configuration, not project documentation.
+  - ".claude/**"
+  - ".cursor/**"
+  - ".superpowers/**"
+  - "docs/superpowers/**"
+  # GitHub prefills pull request descriptions with this; it has no title.
+  - ".github/PULL_REQUEST_TEMPLATE.md"
+  # Golden files and fixtures keep the exact bytes a test expects.
+  - "**/testdata/**"

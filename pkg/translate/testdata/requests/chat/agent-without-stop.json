@@ -1,0 +1,118 @@
+{
+ "model": "gpt-6.1-sol",
+ "stream": true,
+ "stream_options": {
+  "include_usage": true
+ },
+ "max_tokens": 2000,
+ "reasoning_effort": "medium",
+ "seed": 7,
+ "user": "u-0000",
+ "n": 1,
+ "parallel_tool_calls": false,
+ "tools": [
+  {
+   "type": "function",
+   "function": {
+    "name": "lookup",
+    "description": "Looks up an order.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "integer"
+      }
+     }
+    },
+    "strict": true
+   }
+  },
+  {
+   "type": "custom",
+   "custom": {
+    "name": "sql",
+    "description": "Runs a query.",
+    "format": {
+     "type": "text"
+    }
+   }
+  }
+ ],
+ "tool_choice": "auto",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You help with orders."
+  },
+  {
+   "role": "user",
+   "name": "sam",
+   "content": [
+    {
+     "type": "text",
+     "text": "Where is order 7?"
+    },
+    {
+     "type": "image_url",
+     "image_url": {
+      "url": "https://example.com/label.png",
+      "detail": "low"
+     }
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "call_a",
+     "type": "function",
+     "function": {
+      "name": "lookup",
+      "arguments": "{\"id\":7}"
+     }
+    },
+    {
+     "id": "call_b",
+     "type": "custom",
+     "custom": {
+      "name": "sql",
+      "input": "select 1"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "call_a",
+   "content": "{\"state\":\"sent\"}"
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "call_b",
+   "content": [
+    {
+     "type": "text",
+     "text": "1"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "file",
+     "file": {
+      "filename": "terms.pdf",
+      "file_data": "data:application/pdf;base64,JVBERi0xLjQK"
+     }
+    },
+    {
+     "type": "text",
+     "text": "And the terms?"
+    }
+   ]
+  }
+ ]
+}

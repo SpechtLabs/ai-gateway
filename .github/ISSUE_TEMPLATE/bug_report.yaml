@@ -1,0 +1,48 @@
+name: Bug report
+description: Something ai-gateway does wrong or fails to do
+title: "bug: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove tokens, prompts, names, host names and account IDs from everything you paste.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did the client send, what did you expect, and what came back?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: If you can, against the local stack (`mise run dev:up`) and its mock provider.
+      render: console
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `aigw version`
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Client and its version
+      placeholder: Claude Code 2.1.347
+  - type: input
+    id: model
+    attributes:
+      label: Model and kind of upstream
+      placeholder: claude-opus-5-5 on bedrock
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines of the request
+      description: Find them with the ID in the response header `X-Aigw-Request-Id`. They contain no prompts, but check before you paste.
+      render: text

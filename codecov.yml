@@ -1,0 +1,26 @@
+# Without explicit targets both checks default to the base branch's own
+# coverage, so a well-tested change is flagged whenever main happens to sit
+# higher. A small threshold keeps unrelated fluctuations from failing a PR.
+coverage:
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 1%
+    patch:
+      default:
+        target: 80%
+
+# Code that the e2e suite exercises or that is a test fixture itself, which the
+# unit-test coverage profile can't see.
+ignore:
+  - "cmd/aigw-mock/**"
+  - "cmd/aigw/testing/**"
+  - "internal/app/**"
+  - "pkg/mockprovider/**"
+  - "pkg/**/mocks/**"
+  - "**/testdata/**"
+
+comment:
+  layout: "condensed_header, diff, flags, files"
+  require_changes: true

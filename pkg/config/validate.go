@@ -1,0 +1,424 @@
+package config
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+
+	"github.com/spechtlabs/ai-gateway/pkg/match"
+)
+
+// The retention levels a data policy can require.
+const (
+	// RetentionNone allows only upstreams proven to keep nothing.
+	RetentionNone = "none"
+
+	// RetentionEFS also allows upstreams proven to store encrypted only.
+	RetentionEFS = "efs"
+
+	// RetentionAny allows every upstream.
+	RetentionAny = "any"
+)
+
+// problems collects what is wrong, so that one run reports everything.
+type problems struct {
+	found []string
+}
+
+func (problems *problems) addf(format string, args ...any) {
+	problems.found = append(problems.found, fmt.Sprintf(format, args...))
+}
+
+// Validate checks the configuration as a whole and reports every problem.
+func (config *Config) Validate() humane.Error {
+	found := &problems{}
+
+	config.checkServer(found)
+	config.checkIssuers(found)
+	config.checkModels(found)
+	config.checkUpstreams(found)
+	config.checkRoutes(found)
+	config.checkDataPolicies(found)
+	config.checkAccess(found)
+	config.checkBudgets(found)
+	config.checkServices(found)
+
+	if len(found.found) == 0 {
+		return nil
+	}
+
+	return humane.New(
+		fmt.Sprintf("The configuration has %d problem(s).", len(found.found)),
+		found.found...,
+	)
+}
+
+func (config *Config) checkServer(found *problems) {
+	if config.Server.MaxBodyMiB <= 0 || config.Server.MaxBufferedMiB < config.Server.MaxBodyMiB {
+		found.addf("Set `server.maxBodyMiB` above 0 and `server.maxBufferedMiB` to at least the same.")
+	}
+
+	if config.Server.MaxConcurrentPerUser <= 0 {
+		found.addf("Set `server.maxConcurrentPerUser` above 0.")
+	}
+
+	if config.State.Redis.Address == "" {
+		found.addf("Set `state.redis.address`.")
+	}
+
+	if config.Worker.ReapInterval <= 0 || config.Worker.ProofInterval <= 0 {
+		found.addf("Set `worker.reapInterval` and `worker.proofInterval` above 0.")
+	}
+}
+
+func (config *Config) checkIssuers(found *problems) {
+	if len(config.Auth.Issuers) == 0 {
+		found.addf("Add at least one issuer to `auth.issuers`. Without one, nobody can sign in.")
+	}
+
+	names := map[string]bool{}
+	addresses := map[string]bool{}
+
+	for index, issuer := range config.Auth.Issuers {
+		if issuer.Name == "" || strings.Contains(issuer.Name, ":") {
+			found.addf("Give issuer %d a `name` without a colon. It becomes part of every user ID.", index+1)
+		}
+
+		if names[issuer.Name] || addresses[issuer.Issuer] {
+			found.addf("Issuer %q appears twice, by name or address. Keep one.", issuer.Name)
+		}
+
+		names[issuer.Name] = true
+		addresses[issuer.Issuer] = true
+
+		config.checkIssuer(found, issuer)
+	}
+}
+
+func (config *Config) checkIssuer(found *problems, issuer Issuer) {
+	if len(issuer.Audiences) == 0 || slices.Contains(issuer.Audiences, "") {
+		found.addf("Set `audiences` of issuer %q. Otherwise tokens meant for other apps would work here.", issuer.Name)
+	}
+
+	if issuer.UserClaim == "" {
+		found.addf("Set `userClaim` of issuer %q, for example `oid` for Entra.", issuer.Name)
+	}
+
+	for _, address := range []string{issuer.Issuer, issuer.JWKSURL} {
+		if address == "" && issuer.Issuer != "" {
+			continue
+		}
+
+		if !strings.HasPrefix(address, "https://") && !config.Development {
+			found.addf("Use an https address for issuer %q, not %q. Plain http is for `development: true`.", issuer.Name, address)
+		}
+	}
+}
+
+func (config *Config) checkModels(found *problems) {
+	seen := map[string]bool{}
+
+	for _, model := range config.Models {
+		if model.Name == "" || model.Name != strings.ToLower(model.Name) {
+			found.addf("Write the model name %q in lower case.", model.Name)
+		}
+
+		if seen[model.Name] {
+			found.addf("Model %q is listed twice. Keep one.", model.Name)
+		}
+
+		seen[model.Name] = true
+	}
+
+	for _, alias := range slices.Sorted(maps.Keys(config.Aliases)) {
+		if seen[alias] {
+			found.addf("Alias %q is also the name of a model. Rename the alias.", alias)
+		}
+
+		if !seen[config.Aliases[alias]] {
+			found.addf("Alias %q points to %q, which is not in `models`.", alias, config.Aliases[alias])
+		}
+	}
+}
+
+func (config *Config) checkUpstreams(found *problems) {
+	for _, name := range slices.Sorted(maps.Keys(config.Upstreams)) {
+		upstream := config.Upstreams[name]
+
+		config.checkUpstreamType(found, name, upstream)
+		checkQuota(found, name, upstream)
+
+		for index, rule := range upstream.DropParams {
+			checkPatterns(found, fmt.Sprintf("`dropParams` of upstream %q", name), rule.Models)
+
+			if len(rule.Params) == 0 {
+				found.addf("Give rule %d in `dropParams` of upstream %q some `params`.", index+1, name)
+			}
+		}
+
+		config.checkUpstreamModels(found, name, upstream)
+	}
+}
+
+// checkUpstreamType checks the settings each kind of provider needs.
+func (config *Config) checkUpstreamType(found *problems, name string, upstream Upstream) {
+	require := func(key, value string) {
+		if value == "" {
+			found.addf("Set `%s` of upstream %q.", key, name)
+		}
+	}
+
+	switch upstream.Type {
+	case UpstreamAnthropic:
+		if upstream.APIKey == "" && upstream.ClientID == "" {
+			found.addf("Set `apiKey` of upstream %q to a reference, such as `env://ANTHROPIC_API_KEY`, or `clientID` to log in without a key.", name)
+		}
+	case UpstreamVercel:
+		require("apiKey", upstream.APIKey)
+	case UpstreamBedrock:
+		require("region", upstream.Region)
+	case UpstreamFoundry:
+		require("resource", upstream.Resource)
+	case UpstreamOracle:
+		require("region", upstream.Region)
+		require("compartment", upstream.Compartment)
+		checkSigning(found, name, upstream)
+	case UpstreamMock:
+		require("baseURL", upstream.BaseURL)
+
+		if !config.Development {
+			found.addf("Remove the mock upstream %q. It only works with `development: true`.", name)
+		}
+	default:
+		found.addf("Upstream %q has the unknown type %q. Use `anthropic`, `bedrock`, `foundry`, `oracle` or `vercel`.", name, upstream.Type)
+	}
+
+	if !slices.Contains([]string{"", "on", "off"}, upstream.Failover) {
+		found.addf("Set `failover` of upstream %q to `on` or `off`, not %q.", name, upstream.Failover)
+	}
+
+	if upstream.ProofExpires != "" {
+		if _, parseErr := time.Parse(time.DateOnly, upstream.ProofExpires); parseErr != nil {
+			found.addf("Write `proofExpires` of upstream %q as a date, such as `2027-06-30`.", name)
+		}
+	}
+}
+
+// checkSigning makes sure that an Oracle upstream has exactly one login.
+func checkSigning(found *problems, name string, upstream Upstream) {
+	signing := upstream.Signing
+
+	switch {
+	case !signing.Set() && upstream.APIKey == "":
+		found.addf("Set `signing` of upstream %q to the API signing key of an Oracle Cloud user, or `apiKey` to a key of the Generative AI service.", name)
+	case signing.Set() && upstream.APIKey != "":
+		found.addf("Remove `apiKey` or `signing` of upstream %q. A request can only log in one way.", name)
+	case signing.Set():
+		for key, value := range map[string]string{"tenancy": signing.Tenancy, "user": signing.User, "fingerprint": signing.Fingerprint, "privateKey": signing.PrivateKey} {
+			if value == "" {
+				found.addf("Set `signing.%s` of upstream %q.", key, name)
+			}
+		}
+	}
+}
+
+func checkQuota(found *problems, name string, upstream Upstream) {
+	quota := upstream.Quota
+	if quota.Source == "" {
+		return
+	}
+
+	if quota.Source != "auto" {
+		found.addf("Set `quota.source` of upstream %q to `auto`.", name)
+	}
+
+	if quota.NewSessionsUntil > quota.RunningSessionsUntil && quota.RunningSessionsUntil > 0 {
+		found.addf("Set `quota.newSessionsUntil` of upstream %q to at most `runningSessionsUntil`.", name)
+	}
+
+	if !slices.Contains([]string{"", string(UpstreamBedrock), string(UpstreamFoundry)}, quota.Counting) {
+		found.addf("Set `quota.counting` of upstream %q to `bedrock` or `foundry`.", name)
+	}
+
+	counting := quota.Counting
+	if counting == "" {
+		counting = string(upstream.Type)
+	}
+
+	for _, entry := range upstream.Models {
+		if counting == string(UpstreamBedrock) && entry.Quota.TokensPerMinute > 0 && entry.Quota.OutputWeight <= 0 {
+			found.addf("The output weight of %q at upstream %q is unknown. Set `quota.outputWeight` from the model card.", entry.Model, name)
+		}
+	}
+}
+
+func (config *Config) checkUpstreamModels(found *problems, name string, upstream Upstream) {
+	seen := map[string]bool{}
+
+	for _, entry := range upstream.Models {
+		if !config.hasModel(entry.Model) {
+			found.addf("Upstream %q lists %q, which is not in `models`.", name, entry.Model)
+		}
+
+		if seen[entry.Model] {
+			found.addf("Upstream %q lists %q twice. Keep one.", name, entry.Model)
+		}
+
+		seen[entry.Model] = true
+
+		if !entry.Price.complete(strings.HasPrefix(entry.Model, "claude-")) {
+			found.addf("The price of %q at upstream %q is incomplete. Run `aigw config resolve`, or set input and output, and for Claude also cacheRead, cacheWrite and cacheWrite1h. A model without a price can't be charged.",
+				entry.Model, name)
+		}
+
+		for _, format := range entry.Formats {
+			if !slices.Contains([]string{"messages", "responses", "chat", "systemone"}, format) {
+				found.addf("Model %q at upstream %q has the unknown format %q.", entry.Model, name, format)
+			}
+		}
+
+		if !slices.Contains([]string{"", "runtime", "mantle"}, entry.Endpoint) {
+			found.addf("Set `endpoint` of %q at upstream %q to `runtime` or `mantle`.", entry.Model, name)
+		}
+	}
+}
+
+func (config *Config) checkRoutes(found *problems) {
+	for index, route := range config.Routes {
+		if len(route.Models) == 0 || len(route.Upstreams) == 0 {
+			found.addf("Give route %d both `models` and `upstreams`.", index+1)
+		}
+
+		checkPatterns(found, fmt.Sprintf("route %d", index+1), route.Models)
+
+		for _, name := range route.Upstreams {
+			if _, known := config.Upstreams[name]; !known {
+				found.addf("Route %d names the unknown upstream %q.", index+1, name)
+			}
+		}
+	}
+
+	for _, model := range config.Models {
+		if model.Auto != nil {
+			config.checkAuto(found, model)
+
+			continue
+		}
+
+		if !config.canServe(model.Name) {
+			found.addf("No route leads %q to an upstream that lists it.", model.Name)
+		}
+	}
+}
+
+func (config *Config) checkAuto(found *problems, auto Model) {
+	targets := make([]string, 0, 1+len(auto.Auto.Rules))
+	targets = append(targets, auto.Auto.Default)
+
+	for _, rule := range auto.Auto.Rules {
+		targets = append(targets, rule.Model)
+	}
+
+	for _, target := range targets {
+		if !slices.ContainsFunc(config.Models, func(model Model) bool { return model.Name == target && model.Auto == nil }) {
+			found.addf("The auto model %q names %q, which is not a real model in `models`.", auto.Name, target)
+		}
+	}
+}
+
+// canServe reports whether some route leads to an upstream with the model.
+func (config *Config) canServe(model string) bool {
+	offers := func(name string) bool {
+		return slices.ContainsFunc(config.Upstreams[name].Models, func(entry UpstreamModel) bool { return entry.Model == model })
+	}
+
+	return slices.ContainsFunc(config.Routes, func(route Route) bool {
+		return match.Any(route.Models, model) && slices.ContainsFunc(route.Upstreams, offers)
+	})
+}
+
+func (config *Config) checkDataPolicies(found *problems) {
+	levels := []string{"", RetentionNone, RetentionEFS, RetentionAny}
+
+	for index, policy := range config.DataPolicies {
+		if !slices.Contains(levels, policy.Retention) {
+			found.addf("Data policy %d has the unknown retention %q. Use `none`, `efs` or `any`.", index+1, policy.Retention)
+		}
+
+		if policy.Retention == "" && policy.Residency == "" {
+			found.addf("Data policy %d has no effect. Set `retention` or `residency`.", index+1)
+		}
+
+		checkPatterns(found, fmt.Sprintf("data policy %d", index+1), policy.Models)
+	}
+}
+
+func (config *Config) checkAccess(found *problems) {
+	for _, name := range slices.Sorted(maps.Keys(config.ModelGroups)) {
+		checkPatterns(found, fmt.Sprintf("model group %q", name), config.ModelGroups[name])
+	}
+
+	named := slices.Concat(config.ModelAccess.Restricted, config.ModelAccess.Default)
+	for _, grant := range config.ModelAccess.Grants {
+		if (grant.Group == "") == (grant.User == "") {
+			found.addf("Give every entry in `modelAccess.grants` either a `group` or a `user`.")
+		}
+
+		named = append(named, grant.Models...)
+	}
+
+	slices.Sort(named)
+
+	for _, name := range slices.Compact(named) {
+		if _, known := config.ModelGroups[name]; !known {
+			found.addf("`modelAccess` names the model group %q, which is not in `modelGroups`.", name)
+		}
+	}
+}
+
+func (config *Config) hasModel(name string) bool {
+	return slices.ContainsFunc(config.Models, func(model Model) bool { return model.Name == name })
+}
+
+func checkPatterns(found *problems, where string, patterns []string) {
+	for _, pattern := range patterns {
+		if !match.Valid(pattern) {
+			found.addf("The pattern %q in %s is malformed.", pattern, where)
+		}
+	}
+}
+
+// complete reports whether every price the model needs is set. Only Claude
+// charges for writing to the cache. Elsewhere those tokens, if a provider
+// ever reports some, cost as much as new input.
+func (price Price) complete(cacheWrites bool) bool {
+	if price.Free {
+		return true
+	}
+
+	if !price.Rates.complete(cacheWrites) {
+		return false
+	}
+
+	return !slices.ContainsFunc(price.Tiers, func(tier Tier) bool {
+		return !tier.complete(cacheWrites) || tier.AboveInputTokens <= 0
+	})
+}
+
+func (rates Rates) complete(cacheWrites bool) bool {
+	needed := []*float64{rates.Input, rates.Output}
+	if cacheWrites {
+		needed = append(needed, rates.CacheRead, rates.CacheWrite, rates.CacheWrite1h)
+	}
+
+	negative := func(rate *float64) bool { return rate != nil && *rate < 0 }
+	if slices.ContainsFunc([]*float64{rates.CacheRead, rates.CacheWrite, rates.CacheWrite1h}, negative) {
+		return false
+	}
+
+	return !slices.ContainsFunc(needed, func(rate *float64) bool { return rate == nil || *rate < 0 })
+}

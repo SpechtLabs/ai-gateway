@@ -1,0 +1,58 @@
+dropped: 
+{
+  "model": "example-model",
+  "stream": false,
+  "max_completion_tokens": 1024,
+  "temperature": 0.2,
+  "response_format": {
+    "type": "json_schema",
+    "json_schema": {
+      "name": "response",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      "strict": true
+    }
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "Answer as JSON."
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "file",
+          "file": {
+            "filename": "invoice.pdf",
+            "file_data": "data:application/pdf;base64,JVBERi0xLjQK"
+          }
+        },
+        {
+          "type": "text",
+          "text": "Notes\n\nNet prices."
+        },
+        {
+          "type": "image_url",
+          "image_url": {
+            "url": "https://example.com/scan.png"
+          }
+        },
+        {
+          "type": "text",
+          "text": "What is the total?"
+        }
+      ]
+    }
+  ]
+}

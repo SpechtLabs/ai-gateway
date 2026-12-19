@@ -1,0 +1,199 @@
+// Package adminapi serves the gateway's own API: usage, sessions, budgets
+// and administration, as described in api/schema/openapi.yaml. It also
+// mounts the sign-in and the web UI.
+//
+//	adminapi.go   the Handler and what it needs
+//	routes.go     the routes, and who may use them
+//	respond.go    answers and errors
+//	usage.go      events, totals and sessions
+//	budgets.go    budgets and grants
+//	users.go      users and blocks
+//	upstreams.go  models and the health of upstreams
+//	config.go     the loaded configuration
+//	shadow.go     shadow runs
+//
+// People see their own usage. Viewers and admins see everyone's, and only
+// admins change things. Every change leaves an entry in the audit log.
+package adminapi
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+	"github.com/spechtlabs/go-otel-utils/otelzap"
+	"go.uber.org/zap"
+
+	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/identity"
+	"github.com/spechtlabs/ai-gateway/pkg/identity/session"
+	"github.com/spechtlabs/ai-gateway/pkg/metering/budget"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
+	"github.com/spechtlabs/ai-gateway/pkg/store"
+)
+
+// Store is the part of pkg/store the API uses.
+type Store interface {
+	store.Reader
+	store.Writer
+}
+
+// Callers says who sent a request. session.Manager has this method.
+type Callers interface {
+	// Authenticate returns the caller.
+	Authenticate(request *http.Request) (session.Caller, humane.Error)
+}
+
+// Budgets lists the budgets of a user. budget.Book has this method.
+type Budgets interface {
+	// All returns every budget of the user in the configured order.
+	All(principal identity.Principal, now time.Time) []budget.Applied
+}
+
+// Catalog knows models and upstreams.
+type Catalog interface {
+	// Models returns the models the caller may use.
+	Models(principal identity.Principal) []v1alpha1.Model
+
+	// Upstreams returns every upstream.
+	Upstreams() []Upstream
+}
+
+// Upstream is an upstream from the configuration.
+type Upstream struct {
+	// Name is the configured name.
+	Name string
+
+	// Type is the kind of provider.
+	Type string
+
+	// Residency is where it processes data.
+	Residency string
+
+	// Models are the models it can run.
+	Models []UpstreamModel
+}
+
+// UpstreamModel is a model at an upstream.
+type UpstreamModel struct {
+	// Model is the name clients use.
+	Model string
+
+	// Candidate is how the shared state knows it, with its quota.
+	Candidate state.Candidate
+}
+
+// ShadowNumbers reads the numbers of a shadow run while they are fresh.
+type ShadowNumbers interface {
+	// Report returns the numbers so far.
+	Report(ctx context.Context, run v1alpha1.ShadowRun) (v1alpha1.ShadowReport, humane.Error)
+}
+
+// Handler serves the API, the sign-in and the web UI.
+type Handler struct {
+	store   Store
+	state   state.Admin
+	callers Callers
+	budgets Budgets
+	catalog Catalog
+
+	adminGroups  []string
+	viewerGroups []string
+	config       ConfigView
+	numbers      ShadowNumbers
+	candidates   []string
+	signIn       http.Handler
+	webUI        http.Handler
+	logger       *otelzap.Logger
+	clock        func() time.Time
+
+	mux *http.ServeMux
+}
+
+var (
+	_ Callers = (*session.Manager)(nil)
+	_ Budgets = (*budget.Book)(nil)
+)
+
+// Option configures a Handler.
+type Option func(*Handler)
+
+// WithAdminGroups names the groups that may change things. Without any,
+// nobody can.
+func WithAdminGroups(groups []string) Option {
+	return func(handler *Handler) { handler.adminGroups = groups }
+}
+
+// WithViewerGroups names the groups that may read everyone's usage.
+func WithViewerGroups(groups []string) Option {
+	return func(handler *Handler) { handler.viewerGroups = groups }
+}
+
+// WithConfig sets the configuration to show.
+func WithConfig(config ConfigView) Option {
+	return func(handler *Handler) { handler.config = config }
+}
+
+// WithShadowNumbers sets where the numbers of running shadow runs come from.
+func WithShadowNumbers(numbers ShadowNumbers) Option {
+	return func(handler *Handler) { handler.numbers = numbers }
+}
+
+// WithShadowCandidates names the tags a shadow run can be started for.
+func WithShadowCandidates(tags []string) Option {
+	return func(handler *Handler) { handler.candidates = tags }
+}
+
+// WithSignIn mounts the sign-in at `/auth/`.
+func WithSignIn(signIn http.Handler) Option {
+	return func(handler *Handler) { handler.signIn = signIn }
+}
+
+// WithWebUI mounts the web UI at `/`. web.Handler brings its own caching and
+// security headers.
+func WithWebUI(webUI http.Handler) Option {
+	return func(handler *Handler) { handler.webUI = webUI }
+}
+
+// WithLogger injects the logger.
+func WithLogger(logger *otelzap.Logger) Option {
+	return func(handler *Handler) { handler.logger = logger }
+}
+
+// WithClock injects the clock.
+func WithClock(clock func() time.Time) Option {
+	return func(handler *Handler) { handler.clock = clock }
+}
+
+// New returns the handler.
+func New(stored Store, shared state.Admin, callers Callers, budgets Budgets, catalog Catalog, options ...Option) *Handler {
+	handler := &Handler{
+		store: stored, state: shared, callers: callers, budgets: budgets, catalog: catalog,
+		logger: otelzap.New(zap.NewNop()), clock: time.Now, mux: http.NewServeMux(),
+	}
+	for _, option := range options {
+		option(handler)
+	}
+
+	for _, route := range handler.routes() {
+		handler.mux.Handle(route.pattern, handler.serve(route))
+	}
+
+	handler.mux.HandleFunc("/api/", handler.unknown)
+
+	if handler.signIn != nil {
+		handler.mux.Handle("/auth/", handler.signIn)
+	}
+
+	if handler.webUI != nil {
+		handler.mux.Handle("/", handler.webUI)
+	}
+
+	return handler
+}
+
+// ServeHTTP implements http.Handler.
+func (handler *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	handler.mux.ServeHTTP(writer, request)
+}

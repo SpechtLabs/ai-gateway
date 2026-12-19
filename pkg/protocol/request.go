@@ -1,0 +1,107 @@
+package protocol
+
+import (
+	"net/http"
+	"time"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+
+	"github.com/spechtlabs/ai-gateway/pkg/metering/cost"
+	"github.com/spechtlabs/ai-gateway/pkg/protocol/scan"
+)
+
+// Request holds the facts the gateway needs. The body stays as it is.
+type Request struct {
+	// Format is the API format of the body.
+	Format Format
+
+	// Model is the model the client asked for.
+	Model string
+
+	// OtherModels are further models the request names, such as a fallback
+	// or an advisor.
+	OtherModels []string
+
+	// Stream is set when the client wants server-sent events.
+	Stream bool
+
+	// MaxOutput is the client's limit for the output. 0 means none.
+	MaxOutput int64
+
+	// Tools is set when the request offers tools.
+	Tools bool
+
+	// Effort is how hard the client asks the model to think, such as `high`.
+	// Empty leaves it to the model.
+	Effort string
+
+	// WebSearch is set when the request offers Anthropic's web search.
+	WebSearch bool
+
+	// Stores names the parts of the request that are not known to work
+	// without the provider storing something.
+	Stores []string
+
+	// Opening identifies the conversation by how it began, for clients that
+	// don't send a session ID.
+	Opening string
+
+	// Body gives access to single fields.
+	Body scan.Object
+}
+
+// Failure is an error for the client.
+type Failure struct {
+	// Status is the HTTP status.
+	Status int
+
+	// RequestID tells people which request to ask about.
+	RequestID string
+
+	// Final is set when trying again is pointless, such as with an empty
+	// budget.
+	Final bool
+
+	// Budget is set when a budget is used up.
+	Budget bool
+
+	// RetryAfter is when to try again. 0 means unknown.
+	RetryAfter time.Duration
+
+	// Problem is shown with its advice. Its causes are left out, because
+	// they can contain internal names.
+	Problem humane.Error
+}
+
+// Meter reads the token usage out of a response while it passes through.
+type Meter interface {
+	// Feed takes the next bytes of a stream of server-sent events.
+	Feed(chunk []byte)
+
+	// Whole takes a complete response that is not a stream.
+	Whole(body []byte)
+
+	// Usage returns the tokens so far, and whether the provider reported
+	// them to the end.
+	Usage() (cost.Usage, bool)
+
+	// Reported reports whether the provider counted any tokens.
+	Reported() bool
+}
+
+// Codec knows one API format.
+type Codec interface {
+	// Parse reads the facts out of a request body. It refuses what the
+	// gateway can't check or has no price for.
+	Parse(body []byte) (*Request, humane.Error)
+
+	// NewMeter returns a meter for one response.
+	NewMeter() Meter
+
+	// WriteError sends an error in the format.
+	WriteError(writer http.ResponseWriter, failure Failure)
+
+	// StreamError returns the event that ends a stream with an error. It is
+	// empty for formats without streams.
+	StreamError(failure Failure) []byte
+}

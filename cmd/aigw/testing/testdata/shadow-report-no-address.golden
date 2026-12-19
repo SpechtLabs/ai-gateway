@@ -1,0 +1,2 @@
+Error: The address of the admin role is missing.
+  - Pass `--address https://admin.example.com`, or set AIGW_ADMIN_URL.

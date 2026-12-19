@@ -1,0 +1,16 @@
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}],"usage":null}
+
+: ping
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"content":"I'll "},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"content":"check"},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"content":" both"},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"content":" — \"n"},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"content":"ow\"."},"finish_reason":null}],"usage":null}
+
+data: {"error":{"message":"The connection to the model provider broke off before the answer was complete.","type":"server_error","param":null,"code":"server_error"}}
+

@@ -1,0 +1,26 @@
+// The default policy for requests. It has no rules, so every request is
+// allowed.
+//
+// To add a rule, remove the slashes in front of an example, change it, and
+// add a case to main_test.yaml. Start with `flag` instead of `deny`: it lets
+// the request through and records what a deny would have said. Check your
+// work with `aigw policy check policies` and `aigw policy test policies`.
+//
+// let contractor = "contractors" in user.groups
+//
+// when client.name == "claude-code" and older_than(client.version, "2.1.347") {
+//   deny(reason: client_too_old, message: "Run `claude update`. This gateway needs Claude Code 2.1.347 or later.")
+// }
+//
+// when client.name in ["opencode", "cline"] {
+//   deny(reason: client_blocked, message: "This client isn't approved. Use Claude Code or Codex.")
+// }
+//
+// when contractor and model.name like "claude-fable-*" {
+//   deny(reason: model_not_allowed, message: "Contractors can't use Fable. Try claude-sonnet-5-5.")
+// }
+//
+// when client.name == "codex" and setup.tool == "" {
+//   flag(reason: not_configured, message: "Set Codex up with the company's setup tool.")
+// }
+policy gateway.request: GatewayRequest@1

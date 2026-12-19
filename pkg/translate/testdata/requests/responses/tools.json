@@ -1,0 +1,5 @@
+{"model":"gpt-6.1-sol","stream":true,"input":"Weather in Oslo and Rome?","tools":[
+ {"type":"function","name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"}}}},
+ {"type":"custom","name":"apply_patch"},{"type":"local_shell"},
+ {"type":"namespace","name":"collaboration","description":"Other agents.","tools":[
+  {"type":"function","name":"send_message","parameters":{"type":"object","properties":{"message":{"type":"string","encrypted":true}}}}]}]}

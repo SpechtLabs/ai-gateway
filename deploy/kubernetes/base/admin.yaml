@@ -1,0 +1,85 @@
+# The web UI and the usage API.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aigw-admin
+  labels: { app.kubernetes.io/component: admin }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app.kubernetes.io/component: admin }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/component: admin }
+    spec:
+      serviceAccountName: aigw-admin
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app.kubernetes.io/component: admin }
+      containers:
+        - name: aigw
+          image: ghcr.io/spechtlabs/ai-gateway
+          args: [admin]
+          envFrom:
+            - configMapRef: { name: aigw }
+          env:
+            # Each role has its own Postgres login. The config reads it with
+            # `username: "${AIGW_POSTGRES_USER:-}"`.
+            - { name: AIGW_POSTGRES_USER, value: aigw-admin }
+          ports:
+            - { name: http, containerPort: 8082 }
+          resources:
+            requests: { cpu: "500m", memory: 1Gi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          startupProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 1
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 6
+          volumeMounts:
+            - { name: ca, mountPath: /etc/aigw/ca, readOnly: true }
+      volumes:
+        # The CA of Valkey's certificate, from the Terraform output
+        # valkey_ca_certificates. Optional, for a Valkey with a public CA.
+        - name: ca
+          configMap: { name: aigw-ca, optional: true }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aigw-admin
+spec:
+  selector: { app.kubernetes.io/component: admin }
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      # HTTP/2 without TLS, so that the load balancer spreads requests and not
+      # connections.
+      appProtocol: kubernetes.io/h2c
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: aigw-admin
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/component: admin }

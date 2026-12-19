@@ -1,0 +1,97 @@
+// Package metric counts what the gateway does. The numbers go to Prometheus
+// at `/metrics`, and to an OTLP endpoint if one is set. No label holds a user,
+// a session or a request ID.
+//
+//	metric.go    the setup
+//	request.go   the metrics of the request path
+//	watch.go     values that are read when somebody asks
+package metric
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"strings"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	humane "github.com/sierrasoftworks/humane-errors-go"
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
+	prometheusexporter "go.opentelemetry.io/otel/exporters/prometheus"
+	otelmetric "go.opentelemetry.io/otel/metric"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+)
+
+const scope = "github.com/spechtlabs/ai-gateway"
+
+// Meters owns the metrics of a process.
+type Meters struct {
+	meter    otelmetric.Meter
+	provider *sdkmetric.MeterProvider
+	registry *prometheus.Registry
+}
+
+// New sets up metrics.
+func New(ctx context.Context) (*Meters, humane.Error) {
+	registry := prometheus.NewRegistry()
+
+	exporter, exporterErr := prometheusexporter.New(prometheusexporter.WithRegisterer(registry), prometheusexporter.WithoutScopeInfo(),
+		prometheusexporter.WithoutTargetInfo())
+	if exporterErr != nil {
+		return nil, humane.Wrap(exporterErr, "The metrics could not be set up.", "Report this as a bug.")
+	}
+
+	options := []sdkmetric.Option{sdkmetric.WithReader(exporter)}
+
+	if endpoint := cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"), os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")); endpoint != "" {
+		sender, senderErr := otlpmetricgrpc.New(ctx, destination(endpoint)...)
+		if senderErr != nil {
+			return nil, humane.Wrap(senderErr, "The metrics can't be sent.", "Check OTEL_EXPORTER_OTLP_ENDPOINT.")
+		}
+
+		options = append(options, sdkmetric.WithReader(sdkmetric.NewPeriodicReader(sender)))
+	}
+
+	provider := sdkmetric.NewMeterProvider(options...)
+
+	return &Meters{meter: provider.Meter(scope), provider: provider, registry: registry}, nil
+}
+
+// destination reads the endpoint as the traces do: host:port, with
+// OTEL_EXPORTER_OTLP_INSECURE for a collector without TLS.
+func destination(endpoint string) []otlpmetricgrpc.Option {
+	if strings.Contains(endpoint, "://") {
+		return []otlpmetricgrpc.Option{otlpmetricgrpc.WithEndpointURL(endpoint)}
+	}
+
+	options := []otlpmetricgrpc.Option{otlpmetricgrpc.WithEndpoint(endpoint)}
+	if os.Getenv("OTEL_EXPORTER_OTLP_INSECURE") == "true" {
+		options = append(options, otlpmetricgrpc.WithInsecure())
+	}
+
+	return options
+}
+
+// Handler serves `/metrics`.
+func (meters *Meters) Handler() http.Handler {
+	return promhttp.HandlerFor(meters.registry, promhttp.HandlerOpts{})
+}
+
+// Close sends what is still waiting.
+func (meters *Meters) Close(ctx context.Context) humane.Error {
+	if closeErr := meters.provider.Shutdown(ctx); closeErr != nil {
+		return humane.Wrap(closeErr, "The last metrics could not be sent.", "Check OTEL_EXPORTER_OTLP_ENDPOINT.")
+	}
+
+	return nil
+}
+
+func wrap(problems ...error) humane.Error {
+	if joined := errors.Join(problems...); joined != nil {
+		return humane.Wrap(joined, "A metric could not be created.", "Report this as a bug.")
+	}
+
+	return nil
+}

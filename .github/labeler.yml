@@ -1,0 +1,84 @@
+# The request path: what runs for every inference request
+gateway:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "pkg/gateway/**"
+          - "pkg/routing/**"
+          - "pkg/state/**"
+
+# Wire formats and translation between them
+protocol:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "pkg/protocol/**"
+          - "pkg/translate/**"
+          - "pkg/envelope/**"
+
+# Calls and logins to providers
+providers:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "pkg/provider/**"
+          - "pkg/credential/**"
+          - "pkg/websearch/**"
+
+# Access, retention, residency, policies and secrets. Read these with care
+guard:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "pkg/guard/**"
+          - "pkg/identity/**"
+          - "policies/**"
+
+# Web UI
+web:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "web/**"
+
+# Terraform, Kubernetes, Cloud Run and the local stack
+deploy:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "deploy/**"
+
+# Tests
+tests:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**/*_test.go"
+          - "**/testdata/**"
+          - "cmd/aigw/testing/**"
+
+# Documentation
+documentation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "docs/**"
+          - "**/*.md"
+
+# Build, release, and CI plumbing
+build:
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/**"
+          - ".goreleaser.yaml"
+          - ".release-please-config.json"
+          - ".release-please-manifest.json"
+          - ".mise.toml"
+          - ".golangci.yaml"
+          - ".custom-gcl.yml"
+          - "go.mod"
+          - "go.sum"
+
+# Add 'enhancement' to any PR whose head branch starts with `feat` or `feature`
+enhancement:
+  - head-branch:
+      - "^feat"
+      - "^feature"
+
+# Add 'bug' to any PR whose head branch starts with `fix` or `bug`
+bug:
+  - head-branch:
+      - "^fix"
+      - "^bug"

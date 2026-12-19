@@ -1,0 +1,182 @@
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_01AbC","object":"response","created_at":1800000000,"status":"in_progress","model":"gpt-6.1-sol","error":null,"incomplete_details":null,"output":[],"instructions":null,"metadata":{},"parallel_tool_calls":true,"temperature":null,"tool_choice":"auto","tools":[],"top_p":null,"usage":null}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"resp_01AbC","object":"response","created_at":1800000000,"status":"in_progress","model":"gpt-6.1-sol","error":null,"incomplete_details":null,"output":[],"instructions":null,"metadata":{},"parallel_tool_calls":true,"temperature":null,"tool_choice":"auto","tools":[],"top_p":null,"usage":null}}
+
+: ping
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"reasoning","id":"rs_01AbC_0","summary":[]}}
+
+event: response.reasoning_summary_part.added
+data: {"type":"response.reasoning_summary_part.added","sequence_number":3,"item_id":"rs_01AbC_0","output_index":0,"summary_index":0,"part":{"type":"summary_text","text":""}}
+
+event: response.reasoning_summary_text.delta
+data: {"type":"response.reasoning_summary_text.delta","sequence_number":4,"item_id":"rs_01AbC_0","output_index":0,"summary_index":0,"delta":"Two c"}
+
+event: response.reasoning_summary_text.delta
+data: {"type":"response.reasoning_summary_text.delta","sequence_number":5,"item_id":"rs_01AbC_0","output_index":0,"summary_index":0,"delta":"ities"}
+
+event: response.reasoning_summary_text.delta
+data: {"type":"response.reasoning_summary_text.delta","sequence_number":6,"item_id":"rs_01AbC_0","output_index":0,"summary_index":0,"delta":".\nTwo"}
+
+event: response.reasoning_summary_text.delta
+data: {"type":"response.reasoning_summary_text.delta","sequence_number":7,"item_id":"rs_01AbC_0","output_index":0,"summary_index":0,"delta":" call"}
+
+event: response.reasoning_summary_text.delta
+data: {"type":"response.reasoning_summary_text.delta","sequence_number":8,"item_id":"rs_01AbC_0","output_index":0,"summary_index":0,"delta":"s."}
+
+event: response.reasoning_summary_text.done
+data: {"type":"response.reasoning_summary_text.done","sequence_number":9,"item_id":"rs_01AbC_0","output_index":0,"summary_index":0,"text":"Two cities.\nTwo calls."}
+
+event: response.reasoning_summary_part.done
+data: {"type":"response.reasoning_summary_part.done","sequence_number":10,"item_id":"rs_01AbC_0","output_index":0,"summary_index":0,"part":{"type":"summary_text","text":"Two cities.\nTwo calls."}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":11,"output_index":0,"item":{"type":"reasoning","id":"rs_01AbC_0","summary":[{"type":"summary_text","text":"Two cities.\nTwo calls."}],"encrypted_content":"aigw.claude.v1:eyJ0eXBlIjoidGhpbmtpbmciLCJ0aGlua2luZyI6IlR3byBjaXRpZXMuXG5Ud28gY2FsbHMuIiwic2lnbmF0dXJlIjoiYzJsbmJtRjBkWEpsKy89In0="}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":12,"output_index":1,"item":{"type":"reasoning","id":"rs_01AbC_1","summary":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":13,"output_index":1,"item":{"type":"reasoning","id":"rs_01AbC_1","summary":[],"encrypted_content":"aigw.claude.v1:eyJ0eXBlIjoicmVkYWN0ZWRfdGhpbmtpbmciLCJkYXRhIjoiYjNCaGNYVmwifQ=="}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":14,"output_index":2,"item":{"type":"message","id":"msg_01AbC_2","status":"in_progress","role":"assistant","content":[]}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":15,"item_id":"msg_01AbC_2","output_index":2,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":16,"item_id":"msg_01AbC_2","output_index":2,"content_index":0,"delta":"I'll ","logprobs":[]}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":17,"item_id":"msg_01AbC_2","output_index":2,"content_index":0,"delta":"check","logprobs":[]}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":18,"item_id":"msg_01AbC_2","output_index":2,"content_index":0,"delta":" both","logprobs":[]}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":19,"item_id":"msg_01AbC_2","output_index":2,"content_index":0,"delta":" — \"n","logprobs":[]}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":20,"item_id":"msg_01AbC_2","output_index":2,"content_index":0,"delta":"ow\".","logprobs":[]}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":21,"item_id":"msg_01AbC_2","output_index":2,"content_index":0,"text":"I'll check both — \"now\".","logprobs":[]}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":22,"item_id":"msg_01AbC_2","output_index":2,"content_index":0,"part":{"type":"output_text","text":"I'll check both — \"now\".","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":23,"output_index":2,"item":{"type":"message","id":"msg_01AbC_2","status":"completed","role":"assistant","content":[{"type":"output_text","text":"I'll check both — \"now\".","annotations":[],"logprobs":[]}]}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":24,"output_index":3,"item":{"type":"function_call","id":"fc_01AbC_3","call_id":"toolu_1","name":"get_weather","arguments":"","status":"in_progress"}}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":25,"item_id":"fc_01AbC_3","output_index":3,"delta":"{\"city"}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":26,"item_id":"fc_01AbC_3","output_index":3,"delta":"\":\"Osl"}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":27,"item_id":"fc_01AbC_3","output_index":3,"delta":"o\"}"}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","sequence_number":28,"item_id":"fc_01AbC_3","output_index":3,"name":"get_weather","arguments":"{\"city\":\"Oslo\"}"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":29,"output_index":3,"item":{"type":"function_call","id":"fc_01AbC_3","call_id":"toolu_1","name":"get_weather","arguments":"{\"city\":\"Oslo\"}","status":"completed"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":30,"output_index":4,"item":{"type":"function_call","id":"fc_01AbC_4","call_id":"toolu_2","name":"get_weather","arguments":"","status":"in_progress"}}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":31,"item_id":"fc_01AbC_4","output_index":4,"delta":"{\"city"}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":32,"item_id":"fc_01AbC_4","output_index":4,"delta":"\":\"Rom"}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":33,"item_id":"fc_01AbC_4","output_index":4,"delta":"e 🌞\"}"}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","sequence_number":34,"item_id":"fc_01AbC_4","output_index":4,"name":"get_weather","arguments":"{\"city\":\"Rome 🌞\"}"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":35,"output_index":4,"item":{"type":"function_call","id":"fc_01AbC_4","call_id":"toolu_2","name":"get_weather","arguments":"{\"city\":\"Rome 🌞\"}","status":"completed"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":36,"output_index":5,"item":{"type":"custom_tool_call","id":"ctc_01AbC_5","call_id":"toolu_3","name":"apply_patch","input":"","status":"in_progress"}}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":37,"item_id":"ctc_01AbC_5","output_index":5,"delta":"**"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":38,"item_id":"ctc_01AbC_5","output_index":5,"delta":"* Begi"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":39,"item_id":"ctc_01AbC_5","output_index":5,"delta":"n Patc"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":40,"item_id":"ctc_01AbC_5","output_index":5,"delta":"h\n***"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":41,"item_id":"ctc_01AbC_5","output_index":5,"delta":" Updat"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":42,"item_id":"ctc_01AbC_5","output_index":5,"delta":"e File"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":43,"item_id":"ctc_01AbC_5","output_index":5,"delta":": ä.go"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":44,"item_id":"ctc_01AbC_5","output_index":5,"delta":"\n-\"a"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":45,"item_id":"ctc_01AbC_5","output_index":5,"delta":"\"\n+"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":46,"item_id":"ctc_01AbC_5","output_index":5,"delta":"\\b\n**"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":47,"item_id":"ctc_01AbC_5","output_index":5,"delta":"* End "}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":48,"item_id":"ctc_01AbC_5","output_index":5,"delta":"Patch"}
+
+event: response.custom_tool_call_input.done
+data: {"type":"response.custom_tool_call_input.done","sequence_number":49,"item_id":"ctc_01AbC_5","output_index":5,"input":"*** Begin Patch\n*** Update File: ä.go\n-\"a\"\n+\\b\n*** End Patch"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":50,"output_index":5,"item":{"type":"custom_tool_call","id":"ctc_01AbC_5","call_id":"toolu_3","name":"apply_patch","input":"*** Begin Patch\n*** Update File: ä.go\n-\"a\"\n+\\b\n*** End Patch","status":"completed"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":51,"output_index":6,"item":{"type":"local_shell_call","id":"lsh_01AbC_6","call_id":"toolu_4","status":"in_progress","action":{"type":"exec","command":["ls","-l"],"timeout_ms":1000}}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":52,"output_index":6,"item":{"type":"local_shell_call","id":"lsh_01AbC_6","call_id":"toolu_4","status":"completed","action":{"type":"exec","command":["ls","-l"],"timeout_ms":1000}}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":53,"output_index":7,"item":{"type":"function_call","id":"fc_01AbC_7","call_id":"toolu_5","name":"send_message","namespace":"collaboration","arguments":"","encrypted_function_args":[],"status":"in_progress"}}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":54,"item_id":"fc_01AbC_7","output_index":7,"delta":"{\"mess"}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":55,"item_id":"fc_01AbC_7","output_index":7,"delta":"age\":\""}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":56,"item_id":"fc_01AbC_7","output_index":7,"delta":"Hi.\"}"}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","sequence_number":57,"item_id":"fc_01AbC_7","output_index":7,"name":"send_message","arguments":"{\"message\":\"Hi.\"}"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":58,"output_index":7,"item":{"type":"function_call","id":"fc_01AbC_7","call_id":"toolu_5","name":"send_message","namespace":"collaboration","arguments":"{\"message\":\"Hi.\"}","encrypted_function_args":[],"status":"completed"}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":59,"response":{"id":"resp_01AbC","object":"response","created_at":1800000000,"status":"completed","model":"gpt-6.1-sol","error":null,"incomplete_details":null,"output":[],"instructions":null,"metadata":{},"parallel_tool_calls":true,"temperature":null,"tool_choice":"auto","tools":[],"top_p":null,"usage":{"input_tokens":2112,"input_tokens_details":{"cached_tokens":2000,"cache_write_tokens":100},"output_tokens":80,"output_tokens_details":{"reasoning_tokens":30},"total_tokens":2192}}}
+

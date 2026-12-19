@@ -1,0 +1,126 @@
+// Package mocks holds hand-written stores for tests, one per interface.
+package mocks
+
+import (
+	"context"
+	"time"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+
+	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/store"
+)
+
+// Reader answers with its fields.
+type Reader struct {
+	// Problem fails every method, if set.
+	Problem humane.Error
+
+	// EventsFunc replaces the answer to Events, which is empty otherwise.
+	EventsFunc func(filter store.EventFilter) ([]v1alpha1.UsageEvent, humane.Error)
+
+	// SummaryFunc replaces the answer to Summary, which is empty otherwise.
+	SummaryFunc func(filter store.SummaryFilter) ([]v1alpha1.UsageSummaryRow, humane.Error)
+
+	// SessionsFunc replaces the answer to Sessions, which is empty otherwise.
+	SessionsFunc func(filter store.SessionFilter) (v1alpha1.SessionList, humane.Error)
+
+	// Details are the sessions Session knows.
+	Details []v1alpha1.SessionDetail
+
+	// People are the known users.
+	People []v1alpha1.User
+
+	// Given are the grants.
+	Given []v1alpha1.Grant
+
+	// Entries are the audit log.
+	Entries []v1alpha1.AuditEntry
+
+	// Reports are the shadow runs.
+	Reports []v1alpha1.ShadowReport
+}
+
+var _ store.Reader = (*Reader)(nil)
+
+// Events implements store.Reader.
+func (reader *Reader) Events(_ context.Context, filter store.EventFilter) ([]v1alpha1.UsageEvent, humane.Error) {
+	if reader.EventsFunc != nil && reader.Problem == nil {
+		return reader.EventsFunc(filter)
+	}
+
+	return []v1alpha1.UsageEvent{}, reader.Problem
+}
+
+// Summary implements store.Reader.
+func (reader *Reader) Summary(_ context.Context, filter store.SummaryFilter) ([]v1alpha1.UsageSummaryRow, humane.Error) {
+	if reader.SummaryFunc != nil && reader.Problem == nil {
+		return reader.SummaryFunc(filter)
+	}
+
+	return []v1alpha1.UsageSummaryRow{}, reader.Problem
+}
+
+// Sessions implements store.Reader.
+func (reader *Reader) Sessions(_ context.Context, filter store.SessionFilter) (v1alpha1.SessionList, humane.Error) {
+	if reader.SessionsFunc != nil && reader.Problem == nil {
+		return reader.SessionsFunc(filter)
+	}
+
+	return v1alpha1.SessionList{Items: []v1alpha1.Session{}}, reader.Problem
+}
+
+// Session implements store.Reader.
+func (reader *Reader) Session(_ context.Context, user, identifier string) (v1alpha1.SessionDetail, humane.Error) {
+	if reader.Problem != nil {
+		return v1alpha1.SessionDetail{}, reader.Problem
+	}
+
+	for _, detail := range reader.Details {
+		if detail.ID == identifier && (user == "" || detail.User == user) {
+			return detail, nil
+		}
+	}
+
+	return v1alpha1.SessionDetail{}, store.NotFound("There is no such session.", "Use one the test knows.")
+}
+
+// Users implements store.Reader.
+func (reader *Reader) Users(context.Context, store.UserFilter) (v1alpha1.UserList, humane.Error) {
+	return v1alpha1.UserList{Items: reader.People}, reader.Problem
+}
+
+// User implements store.Reader.
+func (reader *Reader) User(_ context.Context, identifier string, _ time.Time) (v1alpha1.User, humane.Error) {
+	if reader.Problem != nil {
+		return v1alpha1.User{}, reader.Problem
+	}
+
+	for _, user := range reader.People {
+		if user.ID == identifier {
+			return user, nil
+		}
+	}
+
+	return v1alpha1.User{}, store.NotFound("There is no such user.", "Use one the test knows.")
+}
+
+// Strangers implements store.Reader. Everyone is a stranger.
+func (reader *Reader) Strangers(_ context.Context, names []string) ([]string, humane.Error) {
+	return names, reader.Problem
+}
+
+// Grants implements store.Reader.
+func (reader *Reader) Grants(context.Context) ([]v1alpha1.Grant, humane.Error) {
+	return reader.Given, reader.Problem
+}
+
+// Audit implements store.Reader.
+func (reader *Reader) Audit(context.Context, string) (v1alpha1.AuditList, humane.Error) {
+	return v1alpha1.AuditList{Items: reader.Entries}, reader.Problem
+}
+
+// ShadowReports implements store.Reader.
+func (reader *Reader) ShadowReports(context.Context) ([]v1alpha1.ShadowReport, humane.Error) {
+	return reader.Reports, reader.Problem
+}

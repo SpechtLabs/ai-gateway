@@ -1,0 +1,29 @@
+policy: gateway.request
+cases:
+  - name: an old Claude Code
+    input: { client: { name: claude-code, version: 2.1.99 }, model: { name: claude-opus-5-5 }, request: { format: messages } }
+    expect:
+      decision: deny
+      reason: client_too_old
+      payload: { message: "Run `claude update`. This gateway needs Claude Code 2.1.347 or later." }
+  - name: a current Claude Code
+    input: { client: { name: claude-code, version: 2.1.347 }, request: { format: messages } }
+    expect: { decision: allow, reason: no_rule_matched }
+  - name: a version nobody can read
+    input: { client: { name: claude-code, version: nightly }, request: { format: messages } }
+    expect: { decision: deny, reason: client_too_old }
+  - name: a blocked client
+    input: { client: { name: cline, version: "9" }, request: { format: chat } }
+    expect: { decision: deny, reason: client_blocked }
+  - name: a contractor asks for Fable
+    input: { user: { groups: [contractors] }, client: { name: claude-code, version: 3.0.0 }, model: { name: claude-fable-5-2 }, request: { format: messages } }
+    expect: { decision: deny, reason: model_not_allowed }
+  - name: a contractor asks for Sonnet
+    input: { user: { groups: [contractors] }, client: { name: claude-code, version: 3.0.0 }, model: { name: claude-sonnet-5-5 }, request: { format: messages } }
+    expect: { decision: allow, reason: no_rule_matched }
+  - name: a deny is stronger than a flag
+    input: { user: { groups: [contractors] }, client: { name: codex }, model: { name: claude-fable-5-2 }, request: { format: responses } }
+    expect: { decision: deny, reason: model_not_allowed }
+  - name: Codex without the setup tool
+    input: { client: { name: codex, version: "1" }, request: { format: responses } }
+    expect: { decision: flag, reason: not_configured }

@@ -1,0 +1,58 @@
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}],"usage":null}
+
+: ping
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"content":"I'll "},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"content":"check"},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"content":" both"},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"content":" — \"n"},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"content":"ow\"."},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_2","type":"function","function":{"name":"get_weather","arguments":""}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"city"}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\":\"Osl"}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"o\"}"}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_3","type":"function","function":{"name":"get_weather","arguments":""}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"{\"city"}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"\":\"Rom"}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"e 🌞\"}"}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"id":"call_4","type":"custom","custom":{"name":"apply_patch","input":""}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"custom":{"input":"*** Be"}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"custom":{"input":"gin Pa"}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"custom":{"input":"tch\n**"}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"custom":{"input":"* Upda"}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"custom":{"input":"te Fil"}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"custom":{"input":"e: ä.g"}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"custom":{"input":"o\n-\"a\""}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"custom":{"input":"\n+\\b\n*"}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"custom":{"input":"** End"}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"custom":{"input":" Patch"}}]},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":null}
+
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[],"usage":{"prompt_tokens":2112,"completion_tokens":80,"total_tokens":2192,"prompt_tokens_details":{"cached_tokens":2000,"cache_write_tokens":100},"completion_tokens_details":{"reasoning_tokens":30}}}
+
+data: [DONE]
+

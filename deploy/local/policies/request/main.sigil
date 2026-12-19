@@ -1,0 +1,7 @@
+// Policies of the local stack. They show one rule of each sort, and the e2e
+// suite checks them.
+policy gateway.request: GatewayRequest@1
+
+when client.name == "claude-code" and older_than(client.version, "2.1.300") {
+  deny(reason: client_too_old, message: "Run `claude update`. This gateway needs Claude Code 2.1.300 or later.")
+}

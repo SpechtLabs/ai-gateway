@@ -1,0 +1,120 @@
+# Inference. A pod that shuts down keeps its open streams for up to an hour, so
+# a deploy breaks none.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aigw-serve
+  labels: { app.kubernetes.io/component: serve }
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/component: serve }
+  # Never below the wanted number: old pods leave only after new ones are ready.
+  strategy:
+    rollingUpdate: { maxSurge: 50%, maxUnavailable: 0 }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/component: serve }
+    spec:
+      serviceAccountName: aigw-serve
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      # Longer than server.drainTimeout in the config.
+      terminationGracePeriodSeconds: 3600
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app.kubernetes.io/component: serve }
+      containers:
+        - name: aigw
+          image: ghcr.io/spechtlabs/ai-gateway
+          args: [serve]
+          envFrom:
+            - configMapRef: { name: aigw }
+          ports:
+            - { name: http, containerPort: 8080 }
+          resources:
+            requests: { cpu: "2", memory: 4Gi }
+            limits: { memory: 4Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          startupProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 1
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 6
+          # Gives the load balancer time to take the pod out before it stops
+          # accepting connections.
+          lifecycle:
+            preStop:
+              sleep: { seconds: 10 }
+          volumeMounts:
+            - { name: ca, mountPath: /etc/aigw/ca, readOnly: true }
+      volumes:
+        # The CA of Valkey's certificate, from the Terraform output
+        # valkey_ca_certificates. Optional, for a Valkey with a public CA.
+        - name: ca
+          configMap: { name: aigw-ca, optional: true }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aigw-serve
+spec:
+  selector: { app.kubernetes.io/component: serve }
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      # HTTP/2 without TLS, so that the load balancer spreads requests and not
+      # connections.
+      appProtocol: kubernetes.io/h2c
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: aigw-serve
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/component: serve }
+---
+# Scales on open streams first. Requests per second says little, because one
+# request can last minutes. `aigw_open_requests` needs a metrics adapter.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: aigw-serve
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: aigw-serve }
+  minReplicas: 3
+  maxReplicas: 40
+  metrics:
+    - type: Pods
+      pods:
+        metric: { name: aigw_open_requests }
+        target: { type: AverageValue, averageValue: "300" }
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 60 }
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - { type: Percent, value: 100, periodSeconds: 30 }
+    scaleDown:
+      stabilizationWindowSeconds: 600
+      policies:
+        - { type: Pods, value: 1, periodSeconds: 120 }

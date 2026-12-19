@@ -1,0 +1,66 @@
+{
+ "id": "msg_01AbC",
+ "type": "message",
+ "role": "assistant",
+ "model": "claude-opus-5-5",
+ "content": [
+  {
+   "type": "text",
+   "text": "I'll search."
+  },
+  {
+   "type": "server_tool_use",
+   "id": "srvtoolu_1",
+   "name": "web_search",
+   "input": {
+    "query": "go 1.27 release"
+   }
+  },
+  {
+   "type": "web_search_tool_result",
+   "tool_use_id": "srvtoolu_1",
+   "content": [
+    {
+     "type": "web_search_result",
+     "url": "https://example.com/go",
+     "title": "Go",
+     "encrypted_content": "ZW5j",
+     "page_age": null
+    }
+   ]
+  },
+  {
+   "type": "text",
+   "text": "Go 1.27 "
+  },
+  {
+   "type": "text",
+   "text": "came out in August",
+   "citations": [
+    {
+     "type": "web_search_result_location",
+     "url": "https://example.com/go",
+     "title": "Go",
+     "encrypted_index": "aWR4",
+     "cited_text": "..."
+    }
+   ]
+  },
+  {
+   "type": "text",
+   "text": "."
+  }
+ ],
+ "stop_reason": "end_turn",
+ "stop_sequence": null,
+ "usage": {
+  "input_tokens": 12,
+  "cache_creation_input_tokens": 100,
+  "cache_read_input_tokens": 2000,
+  "output_tokens": 80,
+  "output_tokens_details": {
+   "thinking_tokens": 30
+  },
+  "service_tier": "standard"
+ }
+}

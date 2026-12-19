@@ -1,0 +1,18 @@
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_0a1","object":"response","created_at":1,"status":"in_progress","error":null,"incomplete_details":null,"model":"gpt-6.1-sol-2026","output":[],"usage":null},"sequence_number":0}
+
+event: response.in_progress
+data: {"type":"response.in_progress","response":{"id":"resp_0a1","object":"response","created_at":1,"status":"in_progress","error":null,"incomplete_details":null,"model":"gpt-6.1-sol-2026","output":[],"usage":null},"sequence_number":1}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning","id":"rs_0","summary":[],"encrypted_content":"gAAAA"},"sequence_number":2}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","id":"rs_0","summary":[],"encrypted_content":"gAAAA-opaque0"},"sequence_number":3}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":1,"item":{"type":"message","id":"msg_1","status":"in_progress","role":"assistant","phase":"commentary","content":[]},"sequence_number":4}
+
+event: response.failed
+data: {"type":"response.failed","sequence_number":5,"response":{"id":"resp_0a1","object":"response","created_at":1,"status":"failed","error":{"code":"context_length_exceeded","message":"Your input exceeds the context window."},"incomplete_details":null,"model":"gpt-6.1-sol-2026","output":[],"usage":null}}
+

@@ -1,0 +1,788 @@
+{
+ "object": "list",
+ "data": [
+  {
+   "id": "anthropic/claude-fable-5.2",
+   "context_window": 1000000,
+   "max_tokens": 128000,
+   "type": "language",
+   "zdr": "none",
+   "tags": [
+    "explicit-caching",
+    "fast",
+    "file-input",
+    "reasoning",
+    "structured-output",
+    "tool-use",
+    "vision",
+    "web-search"
+   ],
+   "pricing": {
+    "input": "0.000008",
+    "output": "0.00004",
+    "input_cache_read": "0.0000002",
+    "input_cache_write": "0.00001",
+    "web_search": "10",
+    "fast": {
+     "input": "0.000016",
+     "output": "0.00008",
+     "input_cache_read": "0.0000004",
+     "input_cache_write": "0.00002"
+    },
+    "regional": {
+     "us": {
+      "input": "0.0000088",
+      "output": "0.000044",
+      "input_cache_read": "0.00000022",
+      "input_cache_write": "0.000011",
+      "fast": {
+       "input": "0.0000176",
+       "output": "0.000088",
+       "input_cache_read": "0.00000044",
+       "input_cache_write": "0.000022"
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-haiku-5.5",
+   "context_window": 1000000,
+   "max_tokens": 128000,
+   "type": "language",
+   "zdr": "all",
+   "tags": [
+    "explicit-caching",
+    "file-input",
+    "reasoning",
+    "tool-use",
+    "vision",
+    "web-search",
+    "structured-output"
+   ],
+   "pricing": {
+    "input": "0.0000001",
+    "input_tiers": [
+     {
+      "cost": "0.0000001",
+      "min": 0,
+      "max": 100001
+     },
+     {
+      "cost": "0.0000005",
+      "min": 100001
+     }
+    ],
+    "output": "0.0000005",
+    "output_tiers": [
+     {
+      "cost": "0.0000005",
+      "min": 0,
+      "max": 100001
+     },
+     {
+      "cost": "0.0000025",
+      "min": 100001
+     }
+    ],
+    "input_cache_read": "0.00000001",
+    "input_cache_read_tiers": [
+     {
+      "cost": "0.00000001",
+      "min": 0,
+      "max": 100001
+     },
+     {
+      "cost": "0.00000005",
+      "min": 100001
+     }
+    ],
+    "input_cache_write": "0.000000125",
+    "input_cache_write_tiers": [
+     {
+      "cost": "0.000000125",
+      "min": 0,
+      "max": 100001
+     },
+     {
+      "cost": "0.000000625",
+      "min": 100001
+     }
+    ],
+    "web_search": "10",
+    "regional": {
+     "eu": {
+      "input": "0.00000011",
+      "input_tiers": [
+       {
+        "cost": "0.00000011",
+        "min": 0,
+        "max": 100001
+       },
+       {
+        "cost": "0.00000055",
+        "min": 100001
+       }
+      ],
+      "output": "0.00000055",
+      "output_tiers": [
+       {
+        "cost": "0.00000055",
+        "min": 0,
+        "max": 100001
+       },
+       {
+        "cost": "0.00000275",
+        "min": 100001
+       }
+      ],
+      "input_cache_read": "0.000000011",
+      "input_cache_read_tiers": [
+       {
+        "cost": "0.000000011",
+        "min": 0,
+        "max": 100001
+       },
+       {
+        "cost": "0.000000055",
+        "min": 100001
+       }
+      ],
+      "input_cache_write": "0.0000001375",
+      "input_cache_write_tiers": [
+       {
+        "cost": "0.0000001375",
+        "min": 0,
+        "max": 100001
+       },
+       {
+        "cost": "0.0000006875",
+        "min": 100001
+       }
+      ]
+     },
+     "us": {
+      "input": "0.00000011",
+      "input_tiers": [
+       {
+        "cost": "0.00000011",
+        "min": 0,
+        "max": 100001
+       },
+       {
+        "cost": "0.00000055",
+        "min": 100001
+       }
+      ],
+      "output": "0.00000055",
+      "output_tiers": [
+       {
+        "cost": "0.00000055",
+        "min": 0,
+        "max": 100001
+       },
+       {
+        "cost": "0.00000275",
+        "min": 100001
+       }
+      ],
+      "input_cache_read": "0.000000011",
+      "input_cache_read_tiers": [
+       {
+        "cost": "0.000000011",
+        "min": 0,
+        "max": 100001
+       },
+       {
+        "cost": "0.000000055",
+        "min": 100001
+       }
+      ],
+      "input_cache_write": "0.0000001375",
+      "input_cache_write_tiers": [
+       {
+        "cost": "0.0000001375",
+        "min": 0,
+        "max": 100001
+       },
+       {
+        "cost": "0.0000006875",
+        "min": 100001
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-opus-5.5",
+   "context_window": 1000000,
+   "max_tokens": 128000,
+   "type": "language",
+   "zdr": "all",
+   "tags": [
+    "explicit-caching",
+    "fast",
+    "file-input",
+    "reasoning",
+    "tool-use",
+    "vision",
+    "web-search",
+    "structured-output"
+   ],
+   "pricing": {
+    "input": "0.000004",
+    "output": "0.00002",
+    "input_cache_read": "0.0000002",
+    "input_cache_write": "0.000005",
+    "web_search": "10",
+    "fast": {
+     "input": "0.000008",
+     "output": "0.00004",
+     "input_cache_read": "0.0000004",
+     "input_cache_write": "0.00001"
+    },
+    "regional": {
+     "eu": {
+      "input": "0.0000044",
+      "output": "0.000022",
+      "input_cache_read": "0.00000022",
+      "input_cache_write": "0.0000055"
+     },
+     "us": {
+      "input": "0.0000044",
+      "output": "0.000022",
+      "input_cache_read": "0.00000022",
+      "input_cache_write": "0.0000055",
+      "fast": {
+       "input": "0.0000088",
+       "output": "0.000044",
+       "input_cache_read": "0.00000044",
+       "input_cache_write": "0.000011"
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "microsoft/microsoft-decision-1",
+   "context_window": 32768,
+   "max_tokens": 0,
+   "type": "evaluation",
+   "zdr": "all",
+   "pricing": {
+    "input": "0.000000042",
+    "output": "0"
+   }
+  },
+  {
+   "id": "minimax/minimax-m2.5",
+   "context_window": 1000000,
+   "max_tokens": 8192,
+   "type": "language",
+   "zdr": "all",
+   "tags": [
+    "reasoning",
+    "tool-use",
+    "structured-output",
+    "open-weights"
+   ],
+   "pricing": {
+    "input": "0.0000003",
+    "output": "0.0000012"
+   }
+  },
+  {
+   "id": "openai/gpt-6.1-sol",
+   "context_window": 1050000,
+   "max_tokens": 128000,
+   "type": "language",
+   "zdr": "some",
+   "tags": [
+    "explicit-caching",
+    "file-input",
+    "implicit-caching",
+    "reasoning",
+    "structured-output",
+    "tool-use",
+    "vision",
+    "web-search",
+    "fast"
+   ],
+   "pricing": {
+    "input": "0.000002",
+    "input_tiers": [
+     {
+      "cost": "0.000002",
+      "min": 0,
+      "max": 272001
+     },
+     {
+      "cost": "0.000004",
+      "min": 272001
+     }
+    ],
+    "output": "0.00001",
+    "output_tiers": [
+     {
+      "cost": "0.00001",
+      "min": 0,
+      "max": 272001
+     },
+     {
+      "cost": "0.000015",
+      "min": 272001
+     }
+    ],
+    "input_cache_read": "0.0000001",
+    "input_cache_read_tiers": [
+     {
+      "cost": "0.0000001",
+      "min": 0,
+      "max": 272001
+     },
+     {
+      "cost": "0.0000002",
+      "min": 272001
+     }
+    ],
+    "input_cache_write": "0.0000025",
+    "input_cache_write_tiers": [
+     {
+      "cost": "0.0000025",
+      "min": 0,
+      "max": 272001
+     },
+     {
+      "cost": "0.000005",
+      "min": 272001
+     }
+    ],
+    "web_search": "10",
+    "service_tiers": {
+     "flex": {
+      "input": "0.000001",
+      "output": "0.000005",
+      "input_cache_read": "0.00000005",
+      "long_context": {
+       "threshold": 272001,
+       "input": "0.000002",
+       "output": "0.0000075",
+       "input_cache_read": "0.0000001"
+      }
+     },
+     "priority": {
+      "input": "0.000004",
+      "output": "0.00002",
+      "input_cache_read": "0.0000002",
+      "long_context": {
+       "threshold": 272001,
+       "input": "0.000008",
+       "output": "0.00003",
+       "input_cache_read": "0.0000004"
+      }
+     },
+     "ultrafast": {
+      "input": "0.000012",
+      "output": "0.00006",
+      "input_cache_read": "0.0000006",
+      "long_context": {
+       "threshold": 272001,
+       "input": "0.000024",
+       "output": "0.00009",
+       "input_cache_read": "0.0000012"
+      }
+     }
+    },
+    "fast": {
+     "input": "0.000004",
+     "input_tiers": [
+      {
+       "cost": "0.000004",
+       "min": 0,
+       "max": 272001
+      },
+      {
+       "cost": "0.000008",
+       "min": 272001
+      }
+     ],
+     "output": "0.00002",
+     "output_tiers": [
+      {
+       "cost": "0.00002",
+       "min": 0,
+       "max": 272001
+      },
+      {
+       "cost": "0.00003",
+       "min": 272001
+      }
+     ],
+     "input_cache_read": "0.0000002",
+     "input_cache_read_tiers": [
+      {
+       "cost": "0.0000002",
+       "min": 0,
+       "max": 272001
+      },
+      {
+       "cost": "0.0000004",
+       "min": 272001
+      }
+     ],
+     "input_cache_write": "0.000005",
+     "input_cache_write_tiers": [
+      {
+       "cost": "0.000005",
+       "min": 0,
+       "max": 272001
+      },
+      {
+       "cost": "0.00001",
+       "min": 272001
+      }
+     ]
+    },
+    "regional": {
+     "eu": {
+      "input": "0.0000022",
+      "input_tiers": [
+       {
+        "cost": "0.0000022",
+        "min": 0,
+        "max": 272001
+       },
+       {
+        "cost": "0.0000044",
+        "min": 272001
+       }
+      ],
+      "output": "0.000011",
+      "output_tiers": [
+       {
+        "cost": "0.000011",
+        "min": 0,
+        "max": 272001
+       },
+       {
+        "cost": "0.0000165",
+        "min": 272001
+       }
+      ],
+      "input_cache_read": "0.00000011",
+      "input_cache_read_tiers": [
+       {
+        "cost": "0.00000011",
+        "min": 0,
+        "max": 272001
+       },
+       {
+        "cost": "0.00000022",
+        "min": 272001
+       }
+      ],
+      "input_cache_write": "0.00000275",
+      "input_cache_write_tiers": [
+       {
+        "cost": "0.00000275",
+        "min": 0,
+        "max": 272001
+       },
+       {
+        "cost": "0.0000055",
+        "min": 272001
+       }
+      ],
+      "fast": {
+       "input": "0.0000044",
+       "input_tiers": [
+        {
+         "cost": "0.0000044",
+         "min": 0,
+         "max": 272001
+        },
+        {
+         "cost": "0.0000088",
+         "min": 272001
+        }
+       ],
+       "output": "0.000022",
+       "output_tiers": [
+        {
+         "cost": "0.000022",
+         "min": 0,
+         "max": 272001
+        },
+        {
+         "cost": "0.000033",
+         "min": 272001
+        }
+       ],
+       "input_cache_read": "0.00000022",
+       "input_cache_read_tiers": [
+        {
+         "cost": "0.00000022",
+         "min": 0,
+         "max": 272001
+        },
+        {
+         "cost": "0.00000044",
+         "min": 272001
+        }
+       ],
+       "input_cache_write": "0.0000055",
+       "input_cache_write_tiers": [
+        {
+         "cost": "0.0000055",
+         "min": 0,
+         "max": 272001
+        },
+        {
+         "cost": "0.000011",
+         "min": 272001
+        }
+       ]
+      }
+     },
+     "us": {
+      "input": "0.0000022",
+      "input_tiers": [
+       {
+        "cost": "0.0000022",
+        "min": 0,
+        "max": 272001
+       },
+       {
+        "cost": "0.0000044",
+        "min": 272001
+       }
+      ],
+      "output": "0.000011",
+      "output_tiers": [
+       {
+        "cost": "0.000011",
+        "min": 0,
+        "max": 272001
+       },
+       {
+        "cost": "0.0000165",
+        "min": 272001
+       }
+      ],
+      "input_cache_read": "0.00000011",
+      "input_cache_read_tiers": [
+       {
+        "cost": "0.00000011",
+        "min": 0,
+        "max": 272001
+       },
+       {
+        "cost": "0.00000022",
+        "min": 272001
+       }
+      ],
+      "input_cache_write": "0.00000275",
+      "input_cache_write_tiers": [
+       {
+        "cost": "0.00000275",
+        "min": 0,
+        "max": 272001
+       },
+       {
+        "cost": "0.0000055",
+        "min": 272001
+       }
+      ],
+      "fast": {
+       "input": "0.0000044",
+       "input_tiers": [
+        {
+         "cost": "0.0000044",
+         "min": 0,
+         "max": 272001
+        },
+        {
+         "cost": "0.0000088",
+         "min": 272001
+        }
+       ],
+       "output": "0.000022",
+       "output_tiers": [
+        {
+         "cost": "0.000022",
+         "min": 0,
+         "max": 272001
+        },
+        {
+         "cost": "0.000033",
+         "min": 272001
+        }
+       ],
+       "input_cache_read": "0.00000022",
+       "input_cache_read_tiers": [
+        {
+         "cost": "0.00000022",
+         "min": 0,
+         "max": 272001
+        },
+        {
+         "cost": "0.00000044",
+         "min": 272001
+        }
+       ],
+       "input_cache_write": "0.0000055",
+       "input_cache_write_tiers": [
+        {
+         "cost": "0.0000055",
+         "min": 0,
+         "max": 272001
+        },
+        {
+         "cost": "0.000011",
+         "min": 272001
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "spacexai/grok-4.7",
+   "context_window": 500000,
+   "max_tokens": 500000,
+   "type": "language",
+   "zdr": "all",
+   "tags": [
+    "implicit-caching",
+    "reasoning",
+    "structured-output",
+    "tool-use",
+    "vision",
+    "web-search"
+   ],
+   "pricing": {
+    "input": "0.000002",
+    "input_tiers": [
+     {
+      "cost": "0.000002",
+      "min": 0,
+      "max": 200001
+     },
+     {
+      "cost": "0.000004",
+      "min": 200001
+     }
+    ],
+    "output": "0.000006",
+    "output_tiers": [
+     {
+      "cost": "0.000006",
+      "min": 0,
+      "max": 200001
+     },
+     {
+      "cost": "0.000012",
+      "min": 200001
+     }
+    ],
+    "input_cache_read": "0.0000005",
+    "input_cache_read_tiers": [
+     {
+      "cost": "0.0000005",
+      "min": 0,
+      "max": 200001
+     },
+     {
+      "cost": "0.000001",
+      "min": 200001
+     }
+    ],
+    "web_search": "5",
+    "service_tiers": {
+     "priority": {
+      "input": "0.000004",
+      "output": "0.000012",
+      "input_cache_read": "0.000001",
+      "long_context": {
+       "threshold": 200001,
+       "input": "0.000008",
+       "output": "0.000024",
+       "input_cache_read": "0.000002"
+      }
+     }
+    },
+    "regional": {
+     "us": {
+      "input": "0.0000022",
+      "input_tiers": [
+       {
+        "cost": "0.0000022",
+        "min": 0,
+        "max": 200001
+       },
+       {
+        "cost": "0.0000044",
+        "min": 200001
+       }
+      ],
+      "output": "0.0000066",
+      "output_tiers": [
+       {
+        "cost": "0.0000066",
+        "min": 0,
+        "max": 200001
+       },
+       {
+        "cost": "0.0000132",
+        "min": 200001
+       }
+      ],
+      "input_cache_read": "0.00000055",
+      "input_cache_read_tiers": [
+       {
+        "cost": "0.00000055",
+        "min": 0,
+        "max": 200001
+       },
+       {
+        "cost": "0.0000011",
+        "min": 200001
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "bfl/flux-3-image",
+   "type": "image",
+   "pricing": {
+    "image": "0.048",
+    "image_dimension_quality_pricing": [
+     {
+      "size": "768x768",
+      "cost": "0.041"
+     },
+     {
+      "size": "1024x1024",
+      "cost": "0.048"
+     },
+     {
+      "size": "1536x1536",
+      "cost": "0.07"
+     },
+     {
+      "size": "2048x2048",
+      "cost": "0.1"
+     },
+     {
+      "size": "4096x4096",
+      "cost": "0.607"
+     }
+    ]
+   }
+  }
+ ]
+}

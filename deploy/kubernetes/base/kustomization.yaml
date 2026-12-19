@@ -1,0 +1,33 @@
+# The gateway on any Kubernetes. Set the image, the config and the identity in
+# an overlay; ../gke shows how. The migration is a Job of its own (migrate.yaml):
+# apply it and wait for it before the rest.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: aigw
+
+labels:
+  - pairs:
+      app.kubernetes.io/name: aigw
+      app.kubernetes.io/part-of: ai-gateway
+
+resources:
+  - namespace.yaml
+  - serviceaccounts.yaml
+  - serve.yaml
+  - worker.yaml
+  - admin.yaml
+  - migrate.yaml
+  - networkpolicy.yaml
+
+# AIGW_CONFIG is the path of the config, or gs://bucket/object#generation. The
+# name of the map contains a hash of it, so a new config starts new pods.
+configMapGenerator:
+  - name: aigw
+    literals:
+      - AIGW_CONFIG=gs://example-config/config.yaml#1
+      - OTEL_EXPORTER_OTLP_ENDPOINT=collector.observability:4317
+      - SSL_CERT_DIR=/etc/ssl/certs:/etc/aigw/ca
+
+images:
+  - name: ghcr.io/spechtlabs/ai-gateway
+    newTag: latest

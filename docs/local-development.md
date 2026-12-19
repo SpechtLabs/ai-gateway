@@ -1,0 +1,158 @@
+# Local development
+
+`mise run dev:up` builds the image and starts this stack.
+Every port is bound to your machine only, because the mock issuer signs a token for anyone.
+
+| Service | Address | Is |
+|---|---|---|
+| `gateway` | `http://localhost:8080` | Caddy, which balances over three `serve` replicas |
+| `serve` | through the gateway | The inference API |
+| `candidate` | none | One more `serve`, which only gets copies of requests during a shadow run |
+| `worker` | none | Two replicas that collect ZDR proofs, settle the requests of dead replicas and store usage |
+| `admin` | `http://localhost:8082` | The web UI and the usage API |
+| `migrate` | none | Brings the database up to date and ends |
+| `mock` | `http://localhost:9000` | Three fake providers, a fake OIDC issuer and a fake web search |
+| `redis` | `localhost:6380` | Valkey with the shared state |
+| `postgres` | `localhost:5433` | Usage, sessions, grants and the audit log |
+| `traces` | `http://localhost:3001` | Grafana; the traces are under Explore, Tempo |
+
+The configuration is `deploy/local/aigw.yaml`.
+After a change, check it with `mise run config:check` and restart `serve`, `candidate`, `worker` and `admin`.
+
+## Use the mock issuer
+
+The mock signs a token for any name and any groups, valid for an hour:
+
+```bash
+TOKEN=$(curl -s 'localhost:9000/token?user=eva&groups=engineering')
+curl localhost:8080/v1/messages -H "Authorization: Bearer $TOKEN" \
+  -d '{"model":"claude-opus-5-5","max_tokens":100,"messages":[{"role":"user","content":"Hi"}]}'
+```
+
+`engineering` may use every model, `sales` only Sonnet and Haiku, and everyone else all models except Fable.
+
+## Open the web UI
+
+Go to `http://localhost:8082`.
+The mock asks who you are: the group `admin` shows every page, `viewer` the same without changes, and without a group you see your own usage.
+
+The same numbers are available on the command line:
+
+```bash
+export AIGW_ADMIN_URL=http://localhost:8082
+export AIGW_TOKEN=$(curl -s 'localhost:9000/token?user=root&groups=admin')
+bin/aigw usage get --by model --everyone
+```
+
+## Change how the mock behaves
+
+```bash
+# 100 pieces, one every 50 ms
+curl -X PUT localhost:9000/control/behavior -d '{"chunks":100,"chunkDelayMillis":50}'
+# withdraw the proof that nothing is stored, which pauses Fable within seconds
+curl -X PUT localhost:9000/control/retention -d '{"level":"standard"}'
+# what the provider received, without the prompts
+curl localhost:9000/control/requests
+curl -X POST localhost:9000/control/reset
+```
+
+These addresses control the provider of the Claude models.
+The GPT models run at two others, `localhost:9000/bedrock/control/...` and `localhost:9000/foundry/control/...`, which can't read each other's encrypted reasoning.
+
+## See the features work
+
+- **Failover.** `curl -X PUT localhost:9000/bedrock/control/behavior -d '{"status":503}'` takes the first GPT provider down. Requests for `gpt-6.1-sol` then go to the second one, also in the middle of a session.
+- **Quota.** `mock-bedrock` has 400,000 tokens per minute. Above 80% new sessions go to `mock-foundry`.
+- **Budgets.** The user `tiny` has $0.0001 a week, from `deploy/local/limits.csv`. Once that is spent, they get status 429.
+- **Secrets.** A private key in a prompt stops the request, and a GitHub token is replaced by a placeholder. The rules are in `deploy/local/policies`.
+- **Web search.** The mock can't search, so the gateway answers Claude Code's search tool itself. `curl localhost:9000/control/searches` shows the queries.
+
+## Compare two versions
+
+Start the candidate with a wrong price, and let it compare itself with the live replicas.
+This needs `AIGW_ADMIN_URL` and `AIGW_TOKEN` from [above](#open-the-web-ui).
+
+```bash
+AIGW_CANDIDATE_SONNET_OUTPUT=12 docker compose -f deploy/compose.yaml up -d --wait candidate
+bin/aigw shadow start --tag candidate --sample 100% --for 5m
+# send a few requests to claude-sonnet-5-5, then
+bin/aigw shadow report
+```
+
+The report lists the difference in cost with example requests.
+A shadow run calls no provider and charges nobody.
+
+## Sign in through tsidp
+
+1. Your tailnet policy needs a grant for tsidp.
+   `allow_dcr` lets you register the app, and `extraClaims` puts your groups into the token:
+
+   ```json
+   {
+     "src": ["group:admins"],
+     "dst": ["tag:tsidp"],
+     "app": {
+       "tailscale.com/cap/tsidp": [
+         { "allow_dcr": true, "extraClaims": { "groups": ["engineering"] } }
+       ]
+     }
+   }
+   ```
+
+   Without `groups` you can still sign in, but Fable stays closed.
+1. Register the app once. This writes the client ID and its secret to `deploy/.env`, which git ignores:
+
+   ```bash
+   mise run dev:tsidp https://idp.example.ts.net
+   ```
+
+1. Restart the stack with the new settings, and sign in. The session goes into your keychain:
+
+   ```bash
+   mise run dev:up
+   mise run dev:login
+   ```
+
+1. Let Claude Code ask for a token whenever it needs one.
+   Put the absolute path of the binary into a settings file, such as `local.json`:
+
+   ```json
+   {
+     "apiKeyHelper": "/path/to/ai-gateway/bin/aigw token",
+     "env": {
+       "ANTHROPIC_BASE_URL": "http://localhost:8080",
+       "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "50000"
+     }
+   }
+   ```
+
+   ```bash
+   claude --settings local.json
+   ```
+
+   tsidp's tokens last five minutes, and `aigw token` never returns one with less than a minute left.
+   That's why the helper has to run again after 50 seconds.
+
+No tsidp in your tailnet? Put an auth key into `TS_AUTHKEY` in `deploy/.env` and start one with `docker compose -f deploy/compose.yaml --profile tsidp up -d tsidp`.
+
+## Add real providers
+
+Copy the two key lines from `deploy/.env.example` to `deploy/.env`, fill in what you have, and run `mise run dev:up` again.
+Claude models then go to Anthropic if its key is set, then to Vercel, then to the mock.
+If one fails, the next one takes over, so an answer with the mock's sentence means that the real ones didn't work.
+
+Fable needs a proof that the provider stores nothing.
+Anthropic's API only gives one for a `workspace`, which the local config doesn't set, so Fable skips Anthropic.
+It does go to Vercel if that key is set, because the gateway demands zero data retention there in every request.
+The log line of each request names the `upstream` that served it.
+
+## Find out why a request failed
+
+The response header `X-Aigw-Request-Id` is also in the logs:
+
+```bash
+docker compose -f deploy/compose.yaml logs serve | grep req_
+```
+
+Prompts and answers are in neither the logs nor the traces.
+For a refused token, the line `token refused` has the `cause`.

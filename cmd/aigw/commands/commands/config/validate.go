@@ -1,0 +1,109 @@
+package config
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+	"github.com/spf13/cobra"
+
+	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
+	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/metering/catalog"
+)
+
+// validation is the machine-readable result.
+type validation struct {
+	File      string            `json:"file"`
+	Models    int               `json:"models"`
+	Upstreams int               `json:"upstreams"`
+	Groups    []string          `json:"groups"`
+	Warnings  []catalog.Warning `json:"warnings"`
+}
+
+func newValidateCommand(opts *options) *cobra.Command {
+	online := false
+	cmd := &cobra.Command{
+		Use:   "validate",
+		Short: "Check the configuration file and report every problem",
+		Args:  cobra.NoArgs,
+		RunE:  func(cmd *cobra.Command, _ []string) error { return runValidate(cmd, opts, online) },
+	}
+
+	cmd.Flags().BoolVar(&online, "online", false, "also ask the providers whether every model exists and where it runs")
+
+	return cmd
+}
+
+func runValidate(cmd *cobra.Command, opts *options, online bool) error {
+	path := support.ConfigPath(cmd)
+
+	settings, loadErr := opts.application.LoadConfig(cmd.Context(), path)
+	if loadErr != nil {
+		return loadErr
+	}
+
+	result := validation{File: path, Models: len(settings.Models), Upstreams: len(settings.Upstreams), Groups: groupsOf(settings)}
+	blocking := 0
+
+	if online {
+		_, warnings, resolveErr := opts.application.ResolveCatalog(cmd.Context(), settings, false)
+		if resolveErr != nil {
+			return resolveErr
+		}
+
+		result.Warnings = warnings
+	}
+
+	lines := make([]string, 0, len(result.Warnings)+2)
+
+	for _, warning := range result.Warnings {
+		if warning.Blocking {
+			blocking++
+		}
+
+		lines = append(lines, fmt.Sprintf("%s  %s: %s", warning.Upstream, warning.Model, warning.Message))
+	}
+
+	lines = append(lines, "Groups the rules use: "+strings.Join(result.Groups, ", ")+". Compare them with the app roles of your identity provider.",
+		fmt.Sprintf("%s is valid: %d models at %d upstreams.", result.File, result.Models, result.Upstreams))
+
+	if emitErr := support.Emit(cmd, result, strings.Join(lines, "\n")); emitErr != nil {
+		return emitErr
+	}
+
+	if blocking > 0 {
+		return humane.New(fmt.Sprintf("The providers disagree in %d places.", blocking), "Correct the models named above.")
+	}
+
+	return nil
+}
+
+// groupsOf lists every group a rule names. One that nobody has grants
+// nothing, so a typo only shows up here.
+func groupsOf(settings *config.Config) []string {
+	groups := append(slices.Clone(settings.Auth.AdminGroups), settings.Auth.ViewerGroups...)
+
+	for _, grant := range settings.ModelAccess.Grants {
+		groups = append(groups, grant.Group)
+	}
+
+	for _, budget := range settings.Budgets {
+		for _, limit := range budget.Limits {
+			groups = append(groups, limit.Group)
+		}
+	}
+
+	for _, route := range settings.Routes {
+		groups = append(groups, route.Groups...)
+	}
+
+	for _, policy := range settings.DataPolicies {
+		groups = append(groups, policy.Groups...)
+	}
+
+	slices.Sort(groups)
+
+	return slices.DeleteFunc(slices.Compact(groups), func(group string) bool { return group == "" })
+}

@@ -1,0 +1,163 @@
+name: Release Please & Publish
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to publish or repair (e.g. v0.1.0)
+        required: true
+        type: string
+
+# Nothing gets a write token by default; each job below asks for what it needs.
+permissions:
+  contents: read
+
+# Never cancel a release half-way: that can leave a tag published with no
+# artifacts. Pushes key on the SHA so each commit gets its own run; repairs key
+# on the tag so two repairs of the same tag cannot race.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  # The gate, and the only place a commit on main is checked: lint, unit
+  # tests, the web UI, the e2e suite and a GoReleaser snapshot, all of them
+  # on every push, whatever it changed. release-please and GoReleaser need it,
+  # so nothing is released from a commit whose checks failed.
+  checks:
+    name: Checks
+    uses: ./.github/workflows/checks.yaml
+    permissions:
+      contents: read
+      pull-requests: read
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  # No status function in `if`, so this also requires the checks to succeed.
+  release-please:
+    name: Release Please
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs:
+      - checks
+    if: github.event_name == 'push'
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+
+    steps:
+      # GitHub does not start workflows for what GITHUB_TOKEN does, so a
+      # release pull request it opens gets no checks, and the main ruleset
+      # then refuses to merge it. RELEASE_PLEASE_TOKEN, a fine-grained
+      # personal access token with read and write access to this repository's
+      # contents, pull requests and issues, makes it an ordinary pull request
+      # whose checks run. Without the secret, release-please falls back to
+      # GITHUB_TOKEN.
+      - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        id: release-please
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: .release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+    outputs:
+      release_created: ${{ steps.release-please.outputs.release_created }}
+      tag_name: ${{ steps.release-please.outputs.tag_name }}
+
+  goreleaser:
+    name: GoReleaser Build & Publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs:
+      - release-please
+      - checks
+    permissions:
+      contents: write # the release's files
+      id-token: write # keyless signatures
+      packages: write # the image
+
+    # always(), because release-please is skipped on a repair.
+    if: >-
+      always() &&
+      needs.checks.result == 'success' &&
+      (
+        (github.event_name == 'push' && needs.release-please.outputs.release_created == 'true') ||
+        github.event_name == 'workflow_dispatch'
+      )
+
+    steps:
+      # A repair publishes an old tag with the current GoReleaser config, so a
+      # config fix on main can rescue a release that failed to publish.
+      - name: Checkout retry configuration
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preserve retry configuration
+        if: github.event_name == 'workflow_dispatch'
+        run: cp .goreleaser.yaml "${RUNNER_TEMP}/goreleaser.yaml"
+
+      - name: Checkout release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
+
+      # The versions pinned in .mise.toml, the same ones the snapshot build in
+      # checks.yaml ran with. GoReleaser builds the web UI first.
+      - name: Set up mise
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: go goreleaser node pnpm syft
+
+      # The checks of this run covered github.sha. A tag can point elsewhere:
+      # a repair publishes an older tag, and when two pushes land close
+      # together the later run can be the one that creates the release for the
+      # earlier commit. In both cases the tagged tree is tested here before
+      # anything is published from it.
+      - name: Compare the tag with the commit this run checked
+        id: tag
+        env:
+          CHECKED: ${{ github.sha }}
+        run: |
+          tagged="$(git rev-parse HEAD)"
+          if [ "${tagged}" = "${CHECKED}" ]; then
+            echo "checked=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "checked=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::The tag is at ${tagged}, the checks ran on ${CHECKED}; running the unit tests on the tag."
+          fi
+
+      - name: Test the tagged tree
+        if: steps.tag.outputs.checked != 'true'
+        run: mise run test
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to the GitHub container registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run GoReleaser
+        run: mise exec -- goreleaser release --clean --config "${CONFIG}"
+        env:
+          CONFIG: ${{ github.event_name == 'workflow_dispatch' && format('{0}/goreleaser.yaml', runner.temp) || '.goreleaser.yaml' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

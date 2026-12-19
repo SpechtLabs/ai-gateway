@@ -1,0 +1,61 @@
+kind GatewayRequest version 1
+
+enum Format: messages | responses | chat | systemone
+
+type User {
+  id: string
+  issuer: string
+  groups: list<string>
+}
+
+type Client {
+  name: string
+  version: string
+  entrypoint: string
+}
+
+type Setup {
+  tool: string
+  version: string
+}
+
+type Model {
+  name: string
+  requested: string
+  groups: list<string>
+}
+
+type Request {
+  format: Format
+  models: list<string>
+  headers: map<string, string>
+}
+
+input user: User
+input client: Client
+input setup: Setup
+input model: Model
+input request: Request
+
+fn older_than(string, string) -> bool
+
+decision deny {
+  reason: client_blocked | client_too_old | setup_too_old | not_configured | model_not_allowed | header_blocked | not_allowed
+  message: string
+}
+
+decision flag {
+  reason: client_blocked | client_too_old | setup_too_old | not_configured | model_not_allowed | header_blocked | not_allowed
+  message: string
+}
+
+decision allow {
+  reason: no_rule_matched
+}
+
+collect one
+precedence deny > flag > allow
+precedence deny: client_blocked > client_too_old > setup_too_old > not_configured > model_not_allowed > header_blocked > not_allowed
+precedence flag: client_blocked > client_too_old > setup_too_old > not_configured > model_not_allowed > header_blocked > not_allowed
+
+default allow(reason: no_rule_matched)

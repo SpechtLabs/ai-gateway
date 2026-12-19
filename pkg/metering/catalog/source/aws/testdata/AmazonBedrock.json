@@ -1,0 +1,758 @@
+{
+ "offerCode": "AmazonBedrock",
+ "publicationDate": "2026-12-11T20:40:13Z",
+ "products": {
+  "YUD4QWVD49C47KVY": {
+   "sku": "YUD4QWVD49C47KVY",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-mantle-input-tokens-priority",
+    "regionCode": "us-east-1"
+   }
+  },
+  "PBJQP3ZFCHS37SZ4": {
+   "sku": "PBJQP3ZFCHS37SZ4",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-cache-write-tokens-30m-global-standard",
+    "regionCode": "us-east-1"
+   }
+  },
+  "EKR93TW44YSY44HS": {
+   "sku": "EKR93TW44YSY44HS",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-input-tokens-standard",
+    "regionCode": "us-east-1"
+   }
+  },
+  "XHMUTGR43D3XZNBB": {
+   "sku": "XHMUTGR43D3XZNBB",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-input-tokens-global-standard",
+    "regionCode": "us-east-1"
+   }
+  },
+  "5PQKT36AFZZYMSUK": {
+   "sku": "5PQKT36AFZZYMSUK",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-input-tokens-batch",
+    "regionCode": "us-east-1"
+   }
+  },
+  "A93B75RUYTMHA9FW": {
+   "sku": "A93B75RUYTMHA9FW",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-input-tokens-priority",
+    "regionCode": "us-east-1"
+   }
+  },
+  "UTBR5FMV29X2FUZD": {
+   "sku": "UTBR5FMV29X2FUZD",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-mantle-output-tokens-batch",
+    "regionCode": "us-east-1"
+   }
+  },
+  "3M3BMETGJZR62BRJ": {
+   "sku": "3M3BMETGJZR62BRJ",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-cache-read-tokens-priority",
+    "regionCode": "us-east-1"
+   }
+  },
+  "ZR62ZAXEXAA48YMH": {
+   "sku": "ZR62ZAXEXAA48YMH",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-output-tokens-global-priority",
+    "regionCode": "us-east-1"
+   }
+  },
+  "U9BHCR9AM6DH4P89": {
+   "sku": "U9BHCR9AM6DH4P89",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-output-tokens-batch",
+    "regionCode": "us-east-1"
+   }
+  },
+  "QA6PGJY4R3YKJG7E": {
+   "sku": "QA6PGJY4R3YKJG7E",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-input-tokens-global-priority",
+    "regionCode": "us-east-1"
+   }
+  },
+  "NUS6Q9BB4CJ3NG9K": {
+   "sku": "NUS6Q9BB4CJ3NG9K",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-cache-write-tokens-30m-global-priority",
+    "regionCode": "us-east-1"
+   }
+  },
+  "Y6B3DXYEC9FPZ8SU": {
+   "sku": "Y6B3DXYEC9FPZ8SU",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-output-tokens-standard",
+    "regionCode": "us-east-1"
+   }
+  },
+  "53NDJ4U8Z4EBTVUK": {
+   "sku": "53NDJ4U8Z4EBTVUK",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-cache-write-tokens-30m-standard",
+    "regionCode": "us-east-1"
+   }
+  },
+  "VWJK3ANCP48XMM3Z": {
+   "sku": "VWJK3ANCP48XMM3Z",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-output-tokens-global-standard",
+    "regionCode": "us-east-1"
+   }
+  },
+  "VXHXEB66MBZAYVC4": {
+   "sku": "VXHXEB66MBZAYVC4",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-output-tokens-batch",
+    "regionCode": "us-east-1"
+   }
+  },
+  "NBE3GJ632RPSJJ9D": {
+   "sku": "NBE3GJ632RPSJJ9D",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-cache-read-tokens-global-priority",
+    "regionCode": "us-east-1"
+   }
+  },
+  "5JZ6SJV8ERBB9G5Q": {
+   "sku": "5JZ6SJV8ERBB9G5Q",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-output-tokens-priority",
+    "regionCode": "us-east-1"
+   }
+  },
+  "FE3B79YWCGEMPVH6": {
+   "sku": "FE3B79YWCGEMPVH6",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-input-tokens-flex",
+    "regionCode": "us-east-1"
+   }
+  },
+  "92BZ2KXXPR8VDZ6A": {
+   "sku": "92BZ2KXXPR8VDZ6A",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-mantle-output-tokens-standard",
+    "regionCode": "us-east-1"
+   }
+  },
+  "VMMW9TM8DRZAW2S9": {
+   "sku": "VMMW9TM8DRZAW2S9",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-mantle-input-tokens-standard",
+    "regionCode": "us-east-1"
+   }
+  },
+  "U2R5H9Q9G6W69JFV": {
+   "sku": "U2R5H9Q9G6W69JFV",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-cache-read-tokens-standard",
+    "regionCode": "us-east-1"
+   }
+  },
+  "DFPTCBVUWZ3WACJ7": {
+   "sku": "DFPTCBVUWZ3WACJ7",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-mantle-input-tokens-flex",
+    "regionCode": "us-east-1"
+   }
+  },
+  "68FB5RSSTY6Q69Y6": {
+   "sku": "68FB5RSSTY6Q69Y6",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-input-tokens-batch",
+    "regionCode": "us-east-1"
+   }
+  },
+  "TGAJCW4GE4KWMGRC": {
+   "sku": "TGAJCW4GE4KWMGRC",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-mantle-input-tokens-batch",
+    "regionCode": "us-east-1"
+   }
+  },
+  "PSKTHCTR63XZR7CX": {
+   "sku": "PSKTHCTR63XZR7CX",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-mantle-output-tokens-priority",
+    "regionCode": "us-east-1"
+   }
+  },
+  "QKTNDEAR45PTSTB3": {
+   "sku": "QKTNDEAR45PTSTB3",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-cache-read-tokens-global-standard",
+    "regionCode": "us-east-1"
+   }
+  },
+  "Z49GC5XE9G2JGX34": {
+   "sku": "Z49GC5XE9G2JGX34",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-output-tokens",
+    "regionCode": "us-east-1"
+   }
+  },
+  "WDV2HBB8GSHT4GYJ": {
+   "sku": "WDV2HBB8GSHT4GYJ",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-input-tokens-priority",
+    "regionCode": "us-east-1"
+   }
+  },
+  "XMZZ9T5P66WUD5F6": {
+   "sku": "XMZZ9T5P66WUD5F6",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-input-tokens",
+    "regionCode": "us-east-1"
+   }
+  },
+  "GK4DAF77M6F9CYHF": {
+   "sku": "GK4DAF77M6F9CYHF",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-cache-write-tokens-30m-priority",
+    "regionCode": "us-east-1"
+   }
+  },
+  "SSU6J2XNX5QBX3HA": {
+   "sku": "SSU6J2XNX5QBX3HA",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-output-tokens-flex",
+    "regionCode": "us-east-1"
+   }
+  },
+  "9PUBUXFPX9U2FDFK": {
+   "sku": "9PUBUXFPX9U2FDFK",
+   "attributes": {
+    "model": "MiniMax M2.5",
+    "provider": "Minimax AI",
+    "usagetype": "USE1-minimax.minimax-m2.5-mantle-output-tokens-flex",
+    "regionCode": "us-east-1"
+   }
+  },
+  "NW9YDMF3QHJQB96C": {
+   "sku": "NW9YDMF3QHJQB96C",
+   "attributes": {
+    "model": "Kimi K3",
+    "provider": "Moonshot AI",
+    "usagetype": "USE1-moonshotai.kimi-k3-mantle-output-tokens-priority",
+    "regionCode": "us-east-1"
+   }
+  }
+ },
+ "terms": {
+  "OnDemand": {
+   "YUD4QWVD49C47KVY": {
+    "YUD4QWVD49C47KVY.JRTCKXETXF": {
+     "priceDimensions": {
+      "YUD4QWVD49C47KVY.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0005250000"
+       },
+       "description": "$0.000525 per 1K token for minimax.minimax-m2.5-mantle-input-tokens-priority in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "PBJQP3ZFCHS37SZ4": {
+    "PBJQP3ZFCHS37SZ4.JRTCKXETXF": {
+     "priceDimensions": {
+      "PBJQP3ZFCHS37SZ4.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0037500000"
+       },
+       "description": "$0.00375 per 1K token for moonshotai.kimi-k3-mantle-cache-write-tokens-30m-global-standard in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "EKR93TW44YSY44HS": {
+    "EKR93TW44YSY44HS.JRTCKXETXF": {
+     "priceDimensions": {
+      "EKR93TW44YSY44HS.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0033000000"
+       },
+       "description": "$0.0033 per 1K token for moonshotai.kimi-k3-mantle-input-tokens-standard in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "XHMUTGR43D3XZNBB": {
+    "XHMUTGR43D3XZNBB.JRTCKXETXF": {
+     "priceDimensions": {
+      "XHMUTGR43D3XZNBB.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0030000000"
+       },
+       "description": "$0.003 per 1K token for moonshotai.kimi-k3-mantle-input-tokens-global-standard in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "5PQKT36AFZZYMSUK": {
+    "5PQKT36AFZZYMSUK.JRTCKXETXF": {
+     "priceDimensions": {
+      "5PQKT36AFZZYMSUK.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0016500000"
+       },
+       "description": "$0.00165 per 1K token for moonshotai.kimi-k3-mantle-input-tokens-batch in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "A93B75RUYTMHA9FW": {
+    "A93B75RUYTMHA9FW.JRTCKXETXF": {
+     "priceDimensions": {
+      "A93B75RUYTMHA9FW.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0005250000"
+       },
+       "description": "USD 0.000525 per 1K tokens for USE1-minimax.minimax-m2.5-input-tokens-priority in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "UTBR5FMV29X2FUZD": {
+    "UTBR5FMV29X2FUZD.JRTCKXETXF": {
+     "priceDimensions": {
+      "UTBR5FMV29X2FUZD.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0006000000"
+       },
+       "description": "$0.0006 per 1K token for minimax.minimax-m2.5-mantle-output-tokens-batch in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "3M3BMETGJZR62BRJ": {
+    "3M3BMETGJZR62BRJ.JRTCKXETXF": {
+     "priceDimensions": {
+      "3M3BMETGJZR62BRJ.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0005775000"
+       },
+       "description": "$0.0005775 per 1K token for moonshotai.kimi-k3-mantle-cache-read-tokens-priority in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "ZR62ZAXEXAA48YMH": {
+    "ZR62ZAXEXAA48YMH.JRTCKXETXF": {
+     "priceDimensions": {
+      "ZR62ZAXEXAA48YMH.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0262500000"
+       },
+       "description": "$0.02625 per 1K token for moonshotai.kimi-k3-mantle-output-tokens-global-priority in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "U9BHCR9AM6DH4P89": {
+    "U9BHCR9AM6DH4P89.JRTCKXETXF": {
+     "priceDimensions": {
+      "U9BHCR9AM6DH4P89.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0006000000"
+       },
+       "description": "USD 0.0006 per 1K tokens for USE1-minimax.minimax-m2.5-output-tokens-batch in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "QA6PGJY4R3YKJG7E": {
+    "QA6PGJY4R3YKJG7E.JRTCKXETXF": {
+     "priceDimensions": {
+      "QA6PGJY4R3YKJG7E.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0052500000"
+       },
+       "description": "$0.00525 per 1K token for moonshotai.kimi-k3-mantle-input-tokens-global-priority in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "NUS6Q9BB4CJ3NG9K": {
+    "NUS6Q9BB4CJ3NG9K.JRTCKXETXF": {
+     "priceDimensions": {
+      "NUS6Q9BB4CJ3NG9K.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0065625000"
+       },
+       "description": "$0.0065625 per 1K token for moonshotai.kimi-k3-mantle-cache-write-tokens-30m-global-priority in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "Y6B3DXYEC9FPZ8SU": {
+    "Y6B3DXYEC9FPZ8SU.JRTCKXETXF": {
+     "priceDimensions": {
+      "Y6B3DXYEC9FPZ8SU.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0165000000"
+       },
+       "description": "$0.0165 per 1K token for moonshotai.kimi-k3-mantle-output-tokens-standard in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "53NDJ4U8Z4EBTVUK": {
+    "53NDJ4U8Z4EBTVUK.JRTCKXETXF": {
+     "priceDimensions": {
+      "53NDJ4U8Z4EBTVUK.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0041250000"
+       },
+       "description": "$0.004125 per 1K token for moonshotai.kimi-k3-mantle-cache-write-tokens-30m-standard in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "VWJK3ANCP48XMM3Z": {
+    "VWJK3ANCP48XMM3Z.JRTCKXETXF": {
+     "priceDimensions": {
+      "VWJK3ANCP48XMM3Z.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0150000000"
+       },
+       "description": "$0.015 per 1K token for moonshotai.kimi-k3-mantle-output-tokens-global-standard in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "VXHXEB66MBZAYVC4": {
+    "VXHXEB66MBZAYVC4.JRTCKXETXF": {
+     "priceDimensions": {
+      "VXHXEB66MBZAYVC4.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0082500000"
+       },
+       "description": "$0.00825 per 1K token for moonshotai.kimi-k3-mantle-output-tokens-batch in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "NBE3GJ632RPSJJ9D": {
+    "NBE3GJ632RPSJJ9D.JRTCKXETXF": {
+     "priceDimensions": {
+      "NBE3GJ632RPSJJ9D.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0005250000"
+       },
+       "description": "$0.000525 per 1K token for moonshotai.kimi-k3-mantle-cache-read-tokens-global-priority in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "5JZ6SJV8ERBB9G5Q": {
+    "5JZ6SJV8ERBB9G5Q.JRTCKXETXF": {
+     "priceDimensions": {
+      "5JZ6SJV8ERBB9G5Q.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0021000000"
+       },
+       "description": "USD 0.0021 per 1K tokens for USE1-minimax.minimax-m2.5-output-tokens-priority in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "FE3B79YWCGEMPVH6": {
+    "FE3B79YWCGEMPVH6.JRTCKXETXF": {
+     "priceDimensions": {
+      "FE3B79YWCGEMPVH6.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0001500000"
+       },
+       "description": "USD 0.00015 per 1K tokens for USE1-minimax.minimax-m2.5-input-tokens-flex in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "92BZ2KXXPR8VDZ6A": {
+    "92BZ2KXXPR8VDZ6A.JRTCKXETXF": {
+     "priceDimensions": {
+      "92BZ2KXXPR8VDZ6A.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0012000000"
+       },
+       "description": "$0.0012 per 1K token for minimax.minimax-m2.5-mantle-output-tokens-standard in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "VMMW9TM8DRZAW2S9": {
+    "VMMW9TM8DRZAW2S9.JRTCKXETXF": {
+     "priceDimensions": {
+      "VMMW9TM8DRZAW2S9.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0003000000"
+       },
+       "description": "$0.0003 per 1K token for minimax.minimax-m2.5-mantle-input-tokens-standard in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "U2R5H9Q9G6W69JFV": {
+    "U2R5H9Q9G6W69JFV.JRTCKXETXF": {
+     "priceDimensions": {
+      "U2R5H9Q9G6W69JFV.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0003300000"
+       },
+       "description": "$0.00033 per 1K token for moonshotai.kimi-k3-mantle-cache-read-tokens-standard in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "DFPTCBVUWZ3WACJ7": {
+    "DFPTCBVUWZ3WACJ7.JRTCKXETXF": {
+     "priceDimensions": {
+      "DFPTCBVUWZ3WACJ7.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0001500000"
+       },
+       "description": "$0.00015 per 1K token for minimax.minimax-m2.5-mantle-input-tokens-flex in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "68FB5RSSTY6Q69Y6": {
+    "68FB5RSSTY6Q69Y6.JRTCKXETXF": {
+     "priceDimensions": {
+      "68FB5RSSTY6Q69Y6.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0001500000"
+       },
+       "description": "USD 0.00015 per 1K tokens for USE1-minimax.minimax-m2.5-input-tokens-batch in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "TGAJCW4GE4KWMGRC": {
+    "TGAJCW4GE4KWMGRC.JRTCKXETXF": {
+     "priceDimensions": {
+      "TGAJCW4GE4KWMGRC.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0001500000"
+       },
+       "description": "$0.00015 per 1K token for minimax.minimax-m2.5-mantle-input-tokens-batch in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "PSKTHCTR63XZR7CX": {
+    "PSKTHCTR63XZR7CX.JRTCKXETXF": {
+     "priceDimensions": {
+      "PSKTHCTR63XZR7CX.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0021000000"
+       },
+       "description": "$0.0021 per 1K token for minimax.minimax-m2.5-mantle-output-tokens-priority in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "QKTNDEAR45PTSTB3": {
+    "QKTNDEAR45PTSTB3.JRTCKXETXF": {
+     "priceDimensions": {
+      "QKTNDEAR45PTSTB3.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0003000000"
+       },
+       "description": "$0.0003 per 1K token for moonshotai.kimi-k3-mantle-cache-read-tokens-global-standard in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "Z49GC5XE9G2JGX34": {
+    "Z49GC5XE9G2JGX34.JRTCKXETXF": {
+     "priceDimensions": {
+      "Z49GC5XE9G2JGX34.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0012000000"
+       },
+       "description": "USD 0.0012 per 1K tokens for USE1-minimax.minimax-m2.5-output-tokens in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "WDV2HBB8GSHT4GYJ": {
+    "WDV2HBB8GSHT4GYJ.JRTCKXETXF": {
+     "priceDimensions": {
+      "WDV2HBB8GSHT4GYJ.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0057750000"
+       },
+       "description": "$0.005775 per 1K token for moonshotai.kimi-k3-mantle-input-tokens-priority in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "XMZZ9T5P66WUD5F6": {
+    "XMZZ9T5P66WUD5F6.JRTCKXETXF": {
+     "priceDimensions": {
+      "XMZZ9T5P66WUD5F6.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0003000000"
+       },
+       "description": "USD 0.0003 per 1K tokens for USE1-minimax.minimax-m2.5-input-tokens in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "GK4DAF77M6F9CYHF": {
+    "GK4DAF77M6F9CYHF.JRTCKXETXF": {
+     "priceDimensions": {
+      "GK4DAF77M6F9CYHF.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0072187500"
+       },
+       "description": "$0.00721875 per 1K token for moonshotai.kimi-k3-mantle-cache-write-tokens-30m-priority in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "SSU6J2XNX5QBX3HA": {
+    "SSU6J2XNX5QBX3HA.JRTCKXETXF": {
+     "priceDimensions": {
+      "SSU6J2XNX5QBX3HA.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0006000000"
+       },
+       "description": "USD 0.0006 per 1K tokens for USE1-minimax.minimax-m2.5-output-tokens-flex in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "9PUBUXFPX9U2FDFK": {
+    "9PUBUXFPX9U2FDFK.JRTCKXETXF": {
+     "priceDimensions": {
+      "9PUBUXFPX9U2FDFK.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0006000000"
+       },
+       "description": "$0.0006 per 1K token for minimax.minimax-m2.5-mantle-output-tokens-flex in US East (N. Virginia)"
+      }
+     }
+    }
+   },
+   "NW9YDMF3QHJQB96C": {
+    "NW9YDMF3QHJQB96C.JRTCKXETXF": {
+     "priceDimensions": {
+      "NW9YDMF3QHJQB96C.JRTCKXETXF.6YS6EN2CT7": {
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0288750000"
+       },
+       "description": "$0.028875 per 1K token for moonshotai.kimi-k3-mantle-output-tokens-priority in US East (N. Virginia)"
+      }
+     }
+    }
+   }
+  }
+ }
+}

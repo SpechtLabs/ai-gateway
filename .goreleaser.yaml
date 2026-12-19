@@ -1,0 +1,129 @@
+version: 2
+
+project_name: ai-gateway
+
+before:
+  hooks:
+    - go mod tidy -diff
+    # The binary embeds the built web UI.
+    - pnpm --dir web install --frozen-lockfile
+    - pnpm --dir web run build
+
+builds:
+  - id: aigw
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    binary: aigw
+    main: ./cmd/aigw
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X=main.Version={{ .Version }}
+      - -X=main.Commit={{ .Commit }}
+      - -X=main.Date={{ .CommitDate }}
+
+archives:
+  - id: aigw
+    ids:
+      - aigw
+    name_template: "aigw_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+
+checksum:
+  name_template: "checksums.txt"
+
+# A list of the modules in each archive, as SPDX. The image gets its own from
+# buildx.
+sboms:
+  - id: archives
+    artifacts: archive
+
+dockers_v2:
+  - id: aigw
+    ids:
+      - aigw
+    dockerfile: .github/release.Dockerfile
+    images:
+      - ghcr.io/spechtlabs/ai-gateway
+    tags:
+      - "v{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    sbom: "true"
+    labels:
+      "org.opencontainers.image.title": aigw
+      "org.opencontainers.image.description": AI gateway with company sign-in, budgets and data rules
+      "org.opencontainers.image.source": https://github.com/SpechtLabs/ai-gateway
+      "org.opencontainers.image.version": "{{ .Version }}"
+      "org.opencontainers.image.revision": "{{ .FullCommit }}"
+      "org.opencontainers.image.licenses": Apache-2.0
+
+# Keyless cosign signatures. The one over checksums.txt covers every archive
+# and its SBOM through their checksums.
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - --yes
+    artifacts: checksum
+
+docker_signs:
+  - cmd: cosign
+    args:
+      - sign
+      - "${artifact}"
+      - --yes
+    artifacts: all
+
+# release-please creates the GitHub release and writes its notes and
+# CHANGELOG.md, and `release.mode: keep-existing` below leaves those notes in
+# place. The grouping here shapes the changelog of a snapshot build.
+changelog:
+  sort: asc
+  use: github
+  filters:
+    exclude:
+      - "^chore\\(main\\): release"
+      - "^Merge "
+  groups:
+    - title: Breaking changes
+      regexp: '^.*?\w+(\([[:word:]-]+\))??!:.+$'
+      order: 0
+    - title: Features
+      regexp: '^.*?feat(\([[:word:]-]+\))??:.+$'
+      order: 1
+    - title: Bug fixes
+      regexp: '^.*?fix(\([[:word:]-]+\))??:.+$'
+      order: 2
+    - title: Performance
+      regexp: '^.*?perf(\([[:word:]-]+\))??:.+$'
+      order: 3
+    - title: Documentation
+      regexp: '^.*?docs(\([[:word:]-]+\))??:.+$'
+      order: 4
+    - title: Dependencies
+      regexp: '^.*?(chore|fix)\(deps\):.+$'
+      order: 5
+    - title: Other changes
+      order: 999
+
+release:
+  github:
+    owner: SpechtLabs
+    name: ai-gateway
+  mode: keep-existing

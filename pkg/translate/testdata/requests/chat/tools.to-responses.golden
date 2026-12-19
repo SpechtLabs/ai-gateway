@@ -1,0 +1,40 @@
+dropped: 
+{
+  "model": "gpt-6.1-sol",
+  "stream": true,
+  "store": false,
+  "include": [
+    "reasoning.encrypted_content"
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "name": "get_weather",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string"
+          }
+        }
+      },
+      "strict": false
+    },
+    {
+      "type": "custom",
+      "name": "apply_patch"
+    }
+  ],
+  "input": [
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "Weather in Oslo and Rome?"
+        }
+      ]
+    }
+  ]
+}

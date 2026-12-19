@@ -1,0 +1,395 @@
+name: Checks
+
+# Every check of the repository, as one reusable workflow. build.yaml calls it
+# for pull requests and release.yaml calls it for pushes to main, so a commit
+# is checked once, by the same jobs, wherever it shows up.
+#
+# The changes job decides which jobs a pull request needs. On main, and on a
+# manual run, everything runs: release.yaml publishes from what these jobs
+# checked, so nothing is skipped there.
+on:
+  workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+# Every Go job caches Go's module and build caches under a key of its own,
+# because each compiles with different flags or for different targets. The key
+# is the dependency set (go.mod also carries the Go version): the first run
+# after it changes saves the cache, which main's runs do for every pull
+# request to restore, and it is not rewritten until it changes again. The
+# dependencies are most of every build, and they stay cached throughout.
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      go: ${{ steps.files.outputs.go }}
+      web: ${{ steps.files.outputs.web }}
+      deploy: ${{ steps.files.outputs.deploy }}
+      docs: ${{ steps.files.outputs.docs }}
+    steps:
+      # The list excludes rather than includes: a path nobody thought of
+      # counts as Go code.
+      - name: Classify the changed files
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          go=false
+          web=false
+          deploy=false
+          docs=false
+
+          if [ "$EVENT" != "pull_request" ] || [ -z "$PR" ]; then
+            go=true
+            web=true
+            deploy=true
+            docs=true
+          else
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              case "$file" in
+                # Tool versions and the checks themselves.
+                .mise.toml | .github/workflows/*) go=true; web=true; deploy=true; docs=true ;;
+                # The binary embeds the built web UI, so the Go jobs run too.
+                web/*) go=true; web=true ;;
+                deploy/terraform/* | deploy/kubernetes/* | deploy/cloudrun/*) deploy=true ;;
+                docs/*) docs=true ;;
+                # Only release-please changes the manifest, in the commit it
+                # releases from.
+                .release-please-manifest.json) go=true ;;
+                # Covered by the text job, which always runs.
+                *.md | LICENSE | .gitignore | .editorconfig) ;;
+                .github/* | renovate.json | codecov.yml | .release-please-config.json) ;;
+                .pre-commit-config.yaml | .yamllint.yaml | .markdownlint-cli2.yaml) ;;
+                .claude/*) ;;
+                *) go=true ;;
+              esac
+            done < <(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          fi
+
+          {
+            echo "go=$go"
+            echo "web=$web"
+            echo "deploy=$deploy"
+            echo "docs=$docs"
+          } >> "$GITHUB_OUTPUT"
+          echo "go=$go web=$web deploy=$deploy docs=$docs" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Markdown, YAML, JSON and the workflows themselves. These take seconds, so
+  # they run for every change instead of being filtered by path.
+  text:
+    name: Markdown, YAML & Workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Only the tools listed in install_args, not every tool in .mise.toml.
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # markdownlint-cli2 is an npm package, and mise installs it with the
+      # node .mise.toml pins, so node comes first. actionlint runs shellcheck
+      # on every `run:` script when it is on PATH.
+      - name: Set up mise
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: node markdownlint-cli2 yamllint jq actionlint shellcheck
+
+      - name: Lint Markdown
+        run: mise run lint:md
+
+      - name: Lint YAML
+        run: mise run lint:yaml
+
+      - name: Lint JSON
+        run: mise run lint:json
+
+      - name: Lint workflows and shell scripts
+        run: mise run lint:actions
+
+  validate:
+    name: Quality Validations
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      # Go's caches and golangci-lint's analysis cache.
+      - name: Cache Go modules and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+          key: go-lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-lint-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Read the Go version
+        id: go
+        run: echo "version=$(mise exec -- go env GOVERSION)" >> "$GITHUB_OUTPUT"
+
+      # custom-gcl (golangci-lint + golint-sl) takes about a minute to build.
+      # It only changes with the two versions in .custom-gcl.yml and with the
+      # Go toolchain that compiles it.
+      - name: Restore custom-gcl cache
+        id: custom-gcl
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: custom-gcl
+          key: custom-gcl-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('.custom-gcl.yml') }}
+
+      # The cache restores the binary with the time it was built, which is
+      # older than the .custom-gcl.yml this run just checked out, and the
+      # lint-build task rebuilds an output older than its source.
+      - name: Mark the restored custom-gcl as current
+        if: steps.custom-gcl.outputs.cache-hit == 'true'
+        run: |
+          chmod +x custom-gcl
+          touch custom-gcl
+
+      - name: Check formatting
+        run: mise run fmt:check
+
+      - name: Lint
+        run: mise run lint
+
+      # Unknown keys, missing prices and roles nobody defined.
+      - name: Validate the local stack's config
+        run: mise run config:check
+
+  test:
+    name: Unit Tests
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      - name: Cache Go modules and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-test-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Run tests
+        run: mise run test
+
+      # Pull requests from forks get no token; Codecov accepts their uploads
+      # without one for public repositories.
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.txt
+          fail_ci_if_error: false
+
+  web:
+    name: Web UI
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: node pnpm
+
+      - name: Cache pnpm's store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+
+      # Lint, type check, tests and the static export.
+      - name: Check and build
+        run: mise run web:check
+
+  e2e:
+    name: End-to-End Tests
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      - name: Cache Go modules and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-e2e-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-e2e-${{ runner.os }}-${{ runner.arch }}-
+
+      # Builds the image and starts the gateways, the worker, Valkey and the
+      # mock provider. The suite kills and scales these containers.
+      - name: Start the local stack
+        run: mise run dev:up
+
+      - name: Run the e2e suite
+        run: mise run e2e
+
+      # The logs contain no prompts, and the stack has no real credentials.
+      - name: Collect the stack's logs
+        if: failure()
+        run: |
+          mkdir -p e2e-logs
+          docker compose -f deploy/compose.yaml logs --no-color > e2e-logs/stack.log
+
+      - name: Upload the stack's logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-logs
+          path: e2e-logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  snapshot:
+    name: Build with GoReleaser
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      # GoReleaser derives the snapshot version from the tags.
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: go goreleaser node pnpm syft
+
+      - name: Cache Go modules and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-snapshot-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-snapshot-${{ runner.os }}-${{ runner.arch }}-
+
+      # The image for both platforms.
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Validate GoReleaser config
+        run: mise run release:check
+
+      - name: Build the binaries and the image
+        run: mise run release:snapshot
+
+  deploy:
+    name: Terraform & Kubernetes
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: opentofu tflint kustomize kubeconform
+
+      # No account and no credentials: the tests plan against fake providers.
+      - name: Check Terraform
+        run: mise run lint:terraform
+
+      - name: Check the Kubernetes manifests
+        run: mise run lint:kubernetes
+
+  # On main, docs-website.yaml builds the site to deploy it, so this only
+  # proves that a pull request does not break the build.
+  docs:
+    name: Build (Docs)
+    needs: changes
+    if: needs.changes.outputs.docs == 'true' && github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun
+
+      - name: Build
+        run: mise run docs:build
+        env:
+          # Authenticates the build-time GitHub API calls of the home page.
+          GITHUB_TOKEN: ${{ github.token }}

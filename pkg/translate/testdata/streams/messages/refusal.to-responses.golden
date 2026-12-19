@@ -1,0 +1,29 @@
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_01AbC","object":"response","created_at":1800000000,"status":"in_progress","model":"gpt-6.1-sol","error":null,"incomplete_details":null,"output":[],"instructions":null,"metadata":{},"parallel_tool_calls":true,"temperature":null,"tool_choice":"auto","tools":[],"top_p":null,"usage":null}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"resp_01AbC","object":"response","created_at":1800000000,"status":"in_progress","model":"gpt-6.1-sol","error":null,"incomplete_details":null,"output":[],"instructions":null,"metadata":{},"parallel_tool_calls":true,"temperature":null,"tool_choice":"auto","tools":[],"top_p":null,"usage":null}}
+
+: ping
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"msg_01AbC_0","status":"in_progress","role":"assistant","content":[]}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"msg_01AbC_0","output_index":0,"content_index":0,"part":{"type":"refusal","refusal":""}}
+
+event: response.refusal.delta
+data: {"type":"response.refusal.delta","sequence_number":4,"item_id":"msg_01AbC_0","output_index":0,"content_index":0,"delta":"This request was declined."}
+
+event: response.refusal.done
+data: {"type":"response.refusal.done","sequence_number":5,"item_id":"msg_01AbC_0","output_index":0,"content_index":0,"refusal":"This request was declined."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":6,"item_id":"msg_01AbC_0","output_index":0,"content_index":0,"part":{"type":"refusal","refusal":"This request was declined."}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":7,"output_index":0,"item":{"type":"message","id":"msg_01AbC_0","status":"incomplete","role":"assistant","content":[{"type":"refusal","refusal":"This request was declined."}]}}
+
+event: response.incomplete
+data: {"type":"response.incomplete","sequence_number":8,"response":{"id":"resp_01AbC","object":"response","created_at":1800000000,"status":"incomplete","model":"gpt-6.1-sol","error":null,"incomplete_details":{"reason":"content_filter"},"output":[],"instructions":null,"metadata":{},"parallel_tool_calls":true,"temperature":null,"tool_choice":"auto","tools":[],"top_p":null,"usage":{"input_tokens":2112,"input_tokens_details":{"cached_tokens":2000,"cache_write_tokens":100},"output_tokens":80,"output_tokens_details":{"reasoning_tokens":30},"total_tokens":2192}}}
+

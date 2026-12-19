@@ -1,0 +1,251 @@
+# .mise.toml: local tooling with exact pins, and the tasks that build, check
+# and run ai-gateway. CI runs these same tasks.
+
+[tools]
+# Keep in lockstep with the go directive in go.mod and deploy/Dockerfile.
+go = "1.27.5"
+
+# golangci-lint must match the version in .custom-gcl.yml.
+golangci-lint = "2.16.0"
+yamllint = "1.38.0"
+node = "26.15.0"
+markdownlint-cli2 = "0.24.2"
+pre-commit = "4.7.0"
+actionlint = "1.7.12"
+shellcheck = "0.12.0"
+jq = "1.8.2"
+
+# The web UI. Keep in lockstep with packageManager in web/package.json.
+pnpm = "12.29.0"
+
+# The documentation website.
+bun = "1.4.5"
+
+# Releases.
+goreleaser = "2.20.6"
+syft = "1.58.0"
+
+# The deployment files.
+opentofu = "1.13.11"
+tflint = "0.66.0"
+kustomize = "5.8.3"
+kubeconform = "0.8.0"
+
+# Keep in lockstep with github.com/onsi/ginkgo/v2 in go.mod.
+"go:github.com/onsi/ginkgo/v2/ginkgo" = "2.37.0"
+
+[vars]
+ldflags = "-X main.Version=$(git describe --tags --always --dirty 2>/dev/null || echo dev) -X main.Commit=$(git rev-parse --verify --quiet HEAD 2>/dev/null || echo none) -X main.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+compose = "docker compose -f deploy/compose.yaml"
+
+# --- build -------------------------------------------------------------------
+
+[tasks.build]
+description = "Build the aigw and aigw-mock binaries into bin/. Run web:build first to have the web UI in it"
+run = [
+  'go build -ldflags "{{vars.ldflags}}" -o bin/aigw ./cmd/aigw',
+  'go build -ldflags "{{vars.ldflags}}" -o bin/aigw-mock ./cmd/aigw-mock',
+]
+
+# --- web UI ------------------------------------------------------------------
+
+[tasks."web:install"]
+description = "Install the packages of the web UI from the lockfile"
+run = "pnpm --dir web install --frozen-lockfile"
+sources = ["web/package.json", "web/pnpm-lock.yaml"]
+outputs = ["web/node_modules/.modules.yaml"]
+
+[tasks."web:dev"]
+description = "Start the web UI on port 4100 with a mock API"
+depends = ["web:install"]
+run = "pnpm --dir web run dev"
+
+[tasks."web:types"]
+description = "Write the web UI's API types again after a change in api/v1alpha1"
+depends = ["web:install"]
+run = "pnpm --dir web run gen:types"
+
+[tasks."web:build"]
+description = "Export the web UI into web/out, which the next Go build embeds"
+depends = ["web:install"]
+run = "pnpm --dir web run build"
+
+[tasks."web:check"]
+description = "Lint, type check, test and build the web UI"
+depends = ["web:install"]
+run = [
+  "pnpm --dir web run lint",
+  "pnpm --dir web run typecheck",
+  "pnpm --dir web run test",
+  "pnpm --dir web run build",
+]
+
+# --- local stack -------------------------------------------------------------
+
+[tasks."dev:up"]
+description = "Start the local stack: 3 gateways, a candidate, workers, admin, databases, mock provider, load balancer, trace viewer"
+run = "{{vars.compose}} up -d --build --wait"
+
+[tasks."dev:down"]
+description = "Stop the local stack and delete its data"
+run = "{{vars.compose}} --profile tsidp down --volumes --remove-orphans"
+
+[tasks."dev:logs"]
+description = "Follow the logs of the gateways, the workers and the admin role"
+run = "{{vars.compose}} logs -f serve candidate worker admin"
+
+[tasks."dev:tsidp"]
+description = "Register the local stack at your tsidp, once: mise run dev:tsidp https://idp.example.ts.net"
+run = "deploy/local/register-tsidp.sh"
+
+[tasks."dev:login"]
+description = "Sign in with the issuer in deploy/.env"
+depends = ["build"]
+run = "set -a; . deploy/.env; set +a; bin/aigw login"
+
+# --- format and lint ---------------------------------------------------------
+
+[tasks.fmt]
+description = "Format Go sources with gofmt and goimports"
+run = "golangci-lint fmt"
+
+[tasks."fmt:check"]
+description = "Fail when any Go source is not formatted"
+run = "golangci-lint fmt --diff"
+
+# golint-sl runs as a golangci-lint module plugin, so it has to be compiled into
+# a custom binary (./custom-gcl). Rebuilds only when .custom-gcl.yml changes.
+[tasks.lint-build]
+description = "Build the custom-gcl binary with the golint-sl plugin baked in"
+run = """
+for attempt in 1 2 3; do
+  golangci-lint custom && exit 0
+  echo "golangci-lint custom failed (attempt $attempt of 3)" >&2
+  sleep 10
+done
+exit 1
+"""
+sources = [".custom-gcl.yml"]
+outputs = ["custom-gcl"]
+
+[tasks.lint]
+description = "Lint the module with golangci-lint and the golint-sl plugin"
+depends = ["lint-build"]
+run = "./custom-gcl run ./..."
+
+[tasks."lint:md"]
+description = "Lint every Markdown file with markdownlint-cli2"
+run = "markdownlint-cli2"
+
+[tasks."lint:yaml"]
+description = "Lint every YAML file with yamllint"
+run = "yamllint --strict ."
+
+[tasks."lint:json"]
+description = "Check the syntax of every JSON file"
+run = "git ls-files -z --cached --others --exclude-standard -- '*.json' ':!web/tsconfig.json' | xargs -0 -n 1 jq empty"
+
+[tasks."lint:actions"]
+description = "Lint the GitHub workflows and the shell scripts"
+run = [
+  "actionlint",
+  "git ls-files -z --cached --others --exclude-standard -- '*.sh' | xargs -0 shellcheck",
+]
+
+[tasks."config:check"]
+description = "Validate the example config, and the config and policies of the local stack"
+run = [
+  "go run ./cmd/aigw config validate --config docs/config.example.yaml",
+  "go run ./cmd/aigw config validate --config deploy/local/aigw.yaml",
+  "go run ./cmd/aigw policy check deploy/local/policies",
+]
+
+[tasks."lint:terraform"]
+description = "Check, lint and test deploy/terraform, without any account"
+run = [
+  "tofu fmt -check -recursive deploy/terraform",
+  "cd deploy/terraform && tflint --init && tflint --recursive --config \"$PWD/.tflint.hcl\"",
+  """
+  set -e
+  for dir in deploy/terraform deploy/terraform/aws deploy/terraform/azure; do
+    tofu -chdir="$dir" init -backend=false -input=false >/dev/null
+    tofu -chdir="$dir" validate
+  done
+  """,
+  "tofu -chdir=deploy/terraform test",
+]
+
+[tasks."lint:kubernetes"]
+description = "Check the Kubernetes manifests against the schemas"
+run = """
+set -e
+for dir in deploy/kubernetes/base deploy/kubernetes/gke; do
+  kustomize build "$dir" | kubeconform -strict -summary \
+    -schema-location default \
+    -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{"{{"}}.Group{{"}}"}}/{{"{{"}}.ResourceKind{{"}}"}}_{{"{{"}}.ResourceAPIVersion{{"}}"}}.json'
+done
+"""
+
+# --- tests -------------------------------------------------------------------
+
+[tasks."test:up"]
+description = "Start Valkey and Postgres for the unit tests"
+run = "docker compose -f deploy/compose.test.yaml up -d --wait"
+
+[tasks."test:down"]
+description = "Stop the databases of the unit tests"
+run = "docker compose -f deploy/compose.test.yaml down --volumes"
+
+[tasks.test]
+description = "Run unit and golden tests with the race detector and coverage"
+depends = ["test:up"]
+run = "go test -race -shuffle=on -covermode=atomic -coverprofile=coverage.txt ./..."
+
+[tasks.bench]
+description = "Run the benchmarks of the request path"
+run = "go test -run '^$' -bench . -benchmem ./pkg/..."
+
+[tasks.e2e]
+description = "Run the Ginkgo suite against the local stack, which must be up (mise run dev:up)"
+run = "ginkgo run -tags e2e --race --timeout 10m ./cmd/aigw/testing/e2e"
+
+[tasks.loadtest]
+description = "Measure the time the gateway adds, against the local stack"
+run = "go run ./deploy/loadtest"
+
+# --- documentation -----------------------------------------------------------
+
+[tasks."docs:install"]
+description = "Install the packages of the documentation website"
+dir = "docs"
+run = "bun install --frozen-lockfile"
+sources = ["package.json", "bun.lock"]
+outputs = ["node_modules/.bin/vuepress"]
+
+[tasks."docs:dev"]
+description = "Serve the documentation website"
+depends = ["docs:install"]
+dir = "docs"
+run = "bun run dev"
+
+[tasks."docs:build"]
+description = "Build the documentation website"
+depends = ["docs:install"]
+dir = "docs"
+run = "bun run build"
+
+# --- release -----------------------------------------------------------------
+
+[tasks."release:check"]
+description = "Validate the GoReleaser config"
+run = "goreleaser check"
+
+[tasks."release:snapshot"]
+description = "Build the binaries and images as a release would, without publishing"
+run = "goreleaser release --snapshot --clean --skip=publish,sign"
+
+# --- everything --------------------------------------------------------------
+
+[tasks.check]
+description = "Run everything CI runs on a pull request, except the e2e suite"
+depends = ["fmt:check", "lint", "lint:md", "lint:yaml", "lint:json", "lint:actions", "lint:terraform", "lint:kubernetes", "config:check", "test", "web:check", "docs:build", "release:check", "build"]

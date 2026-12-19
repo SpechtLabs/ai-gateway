@@ -1,0 +1,35 @@
+{
+ "id": "resp_0a1",
+ "object": "response",
+ "created_at": 1,
+ "status": "completed",
+ "error": null,
+ "incomplete_details": null,
+ "model": "gpt-6.1-sol-2026",
+ "output": [
+  {
+   "type": "message",
+   "id": "msg_1",
+   "status": "completed",
+   "role": "assistant",
+   "content": [
+    {
+     "type": "refusal",
+     "refusal": "I can't help with that."
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 2112,
+  "input_tokens_details": {
+   "cached_tokens": 2000,
+   "cache_write_tokens": 100
+  },
+  "output_tokens": 80,
+  "output_tokens_details": {
+   "reasoning_tokens": 30
+  },
+  "total_tokens": 2192
+ }
+}

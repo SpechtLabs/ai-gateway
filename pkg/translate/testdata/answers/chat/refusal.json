@@ -1,0 +1,28 @@
+{
+ "id": "chatcmpl-0a1",
+ "object": "chat.completion",
+ "created": 1,
+ "model": "example-model",
+ "choices": [
+  {
+   "index": 0,
+   "message": {
+    "role": "assistant",
+    "content": null,
+    "refusal": "I can't help with that."
+   },
+   "finish_reason": "stop"
+  }
+ ],
+ "usage": {
+  "prompt_tokens": 2112,
+  "completion_tokens": 80,
+  "total_tokens": 2192,
+  "prompt_tokens_details": {
+   "cached_tokens": 2000
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 30
+  }
+ }
+}

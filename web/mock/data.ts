@@ -1,0 +1,476 @@
+// Invented usage for the mock API: about five weeks of sessions up to now.
+// The same seed gives the same data, apart from the clock.
+import type {
+  AuditEntry,
+  Grant,
+  Model,
+  Session,
+  ShadowReport,
+  Upstream,
+  UsageEvent,
+  User,
+} from "../src/lib/api/types.gen.ts";
+import { emptyUsage } from "../src/lib/usage.ts";
+
+/** A small random generator with a seed (mulberry32). */
+function randomFrom(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const day = 86_400_000;
+const minute = 60_000;
+
+// Dollars per million tokens: input, output. Invented, like everything here.
+const modelTable: { name: string; displayName: string; price: [number, number]; upstream: string; weight: number }[] = [
+  { name: "claude-opus-5-5", displayName: "Claude Opus 5.5", price: [5, 25], upstream: "bedrock", weight: 5 },
+  { name: "claude-sonnet-5-5", displayName: "Claude Sonnet 5.5", price: [3, 15], upstream: "bedrock", weight: 8 },
+  { name: "claude-haiku-5-5", displayName: "Claude Haiku 5.5", price: [1, 5], upstream: "bedrock", weight: 4 },
+  { name: "claude-fable-5-2", displayName: "Claude Fable 5.2", price: [10, 50], upstream: "bedrock-zdr", weight: 1 },
+  { name: "gpt-6.2-sol", displayName: "GPT-6.2 Sol", price: [2.5, 15], upstream: "bedrock", weight: 5 },
+  { name: "gpt-6.1-sol", displayName: "GPT-6.1 Sol", price: [2, 12], upstream: "foundry-gpt", weight: 2 },
+  { name: "gpt-6-luna", displayName: "GPT-6 Luna", price: [0.5, 3], upstream: "bedrock", weight: 2 },
+  { name: "deepseek-v4-pro", displayName: "DeepSeek V4 Pro", price: [0.6, 2.4], upstream: "foundry-models", weight: 1 },
+  { name: "grok-4.7", displayName: "Grok 4.7", price: [2, 10], upstream: "foundry-models", weight: 0.4 },
+];
+
+export const models: Model[] = modelTable.map(({ name, displayName }) => ({
+  name,
+  displayName,
+  contextWindow: name.startsWith("claude") ? 1_000_000 : 400_000,
+  maxOutput: 64_000,
+}));
+
+const names = [
+  "Eva Example",
+  "Max Sample",
+  "Ada Placeholder",
+  "Noor Testcase",
+  "Liam Fixture",
+  "Mia Dummy",
+  "Ravi Stub",
+  "Chen Mockup",
+  "Olga Specimen",
+  "Jonas Template",
+  "Sara Pattern",
+  "Tomas Draft",
+  "Yuki Example",
+  "Ines Sample",
+  "Paul Placeholder",
+  "Lea Testcase",
+  "Omar Fixture",
+  "Nina Dummy",
+  "Igor Stub",
+  "Anna-Katharina von Beispielhausen",
+];
+
+const errorCodes: Record<number, string> = { 529: "upstream_overloaded", 429: "budget", 403: "model_access" };
+
+const groupSets = [["engineering"], ["engineering", "security"], ["engineering"], ["sales"], ["design", "engineering"]];
+
+export interface MockData {
+  now: number;
+  events: UsageEvent[];
+  sessions: Session[];
+  users: User[];
+  grants: Grant[];
+  audit: AuditEntry[];
+  upstreams: Upstream[];
+  reports: ShadowReport[];
+}
+
+export const me = "entra:00000000-0000-4000-8000-000000000001";
+
+export function generateData(now: number): MockData {
+  const random = randomFrom(20261201);
+  const between = (low: number, high: number) => low + random() * (high - low);
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)];
+  const hex = (length: number) => Array.from({ length }, () => Math.floor(random() * 16).toString(16)).join("");
+  const at = (time: number) => new Date(time).toISOString();
+
+  const pickModel = (client: string) => {
+    const usable = modelTable.filter((model) => client !== "codex" || model.name.startsWith("gpt"));
+    let left = random() * usable.reduce((sum, model) => sum + model.weight, 0);
+    for (const model of usable) {
+      left -= model.weight;
+      if (left <= 0) return model;
+    }
+    return usable[0];
+  };
+
+  const users: User[] = names.map((name, index) => ({
+    id: index === 0 ? me : `entra:${String(index + 1).padStart(8, "0")}-0000-4000-8000-${hex(12)}`,
+    name,
+    groups: index === 0 ? ["admin", "engineering"] : groupSets[index % groupSets.length],
+    firstSeen: at(now - between(40, 200) * day),
+    lastSeen: at(now - between(0, 3) * day),
+    blocked: false,
+    estimatedRequests: index === 6 ? 184 : Math.floor(between(0, 6)),
+  }));
+  users.push({
+    id: "github-actions:example-org/example-repo",
+    name: "example-org/example-repo",
+    groups: ["ci"],
+    firstSeen: at(now - 80 * day),
+    lastSeen: at(now - 20 * minute),
+    blocked: false,
+    estimatedRequests: 0,
+  });
+  users[11].blocked = true;
+  users[11].blockReason = "Laptop reported lost. Waiting for IT.";
+
+  const events: UsageEvent[] = [];
+  const sessions: Session[] = [];
+
+  const addSession = (user: User, start: number, size: number) => {
+    const client = user.groups.includes("ci")
+      ? "claude-code"
+      : pick(["claude-code", "claude-code", "codex", "opencode"]);
+    const id = `${hex(8)}-${hex(4)}-4${hex(3)}-a${hex(3)}-${hex(12)}`;
+    const mainModel = pickModel(client);
+    const own: UsageEvent[] = [];
+
+    const addTurns = (agent: string | undefined, from: number, turns: number, model: typeof mainModel): number => {
+      let time = from;
+      let context = between(12_000, 30_000);
+      for (let turn = 0; turn < turns && time < now - minute; turn++) {
+        const fresh = between(300, 6_000);
+        const usage = emptyUsage();
+        usage.input = Math.round(fresh * 0.2);
+        // The first turn and one after a long pause have to write the cache.
+        const cold = turn === 0 || random() < 0.06;
+        usage.cacheRead = cold ? 0 : Math.round(context);
+        usage.cacheWrite = Math.round(cold ? context + fresh : fresh);
+        usage.output = Math.round(between(80, 1_800) * (random() < 0.1 ? 4 : 1));
+        context += fresh + usage.output;
+
+        const failure = random();
+        const status = failure < 0.012 ? 529 : failure < 0.024 ? 429 : failure < 0.028 ? 403 : 200;
+        const ok = status === 200;
+        const firstByte = Math.round(ok ? between(700, 4_200) : between(30, 400));
+        const length = Math.round(ok ? firstByte + usage.output * between(9, 22) : firstByte + 5);
+        const [input, output] = model.price;
+        const cost = Math.round(
+          usage.input * input + usage.output * output + usage.cacheRead * input * 0.1 + usage.cacheWrite * input * 1.25,
+        );
+        const partial = ok && random() < 0.01;
+
+        own.push({
+          cursor: 0,
+          requestId: `req_${hex(20)}`,
+          startedAt: at(time),
+          user: user.id,
+          userName: user.name,
+          groups: user.groups,
+          client,
+          clientVersion: client === "codex" ? "0.142.0" : client === "opencode" ? "1.19.2" : "2.1.350",
+          session: id,
+          agent,
+          endpoint: client === "codex" ? "/v1/responses" : "/v1/messages",
+          requestedModel: model.name === "claude-opus-5-5" && random() < 0.2 ? "claude-opus-5" : model.name,
+          model: model.name,
+          upstream:
+            model.name.startsWith("claude") && model.upstream === "bedrock" && random() < 0.07
+              ? "foundry-claude"
+              : model.upstream,
+          retention: model.name.includes("fable") ? "none" : "standard",
+          status,
+          error: errorCodes[status],
+          firstByteMillis: firstByte,
+          durationMillis: length,
+          attempts: status === 529 ? 3 : random() < 0.03 ? 2 : 1,
+          usage: ok ? usage : emptyUsage(),
+          costMicros: ok ? cost : 0,
+          kind: partial ? "partial" : random() < 0.005 ? "estimated" : "final",
+          findings:
+            random() < 0.015
+              ? [
+                  pick([
+                    {
+                      decision: "flag",
+                      reason: "secret_found",
+                      rule: "policies/secrets/main.sigil:12",
+                      detector: "aws-key",
+                    },
+                    { decision: "flag", reason: "client_too_old", rule: "policies/request/main.sigil:5" },
+                  ]),
+                ]
+              : undefined,
+        });
+        time += length + between(400, 9_000) + (agent ? 0 : random() < 0.12 ? between(3, 40) * minute : 0);
+      }
+      return time;
+    };
+
+    let time = start;
+    let left = size;
+    while (left > 0) {
+      const turns = Math.min(left, 3 + Math.floor(random() * 10));
+      const startedAgents = time;
+      time = addTurns(undefined, time, turns, mainModel);
+      left -= turns;
+      if (client === "claude-code" && size > 12 && random() < 0.45) {
+        const helper = modelTable[random() < 0.6 ? 2 : 1];
+        const ends = Array.from({ length: 1 + Math.floor(random() * 3) }, (_, index) =>
+          addTurns(`agent-${hex(6)}`, startedAgents + (index + 1) * 1_500, 2 + Math.floor(random() * 8), helper),
+        );
+        time = Math.max(time, ...ends);
+      }
+    }
+    if (own.length === 0) return;
+
+    own.sort((left, right) => Date.parse(left.startedAt) - Date.parse(right.startedAt));
+    events.push(...own);
+    const session: Session = {
+      id,
+      user: user.id,
+      userName: user.name,
+      client,
+      models: [...new Set(own.map((event) => event.model))],
+      startedAt: own[0].startedAt,
+      endedAt: at(Math.max(...own.map((event) => Date.parse(event.startedAt) + event.durationMillis))),
+      requests: own.length,
+      errors: own.filter((event) => event.status >= 400).length,
+      usage: emptyUsage(),
+      costMicros: 0,
+    };
+    for (const event of own) {
+      session.costMicros += event.costMicros;
+      for (const field of Object.keys(session.usage) as (keyof typeof session.usage)[]) {
+        session.usage[field] += event.usage[field];
+      }
+    }
+    sessions.push(session);
+  };
+
+  for (const [index, user] of users.entries()) {
+    const perDay = index === 0 ? 2.6 : between(0.2, 1.6);
+    for (let offset = 34; offset >= 0; offset--) {
+      const midnight = Math.floor(now / day) * day - offset * day;
+      const weekend = [0, 6].includes(new Date(midnight).getUTCDay());
+      const rounds = Math.floor(perDay * (weekend ? 0.15 : 1) + random());
+      for (let round = 0; round < rounds; round++) {
+        const start = midnight + between(7, 18) * 60 * minute;
+        if (start < now - 5 * minute) addSession(user, start, Math.ceil(between(2, 45) * (random() < 0.15 ? 2 : 1)));
+      }
+    }
+  }
+  addSession(users[0], now - 95 * minute, 48);
+
+  events.sort((left, right) => Date.parse(left.startedAt) - Date.parse(right.startedAt));
+  for (const [index, event] of events.entries()) event.cursor = index + 1;
+  for (const user of users)
+    user.lastSeen = events.findLast((event) => event.user === user.id)?.startedAt ?? user.lastSeen;
+  sessions.sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt));
+
+  const nextMonday = (() => {
+    const date = new Date(now);
+    date.setUTCHours(0, 0, 0, 0);
+    date.setUTCDate(date.getUTCDate() + ((8 - date.getUTCDay()) % 7 || 7));
+    return date.getTime();
+  })();
+
+  const grants: Grant[] = [
+    {
+      id: "grant-1",
+      user: me,
+      budget: "weekly",
+      amountMicros: 100_000_000,
+      reason: "Migration of the billing service",
+      createdBy: users[2].id,
+      createdAt: at(now - 1.2 * day),
+      expiresAt: at(nextMonday),
+    },
+    {
+      id: "grant-2",
+      user: users[4].id,
+      budget: "fable-weekly",
+      amountMicros: 40_000_000,
+      reason: "Security review this week",
+      createdBy: me,
+      createdAt: at(now - 2.1 * day),
+      expiresAt: at(nextMonday),
+    },
+  ];
+
+  const audit: AuditEntry[] = [
+    {
+      at: at(now - 1.2 * day),
+      actor: users[2].id,
+      action: "grant.create",
+      target: me,
+      details: { budget: "weekly", amount: "$100.00", reason: grants[0].reason },
+    },
+    {
+      at: at(now - 1.5 * day),
+      actor: me,
+      action: "user.block",
+      target: users[11].id,
+      details: { reason: users[11].blockReason ?? "" },
+    },
+    {
+      at: at(now - 2.1 * day),
+      actor: me,
+      action: "grant.create",
+      target: users[4].id,
+      details: { budget: "fable-weekly", amount: "$40.00", reason: grants[1].reason },
+    },
+    {
+      at: at(now - 3.4 * day),
+      actor: users[2].id,
+      action: "shadow.start",
+      target: "candidate",
+      details: { mode: "replay", sample: "10%", duration: "1h" },
+    },
+    ...Array.from({ length: 40 }, (_, index): AuditEntry => {
+      const blocked = index % 4 === 1;
+      return {
+        at: at(now - (5 + index * 1.7) * day),
+        actor: index % 3 ? me : users[2].id,
+        action: blocked ? "user.unblock" : "grant.create",
+        target: users[3 + (index % 12)].id,
+        details: blocked ? undefined : { budget: "weekly", amount: "$50.00", reason: "Release week" },
+      };
+    }),
+  ];
+
+  const upstreams: Upstream[] = [
+    {
+      name: "bedrock",
+      type: "bedrock",
+      residency: "global",
+      retention: "standard",
+      provenBy: "The account's retention mode, read from AWS",
+      provenAt: at(now - 2 * minute),
+      skipped: [{ model: "gpt-6-luna", until: at(now + 1.4 * minute) }],
+      pools: [
+        { model: "gpt-6.1-sol", used: 1_210_000, limit: 2_000_000, configuredLimit: 2_000_000 },
+        { model: "claude-opus-5-5", used: 3_480_000, limit: 4_000_000, configuredLimit: 4_000_000 },
+        { model: "gpt-6.2-sol", used: 1_950_000, limit: 2_000_000, configuredLimit: 3_000_000 },
+      ],
+    },
+    {
+      name: "bedrock-zdr",
+      type: "bedrock",
+      residency: "global",
+      retention: "none",
+      provenBy: "The account's retention mode, read from AWS",
+      provenAt: at(now - 2 * minute),
+    },
+    {
+      name: "foundry-claude",
+      type: "foundry",
+      residency: "global",
+      retention: "standard",
+      provenAt: at(now - 40 * minute),
+    },
+    { name: "foundry-decision", type: "foundry", residency: "global", retention: "standard" },
+    {
+      name: "foundry-gpt",
+      type: "foundry",
+      residency: "global",
+      retention: "standard",
+      provenAt: at(now - 1 * minute),
+      pools: [{ model: "gpt-6.1-sol", used: 92_000, limit: 1_000_000, configuredLimit: 1_000_000 }],
+    },
+    {
+      name: "foundry-models",
+      type: "foundry",
+      residency: "global",
+      retention: "standard",
+      provenAt: at(now - 5 * minute),
+    },
+  ];
+
+  const examples = () => Array.from({ length: 3 }, () => pick(events).requestId);
+  const reports: ShadowReport[] = [
+    {
+      run: {
+        id: "run-2",
+        tag: "candidate",
+        mode: "replay",
+        samplePercent: 10,
+        startedBy: me,
+        startedAt: at(now - 22 * minute),
+        endsAt: at(now + 38 * minute),
+      },
+      compared: 15_204,
+      identical: 15_204,
+      dropped: 0,
+      failed: 0,
+      differences: [],
+    },
+    {
+      run: {
+        id: "run-1",
+        tag: "candidate",
+        mode: "replay",
+        samplePercent: 10,
+        startedBy: users[2].id,
+        startedAt: at(now - 3.4 * day),
+        endsAt: at(now - 3.4 * day + 60 * minute),
+      },
+      compared: 41_200,
+      identical: 41_163,
+      dropped: 12,
+      failed: 2,
+      differences: [
+        { type: "policy", summary: "allow -> deny client_too_old", count: 31, examples: examples() },
+        { type: "cost", summary: "gpt-6.2-sol, +4.1% average", count: 6, examples: examples() },
+      ],
+    },
+  ];
+
+  return { now, events, sessions, users, grants, audit, upstreams, reports };
+}
+
+export const configYAML = `server:
+  publicURL: "https://ai.example.com"
+  maxBodyMiB: 64
+  maxConcurrentPerUser: 20
+auth:
+  issuers:
+    - name: entra
+      issuer: "https://login.example.com/v2.0"
+      audiences: ["aigw"]
+      userClaim: oid
+      groupsClaim: roles
+  adminGroups: [admin]
+  viewerGroups: [viewer]
+upstreams:
+  bedrock:
+    type: bedrock
+    region: us-east-1
+    quota: { source: auto, newSessionsUntil: 80%, runningSessionsUntil: 95% }
+  bedrock-zdr:
+    type: bedrock
+    region: us-east-1
+  foundry-gpt: { type: foundry, resource: example-gpt, residency: global }
+routes:
+  - { models: ["claude-fable-*"], upstreams: [bedrock-zdr] }
+  - { models: ["claude-*"], upstreams: [bedrock, foundry-claude] }
+  - { models: [gpt-6.1-sol], upstreams: [bedrock, foundry-gpt] }
+dataPolicies:
+  - { models: ["claude-fable-*"], retention: none }
+budgets:
+  - name: session
+    window: { type: session, duration: 5h }
+    default: 25
+  - name: weekly
+    window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
+    default: 150
+    limits:
+      - { group: engineering, limit: 600 }
+      - { user: user-a@example.com, limit: 5000 }
+  - name: fable-weekly
+    models: fable
+    window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
+    default: 40
+secrets: { mode: flag }
+telemetry: { content: none }
+`;

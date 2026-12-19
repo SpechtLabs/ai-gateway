@@ -1,0 +1,77 @@
+# Runs beside every container. Scrapes /metrics and takes traces over OTLP, and
+# sends both to Google Cloud. Based on the configuration Google publishes for
+# its collector on Cloud Run.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: localhost:4317
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: aigw-${role}
+          scrape_interval: 15s
+          static_configs:
+            - targets: ["localhost:${port}"]
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 65
+    spike_limit_percentage: 20
+  resourcedetection:
+    detectors: [gcp]
+    timeout: 10s
+  resource/project:
+    attributes:
+      - { action: insert, key: gcp.project_id, value: "${project_id}" }
+  # Every instance scrapes localhost, so without its own ID the instances would
+  # overwrite each other's series.
+  transform/instance:
+    error_mode: ignore
+    metric_statements:
+      - context: resource
+        statements:
+          - set(attributes["service.instance.id"], attributes["faas.instance"]) where attributes["faas.instance"] != nil
+  # These label names belong to the resource in Cloud Monitoring.
+  transform/collision:
+    metric_statements:
+      - context: datapoint
+        statements:
+%{ for label in ["location", "cluster", "namespace", "job", "instance", "project_id"] ~}
+          - set(attributes["exported_${label}"], attributes["${label}"])
+          - delete_key(attributes, "${label}")
+%{ endfor ~}
+  metricstarttime:
+    strategy: subtract_initial_point
+
+exporters:
+  otlp_grpc/metrics:
+    endpoint: telemetry.googleapis.com:443
+    balancer_name: pick_first
+    auth: { authenticator: googleclientauth }
+    sending_queue:
+      batch: { sizer: items, min_size: 200, max_size: 200, flush_timeout: 5s }
+  otlp_grpc/traces:
+    endpoint: telemetry.googleapis.com:443
+    balancer_name: pick_first
+    auth: { authenticator: googleclientauth }
+    sending_queue:
+      batch: { sizer: items, min_size: 1000, max_size: 8192, flush_timeout: 5s }
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  googleclientauth:
+
+service:
+  extensions: [health_check, googleclientauth]
+  pipelines:
+    metrics:
+      receivers: [prometheus]
+      processors: [memory_limiter, resourcedetection, resource/project, transform/instance, transform/collision, metricstarttime]
+      exporters: [otlp_grpc/metrics]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, resource/project]
+      exporters: [otlp_grpc/traces]

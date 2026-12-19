@@ -1,0 +1,286 @@
+// Package endpoint serves the APIs that clients call.
+//
+//	endpoint.go  the routes and the steps of a request
+//	prepare.go   everything up to the decision
+//	models.go    the model list
+//	body.go      reads request bodies within a memory limit
+//	span.go      what the trace says about a request
+//	content.go   prompts and answers in traces, if the configuration asks for them
+package endpoint
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+	"github.com/spechtlabs/go-otel-utils/otelzap"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+	"go.uber.org/zap"
+
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
+	"github.com/spechtlabs/ai-gateway/pkg/identity"
+	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
+	"github.com/spechtlabs/ai-gateway/pkg/protocol"
+	"github.com/spechtlabs/ai-gateway/pkg/protocol/codecs"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
+	"github.com/spechtlabs/ai-gateway/pkg/telemetry/content"
+	"github.com/spechtlabs/ai-gateway/pkg/telemetry/metric"
+)
+
+// requestIDHeader tells the client which request to ask about.
+const requestIDHeader = "X-Aigw-Request-Id"
+
+// Facts are what a request policy can look at. They never hold content.
+type Facts struct {
+	// RequestID is unique.
+	RequestID string
+
+	// Principal is the caller.
+	Principal identity.Principal
+
+	// Client is the program.
+	Client client.Info
+
+	// Format is the API format.
+	Format protocol.Format
+
+	// RequestedModel is the name the client sent.
+	RequestedModel string
+
+	// Model is the model behind it.
+	Model string
+
+	// ModelGroups are the groups the model is in.
+	ModelGroups []string
+
+	// Models are all models the request names.
+	Models []string
+
+	// Header holds the headers, also those with credentials. No policy may
+	// see them.
+	Header http.Header
+}
+
+// Rules evaluates the request policy.
+type Rules interface {
+	// Check returns what to report, and what to tell the caller if the
+	// request is denied. An error means that the policy failed, and the
+	// request must not go ahead.
+	Check(ctx context.Context, facts Facts) (findings []state.Finding, denied, failed humane.Error)
+}
+
+// AutoModels remembers which model an auto model stands for in a session.
+type AutoModels interface {
+	// AutoModel returns the model of the session, and stores the proposed
+	// one if there is none yet.
+	AutoModel(ctx context.Context, session, auto, proposed string) (string, humane.Error)
+}
+
+// Handler serves the inference API.
+type Handler struct {
+	verifier identity.Verifier
+	decider  *decide.Decider
+	executor *execute.Executor
+	rules    Rules
+	autos    AutoModels
+	bodies   *bodies
+	host     string
+	metrics  *metric.Request
+	content  *content.Recorder
+	logger   *otelzap.Logger
+	tracer   trace.Tracer
+	clock    func() time.Time
+}
+
+// Option configures a Handler.
+type Option func(*Handler)
+
+// WithClock injects the clock.
+func WithClock(clock func() time.Time) Option {
+	return func(handler *Handler) { handler.clock = clock }
+}
+
+// WithBodyLimits bounds one body, and all bodies held at once, in bytes.
+func WithBodyLimits(single, all int64) Option {
+	return func(handler *Handler) { handler.bodies = newBodies(single, all) }
+}
+
+// WithRules evaluates a policy for every request.
+func WithRules(rules Rules) Option {
+	return func(handler *Handler) { handler.rules = rules }
+}
+
+// WithAutoModels remembers the choices of auto models.
+func WithAutoModels(autos AutoModels) Option {
+	return func(handler *Handler) { handler.autos = autos }
+}
+
+// WithPublicURL refuses requests for other host names. Old revisions with an
+// address of their own would otherwise still apply old rules.
+func WithPublicURL(address string) Option {
+	return func(handler *Handler) {
+		if parsed, parseErr := url.Parse(address); parseErr == nil {
+			handler.host = parsed.Hostname()
+		}
+	}
+}
+
+// WithMetrics counts refusals.
+func WithMetrics(metrics *metric.Request) Option {
+	return func(handler *Handler) { handler.metrics = metrics }
+}
+
+// WithContent records prompts and answers in traces, except for models with
+// zero data retention. A nil recorder records nothing.
+func WithContent(recorder *content.Recorder) Option {
+	return func(handler *Handler) { handler.content = recorder }
+}
+
+// New returns the handler of the inference API.
+func New(verifier identity.Verifier, decider *decide.Decider, executor *execute.Executor, logger *otelzap.Logger, tracer trace.Tracer, options ...Option) *Handler {
+	handler := &Handler{
+		verifier: verifier, decider: decider, executor: executor, logger: logger, tracer: tracer,
+		bodies: newBodies(defaultBodyLimit, defaultBufferLimit), metrics: metric.Discard(), clock: time.Now,
+	}
+
+	for _, option := range options {
+		option(handler)
+	}
+
+	return handler
+}
+
+// Register adds the routes to the mux.
+func (handler *Handler) Register(mux *http.ServeMux) {
+	for pattern, call := range map[string]struct {
+		format    protocol.Format
+		operation protocol.Operation
+	}{
+		"POST /v1/messages":              {protocol.FormatMessages, protocol.OperationGenerate},
+		"POST /v1/messages/count_tokens": {protocol.FormatMessages, protocol.OperationCountTokens},
+		"POST /v1/responses":             {protocol.FormatResponses, protocol.OperationGenerate},
+		"POST /v1/responses/compact":     {protocol.FormatResponses, protocol.OperationCompact},
+		"POST /v1/chat/completions":      {protocol.FormatChat, protocol.OperationGenerate},
+		"POST /v1/systemone":             {protocol.FormatSystemOne, protocol.OperationGenerate},
+	} {
+		mux.HandleFunc(pattern, handler.serve(call.format, call.operation))
+
+		// LiteLLM serves every API without `/v1` too, and clients set up for
+		// it use either.
+		method, path, _ := strings.Cut(pattern, " /v1")
+		mux.HandleFunc(method+" "+path, handler.serve(call.format, call.operation))
+	}
+
+	mux.HandleFunc("GET /v1/models", handler.models)
+	mux.HandleFunc("GET /models", handler.models)
+
+	for _, path := range []string{"/model/info", "/v1/model/info"} {
+		mux.HandleFunc("GET "+path, handler.modelInfo)
+	}
+
+	mux.HandleFunc("GET /model_group/info", handler.modelGroups)
+	mux.HandleFunc("/", handler.unknown)
+}
+
+// serve handles one API. Counting tokens goes through the same checks,
+// because it sends the whole conversation to the provider too.
+func (handler *Handler) serve(format protocol.Format, operation protocol.Operation) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		received := handler.clock()
+		requestID := newRequestID(writer)
+
+		ctx, span := handler.tracer.Start(request.Context(), "POST "+request.URL.Path, trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindServer))
+		defer span.End()
+
+		request = request.WithContext(ctx)
+		codec := codecs.For(format)
+
+		job, failure := handler.prepare(writer, request, codec, operation, requestID)
+		if failure != nil {
+			handler.refuse(writer, request, codec, *failure, requestID)
+
+			return
+		}
+
+		job.ReceivedAt = received
+
+		answering, finish := handler.recordContent(span, writer, job)
+		event := handler.executor.Execute(ctx, answering, job)
+
+		finish()
+		annotate(span, event)
+		handler.logger.Ctx(ctx).Info("request", zap.Any("event", event), zap.Any("ruled_out", job.Decision.Dropped))
+	}
+}
+
+// unknown answers every other path.
+func (handler *Handler) unknown(writer http.ResponseWriter, request *http.Request) {
+	handler.refuse(writer, request, codecs.For(codecOf(request)), protocol.Failure{Status: http.StatusNotFound,
+		Problem: humane.New("This gateway has no such endpoint.",
+			"It serves `/v1/messages`, `/v1/responses`, `/v1/chat/completions`, `/v1/systemone` and `/v1/models`.")}, newRequestID(writer))
+}
+
+// authenticate verifies the token. Tools for Anthropic's API send it in one
+// of two headers.
+func (handler *Handler) authenticate(request *http.Request) (identity.Principal, *protocol.Failure) {
+	if handler.host != "" && !strings.EqualFold(hostOf(request), handler.host) {
+		return identity.Principal{}, &protocol.Failure{Status: http.StatusMisdirectedRequest, Final: true,
+			Problem: humane.New("This address doesn't take requests.", "Use https://"+handler.host+".")}
+	}
+
+	token, hasBearer := strings.CutPrefix(request.Header.Get("Authorization"), "Bearer ")
+	if !hasBearer {
+		token = request.Header.Get("X-Api-Key")
+	}
+
+	if token == "" {
+		return identity.Principal{}, &protocol.Failure{Status: http.StatusUnauthorized,
+			Problem: humane.New("You are not signed in.", "Send the token from `aigw token` as `Authorization: Bearer <token>`.")}
+	}
+
+	principal, verifyErr := handler.verifier.Verify(request.Context(), token)
+	if verifyErr == nil {
+		return principal, nil
+	}
+
+	// The cause names claims and addresses, never the token.
+	handler.logger.Ctx(request.Context()).Warn("token refused", zap.String("problem", verifyErr.Error()), zap.NamedError("cause", errors.Unwrap(verifyErr)))
+
+	if errors.Is(verifyErr, identity.ErrIssuerUnreachable) {
+		return identity.Principal{}, &protocol.Failure{Status: http.StatusServiceUnavailable, Problem: verifyErr}
+	}
+
+	return identity.Principal{}, &protocol.Failure{Status: http.StatusUnauthorized, Problem: verifyErr}
+}
+
+func hostOf(request *http.Request) string {
+	if host, _, splitErr := net.SplitHostPort(request.Host); splitErr == nil {
+		return host
+	}
+
+	return request.Host
+}
+
+func (handler *Handler) refuse(writer http.ResponseWriter, request *http.Request, codec protocol.Codec, failure protocol.Failure, requestID string) {
+	failure.RequestID = requestID
+	trace.SpanFromContext(request.Context()).SetAttributes(attribute.Int("http.response.status_code", failure.Status))
+	handler.metrics.Refuse(request.Context(), failure.Status)
+	handler.logger.Ctx(request.Context()).Info("request not served", zap.String("request_id", requestID), zap.Int("status", failure.Status), zap.Error(failure.Problem))
+	codec.WriteError(writer, failure)
+}
+
+// newRequestID picks an ID and tells the client.
+func newRequestID(writer http.ResponseWriter) string {
+	identifier := "req_" + rand.Text()
+	writer.Header().Set(requestIDHeader, identifier)
+
+	return identifier
+}

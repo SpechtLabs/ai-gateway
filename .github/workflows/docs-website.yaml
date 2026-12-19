@@ -1,0 +1,76 @@
+name: Documentation
+
+# Builds the documentation website and deploys it. Pull requests are checked
+# by the docs job in checks.yaml; this workflow only runs where it can deploy.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - docs/**
+      - .mise.toml
+      - .github/workflows/docs-website.yaml
+
+permissions:
+  contents: read
+
+# One deployment at a time, in the order of the pushes. A run in flight is
+# never cancelled; of the runs waiting behind it GitHub keeps the newest.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build (Docs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Only bun, not every tool in .mise.toml.
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun
+
+      - name: Build
+        run: mise run docs:build
+        env:
+          # Authenticates the build-time GitHub API calls of the home page.
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs
+          path: docs/.vuepress/dist
+          retention-days: 1
+
+  deploy-static-pages:
+    name: Deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs:
+      - build
+    permissions:
+      id-token: write
+      pages: write
+    steps:
+      - name: Download Artifacts for Website
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs
+          path: ./dist
+
+      - name: Upload to Static Pages
+        uses: SpechtLabs/StaticPages-Upload@b333de2b7d396ca749e4cb4a667140b9567eff3a # main
+        with:
+          endpoint: https://pages.specht-labs.de
+          site-dir: dist/

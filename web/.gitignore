@@ -1,0 +1,9 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# The build writes the export here and Go embeds it. The marker keeps the
+# directory, so the Go package compiles in a fresh clone.
+/out/*
+!/out/.gitkeep

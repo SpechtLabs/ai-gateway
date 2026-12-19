@@ -1,0 +1,65 @@
+dropped: 
+{
+  "model": "gpt-6.1-sol",
+  "stream": false,
+  "store": false,
+  "include": [
+    "reasoning.encrypted_content"
+  ],
+  "max_output_tokens": 1024,
+  "temperature": 0.2,
+  "text": {
+    "format": {
+      "type": "json_schema",
+      "name": "response",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      "strict": true
+    }
+  },
+  "input": [
+    {
+      "type": "message",
+      "role": "developer",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "Answer as JSON."
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_file",
+          "filename": "invoice.pdf",
+          "file_data": "data:application/pdf;base64,JVBERi0xLjQK"
+        },
+        {
+          "type": "input_text",
+          "text": "Notes\n\nNet prices."
+        },
+        {
+          "type": "input_image",
+          "image_url": "https://example.com/scan.png"
+        },
+        {
+          "type": "input_text",
+          "text": "What is the total?"
+        }
+      ]
+    }
+  ]
+}

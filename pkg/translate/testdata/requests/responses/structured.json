@@ -1,0 +1,2 @@
+{"model":"gpt-6.1-sol","max_output_tokens":500,"temperature":1,"input":"Name a color.",
+ "text":{"format":{"type":"json_schema","name":"color","strict":true,"schema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}}}}

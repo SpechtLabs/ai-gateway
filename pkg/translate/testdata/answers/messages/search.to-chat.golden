@@ -1,0 +1,30 @@
+{
+  "id": "chatcmpl-01AbC",
+  "object": "chat.completion",
+  "created": 1800000000,
+  "model": "gpt-6.1-sol",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "I'll search.\n\nGo 1.27 came out in August.",
+        "refusal": null
+      },
+      "logprobs": null,
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 2112,
+    "completion_tokens": 80,
+    "total_tokens": 2192,
+    "prompt_tokens_details": {
+      "cached_tokens": 2000,
+      "cache_write_tokens": 100
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 30
+    }
+  }
+}

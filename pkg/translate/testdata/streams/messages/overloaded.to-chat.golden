@@ -1,0 +1,6 @@
+data: {"id":"chatcmpl-01AbC","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}],"usage":null}
+
+: ping
+
+data: {"error":{"message":"Overloaded","type":"server_error","param":null,"code":"server_is_overloaded"}}
+

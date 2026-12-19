@@ -1,0 +1,81 @@
+{
+  "id": "resp_01AbC",
+  "object": "response",
+  "created_at": 1800000000,
+  "status": "completed",
+  "model": "gpt-6.1-sol",
+  "error": null,
+  "incomplete_details": null,
+  "output": [
+    {
+      "type": "message",
+      "id": "msg_01AbC_0",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "I'll search.",
+          "annotations": [],
+          "logprobs": []
+        }
+      ]
+    },
+    {
+      "type": "reasoning",
+      "id": "rs_01AbC_1",
+      "summary": [],
+      "encrypted_content": "aigw.claude.v1:W3sKICAgInR5cGUiOiAic2VydmVyX3Rvb2xfdXNlIiwKICAgImlkIjogInNydnRvb2x1XzEiLAogICAibmFtZSI6ICJ3ZWJfc2VhcmNoIiwKICAgImlucHV0IjogewogICAgInF1ZXJ5IjogImdvIDEuMjcgcmVsZWFzZSIKICAgfQogIH0sewogICAidHlwZSI6ICJ3ZWJfc2VhcmNoX3Rvb2xfcmVzdWx0IiwKICAgInRvb2xfdXNlX2lkIjogInNydnRvb2x1XzEiLAogICAiY29udGVudCI6IFsKICAgIHsKICAgICAidHlwZSI6ICJ3ZWJfc2VhcmNoX3Jlc3VsdCIsCiAgICAgInVybCI6ICJodHRwczovL2V4YW1wbGUuY29tL2dvIiwKICAgICAidGl0bGUiOiAiR28iLAogICAgICJlbmNyeXB0ZWRfY29udGVudCI6ICJaVzVqIiwKICAgICAicGFnZV9hZ2UiOiBudWxsCiAgICB9CiAgIF0KICB9XQ=="
+    },
+    {
+      "type": "web_search_call",
+      "id": "ws_01AbC_2",
+      "status": "completed",
+      "action": {
+        "type": "search",
+        "query": "go 1.27 release"
+      }
+    },
+    {
+      "type": "message",
+      "id": "msg_01AbC_3",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "Go 1.27 came out in August.",
+          "annotations": [
+            {
+              "type": "url_citation",
+              "start_index": 8,
+              "end_index": 26,
+              "url": "https://example.com/go",
+              "title": "Go"
+            }
+          ],
+          "logprobs": []
+        }
+      ]
+    }
+  ],
+  "instructions": null,
+  "metadata": {},
+  "parallel_tool_calls": true,
+  "temperature": null,
+  "tool_choice": "auto",
+  "tools": [],
+  "top_p": null,
+  "usage": {
+    "input_tokens": 2112,
+    "input_tokens_details": {
+      "cached_tokens": 2000,
+      "cache_write_tokens": 100
+    },
+    "output_tokens": 80,
+    "output_tokens_details": {
+      "reasoning_tokens": 30
+    },
+    "total_tokens": 2192
+  }
+}

@@ -1,0 +1,6 @@
+# One package. This file only holds pnpm's settings.
+packages:
+  - .
+savePrefix: ""
+# No dependency needs an install script. A new one that does fails the install.
+strictDepBuilds: true

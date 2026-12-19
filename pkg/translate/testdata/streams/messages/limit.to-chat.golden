@@ -1,0 +1,14 @@
+data: {"id":"chatcmpl-01AbC","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}],"usage":null}
+
+: ping
+
+data: {"id":"chatcmpl-01AbC","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"content":"The f"},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-01AbC","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"content":"irst"},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-01AbC","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[{"index":0,"delta":{},"finish_reason":"length"}],"usage":null}
+
+data: {"id":"chatcmpl-01AbC","object":"chat.completion.chunk","created":1800000000,"model":"gpt-6.1-sol","choices":[],"usage":{"prompt_tokens":2112,"completion_tokens":80,"total_tokens":2192,"prompt_tokens_details":{"cached_tokens":2000,"cache_write_tokens":100},"completion_tokens_details":{"reasoning_tokens":30}}}
+
+data: [DONE]
+

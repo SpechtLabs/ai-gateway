@@ -1,0 +1,109 @@
+{
+  "id": "resp_01AbC",
+  "object": "response",
+  "created_at": 1800000000,
+  "status": "completed",
+  "model": "gpt-6.1-sol",
+  "error": null,
+  "incomplete_details": null,
+  "output": [
+    {
+      "type": "reasoning",
+      "id": "rs_01AbC_0",
+      "summary": [
+        {
+          "type": "summary_text",
+          "text": "Two cities.\nTwo calls."
+        }
+      ],
+      "encrypted_content": "aigw.claude.v1:ewogICAidHlwZSI6ICJ0aGlua2luZyIsCiAgICJ0aGlua2luZyI6ICJUd28gY2l0aWVzLlxuVHdvIGNhbGxzLiIsCiAgICJzaWduYXR1cmUiOiAiYzJsbmJtRjBkWEpsKy89IgogIH0="
+    },
+    {
+      "type": "reasoning",
+      "id": "rs_01AbC_1",
+      "summary": [],
+      "encrypted_content": "aigw.claude.v1:ewogICAidHlwZSI6ICJyZWRhY3RlZF90aGlua2luZyIsCiAgICJkYXRhIjogImIzQmhjWFZsIgogIH0="
+    },
+    {
+      "type": "message",
+      "id": "msg_01AbC_2",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "I'll check both — \"now\".",
+          "annotations": [],
+          "logprobs": []
+        }
+      ]
+    },
+    {
+      "type": "function_call",
+      "id": "fc_01AbC_3",
+      "call_id": "toolu_1",
+      "name": "get_weather",
+      "arguments": "{\n    \"city\": \"Oslo\"\n   }",
+      "status": "completed"
+    },
+    {
+      "type": "function_call",
+      "id": "fc_01AbC_4",
+      "call_id": "toolu_2",
+      "name": "get_weather",
+      "arguments": "{\n    \"city\": \"Rome 🌞\"\n   }",
+      "status": "completed"
+    },
+    {
+      "type": "custom_tool_call",
+      "id": "ctc_01AbC_5",
+      "call_id": "toolu_3",
+      "name": "apply_patch",
+      "input": "*** Begin Patch\n*** Update File: ä.go\n-\"a\"\n+\\b\n*** End Patch",
+      "status": "completed"
+    },
+    {
+      "type": "local_shell_call",
+      "id": "lsh_01AbC_6",
+      "call_id": "toolu_4",
+      "status": "completed",
+      "action": {
+        "type": "exec",
+        "command": [
+          "ls",
+          "-l"
+        ],
+        "timeout_ms": 1000
+      }
+    },
+    {
+      "type": "function_call",
+      "id": "fc_01AbC_7",
+      "call_id": "toolu_5",
+      "name": "send_message",
+      "namespace": "collaboration",
+      "arguments": "{\n    \"message\": \"Hi.\"\n   }",
+      "encrypted_function_args": [],
+      "status": "completed"
+    }
+  ],
+  "instructions": null,
+  "metadata": {},
+  "parallel_tool_calls": true,
+  "temperature": null,
+  "tool_choice": "auto",
+  "tools": [],
+  "top_p": null,
+  "usage": {
+    "input_tokens": 2112,
+    "input_tokens_details": {
+      "cached_tokens": 2000,
+      "cache_write_tokens": 100
+    },
+    "output_tokens": 80,
+    "output_tokens_details": {
+      "reasoning_tokens": 30
+    },
+    "total_tokens": 2192
+  }
+}

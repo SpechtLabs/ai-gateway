@@ -1,0 +1,6 @@
+Error: The configuration "nowhere.yaml" can't be read.
+  - Pass the right file with `--config`.
+  because: There is no file "nowhere.yaml".
+  - Check the path.
+  because: The file doesn't exist.
+  - Check the path and the generation.

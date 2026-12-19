@@ -1,0 +1,53 @@
+{
+  "name": "ai-gateway-docs",
+  "version": "0.1.0",
+  "description": "The documentation website for ai-gateway, generated with VuePress",
+  "type": "module",
+  "author": "SpechtLabs",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": "^18.20.0 || >=20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SpechtLabs/ai-gateway.git"
+  },
+  "keywords": [
+    "ai-gateway",
+    "documentation",
+    "vuepress"
+  ],
+  "bugs": {
+    "url": "https://github.com/SpechtLabs/ai-gateway/issues"
+  },
+  "homepage": "https://github.com/SpechtLabs/ai-gateway#readme",
+  "devDependencies": {
+    "@vuepress/bundler-vite": "2.0.0-rc.33",
+    "http-server": "^14.1.1",
+    "sass-embedded": "^1.108.2",
+    "typescript": "^5.9.3",
+    "vue": "^3.5.46",
+    "vuepress": "2.0.0-rc.33",
+    "vuepress-theme-plume": "1.0.0-rc.220"
+  },
+  "dependencies": {
+    "@spechtlabs/docs-kit": "github:SpechtLabs/docs-kit#v0.1.2",
+    "@vue/component-compiler-utils": "^3.3.0",
+    "lru-cache": "^11.5.4",
+    "markdown-it-emoji": "^3.1.0",
+    "mermaid": "^11.17.2",
+    "vue-template-compiler": "^2.7.16"
+  },
+  "optionalDependencies": {
+    "@rollup/rollup-linux-x64-gnu": "^4.69.1",
+    "sass-embedded-linux-x64": "latest"
+  },
+  "scripts": {
+    "dev": "vuepress dev",
+    "dev-clean": "vuepress dev . --clean-cache --clean-temp",
+    "build": "vuepress build . --clean-cache --clean-temp",
+    "preview": "http-server ./.vuepress/dist",
+    "vp-update": "npx vp-update"
+  },
+  "private": true
+}

@@ -1,0 +1,9 @@
+MODEL              UPSTREAMS                   ACCESS
+claude-fable-5-2   anthropic, vercel, mock     engineering
+claude-opus-5-5    anthropic, vercel, mock     engineering, everyone without a grant
+claude-sonnet-5-5  anthropic, vercel, mock     engineering, everyone without a grant, sales
+claude-haiku-5-5   anthropic, vercel, mock     engineering, everyone without a grant, sales
+gpt-6.1-sol        mock-bedrock, mock-foundry  engineering, everyone without a grant
+gpt-6-luna         mock-bedrock, mock-foundry  engineering, everyone without a grant
+decision-1         mock-foundry                engineering, everyone without a grant
+auto                                           engineering, everyone without a grant, sales

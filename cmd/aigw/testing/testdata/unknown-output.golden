@@ -1,0 +1,2 @@
+Error: The output format "xml" is unknown.
+  - Use `--output text` or `--output json`.

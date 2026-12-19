@@ -1,0 +1,100 @@
+dropped: seed, user, messages[].name
+{
+  "model": "gpt-6.1-sol",
+  "stream": true,
+  "store": false,
+  "include": [
+    "reasoning.encrypted_content"
+  ],
+  "max_output_tokens": 2000,
+  "reasoning": {
+    "effort": "medium"
+  },
+  "tools": [
+    {
+      "type": "function",
+      "name": "lookup",
+      "description": "Looks up an order.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          }
+        }
+      },
+      "strict": true
+    },
+    {
+      "type": "custom",
+      "name": "sql",
+      "description": "Runs a query."
+    }
+  ],
+  "parallel_tool_calls": false,
+  "tool_choice": "auto",
+  "input": [
+    {
+      "type": "message",
+      "role": "developer",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "You help with orders."
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "Where is order 7?"
+        },
+        {
+          "type": "input_image",
+          "image_url": "https://example.com/label.png",
+          "detail": "low"
+        }
+      ]
+    },
+    {
+      "type": "function_call",
+      "call_id": "call_a",
+      "name": "lookup",
+      "arguments": "{\"id\":7}"
+    },
+    {
+      "type": "custom_tool_call",
+      "call_id": "call_b",
+      "name": "sql",
+      "input": "select 1"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "call_a",
+      "output": "{\"state\":\"sent\"}"
+    },
+    {
+      "type": "custom_tool_call_output",
+      "call_id": "call_b",
+      "output": "1"
+    },
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_file",
+          "filename": "terms.pdf",
+          "file_data": "data:application/pdf;base64,JVBERi0xLjQK"
+        },
+        {
+          "type": "input_text",
+          "text": "And the terms?"
+        }
+      ]
+    }
+  ]
+}

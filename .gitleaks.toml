@@ -1,0 +1,24 @@
+# The findings allowed here are made-up values that tests and the local stack
+# need. Add a real exception only with a reason.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "A fake private key that the secrets policy has to refuse"
+paths = ['''cmd/aigw/testing/e2e/guards_test\.go''']
+regexes = ['''BEGIN RSA PRIVATE KEY''']
+
+[[allowlists]]
+description = "The sealing key of the local stack, which only ever protects made-up data"
+paths = ['''deploy/compose\.yaml''']
+regexes = ['''bG9jYWwtc2VhbGluZy1rZXktbm90LWEtc2VjcmV0ISE=''']
+
+[[allowlists]]
+description = "The header of an unsigned token, which the verifier has to refuse"
+paths = ['''pkg/identity/jwt/jwt_test\.go''']
+regexes = ['''eyJhbGciOiJub25lIn0\.''']
+
+[[allowlists]]
+description = "Cache keys the gateway derives from a session, in golden files"
+paths = ['''pkg/translate/testdata/.*\.golden''']
+regexes = ['''aigw-[0-9a-f]{32}''']

@@ -1,0 +1,249 @@
+package worker_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+	"github.com/spechtlabs/go-otel-utils/otelzap"
+	"go.uber.org/zap"
+
+	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
+	statemocks "github.com/spechtlabs/ai-gateway/pkg/state/mocks"
+	"github.com/spechtlabs/ai-gateway/pkg/store"
+	storemocks "github.com/spechtlabs/ai-gateway/pkg/store/mocks"
+	"github.com/spechtlabs/ai-gateway/pkg/telemetry/metric"
+	"github.com/spechtlabs/ai-gateway/pkg/worker"
+)
+
+type database struct {
+	*storemocks.Worker
+	*storemocks.Documents
+}
+
+func newDatabase() *database {
+	return &database{Worker: &storemocks.Worker{}, Documents: &storemocks.Documents{}}
+}
+
+func newWorker(jobs state.Jobs, options ...worker.Option) *worker.Worker {
+	return worker.New("worker", jobs, &config.Config{}, otelzap.New(zap.NewNop()), options...)
+}
+
+func TestReap(t *testing.T) {
+	t.Parallel()
+
+	dead := state.Settlement{Replica: "gone", Event: state.Event{RequestID: "req_1"}}
+	remembered := state.Restored{Blocked: map[string]string{"eva": "left"}}
+
+	cases := []struct {
+		name         string
+		jobs         *statemocks.Jobs
+		problem      humane.Error
+		wantErr      bool
+		wantSettled  int
+		wantRestored bool
+	}{
+		{name: "charges the requests of dead replicas", jobs: &statemocks.Jobs{Dead: []state.Settlement{dead}}, wantSettled: 1},
+		{name: "fills an empty Redis first", jobs: &statemocks.Jobs{Empty: true, Dead: []state.Settlement{dead}}, wantRestored: true},
+		{name: "leaves it to another worker", jobs: &statemocks.Jobs{Empty: true, Busy: true}},
+		// With Postgres away nobody knows the spend, so Redis stays closed.
+		{name: "never opens it without the spend", jobs: &statemocks.Jobs{Empty: true}, problem: humane.New("Postgres is away."), wantErr: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			stored := newDatabase()
+			stored.Restored, stored.Worker.Problem = remembered, tc.problem
+
+			if reapErr := newWorker(tc.jobs, worker.WithDatabase(stored)).Reap(t.Context()); (reapErr != nil) != tc.wantErr {
+				t.Fatalf("Reap() error = %v, want one: %v", reapErr, tc.wantErr)
+			}
+
+			if got := len(tc.jobs.Settled()); got != tc.wantSettled {
+				t.Errorf("settled %d requests, want %d", got, tc.wantSettled)
+			}
+
+			filled := tc.jobs.Filled()
+			if (filled != nil) != tc.wantRestored || (filled != nil && filled.Blocked["eva"] != "left") {
+				t.Errorf("restored = %+v, want it: %v", filled, tc.wantRestored)
+			}
+		})
+	}
+}
+
+func TestIngest(t *testing.T) {
+	t.Parallel()
+
+	jobs := &statemocks.Jobs{Waiting: []state.Charged{{ID: "1"}, {ID: "2"}}}
+	stored := newDatabase()
+	jobbed := newWorker(jobs, worker.WithDatabase(stored))
+
+	stored.Worker.Problem = humane.New("Postgres is away.")
+
+	if _, ingestErr := jobbed.Ingest(t.Context()); ingestErr == nil || len(jobs.Waiting) != 2 {
+		t.Fatalf("error = %v with %d events waiting, want an error and both", ingestErr, len(jobs.Waiting))
+	}
+
+	stored.Worker.Problem = nil
+
+	if count, ingestErr := jobbed.Ingest(t.Context()); ingestErr != nil || count != 2 || len(jobs.Waiting) != 0 || len(stored.Events()) != 2 {
+		t.Errorf("stored %d of %d, error %v", len(stored.Events()), count, ingestErr)
+	}
+}
+
+func TestPublishDocuments(t *testing.T) {
+	t.Parallel()
+
+	content := "good"
+	document := worker.Document{
+		Name: state.DocumentLimits,
+		Read: func(context.Context) ([]byte, humane.Error) { return []byte(content), nil },
+		Check: func(content []byte) humane.Error {
+			if string(content) == "broken" {
+				return humane.New("The file is broken.")
+			}
+
+			return nil
+		},
+	}
+	jobs, stored := &statemocks.Jobs{}, newDatabase()
+
+	published := func(jobs *statemocks.Jobs) string {
+		if publishErr := newWorker(jobs, worker.WithDatabase(stored), worker.WithDocuments(document)).PublishDocuments(t.Context()); publishErr != nil {
+			t.Fatal(publishErr)
+		}
+
+		current, _ := jobs.Published(t.Context(), state.DocumentLimits)
+
+		return string(current.Content)
+	}
+
+	if got := published(jobs); got != "good" {
+		t.Fatalf("published %q", got)
+	}
+
+	content = "broken"
+
+	if got := published(jobs); got != "good" {
+		t.Errorf("a broken file replaced the valid one with %q", got)
+	}
+
+	if got := published(&statemocks.Jobs{}); got != "good" {
+		t.Errorf("an empty Redis got %q, want the last valid version from the database", got)
+	}
+}
+
+type prices []store.Price
+
+func (prices prices) Current(context.Context) ([]store.Price, humane.Error) { return prices, nil }
+
+func TestRefreshPrices(t *testing.T) {
+	t.Parallel()
+
+	input := 2.5
+	jobs, stored := &statemocks.Jobs{}, newDatabase()
+	found := prices{{Upstream: "bedrock", Model: "opus", Price: config.Price{Rates: config.Rates{Input: &input}}}}
+
+	if refreshErr := newWorker(jobs, worker.WithDatabase(stored), worker.WithPrices(found)).RefreshPrices(t.Context()); refreshErr != nil {
+		t.Fatal(refreshErr)
+	}
+
+	document, _ := jobs.Published(t.Context(), state.DocumentPrices)
+
+	parsed, parseErr := worker.ParsePrices(document.Content)
+	if parseErr != nil || *parsed["bedrock"]["opus"].Input != input || len(stored.Prices()) != 1 {
+		t.Errorf("parsed = %v, stored = %v, error %v", parsed, stored.Prices(), parseErr)
+	}
+}
+
+func TestImport(t *testing.T) {
+	t.Parallel()
+
+	settlement, _ := json.Marshal(state.Settlement{Replica: "gone", Event: state.Event{RequestID: "req_1", Cost: 70}})
+	line := `{"level":"error","msg":"request could not be settled","settlement":` + string(settlement) + `}`
+
+	cases := []struct {
+		name    string
+		log     string
+		want    int
+		wantErr bool
+	}{
+		{name: "log lines", log: `{"msg":"hello"}` + "\n" + line + "\n" + line, want: 2},
+		{name: "Cloud Logging", log: `[{"jsonPayload":` + line + `},{"textPayload":"hello"}]`, want: 1},
+		{name: "nothing", log: ""},
+		{name: "no JSON", log: "hello", wantErr: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			shared := &statemocks.Store{}
+
+			count, importErr := worker.Import(t.Context(), shared, strings.NewReader(tc.log))
+			if count != tc.want || (importErr != nil) != tc.wantErr {
+				t.Fatalf("Import() = %d, %v, want %d", count, importErr, tc.want)
+			}
+
+			for _, got := range shared.Settlements() {
+				if got.Event.RequestID != "req_1" || got.Event.Cost != 70 {
+					t.Errorf("settled %+v", got.Event)
+				}
+			}
+		})
+	}
+}
+
+// fullness answers with the same use for every quota.
+type fullness struct {
+	used, limit int64
+}
+
+func (fullness fullness) Health(_ context.Context, candidates []state.Candidate, _ time.Time) ([]state.CandidateHealth, humane.Error) {
+	found := make([]state.CandidateHealth, len(candidates))
+	for index := range found {
+		found[index] = state.CandidateHealth{Used: fullness.used, Limit: fullness.limit}
+	}
+
+	return found, nil
+}
+
+func TestQuotaMetric(t *testing.T) {
+	t.Parallel()
+
+	meters, metersErr := metric.New(t.Context())
+	if metersErr != nil {
+		t.Fatal(metersErr.Display())
+	}
+
+	jobs := newWorker(&statemocks.Jobs{}, worker.WithQuotas(fullness{used: 300, limit: 400},
+		worker.Quota{Model: "gpt", Candidate: state.Candidate{Upstream: "bedrock", ModelID: "vendor.gpt"}}))
+	if exportErr := jobs.Export(meters); exportErr != nil {
+		t.Fatal(exportErr.Display())
+	}
+
+	if watchErr := jobs.Watch(t.Context()); watchErr != nil {
+		t.Fatal(watchErr.Display())
+	}
+
+	recorder := httptest.NewRecorder()
+	meters.Handler().ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", http.NoBody))
+
+	found := false
+	for line := range strings.Lines(recorder.Body.String()) {
+		found = found || (strings.HasPrefix(line, "aigw_quota_used_ratio{") && strings.Contains(line, `model="gpt"`) &&
+			strings.Contains(line, `upstream="bedrock"`) && strings.HasSuffix(strings.TrimSpace(line), " 0.75"))
+	}
+
+	if !found {
+		t.Errorf("the metrics don't show 0.75 for gpt at bedrock:\n%s", recorder.Body)
+	}
+}

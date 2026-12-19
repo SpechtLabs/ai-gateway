@@ -1,0 +1,42 @@
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { NextConfig } from "next";
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
+
+/** The same sources give the same ID, so that builds can be repeated. */
+function sourceHash(): string {
+  const root = import.meta.dirname;
+  const hash = createHash("sha256");
+  const files = readdirSync(join(root, "src"), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name));
+  for (const file of [...files.sort(), join(root, "pnpm-lock.yaml"), join(root, "next.config.ts")]) {
+    hash.update(readFileSync(file));
+  }
+  return hash.digest("hex").slice(0, 20);
+}
+
+export default function config(phase: string): NextConfig {
+  const shared: NextConfig = {
+    reactStrictMode: true,
+    poweredByHeader: false,
+    devIndicators: false,
+    // Either of these makes Next.js write an AGENTS.md next to this file.
+    agentRules: false,
+    experimental: { agentUpgrade: false },
+  };
+
+  if (phase === PHASE_DEVELOPMENT_SERVER) {
+    // The browser sees one origin, like in production.
+    const api = process.env.AIGW_API ?? "http://127.0.0.1:4101";
+    return {
+      ...shared,
+      rewrites: async () => [
+        { source: "/api/:path*", destination: `${api}/api/:path*` },
+        { source: "/auth/:path*", destination: `${api}/auth/:path*` },
+      ],
+    };
+  }
+  return { ...shared, output: "export", generateBuildId: sourceHash };
+}

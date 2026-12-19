@@ -1,0 +1,147 @@
+@import "tailwindcss";
+@import "@fontsource-variable/atkinson-hyperlegible-next";
+@import "@fontsource-variable/atkinson-hyperlegible-mono";
+
+/*
+ * The interface itself is gray and ink. Color is kept for the data: the line
+ * a model belongs to, and states that need attention. The typeface was drawn
+ * to keep 0 and O, and 1, l and I apart, which is what IDs need.
+ */
+:root {
+  color-scheme: light dark;
+
+  --surface: light-dark(#fbfcfc, #1b1f22);
+  --rail: light-dark(#e9eced, #14171a);
+  --raised: light-dark(#ffffff, #262b2f);
+  --wash: light-dark(#eef1f1, #24292d);
+  --line: light-dark(#d8dddf, #343a3f);
+  --line-strong: light-dark(#9aa4a8, #626c72);
+  --ink: light-dark(#14181a, #eceff0);
+  --ink-soft: light-dark(#555f64, #a3adb2);
+  --ink-fill: light-dark(#3a4449, #c3cbcf);
+  --track: light-dark(#dfe4e6, #32383d);
+
+  --good: light-dark(#006c10, #53c556);
+  --warning: light-dark(#8a5300, #f5b945);
+  --critical: light-dark(#b4231f, #ff8f88);
+  --warning-fill: #fbb315;
+  --critical-fill: #dc3c3d;
+  --warning-wash: light-dark(#fdf1d6, #3a3120);
+  --critical-wash: light-dark(#fbe7e5, #412627);
+
+  /* Checked with the palette validator against --surface in both modes. */
+  --series-1: light-dark(#257de0, #338ced);
+  --series-2: light-dark(#f47230, #e76624);
+  --series-3: light-dark(#00b894, #00a888);
+  --series-4: light-dark(#f2a600, #d28e05);
+  --series-5: light-dark(#ee7fac, #e24d8b);
+  --series-6: light-dark(#008a17, #0aac23);
+  --series-7: light-dark(#6a4ce2, #9887ef);
+  --series-8: light-dark(#ec4647, #eb6263);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-surface: var(--surface);
+  --color-rail: var(--rail);
+  --color-raised: var(--raised);
+  --color-wash: var(--wash);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-fill: var(--ink-fill);
+  --color-track: var(--track);
+  --color-good: var(--good);
+  --color-warning: var(--warning);
+  --color-critical: var(--critical);
+  --color-warning-fill: var(--warning-fill);
+  --color-critical-fill: var(--critical-fill);
+  --color-warning-wash: var(--warning-wash);
+  --color-critical-wash: var(--critical-wash);
+  --color-series-1: var(--series-1);
+  --color-series-2: var(--series-2);
+  --color-series-3: var(--series-3);
+  --color-series-4: var(--series-4);
+  --color-series-5: var(--series-5);
+  --color-series-6: var(--series-6);
+  --color-series-7: var(--series-7);
+  --color-series-8: var(--series-8);
+
+  --font-sans: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono Variable", ui-monospace, monospace;
+
+  --text-*: initial;
+  --text-small: 0.75rem;
+  --text-small--line-height: 1rem;
+  --text-body: 0.8438rem;
+  --text-body--line-height: 1.1875rem;
+  --text-title: 1.25rem;
+  --text-title--line-height: 1.625rem;
+  --text-figure: 1.75rem;
+  --text-figure--line-height: 2rem;
+
+  --radius-*: initial;
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 8px;
+}
+
+@layer base {
+  html {
+    background: var(--surface);
+    scrollbar-color: var(--line-strong) transparent;
+  }
+
+  body {
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 1px;
+    border-radius: 2px;
+  }
+
+  button:not(:disabled),
+  select,
+  summary {
+    cursor: pointer;
+  }
+
+  ::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
+  }
+}
+
+/* Waiting for the first answer. It only appears when that takes a while. */
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.appear-late {
+  animation: appear 200ms 250ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    /* biome-ignore lint/complexity/noImportantStyles: it has to win over every utility class. */
+    transition-duration: 0s !important;
+  }
+}

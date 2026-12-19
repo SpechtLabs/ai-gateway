@@ -1,0 +1,51 @@
+{
+  "id": "msg_0a1",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "content": [
+    {
+      "type": "redacted_thinking",
+      "data": "aigw.gpt.v1:ewogICAidHlwZSI6ICJyZWFzb25pbmciLAogICAiaWQiOiAicnNfMCIsCiAgICJzdW1tYXJ5IjogW10sCiAgICJlbmNyeXB0ZWRfY29udGVudCI6ICJnQUFBQS1vcGFxdWUwIgogIH0="
+    },
+    {
+      "type": "text",
+      "text": "I'll check both — \"now\"."
+    },
+    {
+      "type": "tool_use",
+      "id": "call_2",
+      "name": "get_weather",
+      "input": {
+        "city": "Oslo"
+      }
+    },
+    {
+      "type": "tool_use",
+      "id": "call_3",
+      "name": "get_weather",
+      "input": {
+        "city": "Rome 🌞"
+      }
+    },
+    {
+      "type": "tool_use",
+      "id": "call_4",
+      "name": "apply_patch",
+      "input": {
+        "input": "*** Begin Patch\n*** Update File: ä.go\n-\"a\"\n+\\b\n*** End Patch"
+      }
+    }
+  ],
+  "stop_reason": "tool_use",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 12,
+    "cache_creation_input_tokens": 100,
+    "cache_read_input_tokens": 2000,
+    "output_tokens": 80,
+    "output_tokens_details": {
+      "thinking_tokens": 30
+    }
+  }
+}

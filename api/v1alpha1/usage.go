@@ -1,0 +1,211 @@
+// Package v1alpha1 defines the gateway's own API: usage, sessions, budgets
+// and administration. Amounts of money are whole numbers of millionths of a
+// US dollar, in fields that end in Micros.
+package v1alpha1
+
+import "time"
+
+// Usage counts tokens. The fields don't overlap.
+type Usage struct {
+	// Input is new input.
+	Input int64 `json:"input"`
+
+	// Output includes reasoning.
+	Output int64 `json:"output"`
+
+	// CacheRead is input read from a cache.
+	CacheRead int64 `json:"cacheRead"`
+
+	// CacheWrite is input written to a cache for five minutes.
+	CacheWrite int64 `json:"cacheWrite"`
+
+	// CacheWrite1h is input written to a cache for an hour.
+	CacheWrite1h int64 `json:"cacheWrite1h"`
+}
+
+// UsageEvent is one request. It never holds prompts or answers.
+type UsageEvent struct {
+	// Cursor orders events by when they were stored.
+	Cursor int64 `json:"cursor"`
+
+	// RequestID is unique. A later event with the same one replaces it.
+	RequestID string `json:"requestId"`
+
+	// StartedAt is when the request arrived.
+	StartedAt time.Time `json:"startedAt"`
+
+	// User is the caller's ID.
+	User string `json:"user"`
+
+	// UserName is for display.
+	UserName string `json:"userName,omitempty"`
+
+	// Groups are the caller's groups at that time.
+	Groups []string `json:"groups,omitempty"`
+
+	// Client is the program.
+	Client string `json:"client,omitempty"`
+
+	// ClientVersion is its version.
+	ClientVersion string `json:"clientVersion,omitempty"`
+
+	// Session groups the requests of a conversation.
+	Session string `json:"session,omitempty"`
+
+	// Agent is the subagent within the session, if the client says so.
+	Agent string `json:"agent,omitempty"`
+
+	// Endpoint is the API that was called.
+	Endpoint string `json:"endpoint"`
+
+	// RequestedModel is the name the client sent.
+	RequestedModel string `json:"requestedModel"`
+
+	// Model is the model behind it.
+	Model string `json:"model"`
+
+	// Upstream is where it ran.
+	Upstream string `json:"upstream"`
+
+	// Retention is what the upstream was proven to keep.
+	Retention string `json:"retention"`
+
+	// Status is the HTTP status the client received.
+	Status int `json:"status"`
+
+	// Error is a short code of what went wrong, such as `budget`.
+	Error string `json:"error,omitempty"`
+
+	// FirstByteMillis is the time until the provider answered.
+	FirstByteMillis int64 `json:"firstByteMillis"`
+
+	// DurationMillis is the time until the last byte.
+	DurationMillis int64 `json:"durationMillis"`
+
+	// Attempts counts the calls to providers.
+	Attempts int `json:"attempts"`
+
+	// Usage counts the tokens.
+	Usage Usage `json:"usage"`
+
+	// CostMicros is what was charged.
+	CostMicros int64 `json:"costMicros"`
+
+	// Kind is `final`, `partial` or `estimated`.
+	Kind string `json:"kind"`
+
+	// Findings lists what policies and secret detection reported.
+	Findings []Finding `json:"findings,omitempty"`
+}
+
+// Finding is a decision of a policy.
+type Finding struct {
+	// Decision is what the policy chose, such as `flag`.
+	Decision string `json:"decision"`
+
+	// Reason is the rule's reason code.
+	Reason string `json:"reason"`
+
+	// Rule is the file and line of the rule.
+	Rule string `json:"rule,omitempty"`
+
+	// Detector is set for secrets.
+	Detector string `json:"detector,omitempty"`
+}
+
+// UsageEventList is a page of events.
+type UsageEventList struct {
+	// Items are in the order of their cursors.
+	Items []UsageEvent `json:"items"`
+
+	// NextCursor continues after this page. Poll with it again later.
+	NextCursor int64 `json:"nextCursor"`
+}
+
+// UsageSummaryRow is a total.
+type UsageSummaryRow struct {
+	// Key holds the value of every dimension that was grouped by.
+	Key map[string]string `json:"key"`
+
+	// Requests counts them.
+	Requests int64 `json:"requests"`
+
+	// Errors counts requests with a status of 400 or more.
+	Errors int64 `json:"errors"`
+
+	// Usage counts the tokens.
+	Usage Usage `json:"usage"`
+
+	// CostMicros is the total.
+	CostMicros int64 `json:"costMicros"`
+}
+
+// UsageSummary groups usage.
+type UsageSummary struct {
+	// From and To bound the time. To is not included.
+	From time.Time `json:"from"`
+
+	// To is the end.
+	To time.Time `json:"to"`
+
+	// GroupBy lists the dimensions: user, group, model, upstream, client,
+	// session or day.
+	GroupBy []string `json:"groupBy"`
+
+	// Items are the rows, most expensive first; by day when that is the
+	// first dimension.
+	Items []UsageSummaryRow `json:"items"`
+}
+
+// Session is a conversation.
+type Session struct {
+	// ID is the session's key.
+	ID string `json:"id"`
+
+	// User is the caller's ID.
+	User string `json:"user"`
+
+	// UserName is for display.
+	UserName string `json:"userName,omitempty"`
+
+	// Client is the program.
+	Client string `json:"client,omitempty"`
+
+	// Models lists what it used.
+	Models []string `json:"models"`
+
+	// StartedAt is the first request.
+	StartedAt time.Time `json:"startedAt"`
+
+	// EndedAt is the end of the last request.
+	EndedAt time.Time `json:"endedAt"`
+
+	// Requests counts them.
+	Requests int64 `json:"requests"`
+
+	// Errors counts requests with a status of 400 or more.
+	Errors int64 `json:"errors"`
+
+	// Usage counts the tokens.
+	Usage Usage `json:"usage"`
+
+	// CostMicros is the total.
+	CostMicros int64 `json:"costMicros"`
+}
+
+// SessionList is a page of sessions.
+type SessionList struct {
+	// Items are the newest first, unless sorted by cost.
+	Items []Session `json:"items"`
+
+	// NextPage is empty at the end.
+	NextPage string `json:"nextPage,omitempty"`
+}
+
+// SessionDetail is a session with its requests.
+type SessionDetail struct {
+	Session
+
+	// Events are in the order they started.
+	Events []UsageEvent `json:"events"`
+}

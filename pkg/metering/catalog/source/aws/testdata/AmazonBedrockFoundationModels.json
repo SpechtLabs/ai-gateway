@@ -1,0 +1,1462 @@
+{
+ "offerCode": "AmazonBedrockFoundationModels",
+ "publicationDate": "2026-12-16T18:36:10Z",
+ "products": {
+  "EFUTBMBND3K63WER": {
+   "sku": "EFUTBMBND3K63WER",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_read_tokens_long_ctx_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "M99P8DZ6VZPRZ6CR": {
+   "sku": "M99P8DZ6VZPRZ6CR",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_output_tokens_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "B79KPUF4HN656PBN": {
+   "sku": "B79KPUF4HN656PBN",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_read_tokens_long_ctx_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "RYS22ZKHFYKERDFY": {
+   "sku": "RYS22ZKHFYKERDFY",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_input_tokens_long_ctx_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "J9QFZT8WAQABG9ZX": {
+   "sku": "J9QFZT8WAQABG9ZX",
+   "attributes": {
+    "model": "Claude Opus 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_input_tokens_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "G2KF4HARNER2AXE4": {
+   "sku": "G2KF4HARNER2AXE4",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_long_ctx_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "4H8M84UYXQ9QUDUC": {
+   "sku": "4H8M84UYXQ9QUDUC",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_input_tokens_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "MDMT744HMHCN4SWC": {
+   "sku": "MDMT744HMHCN4SWC",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_read_tokens_long_ctx_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "WG9KAQ2BKU7GCPFT": {
+   "sku": "WG9KAQ2BKU7GCPFT",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_input_tokens_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "ERSUEM3F4PE4EZZA": {
+   "sku": "ERSUEM3F4PE4EZZA",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_30m_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "RFSA5B5M92TN9NA7": {
+   "sku": "RFSA5B5M92TN9NA7",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_output_tokens_long_ctx_global_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "QEWYH64DJ7XF8R7P": {
+   "sku": "QEWYH64DJ7XF8R7P",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_long_ctx_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "5F57ADPQ8QSEKGM4": {
+   "sku": "5F57ADPQ8QSEKGM4",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_output_tokens_long_ctx_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "QY8FSMG96GXJEMPC": {
+   "sku": "QY8FSMG96GXJEMPC",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_read_tokens_global_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "JA24B2HHWF33CD8U": {
+   "sku": "JA24B2HHWF33CD8U",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_30m_long_ctx_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "E5RCDXA3KP96TBAZ": {
+   "sku": "E5RCDXA3KP96TBAZ",
+   "attributes": {
+    "model": "Claude Opus 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_read_tokens_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "KYPW3D8EBWFD83XS": {
+   "sku": "KYPW3D8EBWFD83XS",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_output_tokens_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "XRPESQKWA8TJU9NP": {
+   "sku": "XRPESQKWA8TJU9NP",
+   "attributes": {
+    "model": "OpenAI Daybreak Blue: GPT-6 Luna",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_input_tokens_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "XCA8KP4W9DAXTNDB": {
+   "sku": "XCA8KP4W9DAXTNDB",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_read_tokens_long_ctx_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "7M8CKHRVHSRAB7QD": {
+   "sku": "7M8CKHRVHSRAB7QD",
+   "attributes": {
+    "model": "OpenAI Daybreak Blue: GPT-6 Luna",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_input_tokens_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "FCRGDQ596BG7EQKH": {
+   "sku": "FCRGDQ596BG7EQKH",
+   "attributes": {
+    "model": "Claude Opus 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_output_tokens_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "HWV4P4XWUH8AFBTY": {
+   "sku": "HWV4P4XWUH8AFBTY",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_input_tokens_long_ctx_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "XS3EAAHA77YSAG77": {
+   "sku": "XS3EAAHA77YSAG77",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_30m_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "39Y4HBGACG3FV3QV": {
+   "sku": "39Y4HBGACG3FV3QV",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_output_tokens_long_ctx_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "E67EA6SGF7HK4NMU": {
+   "sku": "E67EA6SGF7HK4NMU",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_read_tokens_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "GSQ2CQHD9CTU2Q4S": {
+   "sku": "GSQ2CQHD9CTU2Q4S",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_input_tokens_long_ctx_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "N9SM3S4GBQTJT6QD": {
+   "sku": "N9SM3S4GBQTJT6QD",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_read_tokens_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "AAZG88FS4RRJD2AH": {
+   "sku": "AAZG88FS4RRJD2AH",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_1h_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "8FP5E8EDA6KXE8UU": {
+   "sku": "8FP5E8EDA6KXE8UU",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_read_tokens_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "M3CX8DFV3V8HNT2G": {
+   "sku": "M3CX8DFV3V8HNT2G",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_1h_long_ctx_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "GVZFQ5E2J3BRKEG3": {
+   "sku": "GVZFQ5E2J3BRKEG3",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_1h_long_ctx_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "U7B243ZXRE6BPZGB": {
+   "sku": "U7B243ZXRE6BPZGB",
+   "attributes": {
+    "model": "Claude Opus 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_1h_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "KVG5FBPDJPKF5TJY": {
+   "sku": "KVG5FBPDJPKF5TJY",
+   "attributes": {
+    "model": "Claude Opus 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_input_tokens_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "CPSRWUBYPHVPN8Q5": {
+   "sku": "CPSRWUBYPHVPN8Q5",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_30m_global_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "FBQZ4TZTVHHQMRTD": {
+   "sku": "FBQZ4TZTVHHQMRTD",
+   "attributes": {
+    "model": "Claude Opus 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_1h_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "7QN93EUHPK9B75NA": {
+   "sku": "7QN93EUHPK9B75NA",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_output_tokens_global_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "Y73932988GXDGQYF": {
+   "sku": "Y73932988GXDGQYF",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_output_tokens_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "Z5B532KJQQ8VHXSZ": {
+   "sku": "Z5B532KJQQ8VHXSZ",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_output_tokens_long_ctx_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "AGQEG7EZ9JR6E4KB": {
+   "sku": "AGQEG7EZ9JR6E4KB",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_input_tokens_global_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "HCJ4JM87V93QDBXC": {
+   "sku": "HCJ4JM87V93QDBXC",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_30m_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "WC8NV8RKCBRYHB5R": {
+   "sku": "WC8NV8RKCBRYHB5R",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_read_tokens_long_ctx_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "RVG5HJ3PZEQYVC74": {
+   "sku": "RVG5HJ3PZEQYVC74",
+   "attributes": {
+    "model": "Claude Opus 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "S7AR9F3746NF8GSA": {
+   "sku": "S7AR9F3746NF8GSA",
+   "attributes": {
+    "model": "OpenAI Daybreak Blue: GPT-6 Luna",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_input_tokens_long_ctx_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "U8VNEEFYKPCVZFB5": {
+   "sku": "U8VNEEFYKPCVZFB5",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_read_tokens_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "CV39UEQ78VU65KM9": {
+   "sku": "CV39UEQ78VU65KM9",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "H2N2GNU5H7HMGSF5": {
+   "sku": "H2N2GNU5H7HMGSF5",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_30m_long_ctx_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "2GHZ832VV8MGPU8X": {
+   "sku": "2GHZ832VV8MGPU8X",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_output_tokens_long_ctx_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "RKX4V7MD8AVBAZFQ": {
+   "sku": "RKX4V7MD8AVBAZFQ",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_output_tokens_long_ctx_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "VP6DSDBGN55WGH8N": {
+   "sku": "VP6DSDBGN55WGH8N",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_30m_long_ctx_global_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "WYYVETFRQ3S3BHCN": {
+   "sku": "WYYVETFRQ3S3BHCN",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_input_tokens_long_ctx_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "XEU7TMK2GEWD7QJK": {
+   "sku": "XEU7TMK2GEWD7QJK",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_input_tokens_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "6KW9GUZ5FGXER56U": {
+   "sku": "6KW9GUZ5FGXER56U",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_30m_long_ctx_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "QP986EFV6K384U4Y": {
+   "sku": "QP986EFV6K384U4Y",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_read_tokens_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "T92T7KBTQGJ5ZJF2": {
+   "sku": "T92T7KBTQGJ5ZJF2",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_cache_read_tokens_long_ctx_global_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "QMZ693GXPNRSQRMV": {
+   "sku": "QMZ693GXPNRSQRMV",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_1h_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "YKTRUR4G83CW8QKA": {
+   "sku": "YKTRUR4G83CW8QKA",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_output_tokens_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "CT2JY6DA5N94ZAXN": {
+   "sku": "CT2JY6DA5N94ZAXN",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_input_tokens_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "E7TVM9F3MW6M99X9": {
+   "sku": "E7TVM9F3MW6M99X9",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_input_tokens_long_ctx_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "29BRRGWEKZ6GVAK6": {
+   "sku": "29BRRGWEKZ6GVAK6",
+   "attributes": {
+    "model": "OpenAI GPT-6.1 Sol",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_input_tokens_long_ctx_global_ultrafast-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "KJHM989BH66S9SY4": {
+   "sku": "KJHM989BH66S9SY4",
+   "attributes": {
+    "model": "OpenAI Daybreak Blue: GPT-6 Luna",
+    "provider": "OpenAI",
+    "usagetype": "USE1-MP:USE1_input_tokens_long_ctx_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "GWDHRAKM6RFD2XYJ": {
+   "sku": "GWDHRAKM6RFD2XYJ",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_input_tokens_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "MWH4TD2A4D5CEBAP": {
+   "sku": "MWH4TD2A4D5CEBAP",
+   "attributes": {
+    "model": "Claude Opus 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_output_tokens_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "WXH7FJ56PSA2AT5S": {
+   "sku": "WXH7FJ56PSA2AT5S",
+   "attributes": {
+    "model": "Claude Opus 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "SUN5BR5NYRKSKR7N": {
+   "sku": "SUN5BR5NYRKSKR7N",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_write_tokens_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "QT3QZUNUXV325ZDF": {
+   "sku": "QT3QZUNUXV325ZDF",
+   "attributes": {
+    "model": "Claude Opus 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_cache_read_tokens_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  },
+  "9C6E7ATQE23Q4W66": {
+   "sku": "9C6E7ATQE23Q4W66",
+   "attributes": {
+    "model": "Claude Haiku 5.5",
+    "provider": "Anthropic",
+    "usagetype": "USE1-MP:USE1_output_tokens_global_standard-Units",
+    "regionCode": "us-east-1"
+   }
+  }
+ },
+ "terms": {
+  "OnDemand": {
+   "EFUTBMBND3K63WER": {
+    "EFUTBMBND3K63WER.4799GE89SK": {
+     "priceDimensions": {
+      "EFUTBMBND3K63WER.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "1.3200000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_read_tokens_long_ctx_ultrafast"
+      }
+     }
+    }
+   },
+   "M99P8DZ6VZPRZ6CR": {
+    "M99P8DZ6VZPRZ6CR.4799GE89SK": {
+     "priceDimensions": {
+      "M99P8DZ6VZPRZ6CR.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "66.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|output_tokens_ultrafast"
+      }
+     }
+    }
+   },
+   "B79KPUF4HN656PBN": {
+    "B79KPUF4HN656PBN.4799GE89SK": {
+     "priceDimensions": {
+      "B79KPUF4HN656PBN.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.2000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_read_tokens_long_ctx_global_standard"
+      }
+     }
+    }
+   },
+   "RYS22ZKHFYKERDFY": {
+    "RYS22ZKHFYKERDFY.4799GE89SK": {
+     "priceDimensions": {
+      "RYS22ZKHFYKERDFY.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "4.4000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|input_tokens_long_ctx_standard"
+      }
+     }
+    }
+   },
+   "J9QFZT8WAQABG9ZX": {
+    "J9QFZT8WAQABG9ZX.4799GE89SK": {
+     "priceDimensions": {
+      "J9QFZT8WAQABG9ZX.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "4.4000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Input Tokens - Standard"
+      }
+     }
+    }
+   },
+   "G2KF4HARNER2AXE4": {
+    "G2KF4HARNER2AXE4.4799GE89SK": {
+     "priceDimensions": {
+      "G2KF4HARNER2AXE4.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.6250000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Write Tokens - Standard, Long Context, Global"
+      }
+     }
+    }
+   },
+   "4H8M84UYXQ9QUDUC": {
+    "4H8M84UYXQ9QUDUC.4799GE89SK": {
+     "priceDimensions": {
+      "4H8M84UYXQ9QUDUC.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "2.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|input_tokens_global_standard"
+      }
+     }
+    }
+   },
+   "MDMT744HMHCN4SWC": {
+    "MDMT744HMHCN4SWC.4799GE89SK": {
+     "priceDimensions": {
+      "MDMT744HMHCN4SWC.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.0500000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Read Tokens - Standard, Long Context, Global"
+      }
+     }
+    }
+   },
+   "WG9KAQ2BKU7GCPFT": {
+    "WG9KAQ2BKU7GCPFT.4799GE89SK": {
+     "priceDimensions": {
+      "WG9KAQ2BKU7GCPFT.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "13.2000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|input_tokens_ultrafast"
+      }
+     }
+    }
+   },
+   "ERSUEM3F4PE4EZZA": {
+    "ERSUEM3F4PE4EZZA.4799GE89SK": {
+     "priceDimensions": {
+      "ERSUEM3F4PE4EZZA.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "2.7500000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_write_tokens_30m_standard"
+      }
+     }
+    }
+   },
+   "RFSA5B5M92TN9NA7": {
+    "RFSA5B5M92TN9NA7.4799GE89SK": {
+     "priceDimensions": {
+      "RFSA5B5M92TN9NA7.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "90.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|output_tokens_long_ctx_global_ultrafast"
+      }
+     }
+    }
+   },
+   "QEWYH64DJ7XF8R7P": {
+    "QEWYH64DJ7XF8R7P.4799GE89SK": {
+     "priceDimensions": {
+      "QEWYH64DJ7XF8R7P.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.6875000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Write Tokens - Standard, Long Context"
+      }
+     }
+    }
+   },
+   "5F57ADPQ8QSEKGM4": {
+    "5F57ADPQ8QSEKGM4.4799GE89SK": {
+     "priceDimensions": {
+      "5F57ADPQ8QSEKGM4.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "99.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|output_tokens_long_ctx_ultrafast"
+      }
+     }
+    }
+   },
+   "QY8FSMG96GXJEMPC": {
+    "QY8FSMG96GXJEMPC.4799GE89SK": {
+     "priceDimensions": {
+      "QY8FSMG96GXJEMPC.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.6000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_read_tokens_global_ultrafast"
+      }
+     }
+    }
+   },
+   "JA24B2HHWF33CD8U": {
+    "JA24B2HHWF33CD8U.4799GE89SK": {
+     "priceDimensions": {
+      "JA24B2HHWF33CD8U.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "33.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_write_tokens_30m_long_ctx_ultrafast"
+      }
+     }
+    }
+   },
+   "E5RCDXA3KP96TBAZ": {
+    "E5RCDXA3KP96TBAZ.4799GE89SK": {
+     "priceDimensions": {
+      "E5RCDXA3KP96TBAZ.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.2200000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Read Tokens - Standard"
+      }
+     }
+    }
+   },
+   "KYPW3D8EBWFD83XS": {
+    "KYPW3D8EBWFD83XS.4799GE89SK": {
+     "priceDimensions": {
+      "KYPW3D8EBWFD83XS.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.5500000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Output Tokens - Standard"
+      }
+     }
+    }
+   },
+   "XRPESQKWA8TJU9NP": {
+    "XRPESQKWA8TJU9NP.4799GE89SK": {
+     "priceDimensions": {
+      "XRPESQKWA8TJU9NP.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.1000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|input_tokens_global_standard"
+      }
+     }
+    }
+   },
+   "XCA8KP4W9DAXTNDB": {
+    "XCA8KP4W9DAXTNDB.4799GE89SK": {
+     "priceDimensions": {
+      "XCA8KP4W9DAXTNDB.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.0550000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Read Tokens - Standard, Long Context"
+      }
+     }
+    }
+   },
+   "7M8CKHRVHSRAB7QD": {
+    "7M8CKHRVHSRAB7QD.4799GE89SK": {
+     "priceDimensions": {
+      "7M8CKHRVHSRAB7QD.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.1100000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|input_tokens_standard"
+      }
+     }
+    }
+   },
+   "FCRGDQ596BG7EQKH": {
+    "FCRGDQ596BG7EQKH.4799GE89SK": {
+     "priceDimensions": {
+      "FCRGDQ596BG7EQKH.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "22.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Output Tokens - Standard"
+      }
+     }
+    }
+   },
+   "HWV4P4XWUH8AFBTY": {
+    "HWV4P4XWUH8AFBTY.4799GE89SK": {
+     "priceDimensions": {
+      "HWV4P4XWUH8AFBTY.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.5500000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Input Tokens - Standard, Long Context"
+      }
+     }
+    }
+   },
+   "XS3EAAHA77YSAG77": {
+    "XS3EAAHA77YSAG77.4799GE89SK": {
+     "priceDimensions": {
+      "XS3EAAHA77YSAG77.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "16.5000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_write_tokens_30m_ultrafast"
+      }
+     }
+    }
+   },
+   "39Y4HBGACG3FV3QV": {
+    "39Y4HBGACG3FV3QV.4799GE89SK": {
+     "priceDimensions": {
+      "39Y4HBGACG3FV3QV.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "15.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|output_tokens_long_ctx_global_standard"
+      }
+     }
+    }
+   },
+   "E67EA6SGF7HK4NMU": {
+    "E67EA6SGF7HK4NMU.4799GE89SK": {
+     "priceDimensions": {
+      "E67EA6SGF7HK4NMU.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.6600000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_read_tokens_ultrafast"
+      }
+     }
+    }
+   },
+   "GSQ2CQHD9CTU2Q4S": {
+    "GSQ2CQHD9CTU2Q4S.4799GE89SK": {
+     "priceDimensions": {
+      "GSQ2CQHD9CTU2Q4S.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "4.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|input_tokens_long_ctx_global_standard"
+      }
+     }
+    }
+   },
+   "N9SM3S4GBQTJT6QD": {
+    "N9SM3S4GBQTJT6QD.4799GE89SK": {
+     "priceDimensions": {
+      "N9SM3S4GBQTJT6QD.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.1100000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_read_tokens_standard"
+      }
+     }
+    }
+   },
+   "AAZG88FS4RRJD2AH": {
+    "AAZG88FS4RRJD2AH.4799GE89SK": {
+     "priceDimensions": {
+      "AAZG88FS4RRJD2AH.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.2200000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Write Tokens (1h TTL) - Standard"
+      }
+     }
+    }
+   },
+   "8FP5E8EDA6KXE8UU": {
+    "8FP5E8EDA6KXE8UU.4799GE89SK": {
+     "priceDimensions": {
+      "8FP5E8EDA6KXE8UU.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.0100000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Read Tokens - Standard, Global"
+      }
+     }
+    }
+   },
+   "M3CX8DFV3V8HNT2G": {
+    "M3CX8DFV3V8HNT2G.4799GE89SK": {
+     "priceDimensions": {
+      "M3CX8DFV3V8HNT2G.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "1.1000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Write Tokens (1h TTL) - Standard, Long Context"
+      }
+     }
+    }
+   },
+   "GVZFQ5E2J3BRKEG3": {
+    "GVZFQ5E2J3BRKEG3.4799GE89SK": {
+     "priceDimensions": {
+      "GVZFQ5E2J3BRKEG3.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "1.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Write Tokens (1h TTL) - Standard, Long Context, Global"
+      }
+     }
+    }
+   },
+   "U7B243ZXRE6BPZGB": {
+    "U7B243ZXRE6BPZGB.4799GE89SK": {
+     "priceDimensions": {
+      "U7B243ZXRE6BPZGB.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "8.8000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Write Tokens (1h TTL) - Standard"
+      }
+     }
+    }
+   },
+   "KVG5FBPDJPKF5TJY": {
+    "KVG5FBPDJPKF5TJY.4799GE89SK": {
+     "priceDimensions": {
+      "KVG5FBPDJPKF5TJY.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "4.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Input Tokens - Standard, Global"
+      }
+     }
+    }
+   },
+   "CPSRWUBYPHVPN8Q5": {
+    "CPSRWUBYPHVPN8Q5.4799GE89SK": {
+     "priceDimensions": {
+      "CPSRWUBYPHVPN8Q5.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "15.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_write_tokens_30m_global_ultrafast"
+      }
+     }
+    }
+   },
+   "FBQZ4TZTVHHQMRTD": {
+    "FBQZ4TZTVHHQMRTD.4799GE89SK": {
+     "priceDimensions": {
+      "FBQZ4TZTVHHQMRTD.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "8.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Write Tokens (1h TTL) - Standard, Global"
+      }
+     }
+    }
+   },
+   "7QN93EUHPK9B75NA": {
+    "7QN93EUHPK9B75NA.4799GE89SK": {
+     "priceDimensions": {
+      "7QN93EUHPK9B75NA.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "60.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|output_tokens_global_ultrafast"
+      }
+     }
+    }
+   },
+   "Y73932988GXDGQYF": {
+    "Y73932988GXDGQYF.4799GE89SK": {
+     "priceDimensions": {
+      "Y73932988GXDGQYF.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "11.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|output_tokens_standard"
+      }
+     }
+    }
+   },
+   "Z5B532KJQQ8VHXSZ": {
+    "Z5B532KJQQ8VHXSZ.4799GE89SK": {
+     "priceDimensions": {
+      "Z5B532KJQQ8VHXSZ.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "16.5000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|output_tokens_long_ctx_standard"
+      }
+     }
+    }
+   },
+   "AGQEG7EZ9JR6E4KB": {
+    "AGQEG7EZ9JR6E4KB.4799GE89SK": {
+     "priceDimensions": {
+      "AGQEG7EZ9JR6E4KB.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "12.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|input_tokens_global_ultrafast"
+      }
+     }
+    }
+   },
+   "HCJ4JM87V93QDBXC": {
+    "HCJ4JM87V93QDBXC.4799GE89SK": {
+     "priceDimensions": {
+      "HCJ4JM87V93QDBXC.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "2.5000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_write_tokens_30m_global_standard"
+      }
+     }
+    }
+   },
+   "WC8NV8RKCBRYHB5R": {
+    "WC8NV8RKCBRYHB5R.4799GE89SK": {
+     "priceDimensions": {
+      "WC8NV8RKCBRYHB5R.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.2200000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_read_tokens_long_ctx_standard"
+      }
+     }
+    }
+   },
+   "RVG5HJ3PZEQYVC74": {
+    "RVG5HJ3PZEQYVC74.4799GE89SK": {
+     "priceDimensions": {
+      "RVG5HJ3PZEQYVC74.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "5.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Write Tokens - Standard, Global"
+      }
+     }
+    }
+   },
+   "S7AR9F3746NF8GSA": {
+    "S7AR9F3746NF8GSA.4799GE89SK": {
+     "priceDimensions": {
+      "S7AR9F3746NF8GSA.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.2200000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|input_tokens_long_ctx_standard"
+      }
+     }
+    }
+   },
+   "U8VNEEFYKPCVZFB5": {
+    "U8VNEEFYKPCVZFB5.4799GE89SK": {
+     "priceDimensions": {
+      "U8VNEEFYKPCVZFB5.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.0110000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Read Tokens - Standard"
+      }
+     }
+    }
+   },
+   "CV39UEQ78VU65KM9": {
+    "CV39UEQ78VU65KM9.4799GE89SK": {
+     "priceDimensions": {
+      "CV39UEQ78VU65KM9.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.1250000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Write Tokens - Standard, Global"
+      }
+     }
+    }
+   },
+   "H2N2GNU5H7HMGSF5": {
+    "H2N2GNU5H7HMGSF5.4799GE89SK": {
+     "priceDimensions": {
+      "H2N2GNU5H7HMGSF5.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "5.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_write_tokens_30m_long_ctx_global_standard"
+      }
+     }
+    }
+   },
+   "2GHZ832VV8MGPU8X": {
+    "2GHZ832VV8MGPU8X.4799GE89SK": {
+     "priceDimensions": {
+      "2GHZ832VV8MGPU8X.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "2.5000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Output Tokens - Standard, Long Context, Global"
+      }
+     }
+    }
+   },
+   "RKX4V7MD8AVBAZFQ": {
+    "RKX4V7MD8AVBAZFQ.4799GE89SK": {
+     "priceDimensions": {
+      "RKX4V7MD8AVBAZFQ.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "2.7500000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Output Tokens - Standard, Long Context"
+      }
+     }
+    }
+   },
+   "VP6DSDBGN55WGH8N": {
+    "VP6DSDBGN55WGH8N.4799GE89SK": {
+     "priceDimensions": {
+      "VP6DSDBGN55WGH8N.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "30.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_write_tokens_30m_long_ctx_global_ultrafast"
+      }
+     }
+    }
+   },
+   "WYYVETFRQ3S3BHCN": {
+    "WYYVETFRQ3S3BHCN.4799GE89SK": {
+     "priceDimensions": {
+      "WYYVETFRQ3S3BHCN.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "26.4000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|input_tokens_long_ctx_ultrafast"
+      }
+     }
+    }
+   },
+   "XEU7TMK2GEWD7QJK": {
+    "XEU7TMK2GEWD7QJK.4799GE89SK": {
+     "priceDimensions": {
+      "XEU7TMK2GEWD7QJK.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "2.2000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|input_tokens_standard"
+      }
+     }
+    }
+   },
+   "6KW9GUZ5FGXER56U": {
+    "6KW9GUZ5FGXER56U.4799GE89SK": {
+     "priceDimensions": {
+      "6KW9GUZ5FGXER56U.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "5.5000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_write_tokens_30m_long_ctx_standard"
+      }
+     }
+    }
+   },
+   "QP986EFV6K384U4Y": {
+    "QP986EFV6K384U4Y.4799GE89SK": {
+     "priceDimensions": {
+      "QP986EFV6K384U4Y.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.1000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_read_tokens_global_standard"
+      }
+     }
+    }
+   },
+   "T92T7KBTQGJ5ZJF2": {
+    "T92T7KBTQGJ5ZJF2.4799GE89SK": {
+     "priceDimensions": {
+      "T92T7KBTQGJ5ZJF2.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "1.2000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|cache_read_tokens_long_ctx_global_ultrafast"
+      }
+     }
+    }
+   },
+   "QMZ693GXPNRSQRMV": {
+    "QMZ693GXPNRSQRMV.4799GE89SK": {
+     "priceDimensions": {
+      "QMZ693GXPNRSQRMV.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.2000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Write Tokens (1h TTL) - Standard, Global"
+      }
+     }
+    }
+   },
+   "YKTRUR4G83CW8QKA": {
+    "YKTRUR4G83CW8QKA.4799GE89SK": {
+     "priceDimensions": {
+      "YKTRUR4G83CW8QKA.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "10.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|output_tokens_global_standard"
+      }
+     }
+    }
+   },
+   "CT2JY6DA5N94ZAXN": {
+    "CT2JY6DA5N94ZAXN.4799GE89SK": {
+     "priceDimensions": {
+      "CT2JY6DA5N94ZAXN.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.1000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Input Tokens - Standard, Global"
+      }
+     }
+    }
+   },
+   "E7TVM9F3MW6M99X9": {
+    "E7TVM9F3MW6M99X9.4799GE89SK": {
+     "priceDimensions": {
+      "E7TVM9F3MW6M99X9.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.5000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Input Tokens - Standard, Long Context, Global"
+      }
+     }
+    }
+   },
+   "29BRRGWEKZ6GVAK6": {
+    "29BRRGWEKZ6GVAK6.4799GE89SK": {
+     "priceDimensions": {
+      "29BRRGWEKZ6GVAK6.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "24.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|input_tokens_long_ctx_global_ultrafast"
+      }
+     }
+    }
+   },
+   "KJHM989BH66S9SY4": {
+    "KJHM989BH66S9SY4.4799GE89SK": {
+     "priceDimensions": {
+      "KJHM989BH66S9SY4.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.2000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|input_tokens_long_ctx_global_standard"
+      }
+     }
+    }
+   },
+   "GWDHRAKM6RFD2XYJ": {
+    "GWDHRAKM6RFD2XYJ.4799GE89SK": {
+     "priceDimensions": {
+      "GWDHRAKM6RFD2XYJ.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.1100000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Input Tokens - Standard"
+      }
+     }
+    }
+   },
+   "MWH4TD2A4D5CEBAP": {
+    "MWH4TD2A4D5CEBAP.4799GE89SK": {
+     "priceDimensions": {
+      "MWH4TD2A4D5CEBAP.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "20.0000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Output Tokens - Standard, Global"
+      }
+     }
+    }
+   },
+   "WXH7FJ56PSA2AT5S": {
+    "WXH7FJ56PSA2AT5S.4799GE89SK": {
+     "priceDimensions": {
+      "WXH7FJ56PSA2AT5S.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "5.5000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Write Tokens - Standard"
+      }
+     }
+    }
+   },
+   "SUN5BR5NYRKSKR7N": {
+    "SUN5BR5NYRKSKR7N.4799GE89SK": {
+     "priceDimensions": {
+      "SUN5BR5NYRKSKR7N.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.1375000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Write Tokens - Standard"
+      }
+     }
+    }
+   },
+   "QT3QZUNUXV325ZDF": {
+    "QT3QZUNUXV325ZDF.4799GE89SK": {
+     "priceDimensions": {
+      "QT3QZUNUXV325ZDF.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.2000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Cache Read Tokens - Standard, Global"
+      }
+     }
+    }
+   },
+   "9C6E7ATQE23Q4W66": {
+    "9C6E7ATQE23Q4W66.4799GE89SK": {
+     "priceDimensions": {
+      "9C6E7ATQE23Q4W66.4799GE89SK.6YS6EN2CT7": {
+       "unit": "1M tokens",
+       "pricePerUnit": {
+        "USD": "0.5000000000"
+       },
+       "description": "AWS Marketplace software usage|us-east-1|Output Tokens - Standard, Global"
+      }
+     }
+    }
+   }
+  }
+ }
+}

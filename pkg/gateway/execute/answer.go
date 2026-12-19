@@ -1,0 +1,212 @@
+package execute
+
+import (
+	"context"
+	"errors"
+	"io"
+	"maps"
+	"net/http"
+	"strings"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+	"go.uber.org/zap"
+
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
+	"github.com/spechtlabs/ai-gateway/pkg/protocol"
+	"github.com/spechtlabs/ai-gateway/pkg/protocol/codecs"
+	"github.com/spechtlabs/ai-gateway/pkg/provider"
+)
+
+const (
+	// streamBuffer is the most that is passed on at once. Reads return
+	// earlier, as soon as the provider sent something.
+	streamBuffer = 32 << 10
+
+	// maxWhole bounds an answer that is not a stream.
+	maxWhole = 64 << 20
+)
+
+// answer passes the provider's response on and counts its tokens. The client
+// may leave earlier than the call ends, hence the two contexts.
+func (executor *Executor) answer(ctx, client context.Context, writer http.ResponseWriter, run *run, candidate decide.Candidate, good outcome) {
+	run.healthy = true
+	run.event.Status = good.response.Status
+	run.event.UpstreamRequestID = upstreamRequestID(good.response.Header)
+	run.event.FirstByteMillis = executor.clock().Sub(run.job.ReceivedAt).Milliseconds()
+
+	meter := codecs.For(candidate.Format).NewMeter()
+	response := executor.intercept(ctx, run, candidate, good)
+
+	defer func() { _ = response.Body.Close() }()
+
+	if run.recording != nil {
+		run.recording.Response(response.Status, response.Header.Get("Content-Type"))
+	}
+
+	stages, stagesErr := executor.stages(run, candidate, good.prepared, executor.newSummary(ctx, run, candidate, good.prepared))
+	if stagesErr != nil {
+		executor.refuse(client, writer, run, protocol.Failure{Status: http.StatusBadGateway, Problem: humane.New("The answer could not be translated.", "Report this as a bug.")})
+
+		return
+	}
+
+	// Nothing is sent again after this point, and open streams would
+	// otherwise hold their conversation for minutes.
+	size := len(run.body)
+	run.free(candidate)
+
+	passing := &passing{executor: executor, client: client, writer: writer, run: run, response: response, meter: meter, stages: stages}
+
+	var copyErr error
+	if strings.HasPrefix(response.Header.Get("Content-Type"), "text/event-stream") {
+		copyErr = passing.stream()
+	} else {
+		copyErr = passing.whole()
+	}
+
+	if copyErr != nil {
+		executor.logger.Ctx(client).Warn("response broke off", zap.String("request_id", run.job.RequestID), zap.String("upstream", run.event.Upstream),
+			zap.Bool("client_gone", client.Err() != nil), zap.NamedError("cause", rootCause(copyErr)))
+	}
+
+	if len(run.metered) == 0 {
+		run.charge(candidate, meter, size, client.Err() != nil)
+
+		return
+	}
+
+	for _, single := range run.metered {
+		run.charge(candidate, single, size, client.Err() != nil)
+	}
+
+	run.event.Searches = run.answered.Searches()
+	run.bill.total += executor.search.searchCost(run.event.Searches)
+}
+
+// free gives up the conversation, unless a later step needs it.
+func (run *run) free(candidate decide.Candidate) {
+	if run.compacts() || run.searches(candidate) {
+		return
+	}
+
+	run.body, run.job.Request = nil, &protocol.Request{Format: run.job.Request.Format, Model: run.job.Request.Model, Stream: run.job.Request.Stream}
+	run.job.Release()
+}
+
+// passing is an answer on its way to the client.
+type passing struct {
+	executor *Executor
+	client   context.Context //nolint:containedctx // It lives as long as one answer.
+	writer   http.ResponseWriter
+	run      *run
+	response *provider.Response
+	meter    protocol.Meter
+	stages   []stage
+	gone     bool
+}
+
+// stream passes every piece on at once. When the client leaves, it reads on
+// until the provider reports the usage or the call is canceled.
+func (passing *passing) stream() error {
+	passing.head()
+
+	buffer := make([]byte, streamBuffer)
+
+	for {
+		count, readErr := passing.response.Body.Read(buffer)
+		if count > 0 {
+			passing.meter.Feed(buffer[:count])
+
+			if passing.run.recording != nil {
+				passing.run.recording.Write(buffer[:count])
+			}
+
+			passing.send(feed(passing.stages, buffer[:count]))
+		}
+
+		if readErr == nil {
+			continue
+		}
+
+		_, complete := passing.meter.Usage()
+		passing.send(finish(passing.stages))
+
+		if errors.Is(readErr, io.EOF) && complete {
+			return nil
+		}
+
+		passing.breakOff()
+
+		return humane.Wrap(readErr, "The upstream's stream broke off.", "Check the provider's status page.")
+	}
+}
+
+// breakOff ends the client's stream with an error, so that it tries again
+// instead of taking half an answer for a whole one. A translated stream
+// already ended with one.
+func (passing *passing) breakOff() {
+	if len(passing.stages) > 0 {
+		if _, isSealing := passing.stages[0].(sealing); !isSealing {
+			return
+		}
+	}
+
+	passing.send(passing.run.job.Codec.StreamError(protocol.Failure{
+		Status: http.StatusBadGateway, RequestID: passing.run.job.RequestID, Problem: humane.New("The provider's answer broke off.", "Try again."),
+	}))
+}
+
+// send writes to the client as long as it is there.
+func (passing *passing) send(chunk []byte) {
+	if passing.gone || len(chunk) == 0 {
+		return
+	}
+
+	if _, writeErr := passing.writer.Write(chunk); writeErr != nil {
+		passing.gone = true
+
+		return
+	}
+
+	if flushErr := http.NewResponseController(passing.writer).Flush(); flushErr != nil {
+		passing.gone = true
+	}
+}
+
+// whole passes a complete answer on.
+func (passing *passing) whole() error {
+	body, readErr := io.ReadAll(io.LimitReader(passing.response.Body, maxWhole))
+	if readErr == nil {
+		passing.meter.Whole(body)
+
+		if passing.run.recording != nil {
+			passing.run.recording.Write(body)
+		}
+
+		for _, current := range passing.stages {
+			if body, readErr = current.Whole(body); readErr != nil {
+				break
+			}
+		}
+	}
+
+	if readErr != nil {
+		passing.run.event.Status = http.StatusBadGateway
+		passing.run.job.Codec.WriteError(passing.writer, protocol.Failure{
+			Status: http.StatusBadGateway, RequestID: passing.run.job.RequestID, Problem: humane.New("The provider's answer broke off.", "Try again."),
+		})
+
+		return humane.Wrap(readErr, "The upstream's answer broke off.", "Check the provider's status page.")
+	}
+
+	passing.head()
+	passing.send(body)
+
+	return nil
+}
+
+func (passing *passing) head() {
+	maps.Copy(passing.writer.Header(), passing.response.Header)
+	passing.writer.Header().Del("Content-Length")
+	passing.writer.WriteHeader(passing.response.Status)
+}

@@ -1,0 +1,4 @@
+data: {"id":"chatcmpl-0a1","object":"chat.completion.chunk","created":1,"model":"example-model","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"error":{"message":"Too many requests.","type":"rate_limit_error","code":"rate_limit_exceeded"}}
+

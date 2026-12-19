@@ -1,0 +1,68 @@
+{
+ "id": "resp_0a1",
+ "object": "response",
+ "created_at": 1,
+ "status": "completed",
+ "error": null,
+ "incomplete_details": null,
+ "model": "gpt-6.1-sol-2026",
+ "output": [
+  {
+   "type": "reasoning",
+   "id": "rs_0",
+   "summary": [],
+   "encrypted_content": "gAAAA-opaque0"
+  },
+  {
+   "type": "message",
+   "id": "msg_1",
+   "status": "completed",
+   "role": "assistant",
+   "phase": "commentary",
+   "content": [
+    {
+     "type": "output_text",
+     "text": "I'll check both — \"now\".",
+     "annotations": [],
+     "logprobs": []
+    }
+   ]
+  },
+  {
+   "type": "function_call",
+   "id": "fc_2",
+   "call_id": "call_2",
+   "name": "get_weather",
+   "arguments": "{\"city\":\"Oslo\"}",
+   "status": "completed"
+  },
+  {
+   "type": "function_call",
+   "id": "fc_3",
+   "call_id": "call_3",
+   "name": "get_weather",
+   "arguments": "{\"city\":\"Rome 🌞\"}",
+   "status": "completed"
+  },
+  {
+   "type": "custom_tool_call",
+   "id": "ctc_4",
+   "call_id": "call_4",
+   "name": "apply_patch",
+   "input": "*** Begin Patch\n*** Update File: ä.go\n-\"a\"\n+\\b\n*** End Patch",
+   "status": "completed"
+  }
+ ],
+ "usage": {
+  "input_tokens": 2112,
+  "input_tokens_details": {
+   "cached_tokens": 2000,
+   "cache_write_tokens": 100
+  },
+  "output_tokens": 80,
+  "output_tokens_details": {
+   "reasoning_tokens": 30
+  },
+  "total_tokens": 2192
+ }
+}

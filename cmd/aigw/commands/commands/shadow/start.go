@@ -1,0 +1,80 @@
+package shadow
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+	"github.com/spf13/cobra"
+
+	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
+	"github.com/spechtlabs/ai-gateway/pkg/client/admin"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
+	"github.com/spechtlabs/ai-gateway/pkg/shadow"
+)
+
+// startConfig holds the flags.
+type startConfig struct {
+	options  *options
+	tag      string
+	sample   string
+	duration time.Duration
+	policies string
+}
+
+func newStartCommand(opts *options) *cobra.Command {
+	cfg := &startConfig{options: opts}
+	cmd := &cobra.Command{
+		Use:   "start",
+		Short: "Start copying requests to a candidate, or comparing policies",
+		Example: "  aigw shadow start --tag candidate --sample 10% --for 1h\n" +
+			"  aigw shadow start --policies ./policies --for 1h",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return runStart(cmd, cfg) },
+	}
+
+	cmd.Flags().StringVar(&cfg.tag, "tag", "", "name of the candidate in `shadow.candidates`")
+	cmd.Flags().StringVar(&cfg.sample, "sample", "10%", "share of requests to copy")
+	cmd.Flags().DurationVar(&cfg.duration, "for", time.Hour, "when the run stops by itself")
+	cmd.Flags().StringVar(&cfg.policies, "policies", "", "directory of policies to compare with the live ones, on every request")
+	cmd.MarkFlagsMutuallyExclusive("tag", "policies")
+	cmd.MarkFlagsOneRequired("tag", "policies")
+
+	return cmd
+}
+
+func runStart(cmd *cobra.Command, cfg *startConfig) error {
+	percent, parseErr := strconv.ParseFloat(strings.TrimSuffix(cfg.sample, "%"), 64)
+	if parseErr != nil {
+		return humane.Wrap(parseErr, fmt.Sprintf("The sample %q is no share.", cfg.sample), "Use a value such as `10%`.")
+	}
+
+	order := admin.ShadowOrder{Tag: cfg.tag, Mode: shadow.ModeReplay, SamplePercent: percent, DurationSeconds: int64(cfg.duration.Seconds())}
+
+	if cfg.policies != "" {
+		packed, packErr := policy.Pack(cfg.policies)
+		if packErr != nil {
+			return packErr
+		}
+
+		order.Tag, order.Policies, order.SamplePercent = shadow.TagPolicies, packed, 100
+	}
+
+	client, clientErr := cfg.options.client(cmd)
+	if clientErr != nil {
+		return clientErr
+	}
+
+	run, startErr := client.StartShadow(cmd.Context(), order)
+	if startErr != nil {
+		return startErr
+	}
+
+	if emitErr := support.Emit(cmd, run, fmt.Sprintf("Started %s, ends at %s.", run.ID, run.EndsAt.Local().Format(time.DateTime))); emitErr != nil {
+		return emitErr
+	}
+
+	return nil
+}

@@ -1,0 +1,38 @@
+# Schema changes, before a rollout. A Job can't be changed, so delete the last one
+# first: kubectl -n aigw delete job aigw-migrate --ignore-not-found
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: aigw-migrate
+  labels: { app.kubernetes.io/component: migrate }
+spec:
+  backoffLimit: 0 # a half-done migration needs a person
+  template:
+    metadata:
+      labels: { app.kubernetes.io/component: migrate }
+    spec:
+      restartPolicy: Never
+      serviceAccountName: aigw-migrate
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: aigw
+          image: ghcr.io/spechtlabs/ai-gateway
+          args: [migrate]
+          envFrom:
+            - configMapRef: { name: aigw }
+          env:
+            # Each role has its own Postgres login. The config reads it with
+            # `username: "${AIGW_POSTGRES_USER:-}"`.
+            # It creates the role in `store.postgres.owner`, so its login needs
+            # the right to create roles. `store.postgres.members` lists the
+            # logins of `worker` and `admin`.
+            - { name: AIGW_POSTGRES_USER, value: aigw-migrate }
+          resources:
+            requests: { cpu: "500m", memory: 512Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }

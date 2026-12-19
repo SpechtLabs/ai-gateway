@@ -1,0 +1,8 @@
+{"model":"claude-sonnet-5-5","max_tokens":1024,"temperature":0.2,
+ "system":"Answer as JSON.",
+ "output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"total":{"type":"number"}},"required":["total"],"additionalProperties":false}}},
+ "messages":[{"role":"user","content":[
+  {"type":"document","title":"invoice.pdf","source":{"type":"base64","media_type":"application/pdf","data":"JVBERi0xLjQK"}},
+  {"type":"document","title":"Notes","source":{"type":"text","media_type":"text/plain","data":"Net prices."}},
+  {"type":"image","source":{"type":"url","url":"https://example.com/scan.png"}},
+  {"type":"text","text":"What is the total?"}]}]}

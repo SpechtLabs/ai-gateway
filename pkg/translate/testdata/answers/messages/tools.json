@@ -1,0 +1,77 @@
+{
+ "id": "msg_01AbC",
+ "type": "message",
+ "role": "assistant",
+ "model": "claude-opus-5-5",
+ "content": [
+  {
+   "type": "thinking",
+   "thinking": "Two cities.\nTwo calls.",
+   "signature": "c2lnbmF0dXJl+/="
+  },
+  {
+   "type": "redacted_thinking",
+   "data": "b3BhcXVl"
+  },
+  {
+   "type": "text",
+   "text": "I'll check both — \"now\"."
+  },
+  {
+   "type": "tool_use",
+   "id": "toolu_1",
+   "name": "get_weather",
+   "input": {
+    "city": "Oslo"
+   }
+  },
+  {
+   "type": "tool_use",
+   "id": "toolu_2",
+   "name": "get_weather",
+   "input": {
+    "city": "Rome 🌞"
+   }
+  },
+  {
+   "type": "tool_use",
+   "id": "toolu_3",
+   "name": "apply_patch",
+   "input": {
+    "input": "*** Begin Patch\n*** Update File: ä.go\n-\"a\"\n+\\b\n*** End Patch"
+   }
+  },
+  {
+   "type": "tool_use",
+   "id": "toolu_4",
+   "name": "local_shell",
+   "input": {
+    "command": [
+     "ls",
+     "-l"
+    ],
+    "timeout_ms": 1000
+   }
+  },
+  {
+   "type": "tool_use",
+   "id": "toolu_5",
+   "name": "collaboration__send_message",
+   "input": {
+    "message": "Hi."
+   }
+  }
+ ],
+ "stop_reason": "tool_use",
+ "stop_sequence": null,
+ "usage": {
+  "input_tokens": 12,
+  "cache_creation_input_tokens": 100,
+  "cache_read_input_tokens": 2000,
+  "output_tokens": 80,
+  "output_tokens_details": {
+   "thinking_tokens": 30
+  },
+  "service_tier": "standard"
+ }
+}

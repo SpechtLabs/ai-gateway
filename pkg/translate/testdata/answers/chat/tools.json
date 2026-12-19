@@ -1,0 +1,54 @@
+{
+ "id": "chatcmpl-0a1",
+ "object": "chat.completion",
+ "created": 1,
+ "model": "example-model",
+ "choices": [
+  {
+   "index": 0,
+   "message": {
+    "role": "assistant",
+    "content": "I'll check both.",
+    "reasoning_content": "Two calls.",
+    "tool_calls": [
+     {
+      "id": "call_1",
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": "{\"city\":\"Oslo\"}"
+      }
+     },
+     {
+      "id": "call_2",
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": "{\"city\":\"Rome 🌞\"}"
+      }
+     },
+     {
+      "id": "call_3",
+      "type": "function",
+      "function": {
+       "name": "apply_patch",
+       "arguments": "{\"input\":\"*** Begin Patch\\n*** Update File: ä.go\\n-\\\"a\\\"\\n+\\\\b\\n*** End Patch\"}"
+      }
+     }
+    ]
+   },
+   "finish_reason": "tool_calls"
+  }
+ ],
+ "usage": {
+  "prompt_tokens": 2112,
+  "completion_tokens": 80,
+  "total_tokens": 2192,
+  "prompt_tokens_details": {
+   "cached_tokens": 2000
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 30
+  }
+ }
+}

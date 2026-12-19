@@ -1,0 +1,9 @@
+policy: gateway.request
+cases:
+  - name: the defaults allow everything
+    input:
+      user: { id: "corp:eva", groups: [contractors] }
+      client: { name: cline }
+      model: { name: claude-fable-5-2 }
+      request: { format: messages }
+    expect: { decision: allow, reason: no_rule_matched }

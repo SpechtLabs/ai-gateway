@@ -1,0 +1,318 @@
+# Example config for the AI gateway. See plan.md for the reasons behind it.
+# It serves the same models as the LiteLLM test config, with placeholders for accounts and names.
+# Limits in dollars are examples.
+
+server:
+  publicURL: "https://ai.example.com"
+  maxBodyMiB: 64
+  maxConcurrentPerUser: 20
+
+state:
+  redis: { address: "10.0.0.3:6378", password: "gcp-sm://<project>/aigw-redis", tls: true }
+
+store:                                   # usage, only for the admin and worker roles
+  postgres:
+    address: "/cloudsql/<project>:<region>:<instance>"
+    database: aigw
+    username: "aigw@<project>.iam"
+    password: "gcp-iam://"               # signs in as the service account
+    owner: aigw                          # owns the tables, so that each role can have its own login
+    members: ["aigw-worker@<project>.iam", "aigw-admin@<project>.iam"]
+  keepEvents: 9600h                      # 400 days
+
+admin: { publicURL: "https://ai-admin.example.com" }
+
+sealing:                                 # protects encrypted reasoning, see plan.md
+  active: "2026-12"
+  keys:
+    - { id: "2026-12", secret: "gcp-sm://<project>/aigw-sealing-2026-12" }   # openssl rand -base64 32
+
+auth:
+  issuers:
+    - name: entra
+      issuer: "https://login.microsoftonline.com/<tenant>/v2.0"
+      audiences: ["<client-id>"]
+      userClaim: oid
+      nameClaim: preferred_username
+      groupsClaim: roles                 # Entra app roles
+      maxTokenAge: 2h
+    - name: github-actions
+      issuer: "https://token.actions.githubusercontent.com"
+      audiences: [aigw]
+      match: { repository_owner_id: "<numeric-id>" }
+      userClaim: repository              # each repository has its own budget
+      groups: [ci]
+  adminGroups: [admin]
+  viewerGroups: [viewer]
+
+# --- Where models run -------------------------------------------------------
+
+upstreams:
+  bedrock:
+    type: bedrock
+    region: us-east-1
+    role: "arn:aws:iam::<account>:role/aigw"
+    profileScope: global
+    residency: global
+    quota: { source: auto, newSessionsUntil: 80%, runningSessionsUntil: 95% }
+    models:
+      - { model: minimax-m2.5, id: minimax.minimax-m2.5 }   # has no global profile
+    dropParams:
+      - { models: ["gpt-5*", "gpt-6*"], params: [tool_choice] }
+      - { models: ["claude-*", glm-5.3, minimax-m2.5], clients: [codex], params: [parallel_tool_calls] }
+  bedrock-zdr:                           # own AWS account, retention mode none
+    type: bedrock
+    region: us-east-1
+    role: "arn:aws:iam::<zdr-account>:role/aigw"
+    profileScope: global
+    residency: global
+    dropParams:
+      - { clients: [codex], params: [parallel_tool_calls] }
+  foundry-claude:
+    type: foundry
+    resource: "<claude-resource>"
+    residency: global
+    dropParams:
+      - { clients: [codex], params: [parallel_tool_calls] }
+  foundry-gpt: { type: foundry, resource: "<gpt-resource>", residency: global, quota: { source: auto } }
+  foundry-decision: { type: foundry, resource: "<decision-resource>", residency: global, failover: off }
+  foundry-models:
+    type: foundry
+    resource: "<models-resource>"
+    residency: global
+    models:
+      - model: kimi-k3.1-pro             # Azure sells it from two hosts at two prices
+        price: { input: 2.00, output: 10.00, cacheRead: 0.20 }
+
+  # Oracle Cloud. Requests are signed with the API key of a user, which is a
+  # static key until S13 finds a way without one. The four values are the ones
+  # LiteLLM reads from OCI_TENANCY, OCI_USER, OCI_FINGERPRINT and OCI_KEY.
+  oracle:
+    type: oracle
+    region: us-chicago-1
+    compartment: "ocid1.compartment.oc1..<id>"
+    project: "ocid1.generativeaiproject.oc1.us-chicago-1.<id>"
+    residency: us
+    discount: 10%                        # your negotiated rate, if you have one
+    signing: &oracle-signing
+      tenancy: "ocid1.tenancy.oc1..<id>"
+      user: "ocid1.user.oc1..<id>"
+      fingerprint: "12:34:56:78:90:ab:cd:ef:12:34:56:78:90:ab:cd:ef"
+      privateKey: "gcp-sm://<project>/aigw-oci-key"   # PEM, without a passphrase
+    dropParams:
+      - { params: [reasoning_effort, reasoning.effort] }
+    models:
+      - model: grok-4.7
+        id: xai.grok-4.7
+        price: { input: 2.00, output: 6.00, cacheRead: 0.50, tiers: [{ aboveInputTokens: 200000, input: 4.00, output: 12.00, cacheRead: 1.00 }] }
+        quota: { tokensPerMinute: 200000 }
+        limits: { contextWindow: 500000, maxOutput: 128000 }
+  oracle-dedicated:                      # models that run on a cluster of your own
+    type: oracle
+    region: us-ashburn-1
+    compartment: "ocid1.compartment.oc1..<id>"
+    project: "ocid1.generativeaiproject.oc1.iad.<id>"
+    residency: us
+    signing: *oracle-signing
+    dropParams:
+      - { params: [reasoning_effort, reasoning.effort] }
+    models:
+      - model: qwen3.8-27b
+        id: "ocid1.generativeaiendpoint.oc1.iad.<id>"   # the endpoint on the cluster
+        formats: [responses]             # Oracle documents dedicated endpoints for Responses only
+        price: free                      # the cluster is paid by the hour
+        limits: { contextWindow: 262144, maxOutput: 131072 }
+
+routes:                                  # first match wins, upstreams in order of preference
+  - { models: ["claude-fable-*"], upstreams: [bedrock-zdr] }
+  - { models: ["claude-*"], upstreams: [bedrock, foundry-claude] }
+  - { models: [gpt-6.1-sol], upstreams: [bedrock, foundry-gpt] }   # Azure takes what Bedrock's quota can't
+  - { models: [gpt-5.6-luna], upstreams: [foundry-gpt] }
+  - { models: ["gpt-*"], upstreams: [bedrock] }      # add foundry-gpt here for failover
+  - { models: [ergo-1.0, kimi-k3, glm-5.3, minimax-m2.5], upstreams: [bedrock] }
+  - { models: ["grok-*"], upstreams: [oracle, foundry-models] }
+  - { models: ["deepseek-*", kimi-k3.1-pro], upstreams: [foundry-models] }
+  - { models: [qwen3.8-27b], upstreams: [oracle-dedicated] }
+  - { models: [decision-1], upstreams: [foundry-decision] }
+
+failover:                                # the thresholds used today
+  retries: { rateLimit: 1, serverError: 1, timeout: 0, auth: 0 }
+  openAfter: { rateLimit: 5, serverError: 3, timeout: 2, auth: 1 }
+  openFor: 2m
+  timeout: 10m
+
+webSearch:                               # Claude's web search where the upstream lacks it, as on Bedrock
+  provider: agentcore
+  gateway: "https://<gateway-id>.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp"
+  region: us-east-1
+  role: "arn:aws:iam::<account>:role/aigw-search"
+  pricePerThousand: 7
+  maxUses: 5
+  retention: any                         # off for requests that need `none`, until S12 is answered
+
+# --- Rules about data -------------------------------------------------------
+
+dataPolicies:                            # every matching rule applies, the strictest wins
+  - { models: ["claude-fable-*"], retention: none }
+  # - { groups: [eu-only], residency: eu }
+
+# --- Who may use what -------------------------------------------------------
+
+modelGroups:
+  sonnet: ["claude-sonnet-*"]
+  haiku: ["claude-haiku-*"]
+  fable: ["claude-fable-*"]
+  daybreak: ["gpt-daybreak-*"]
+  general: ["*"]                         # restricted groups stay out, see below
+
+modelAccess:
+  restricted: [fable, daybreak]          # only for a group that names them
+  default: [general]                     # people that no grant below matches
+  grants:
+    - { group: engineering, models: [general, fable] }
+    - { group: security, models: [general, daybreak] }
+    - { group: sales, models: [sonnet, haiku] }
+
+budgets:                                 # US dollars per user
+  - name: session
+    window: { type: session, duration: 5h }
+    default: 25
+  - name: weekly
+    window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
+    default: 150
+    limits:
+      - { group: engineering, limit: 600 }
+      - { user: user-a@example.com, limit: 5000 }
+  - name: fable-weekly
+    models: fable
+    window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
+    default: 40
+
+spendAlerts:                             # everyone together
+  - { every: month, warnAt: 900000, alertAt: 1100000 }
+
+secrets: { mode: flag }                  # flag | enforce. Start with flag
+telemetry: { content: none }
+policies: ./policies
+
+# --- The models on offer ----------------------------------------------------
+# Only models listed here exist. Names, prices and context windows of the
+# providers are looked up. `metadata` is for client tools.
+
+aliases:
+  claude-opus-5: claude-opus-5-5
+  deepseek-v4.1-flash: deepseek-v4.1-flash-1017
+
+models:
+  - name: claude-fable-5-2
+    displayName: Claude Fable 5.2
+    defaultMaxOutput: 64000
+    metadata: { clients: [claude, codex, generic, opencode], codex: { responses_lite: true }, priority: 365, promptCache: { short: 300 } }
+  - name: claude-haiku-5-5
+    displayName: Claude Haiku 5.5
+    defaultMaxOutput: 64000
+    metadata: { clients: [claude, codex, generic, opencode], codex: { responses_lite: true }, priority: 355, promptCache: { short: 300 }, claudeBootstrap: { priority: 355, supports_1m: true } }
+  - name: claude-opus-4-8
+    displayName: Claude Opus 4.8
+    defaultMaxOutput: 64000
+    metadata: { clients: [claude, codex, generic, opencode], codex: { responses_lite: true }, priority: 340, promptCache: { short: 300 }, claudeBootstrap: { priority: 340, supports_1m: true } }
+  - name: claude-opus-5-5
+    displayName: Claude Opus 5.5
+    defaultMaxOutput: 64000
+    metadata: { clients: [claude, codex, generic, opencode], codex: { responses_lite: true }, priority: 380, promptCache: { short: 300 }, claudeBootstrap: { priority: 380, supports_1m: true } }
+  - name: claude-sonnet-5
+    displayName: Claude Sonnet 5
+    defaultMaxOutput: 64000
+    metadata: { clients: [claude, codex, generic, opencode], codex: { responses_lite: true }, priority: 370, promptCache: { short: 300 }, claudeBootstrap: { priority: 370, supports_1m: true } }
+  - name: claude-sonnet-5-5
+    displayName: Claude Sonnet 5.5
+    defaultMaxOutput: 64000
+    metadata: { clients: [claude, codex, generic, opencode], codex: { responses_lite: true }, defaultFor: [claude], priority: 375, promptCache: { short: 300 }, claudeBootstrap: { priority: 375, supports_1m: true } }
+  - name: ergo-1.0
+    displayName: Ergo 1.0
+    metadata: { clients: [claude, codex, generic, opencode], priority: 93 }
+  - name: glm-5.3
+    displayName: GLM 5.3
+    metadata: { clients: [claude, codex, generic, opencode], codex: { responses_lite: true }, priority: 96 }
+  - name: gpt-5.6-sol
+    displayName: GPT-5.6 Sol
+    metadata: { clients: [claude, codex, generic, opencode], priority: 250 }
+  - name: gpt-5.6-terra
+    displayName: GPT-5.6 Terra
+    metadata: { clients: [claude, codex, generic, opencode], priority: 260 }
+  - name: gpt-6-astra
+    displayName: GPT-6 Astra
+    metadata: { clients: [claude, codex, generic, opencode], priority: 240 }
+  - name: gpt-6-luna
+    displayName: GPT-6 Luna
+    metadata: { clients: [claude, codex, generic, opencode], priority: 235, probe: true }
+  - name: gpt-6-sol
+    displayName: GPT-6 Sol
+    metadata: { clients: [claude, codex, generic, opencode], priority: 270 }
+  - name: gpt-6.1-terra
+    displayName: GPT-6.1 Terra
+    metadata: { clients: [claude, codex, generic, opencode], priority: 265 }
+  - name: gpt-6.2-astra
+    displayName: GPT-6.2 Astra
+    metadata: { clients: [claude, codex, generic, opencode], priority: 245 }
+  - name: gpt-6.2-sol
+    displayName: GPT-6.2 Sol
+    metadata: { clients: [claude, codex, generic, opencode], defaultFor: [codex, generic, opencode], priority: 280 }
+  - name: gpt-6.3-astra
+    displayName: GPT-6.3 Astra
+    metadata: { clients: [claude, codex, generic, opencode], codex: { base_model: "gpt-6.2-astra" }, priority: 248 }
+  - name: gpt-daybreak-blue-6-luna
+    displayName: GPT Daybreak Blue 6 Luna
+    metadata: { clients: [claude, codex, generic, opencode], codex: { base_model: gpt-daybreak-blue-latest }, priority: 220 }
+  - name: gpt-daybreak-blue-6-sol
+    displayName: GPT Daybreak Blue 6 Sol
+    metadata: { clients: [claude, codex, generic, opencode], codex: { base_model: gpt-daybreak-blue-latest }, priority: 225 }
+  - name: kimi-k3
+    displayName: Kimi K3
+    metadata: { clients: [claude, codex, generic, opencode], priority: 94 }
+  - name: minimax-m2.5
+    displayName: MiniMax M2.5
+    metadata: { clients: [claude, codex, generic, opencode], codex: { responses_lite: true }, priority: 85 }
+  - name: decision-1
+    displayName: Microsoft Decision 1
+    metadata: { priority: 0 }
+  - name: deepseek-v4-flash
+    displayName: DeepSeek V4 Flash
+    metadata: { clients: [claude, codex, generic, opencode], priority: 95 }
+  - name: deepseek-v4-pro
+    displayName: DeepSeek V4 Pro
+    metadata: { clients: [claude, codex, generic, opencode], priority: 100 }
+  - name: deepseek-v4.1-flash-1017
+    displayName: DeepSeek V4.1 Flash 1017
+    metadata: { clients: [claude, codex, generic, opencode], priority: 98 }
+  - name: gpt-5.6-luna
+    displayName: GPT-5.6 Luna
+    metadata: { clients: [claude, codex, generic, opencode], priority: 230 }
+  - name: gpt-6.1-sol
+    displayName: GPT-6.1 Sol
+    metadata: { clients: [claude, codex, generic, opencode], priority: 275 }
+  - name: grok-4.7
+    displayName: Grok 4.7
+    metadata: { clients: [claude, generic, opencode], priority: 40 }
+  - name: kimi-k3.1-pro
+    displayName: Kimi K3.1 Pro
+    metadata: { clients: [claude, codex, generic, opencode], priority: 99 }
+  - name: qwen3.8-27b
+    displayName: Qwen3.8 27B
+    metadata: { clients: [generic, opencode], priority: 0 }
+  - name: claude-auto                    # picks once per session, by its first request
+    displayName: Claude Auto
+    auto:
+      default: claude-sonnet-5-5
+      rules:                             # the first one that fits
+        - { model: claude-opus-5-5, effort: [xhigh, max] }
+        - { model: claude-haiku-5-5, maxPromptBytes: 4000, tools: false }
+    metadata: { clients: [claude, generic, opencode], priority: 390, claudeBootstrap: { priority: 390, supports_1m: true } }
+  - name: codex-auto
+    displayName: Codex Auto
+    auto:
+      default: gpt-6.2-sol
+      rules:
+        - { model: gpt-6.2-astra, effort: [xhigh, max] }
+        - { model: gpt-6-luna, maxPromptBytes: 4000, tools: false }
+    metadata: { clients: [codex, generic, opencode], priority: 290 }

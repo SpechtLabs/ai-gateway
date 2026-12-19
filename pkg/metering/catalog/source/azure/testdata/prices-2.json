@@ -1,0 +1,470 @@
+{
+ "Items": [
+  {
+   "productName": "Azure OpenAI GPT6",
+   "meterName": "6.1-sol ShortCo Inp Std DZ 1M Tokens",
+   "retailPrice": 2.2,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure OpenAI GPT6",
+   "meterName": "6-sol ShortCo Cd Wr Std DZ 1M Tokens",
+   "retailPrice": 2.75,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure OpenAI GPT6",
+   "meterName": "6-sol LongCo Cd Wr Flex Gl 1M Tokens",
+   "retailPrice": 2.5,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure OpenAI GPT6",
+   "meterName": "6-sol LongCo Opt Flex Gl 1M Tokens",
+   "retailPrice": 7.5,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure OpenAI GPT6",
+   "meterName": "6-sol ShortCo Cd Wr Std Gl 1M Tokens",
+   "retailPrice": 2.5,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure OpenAI GPT6",
+   "meterName": "6-sol LongCo Cd Wr PP Gl 1M Tokens",
+   "retailPrice": 10.0,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure OpenAI GPT6",
+   "meterName": "6.1-sol LongCo Opt Std DZ 1M Tokens",
+   "retailPrice": 16.5,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure OpenAI GPT6",
+   "meterName": "6-sol LongCo Cd Wr Std Gl 1M Tokens",
+   "retailPrice": 5.0,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure OpenAI GPT6",
+   "meterName": "6-sol ShortCo Inp Std DZ 1M Tokens",
+   "retailPrice": 2.2,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure OpenAI GPT6",
+   "meterName": "6-sol LongCo Inp Std DZ 1M Tokens",
+   "retailPrice": 4.4,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure OpenAI GPT6",
+   "meterName": "6-sol ShortCo Opt Std DZ 1M Tokens",
+   "retailPrice": 11.0,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure OpenAI GPT6",
+   "meterName": "6-sol ShortCo Cd Inp Std Gl 1M Tokens",
+   "retailPrice": 0.2,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure OpenAI GPT6",
+   "meterName": "6.1-sol ShortCo Opt Flex Gl 1M Tokens",
+   "retailPrice": 5.0,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Grok Models",
+   "meterName": "4.7 Inp glbl L 1M Tokens",
+   "retailPrice": 4.0,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Baseten Models",
+   "meterName": "Kimi K3.1 Pro cd Inp glbl 1M Tokens",
+   "retailPrice": 0.2,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Grok Models",
+   "meterName": "4.7 Cached glbl 1M Tokens",
+   "retailPrice": 0.5,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Grok Models",
+   "meterName": "4.7 Cached glbl L 1M Tokens",
+   "retailPrice": 1.0,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Grok Models",
+   "meterName": "4.7 Outp DZ L 1M Tokens",
+   "retailPrice": 13.2,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Baseten Models",
+   "meterName": "V4.1 Flash1017 Inp DZ 1M Tokens",
+   "retailPrice": 0.33,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Deepseek Models",
+   "meterName": "V4 Pro Outp DZ Tokens",
+   "retailPrice": 0.00383,
+   "unitOfMeasure": "1K",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Kimi",
+   "meterName": "Kimi 3.1 Pro Cached DZ 1M Tokens",
+   "retailPrice": 0.253,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Grok Models",
+   "meterName": "4.7 Inp DZ L 1M Tokens",
+   "retailPrice": 4.4,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Deepseek Models",
+   "meterName": "V4.1 Flash1017 In Glbl 1M Tokens",
+   "retailPrice": 0.3,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Deepseek Models",
+   "meterName": "V4.1Flash 1017 Inp DZ 1M Tokens",
+   "retailPrice": 0.33,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Deepseek Models",
+   "meterName": "V4 Pro cached glbl Tokens",
+   "retailPrice": 0.000145,
+   "unitOfMeasure": "1K",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Baseten Models",
+   "meterName": "Kimi K3.1 Pro Inp glbl 1M Tokens",
+   "retailPrice": 2.0,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Fireworks Models",
+   "meterName": "Kimi K3.1 Pro Opt- Global 1M Tokens",
+   "retailPrice": 12.5,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Fireworks Models",
+   "meterName": "Kimi K3.1 Pro Cd inp - Global 1M Tokens",
+   "retailPrice": 0.25,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Grok Models",
+   "meterName": "4.7 Outp glbl L 1M Tokens",
+   "retailPrice": 12.0,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Grok Models",
+   "meterName": "4.7 Inp glbl 1M Tokens",
+   "retailPrice": 2.0,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Deepseek Models",
+   "meterName": "V4 Pro Outp glbl Tokens",
+   "retailPrice": 0.00348,
+   "unitOfMeasure": "1K",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Baseten Models",
+   "meterName": "V4.1 Flash1017 Opt Gl 1M Tokens",
+   "retailPrice": 1.2,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Fireworks Models",
+   "meterName": "Kimi K3.1 Pro Inp - US DZ 1M Tokens",
+   "retailPrice": 3.0,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Deepseek Models",
+   "meterName": "V4.1 Flash1017 cached Glbl 1M Tokens",
+   "retailPrice": 0.006,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Grok Models",
+   "meterName": "4.7 Outp DZ 1M Tokens",
+   "retailPrice": 6.6,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Baseten Models",
+   "meterName": "V4.1 Flash1017 Inp Gl 1M Tokens",
+   "retailPrice": 0.3,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Microsoft Decision Models",
+   "meterName": "Microsoft Decision 1 1M Tokens",
+   "retailPrice": 0.042,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Deepseek Models",
+   "meterName": "V4.1 Flash1017 Opt Glbl 1M Tokens",
+   "retailPrice": 1.2,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Grok Models",
+   "meterName": "4.7 Inp DZ 1M Tokens",
+   "retailPrice": 2.2,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Baseten Models",
+   "meterName": "V4.1 Flash1017 cd Inp DZ 1M Tokens",
+   "retailPrice": 0.0077,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Fireworks Models",
+   "meterName": "Kimi K3.1 Pro Opt - US DZ 1M Tokens",
+   "retailPrice": 15.0,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Deepseek Models",
+   "meterName": "V4 Pro Inp glbl Tokens",
+   "retailPrice": 0.00174,
+   "unitOfMeasure": "1K",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Grok Models",
+   "meterName": "4.7 Cached DZ L 1M Tokens",
+   "retailPrice": 1.1,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Kimi",
+   "meterName": "Kimi 3.1 Pro Outp Glbl 1M Tokens",
+   "retailPrice": 11.5,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Grok Models",
+   "meterName": "4.7 Cached DZ 1M Tokens",
+   "retailPrice": 0.55,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Kimi",
+   "meterName": "Kimi 3.1 Pro Inp DZ 1M Tokens",
+   "retailPrice": 2.53,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Fireworks Models",
+   "meterName": "Kimi K3.1 Pro Inp - Global 1M Tokens",
+   "retailPrice": 2.5,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Baseten Models",
+   "meterName": "V4.1 Flash1017 cd Inp Gl 1M Tokens",
+   "retailPrice": 0.007,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Deepseek Models",
+   "meterName": "V4 Pro cached DZ Tokens",
+   "retailPrice": 0.00016,
+   "unitOfMeasure": "1K",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Kimi",
+   "meterName": "Kimi 3.1 Pro Outp DZ 1M Tokens",
+   "retailPrice": 12.65,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Baseten Models",
+   "meterName": "Kimi K3.1 Pro Opt glbl 1M Tokens",
+   "retailPrice": 10.0,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Kimi",
+   "meterName": "Kimi 3.1 Pro Inp Glbl 1M Tokens",
+   "retailPrice": 2.3,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Baseten Models",
+   "meterName": "V4.1 Flash1017 Opt DZ 1M Tokens",
+   "retailPrice": 1.32,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Grok Models",
+   "meterName": "4.7 Outp glbl 1M Tokens",
+   "retailPrice": 6.0,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Deepseek Models",
+   "meterName": "V4.1Flash 1017 Opt DZ 1M Tokens",
+   "retailPrice": 1.32,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Fireworks Models",
+   "meterName": "Kimi K3.1 Pro Cd inp - US DZ 1M Tokens",
+   "retailPrice": 0.3,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Deepseek Models",
+   "meterName": "V4 Pro Inp DZ Tokens",
+   "retailPrice": 0.00191,
+   "unitOfMeasure": "1K",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  },
+  {
+   "productName": "Azure Deepseek Models",
+   "meterName": "V4.1Flash 1017 cached DZ 1M Tokens",
+   "retailPrice": 0.0066,
+   "unitOfMeasure": "1M",
+   "type": "Consumption",
+   "armRegionName": "eastus2"
+  }
+ ],
+ "NextPageLink": null,
+ "Count": 58
+}

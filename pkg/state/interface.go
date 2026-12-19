@@ -1,0 +1,143 @@
+// Package state defines what all replicas share: requests in flight, spend,
+// sessions, quotas, and what workers publish for everyone.
+//
+//	interface.go  the interfaces, one per role
+//	types.go      the types they speak
+//	redis/        all of them in Redis or Valkey
+//	grace/        keeps requests going while Redis is away
+//	stateotel/    the request path's interface, wrapped with spans
+//	mocks/        a hand-written mock
+package state
+
+import (
+	"context"
+	"time"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+
+	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
+)
+
+// Store is what the request path needs.
+type Store interface {
+	// Start checks the user's budgets, picks the upstream, reserves its
+	// quota and records the request as in flight, all in one step.
+	Start(ctx context.Context, start Start) (Started, humane.Error)
+
+	// Next picks another upstream for a running request after one failed.
+	Next(ctx context.Context, start Start, tried []string) (Started, humane.Error)
+
+	// Fail counts an error of an upstream, and takes it out after too many.
+	Fail(ctx context.Context, failure Failure) humane.Error
+
+	// Settle charges a request and frees what it held. It can run any
+	// number of times: only the difference to what was already charged is
+	// added, and an estimate never replaces a real cost.
+	Settle(ctx context.Context, settlement Settlement) humane.Error
+
+	// AutoModel returns the model an auto model stands for in a session,
+	// and stores the proposed one if there is none yet.
+	AutoModel(ctx context.Context, session, auto, proposed string) (string, humane.Error)
+}
+
+// Replica is what keeps a replica alive and informed.
+type Replica interface {
+	// Renew keeps the replica's lease for the given time.
+	Renew(ctx context.Context, replica string, lease time.Duration) humane.Error
+
+	// Snapshot returns everything workers published.
+	Snapshot(ctx context.Context) (Snapshot, humane.Error)
+
+	// Published returns a published document and its version. An unknown
+	// one has the version 0.
+	Published(ctx context.Context, name string) (Document, humane.Error)
+}
+
+// Jobs is what workers need.
+type Jobs interface {
+	// Ready reports whether the state is complete. An empty Redis isn't.
+	Ready(ctx context.Context) (bool, humane.Error)
+
+	// Restore fills an empty Redis and marks it as complete.
+	Restore(ctx context.Context, restored Restored) humane.Error
+
+	// Orphans returns the requests of replicas without a lease, ready to be
+	// settled with their estimates.
+	Orphans(ctx context.Context) ([]Settlement, humane.Error)
+
+	// Settle is the same as for replicas.
+	Settle(ctx context.Context, settlement Settlement) humane.Error
+
+	// PublishProof shares what an upstream was found to keep.
+	PublishProof(ctx context.Context, proof retention.Proof) humane.Error
+
+	// Publish shares a document with every replica.
+	Publish(ctx context.Context, document Document) humane.Error
+
+	// Published returns a published document and its version.
+	Published(ctx context.Context, name string) (Document, humane.Error)
+
+	// Snapshot returns everything workers published.
+	Snapshot(ctx context.Context) (Snapshot, humane.Error)
+
+	// TrimTotals removes the totals of days long past.
+	TrimTotals(ctx context.Context) humane.Error
+
+	// Events waits for new usage events, or takes over those of a worker
+	// that died. Acknowledge them once they are stored.
+	Events(ctx context.Context, worker string, count int64, wait time.Duration) ([]Charged, humane.Error)
+
+	// Acknowledge removes events that are stored.
+	Acknowledge(ctx context.Context, identifiers []string) humane.Error
+
+	// Backlog returns how many events wait, and how old the oldest is.
+	Backlog(ctx context.Context) (int64, time.Duration, humane.Error)
+
+	// Lock gives a job to one worker at a time. It reports whether this
+	// worker has it, and renews it if so.
+	Lock(ctx context.Context, job, worker string, lease time.Duration) (bool, humane.Error)
+}
+
+// Admin is what the admin API needs.
+type Admin interface {
+	// Budgets returns what the user spent in the current windows.
+	Budgets(ctx context.Context, user string, budgets []Budget, now time.Time) ([]BudgetState, humane.Error)
+
+	// Grant raises a budget's limit until its window ends. It returns when
+	// that is. A negative amount takes a grant back.
+	Grant(ctx context.Context, user string, budget Budget, amountMicros int64, now time.Time) (time.Time, humane.Error)
+
+	// Block refuses the user's requests from now on.
+	Block(ctx context.Context, user, reason string) humane.Error
+
+	// Unblock lets the user in again.
+	Unblock(ctx context.Context, user string) humane.Error
+
+	// Snapshot returns everything workers published.
+	Snapshot(ctx context.Context) (Snapshot, humane.Error)
+
+	// Health returns the state of models at upstreams.
+	Health(ctx context.Context, candidates []Candidate, now time.Time) ([]CandidateHealth, humane.Error)
+
+	// Publish shares a document with every replica.
+	Publish(ctx context.Context, document Document) humane.Error
+
+	// Published returns a published document and its version.
+	Published(ctx context.Context, name string) (Document, humane.Error)
+
+	// Put keeps a small value for a while, such as a web session.
+	Put(ctx context.Context, key string, value []byte, keep time.Duration) humane.Error
+
+	// Take returns a value that was put, and removes it if asked to.
+	Take(ctx context.Context, key string, remove bool) ([]byte, humane.Error)
+}
+
+// Counters collects the numbers of shadow runs.
+type Counters interface {
+	// Count adds to fields of a counter that is kept for a while, and
+	// remembers a few examples per field.
+	Count(ctx context.Context, name string, fields map[string]int64, example string, keep time.Duration) humane.Error
+
+	// Counted returns the fields of a counter and their examples.
+	Counted(ctx context.Context, name string) (map[string]int64, map[string][]string, humane.Error)
+}

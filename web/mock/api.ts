@@ -1,0 +1,380 @@
+// The gateway's API with invented data. It follows the contract in
+// web/README.md, including the filter language, so the real server can be
+// compared with it. Cookies switch it into other states, see the README.
+import type {
+  AuditList,
+  Budget,
+  BudgetList,
+  Config,
+  Grant,
+  GrantList,
+  Me,
+  ModelList,
+  SessionDetail,
+  SessionList,
+  ShadowReportList,
+  UpstreamList,
+  UsageEvent,
+  UsageEventList,
+  UsageSummary,
+  UsageSummaryRow,
+  UserList,
+} from "../src/lib/api/types.gen.ts";
+import { matchesEvent, matchesSession } from "../src/lib/query/evaluate.ts";
+import { parseQuery } from "../src/lib/query/grammar.ts";
+import { emptyUsage } from "../src/lib/usage.ts";
+import { configYAML, generateData, type MockData, me, models } from "./data.ts";
+
+export interface MockRequest {
+  method: string;
+  url: URL;
+  cookies: Record<string, string>;
+  csrf: boolean;
+  body: Record<string, unknown>;
+}
+
+export interface MockResponse {
+  status: number;
+  body?: unknown;
+}
+
+class Failure extends Error {
+  readonly status: number;
+  readonly advice: string[];
+
+  constructor(status: number, message: string, advice: string[]) {
+    super(message);
+    this.status = status;
+    this.advice = advice;
+  }
+}
+
+const pageSize = 50;
+const day = 86_400_000;
+
+export function createMock(now: () => number = Date.now): (request: MockRequest) => MockResponse {
+  const data = generateData(now());
+
+  return (request) => {
+    try {
+      return { status: 200, body: route(data, request, now()) };
+    } catch (cause) {
+      if (!(cause instanceof Failure)) throw cause;
+      return { status: cause.status, body: { message: cause.message, advice: cause.advice } };
+    }
+  };
+}
+
+function route(data: MockData, request: MockRequest, now: number): unknown {
+  const { method, url, cookies } = request;
+  const params = url.searchParams;
+  const role = (["user", "viewer", "admin"] as const).find((name) => name === cookies.mock_role) ?? "admin";
+  const empty = cookies.mock_empty === "1";
+
+  if (cookies.mock_signed_out === "1") throw new Failure(401, "You aren't signed in.", ["Sign in again."]);
+  if (cookies.mock_fail && url.pathname.startsWith(cookies.mock_fail)) {
+    throw new Failure(503, "The usage database can't be reached.", [
+      "Try again in a minute.",
+      "If it lasts, check that Postgres is up. Requests to models still work.",
+    ]);
+  }
+  if (method !== "GET") {
+    if (role !== "admin") throw new Failure(403, "Only admins can change this.", ["Ask an admin."]);
+    if (!request.csrf) throw new Failure(403, "The X-Aigw-Csrf header is missing.", ["Send X-Aigw-Csrf: 1."]);
+  }
+
+  const onlyMine = role === "user" || params.get("scope") === "me";
+  const readAll = () => {
+    if (role === "user") throw new Failure(403, "This needs the viewer or admin role.", ["Ask an admin for the role."]);
+  };
+  const visible = () => data.events.filter((event) => !empty && (!onlyMine || event.user === me));
+  const inRange = (time: string) => {
+    const [from, to] = [params.get("from"), params.get("to")];
+    return (!from || Date.parse(time) >= Date.parse(from)) && (!to || Date.parse(time) < Date.parse(to));
+  };
+
+  const path = url.pathname.split("/").slice(3).map(decodeURIComponent);
+  const endpoint = `${method} ${path[0]}${path.length > 1 ? `/${path[0] === "usage" || path[0] === "budgets" || path[0] === "shadow" ? path.slice(1, 2) : "*"}` : ""}${path.length > 2 ? "/*" : ""}`;
+
+  switch (endpoint) {
+    case "GET me": {
+      const groups = role === "user" ? ["engineering"] : [role, "engineering"];
+      return { user: me, name: "Eva Example", groups, role } satisfies Me;
+    }
+    case "GET budgets/me":
+      return budgets(data, me, now, empty);
+    case "GET models":
+      return { items: models } satisfies ModelList;
+
+    case "GET usage/summary": {
+      const terms = parse(params.get("q"));
+      const user = params.get("user");
+      const events = visible().filter(
+        (event) => (!user || event.user === user) && inRange(event.startedAt) && matchesEvent(terms, event),
+      );
+      return summarize(events, params, now);
+    }
+    case "GET usage/events": {
+      const terms = parse(params.get("q"));
+      const limit = Math.min(1_000, Number(params.get("limit")) || pageSize);
+      const cursor = Number(params.get("cursor")) || 0;
+      const descending = params.get("order") === "desc";
+      const ordered = descending ? visible().reverse() : visible();
+      const items = ordered
+        .filter((event) => inRange(event.startedAt) && matchesEvent(terms, event))
+        .filter((event) => !cursor || (descending ? event.cursor < cursor : event.cursor > cursor))
+        .slice(0, limit);
+      return { items, nextCursor: items.at(-1)?.cursor ?? cursor } satisfies UsageEventList;
+    }
+
+    case "GET sessions": {
+      const terms = parse(params.get("q"));
+      const bySession = Map.groupBy(visible(), (event) => event.session);
+      const matching = data.sessions.filter((session) => {
+        const events = bySession.get(session.id);
+        return events !== undefined && inRange(session.startedAt) && matchesSession(terms, session, events);
+      });
+      if (params.get("sort") === "cost") matching.sort((left, right) => right.costMicros - left.costMicros);
+      return page(matching, params) satisfies SessionList;
+    }
+    case "GET sessions/*": {
+      const session = data.sessions.find(({ id, user }) => id === path[1] && (role !== "user" || user === me));
+      if (!session) {
+        throw new Failure(404, "There is no such session.", [
+          "Check the link. Sessions of other people are only visible to viewers and admins.",
+        ]);
+      }
+      return {
+        ...session,
+        events: data.events.filter((event) => event.session === session.id),
+      } satisfies SessionDetail;
+    }
+
+    case "GET users": {
+      readAll();
+      const q = (params.get("q") ?? "").toLowerCase();
+      const matching = data.users
+        .filter(({ id, name }) => !empty && `${id} ${name}`.toLowerCase().includes(q))
+        .sort((left, right) => (left.name ?? "").localeCompare(right.name ?? ""));
+      return page(matching, params) satisfies UserList;
+    }
+    case "GET users/*": {
+      readAll();
+      const user = data.users.find(({ id }) => id === path[1]);
+      if (!user) throw new Failure(404, "There is no such user.", ["Check the ID. People appear after they sign in."]);
+      return user;
+    }
+    case "GET users/*/*":
+      readAll();
+      return budgets(data, path[1], now, false);
+    case "POST users/*/*": {
+      const user = data.users.find(({ id }) => id === path[1]);
+      if (!user) throw new Failure(404, "There is no such user.", ["Check the ID."]);
+      user.blocked = true;
+      user.blockReason = required(request.body.reason, "reason");
+      record(data, now, "user.block", user.id, { reason: user.blockReason });
+      return user;
+    }
+    case "DELETE users/*/*": {
+      const user = data.users.find(({ id }) => id === path[1]);
+      if (!user) throw new Failure(404, "There is no such user.", ["Check the ID."]);
+      user.blocked = false;
+      user.blockReason = undefined;
+      record(data, now, "user.unblock", user.id);
+      return user;
+    }
+
+    case "GET grants":
+      readAll();
+      return { items: empty ? [] : data.grants } satisfies GrantList;
+    case "POST grants": {
+      const { user, budget, amountMicros } = request.body;
+      if (typeof amountMicros !== "number" || amountMicros <= 0) {
+        throw new Failure(400, "The amount has to be more than zero.", [
+          "Send amountMicros in millionths of a dollar.",
+        ]);
+      }
+      const grant: Grant = {
+        id: `grant-${data.grants.length + 1}-${now}`,
+        user: required(user, "user"),
+        budget: required(budget, "budget"),
+        amountMicros,
+        reason: required(request.body.reason, "reason"),
+        createdBy: me,
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + 4 * day).toISOString(),
+      };
+      data.grants.unshift(grant);
+      record(data, now, "grant.create", grant.user, { budget: grant.budget, reason: grant.reason });
+      return grant;
+    }
+    case "DELETE grants/*": {
+      const grant = data.grants.find(({ id }) => id === path[1]);
+      data.grants = data.grants.filter(({ id }) => id !== path[1]);
+      if (grant) record(data, now, "grant.delete", grant.user, { budget: grant.budget });
+      return undefined;
+    }
+
+    case "GET upstreams":
+      readAll();
+      return { items: empty ? [] : data.upstreams } satisfies UpstreamList;
+    case "GET config": {
+      readAll();
+      const warnings = empty
+        ? []
+        : ["budgets.weekly: user-a@example.com never signed in. Check the name, or use the object ID."];
+      return { yaml: configYAML, warnings } satisfies Config;
+    }
+    case "GET audit":
+      readAll();
+      return page(empty ? [] : data.audit, params) satisfies AuditList;
+
+    case "GET shadow/reports":
+      readAll();
+      return { items: empty ? [] : data.reports } satisfies ShadowReportList;
+    case "POST shadow/runs": {
+      const { tag, mode, policies, samplePercent, durationSeconds } = request.body;
+      if (mode !== undefined && mode !== "replay") {
+        throw new Failure(400, "The mode has to be replay.", ["Leave the mode out."]);
+      }
+      if ((tag === "policies") !== (policies !== undefined)) {
+        throw new Failure(400, "Policies and the tag policies only work together.", [
+          "Run `aigw shadow start --policies <directory>`, or choose another tag.",
+        ]);
+      }
+      const run = {
+        id: `run-${now}`,
+        tag: required(tag, "tag"),
+        mode: "replay",
+        samplePercent: Number(samplePercent),
+        startedBy: me,
+        startedAt: new Date(now).toISOString(),
+        endsAt: new Date(now + Number(durationSeconds) * 1_000).toISOString(),
+      };
+      data.reports.unshift({ run, compared: 0, identical: 0, dropped: 0, failed: 0, differences: [] });
+      record(data, now, "shadow.start", run.tag, { mode: run.mode });
+      return run;
+    }
+    case "DELETE shadow/runs/*": {
+      const report = data.reports.find(({ run }) => run.id === path[2]);
+      if (report) report.run.endsAt = new Date(now).toISOString();
+      if (report) record(data, now, "shadow.stop", report.run.tag);
+      return undefined;
+    }
+  }
+  throw new Failure(404, "There is no such endpoint.", ["Check the path."]);
+}
+
+function parse(query: string | null) {
+  const { terms, errors } = parseQuery(query ?? "");
+  if (errors.length) throw new Failure(400, errors[0].message, ["Correct the filter. The syntax is in web/README.md."]);
+  return terms;
+}
+
+function page<T>(items: T[], params: URLSearchParams): { items: T[]; nextPage?: string } {
+  const start = Number(params.get("page")) || 0;
+  const end = start + pageSize;
+  return { items: items.slice(start, end), nextPage: end < items.length ? String(end) : undefined };
+}
+
+function required(value: unknown, name: string): string {
+  if (typeof value === "string" && value.trim()) return value.trim();
+  throw new Failure(400, `The field "${name}" is missing.`, ["Fill it in and send the request again."]);
+}
+
+function record(data: MockData, now: number, action: string, target: string, details?: Record<string, string>): void {
+  data.audit.unshift({ at: new Date(now).toISOString(), actor: me, action, target, details });
+}
+
+function dimensions(event: UsageEvent, name: string): string[] {
+  switch (name) {
+    case "day":
+      return [event.startedAt.slice(0, 10)];
+    case "group":
+      return event.groups?.length ? event.groups : [""];
+    case "model":
+    case "upstream":
+    case "client":
+    case "session":
+    case "user":
+      return [event[name] ?? ""];
+    default:
+      throw new Failure(400, `Usage can't be grouped by "${name}".`, [
+        "Use user, group, model, upstream, client, session or day.",
+      ]);
+  }
+}
+
+function summarize(events: UsageEvent[], params: URLSearchParams, now: number): UsageSummary {
+  const groupBy = (params.get("groupBy") ?? "model").split(",");
+  const rows = new Map<string, UsageSummaryRow>();
+  for (const event of events) {
+    let keys: Record<string, string>[] = [{}];
+    for (const name of groupBy) {
+      keys = keys.flatMap((key) => dimensions(event, name).map((value) => ({ ...key, [name]: value })));
+    }
+    for (const key of keys) {
+      const id = JSON.stringify(key);
+      let row = rows.get(id);
+      if (!row) {
+        if (key.user && event.userName) key.userName = event.userName;
+        row = { key, requests: 0, errors: 0, usage: emptyUsage(), costMicros: 0 };
+        rows.set(id, row);
+      }
+      row.requests++;
+      if (event.status >= 400) row.errors++;
+      row.costMicros += event.costMicros;
+      for (const field of Object.keys(row.usage) as (keyof typeof row.usage)[]) row.usage[field] += event.usage[field];
+    }
+  }
+  const items = [...rows.values()].sort((left, right) => right.costMicros - left.costMicros);
+  if (groupBy[0] === "day") items.sort((left, right) => left.key.day.localeCompare(right.key.day));
+  return {
+    from: params.get("from") ?? new Date(now - 30 * day).toISOString(),
+    to: params.get("to") ?? new Date(now).toISOString(),
+    groupBy,
+    items,
+  };
+}
+
+function budgets(data: MockData, user: string, now: number, empty: boolean): BudgetList {
+  if (empty) return { user, items: [] };
+  const spent = (since: number, model = "") =>
+    data.events
+      .filter((event) => event.user === user && Date.parse(event.startedAt) >= since && event.model.includes(model))
+      .reduce((sum, event) => sum + event.costMicros, 0);
+  const granted = (budget: string) =>
+    data.grants
+      .filter((grant) => grant.user === user && grant.budget === budget)
+      .reduce((sum, { amountMicros }) => sum + amountMicros, 0);
+
+  const midnight = Math.floor(now / day) * day;
+  const weekStart = midnight - ((new Date(now).getUTCDay() + 6) % 7) * day;
+  const weekEnd = new Date(weekStart + 7 * day).toISOString();
+  const sessionSpend = spent(now - 2 * 3_600_000);
+  const items: Budget[] = [
+    {
+      name: "session",
+      spentMicros: sessionSpend,
+      limitMicros: 25_000_000 + granted("session"),
+      grantedMicros: granted("session") || undefined,
+      resetsAt: sessionSpend ? new Date(now + 3.2 * 3_600_000).toISOString() : undefined,
+    },
+    {
+      name: "weekly",
+      spentMicros: spent(weekStart),
+      limitMicros: 150_000_000 + granted("weekly"),
+      grantedMicros: granted("weekly") || undefined,
+      resetsAt: weekEnd,
+    },
+    {
+      name: "fable-weekly",
+      models: "fable",
+      spentMicros: user === me ? 40_120_000 : spent(weekStart, "fable"),
+      limitMicros: 40_000_000 + granted("fable-weekly"),
+      grantedMicros: granted("fable-weekly") || undefined,
+      resetsAt: weekEnd,
+    },
+  ];
+  return { user, items };
+}

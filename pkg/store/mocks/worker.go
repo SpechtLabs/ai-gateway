@@ -1,0 +1,89 @@
+package mocks
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+
+	"github.com/spechtlabs/ai-gateway/pkg/state"
+	"github.com/spechtlabs/ai-gateway/pkg/store"
+)
+
+// Worker records what the background jobs store.
+type Worker struct {
+	// Problem fails every method, if set.
+	Problem humane.Error
+
+	// Restored is the answer to Restore.
+	Restored state.Restored
+
+	mutex    sync.Mutex
+	events   []state.Charged
+	prices   []store.Price
+	numbered int
+}
+
+var _ store.Worker = (*Worker)(nil)
+
+// Ingest implements store.Worker.
+func (worker *Worker) Ingest(_ context.Context, events []state.Charged) humane.Error {
+	if worker.Problem != nil {
+		return worker.Problem
+	}
+
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	worker.events = append(worker.events, events...)
+
+	return nil
+}
+
+// Number implements store.Worker.
+func (worker *Worker) Number(context.Context) (int64, humane.Error) {
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	added := len(worker.events) - worker.numbered
+	worker.numbered = len(worker.events)
+
+	return int64(added), worker.Problem
+}
+
+// Restore implements store.Worker.
+func (worker *Worker) Restore(context.Context, time.Time) (state.Restored, humane.Error) {
+	return worker.Restored, worker.Problem
+}
+
+// Maintain implements store.Worker.
+func (worker *Worker) Maintain(context.Context, time.Time, time.Duration) humane.Error {
+	return worker.Problem
+}
+
+// SavePrices implements store.Worker.
+func (worker *Worker) SavePrices(_ context.Context, prices []store.Price, _ time.Time) humane.Error {
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	worker.prices = append(worker.prices[:0:0], prices...)
+
+	return worker.Problem
+}
+
+// Events returns what was stored.
+func (worker *Worker) Events() []state.Charged {
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	return append([]state.Charged{}, worker.events...)
+}
+
+// Prices returns the prices that were stored last.
+func (worker *Worker) Prices() []store.Price {
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	return append([]store.Price{}, worker.prices...)
+}

@@ -1,0 +1,65 @@
+import { copyFile } from "node:fs/promises";
+
+import { docsKitPlugin } from "@spechtlabs/docs-kit";
+import { viteBundler } from "@vuepress/bundler-vite";
+import { defineUserConfig } from "vuepress";
+import { plumeTheme } from "vuepress-theme-plume";
+
+import { menu } from "./sections";
+
+const description =
+  "One endpoint for many AI providers, with company sign-in, budgets, and rules about which provider may see which data.";
+
+export default defineUserConfig({
+  base: "/",
+  lang: "en-US",
+  title: "ai-gateway",
+  description,
+
+  head: [["link", { rel: "icon", type: "image/png", href: "/images/specht.png" }]],
+
+  bundler: viteBundler(),
+  shouldPrefetch: false,
+
+  pagePatterns: ["**/*.md", "!.vuepress", "!node_modules"],
+
+  plugins: [
+    // The shared SpechtLabs components and the `::: terminal` container.
+    docsKitPlugin({}),
+  ],
+
+  // The plan links to this file, which is not a page.
+  async onGenerated(app) {
+    await copyFile(app.dir.source("config.example.yaml"), app.dir.dest("config.example.yaml"));
+  },
+
+  theme: plumeTheme({
+    docsRepo: "https://github.com/SpechtLabs/ai-gateway",
+    docsDir: "docs",
+    docsBranch: "main",
+
+    editLink: true,
+    lastUpdated: false,
+    contributors: false,
+
+    cache: "filesystem",
+
+    // The pages carry their own title and keep their file path as URL. Left
+    // on, the theme rewrites every Markdown file at build time and gives it
+    // a random permalink, which would change every URL of the site.
+    autoFrontmatter: false,
+    search: { provider: "local" },
+
+    // The same on every page, because some pages live outside the directory of
+    // their section.
+    sidebar: { "/": menu },
+
+    markdown: {
+      collapse: true,
+      mermaid: true,
+      image: { figure: true, lazyload: true, size: true },
+    },
+
+    watermark: false,
+  }),
+});

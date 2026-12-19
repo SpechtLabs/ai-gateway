@@ -1,0 +1,195 @@
+# Configuration of the local stack. Not for production: `development` allows
+# the mock provider, and an issuer that signs a token for anyone.
+#
+# Claude models go to Anthropic if ANTHROPIC_API_KEY is set, else to Vercel if
+# AI_GATEWAY_API_KEY is set, else to the mock. Fable always needs a proof that
+# nothing is stored. Only the mock can give one so far.
+
+development: true
+
+server:
+  listen: ":8080"
+  maxBodyMiB: 64
+  maxBufferedMiB: 512
+  maxConcurrentPerUser: 20
+  drainDelay: 2s
+  drainTimeout: 90s
+
+worker:
+  listen: ":8081"
+  reapInterval: 1s
+  proofInterval: 2s
+
+state:
+  redis: { address: "redis:6379" }
+
+store:
+  postgres: { address: "postgres:5432", database: aigw, username: postgres, password: "env://AIGW_POSTGRES_PASSWORD", tls: disable }
+
+admin:
+  listen: ":8082"
+  publicURL: "http://localhost:8082"
+
+# Content that only one provider can read is sealed with this key. A real one
+# comes from a secret store: openssl rand -base64 32
+sealing:
+  active: local
+  keys:
+    - { id: local, secret: "env://AIGW_SEALING_KEY" }
+
+policies: ./policies
+userLimits: ./limits.csv
+secrets: { mode: enforce }
+
+webSearch: { provider: mock, gateway: "http://mock:9000", pricePerThousand: 10, maxUses: 5, retention: none }
+
+failover: { encryptedAgentMessages: true }
+
+# `candidate` in the compose file runs the same configuration. Plant a bug
+# there with AIGW_CANDIDATE_SONNET_OUTPUT=12 and look for it in the report.
+shadow:
+  senders: ["mock:gateway"]
+  candidates: { candidate: "http://candidate:8080" }
+
+auth:
+  adminGroups: [admin]
+  viewerGroups: [viewer]
+  login: { issuer: mock, clientID: aigw-admin, scopes: [openid, email, profile] }
+  issuers:
+    - name: mock
+      issuer: "http://localhost:9000"
+      jwksURL: "http://mock:9000/jwks"
+      audiences: [aigw-local, aigw-admin, "http://candidate:8080"]
+      userClaim: sub
+      nameClaim: email
+      groupsClaim: roles
+      maxTokenAge: 2h
+    - name: tsidp
+      issuer: "${AIGW_TSIDP_ISSUER:-https://tsidp.invalid}"
+      audiences: ["${AIGW_TSIDP_CLIENT_ID:-not-configured}"]
+      userClaim: sub
+      nameClaim: email
+      groupsClaim: groups                # from `extraClaims` in the tailnet policy
+      maxTokenAge: 2h
+
+upstreams:
+  anthropic:
+    type: anthropic
+    apiKey: env://ANTHROPIC_API_KEY
+    residency: global
+    models: &claude                      # US dollars per million tokens
+      - model: claude-fable-5-2
+        price: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, cacheWrite1h: 16 }
+      - model: claude-opus-5-5
+        price: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 }
+      - model: claude-sonnet-5-5
+        price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 }
+      - model: claude-haiku-5-5
+        price: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWrite1h: 0.2, tiers: [{ aboveInputTokens: 100000, input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625, cacheWrite1h: 1 }] }
+  vercel:
+    type: vercel
+    apiKey: env://AI_GATEWAY_API_KEY
+    residency: global
+    models:
+      - model: claude-fable-5-2
+        id: anthropic/claude-fable-5.2
+        price: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, cacheWrite1h: 16 }
+      - model: claude-opus-5-5
+        id: anthropic/claude-opus-5.5
+        price: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 }
+      - model: claude-sonnet-5-5
+        id: anthropic/claude-sonnet-5.5
+        price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 }
+      - model: claude-haiku-5-5
+        id: anthropic/claude-haiku-5.5
+        price: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWrite1h: 0.2, tiers: [{ aboveInputTokens: 100000, input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625, cacheWrite1h: 1 }] }
+  mock:
+    type: mock
+    baseURL: "http://mock:9000"
+    residency: global
+    models:
+      - model: claude-fable-5-2
+        price: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, cacheWrite1h: 16 }
+      - model: claude-opus-5-5
+        price: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 }
+      - model: claude-sonnet-5-5
+        price: { input: 2, output: "${AIGW_SONNET_OUTPUT:-10}", cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 }
+      - model: claude-haiku-5-5
+        price: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWrite1h: 0.2 }
+  # Two providers that can't read each other's encrypted content, as Bedrock
+  # and Foundry. The first one is filled up to its quota.
+  mock-bedrock:
+    type: mock
+    baseURL: "http://mock:9000/bedrock"
+    residency: global
+    quota: { source: auto, counting: bedrock, newSessionsUntil: 80%, runningSessionsUntil: 95% }
+    models:
+      - model: gpt-6.1-sol
+        formats: [responses, chat]
+        price: { input: 2, output: 10, cacheRead: 0.1 }
+        quota: { tokensPerMinute: 400000, outputWeight: 10 }
+      - model: gpt-6-luna
+        formats: [responses, chat]
+        price: { input: 0.5, output: 2, cacheRead: 0.05 }
+        quota: { tokensPerMinute: 400000, outputWeight: 10 }
+  mock-foundry:
+    type: mock
+    baseURL: "http://mock:9000/foundry"
+    residency: global
+    models:
+      - model: gpt-6.1-sol
+        formats: [responses, chat]
+        price: { input: 2, output: 10, cacheRead: 0.1 }
+      - model: gpt-6-luna
+        formats: [responses, chat]
+        price: { input: 0.5, output: 2, cacheRead: 0.05 }
+      - model: decision-1
+        formats: [systemone]
+        price: { input: 1, output: 4 }
+
+routes:
+  - { models: ["claude-*"], upstreams: [anthropic, vercel, mock] }
+  - { models: ["gpt-*"], upstreams: [mock-bedrock, mock-foundry] }
+  - { models: ["decision-*"], upstreams: [mock-foundry] }
+
+dataPolicies:
+  - { models: ["claude-fable-*"], retention: none }
+
+modelGroups:
+  sonnet: ["claude-sonnet-*"]
+  haiku: ["claude-haiku-*"]
+  fable: ["claude-fable-*"]
+  general: ["*"]
+
+modelAccess:
+  restricted: [fable]
+  default: [general]
+  grants:
+    - { group: engineering, models: [general, fable] }
+    - { group: sales, models: [sonnet, haiku] }
+
+budgets:                                 # US dollars per user
+  - { name: session, window: { type: session, duration: 5h }, default: 25 }
+  - name: weekly
+    window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
+    default: 100
+    limits:
+      - { group: engineering, limit: 600 }
+
+aliases:
+  claude-opus-5: claude-opus-5-5
+
+models:
+  - { name: claude-fable-5-2, displayName: Claude Fable 5.2 }
+  - { name: claude-opus-5-5, displayName: Claude Opus 5.5 }
+  - { name: claude-sonnet-5-5, displayName: Claude Sonnet 5.5 }
+  - { name: claude-haiku-5-5, displayName: Claude Haiku 5.5 }
+  - { name: gpt-6.1-sol, displayName: GPT-6.1 Sol }
+  - { name: gpt-6-luna, displayName: GPT-6 Luna }
+  - { name: decision-1, displayName: Decision 1 }
+  - name: auto
+    displayName: Picks a model by the first request
+    auto:
+      default: claude-sonnet-5-5
+      rules:
+        - { model: claude-haiku-5-5, maxPromptBytes: 4000, tools: false }

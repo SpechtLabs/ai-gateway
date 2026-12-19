@@ -1,0 +1,19 @@
+gpt-6.1-sol at mock-bedrock
+  formats                responses, chat                        config
+  price.input            2                                      config
+  price.output           10                                     config
+  price.cacheRead        0.1                                    config
+  quota.tokensPerMinute  400000                                 config
+  quota.outputWeight     10                                     config
+  residency              global                                 config
+  retention              no rule                                default
+  access                 engineering, everyone without a grant  config (modelAccess)
+
+gpt-6.1-sol at mock-foundry
+  formats          responses, chat                        config
+  price.input      2                                      config
+  price.output     10                                     config
+  price.cacheRead  0.1                                    config
+  residency        global                                 config
+  retention        no rule                                default
+  access           engineering, everyone without a grant  config (modelAccess)

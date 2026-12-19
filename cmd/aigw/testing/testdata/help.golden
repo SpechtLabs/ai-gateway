@@ -1,0 +1,30 @@
+One endpoint for many AI providers
+
+Usage:
+  aigw [flags]
+  aigw [command]
+
+Available Commands:
+  admin       Serve the web UI and the usage API
+  completion  Generate the autocompletion script for the specified shell
+  config      Work with the configuration file
+  help        Help about any command
+  login       Sign in through the browser
+  logout      Remove the session from the keychain
+  migrate     Bring the database up to date, before a new version starts
+  models      Look at the configured models
+  policy      Check, test and evaluate Sigil policies
+  serve       Run the inference API
+  shadow      Compare a candidate with the live gateway on real requests
+  token       Print a fresh token for the gateway
+  usage       Show usage, or import it from a log
+  version     Show the version of aigw
+  worker      Run the background jobs
+
+Flags:
+      --config string   configuration file, or gs://bucket/object#generation (AIGW_CONFIG, or aigw.yaml)
+  -h, --help            help for aigw
+  -o, --output string   output format: text or json (default "text")
+  -v, --version         version for aigw
+
+Use "aigw [command] --help" for more information about a command.

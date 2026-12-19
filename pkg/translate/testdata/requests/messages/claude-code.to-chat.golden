@@ -1,0 +1,122 @@
+dropped: metadata, context_management, system[].cache_control, tools[].eager_input_streaming, tools[].cache_control, messages[].content[].cache_control, metadata.user_id, messages[].content[].thinking
+{
+  "model": "example-model",
+  "stream": true,
+  "stream_options": {
+    "include_usage": true
+  },
+  "max_completion_tokens": 32000,
+  "reasoning_effort": "high",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "Read",
+        "description": "Reads a file.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "file_path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "file_path"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "Bash",
+        "description": "Runs a command.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string"
+            },
+            "timeout": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "command"
+          ]
+        }
+      }
+    }
+  ],
+  "parallel_tool_calls": false,
+  "tool_choice": "auto",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a coding agent."
+    },
+    {
+      "role": "system",
+      "content": "Work in /repo."
+    },
+    {
+      "role": "user",
+      "content": "What does the logo look like, and do the tests pass?"
+    },
+    {
+      "role": "assistant",
+      "content": "I'll check.",
+      "tool_calls": [
+        {
+          "id": "toolu_01",
+          "type": "function",
+          "function": {
+            "name": "Read",
+            "arguments": "{\"file_path\":\"/repo/logo.png\"}"
+          }
+        },
+        {
+          "id": "toolu_02",
+          "type": "function",
+          "function": {
+            "name": "Bash",
+            "arguments": "{\"command\":\"go test ./...\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "toolu_01",
+      "content": "logo.png\nThe files of this result are in the next user message."
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "toolu_02",
+      "content": "The tool call failed.\nFAIL example.com/repo"
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Files from the result of the tool call toolu_01:"
+        },
+        {
+          "type": "image_url",
+          "image_url": {
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": "Keep it short."
+    },
+    {
+      "role": "system",
+      "content": "The user changed the mode to plan."
+    }
+  ]
+}

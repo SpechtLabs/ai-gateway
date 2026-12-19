@@ -1,0 +1,19 @@
+output "instance_name" {
+  description = "Name of the instance."
+  value       = google_sql_database_instance.this.name
+}
+
+output "address" {
+  description = "Private host and port."
+  value       = "${google_sql_database_instance.this.private_ip_address}:5432"
+}
+
+output "database" {
+  description = "Name of the database."
+  value       = google_sql_database.this.name
+}
+
+output "usernames" {
+  description = "Postgres logins, by role."
+  value       = { for role, user in google_sql_user.this : role => user.name }
+}

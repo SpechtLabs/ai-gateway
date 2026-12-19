@@ -1,0 +1,192 @@
+# Global HTTPS load balancer in front of `serve` and `admin`. There is no
+# listener on port 80: a redirect would come after the client has already sent
+# its token unencrypted.
+
+resource "google_compute_global_address" "this" {
+  name = var.name
+}
+
+# --- Certificates ---------------------------------------------------------------
+
+# Proven by DNS, so the certificates exist before traffic moves here.
+resource "google_certificate_manager_dns_authorization" "this" {
+  for_each = var.domains
+
+  name   = "${var.name}-${each.key}"
+  domain = each.value
+  labels = var.labels
+}
+
+resource "google_certificate_manager_certificate" "this" {
+  for_each = var.domains
+
+  name   = "${var.name}-${each.key}"
+  labels = var.labels
+
+  managed {
+    domains            = [each.value]
+    dns_authorizations = [google_certificate_manager_dns_authorization.this[each.key].id]
+  }
+}
+
+resource "google_certificate_manager_certificate_map" "this" {
+  name   = var.name
+  labels = var.labels
+}
+
+resource "google_certificate_manager_certificate_map_entry" "this" {
+  for_each = var.domains
+
+  name         = "${var.name}-${each.key}"
+  map          = google_certificate_manager_certificate_map.this.name
+  hostname     = each.value
+  certificates = [google_certificate_manager_certificate.this[each.key].id]
+  labels       = var.labels
+}
+
+# --- Cloud Armor ----------------------------------------------------------------
+
+# No preconfigured WAF rules on the API: prompts are full of SQL, shell commands
+# and HTML, so those rules would block ordinary work. The limit per address is
+# high, because an office shares one. The gateway limits each user itself.
+resource "google_compute_security_policy" "this" {
+  for_each = var.domains
+
+  name = "${var.name}-${each.key}"
+  type = "CLOUD_ARMOR"
+
+  adaptive_protection_config {
+    layer_7_ddos_defense_config {
+      enable = true
+    }
+  }
+
+  dynamic "rule" {
+    for_each = each.key == "admin" && length(var.admin_allowed_cidrs) > 0 ? [1] : []
+
+    content {
+      description = "Outside the allowed networks"
+      priority    = 1000
+      action      = "deny(403)"
+
+      match {
+        expr {
+          expression = "!(${join(" || ", [for cidr in var.admin_allowed_cidrs : "inIpRange(origin.ip, '${cidr}')"])})"
+        }
+      }
+    }
+  }
+
+  rule {
+    description = "Floods from one address"
+    priority    = 2000
+    action      = "throttle"
+
+    match {
+      versioned_expr = "SRC_IPS_V1"
+
+      config {
+        src_ip_ranges = ["*"]
+      }
+    }
+
+    rate_limit_options {
+      conform_action = "allow"
+      exceed_action  = "deny(429)"
+      enforce_on_key = "IP"
+
+      rate_limit_threshold {
+        count        = var.requests_per_minute_per_ip
+        interval_sec = 60
+      }
+    }
+  }
+
+  rule {
+    description = "Default"
+    priority    = 2147483647
+    action      = "allow"
+
+    match {
+      versioned_expr = "SRC_IPS_V1"
+
+      config {
+        src_ip_ranges = ["*"]
+      }
+    }
+  }
+}
+
+# --- Backends -------------------------------------------------------------------
+
+resource "google_compute_region_network_endpoint_group" "this" {
+  for_each = var.domains
+
+  name                  = "${var.name}-${each.key}"
+  region                = var.region
+  network_endpoint_type = "SERVERLESS"
+
+  cloud_run {
+    service = var.services[each.key]
+  }
+}
+
+# The timeout can't be set for Cloud Run backends. It's 60 minutes, the same as
+# the limit of Cloud Run itself.
+resource "google_compute_backend_service" "this" {
+  for_each = var.domains
+
+  name                  = "${var.name}-${each.key}"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  protocol              = "HTTPS"
+  security_policy       = google_compute_security_policy.this[each.key].id
+
+  backend {
+    group = google_compute_region_network_endpoint_group.this[each.key].id
+  }
+
+  # Addresses, paths and status codes. Never bodies or headers with tokens.
+  log_config {
+    enable      = true
+    sample_rate = 1
+  }
+}
+
+resource "google_compute_url_map" "this" {
+  name            = var.name
+  default_service = google_compute_backend_service.this["api"].id # refuses other host names itself
+
+  host_rule {
+    hosts        = [var.domains["admin"]]
+    path_matcher = "admin"
+  }
+
+  path_matcher {
+    name            = "admin"
+    default_service = google_compute_backend_service.this["admin"].id
+  }
+}
+
+resource "google_compute_ssl_policy" "this" {
+  name            = var.name
+  profile         = "MODERN"
+  min_tls_version = "TLS_1_2"
+}
+
+resource "google_compute_target_https_proxy" "this" {
+  name            = var.name
+  url_map         = google_compute_url_map.this.id
+  certificate_map = "//certificatemanager.googleapis.com/${google_certificate_manager_certificate_map.this.id}"
+  ssl_policy      = google_compute_ssl_policy.this.id
+
+  depends_on = [google_certificate_manager_certificate_map_entry.this]
+}
+
+resource "google_compute_global_forwarding_rule" "this" {
+  name                  = var.name
+  target                = google_compute_target_https_proxy.this.id
+  ip_address            = google_compute_global_address.this.id
+  port_range            = "443"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  labels                = var.labels
+}

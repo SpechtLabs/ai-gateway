@@ -1,0 +1,189 @@
+---
+title: Deploy on Google Cloud
+order: 10
+icon: mdi:google-cloud
+---
+
+This guide sets up the gateway on Cloud Run, with Cloud SQL for PostgreSQL and Memorystore for Valkey.
+The Terraform files in `deploy/terraform` create everything, and [the plan](../plan.md#scaling) explains the sizes.
+
+::: warning Not tested on Google Cloud
+The Terraform files pass validation and tests against fake providers, but nobody has applied them to a real project.
+:::
+
+You need:
+
+- a Google Cloud project with billing, and the right to administer it,
+- two host names, one for the API and one for the web UI,
+- `gcloud`, `jq`, `cosign`, Docker and [OpenTofu](https://opentofu.org/docs/intro/install/) 1.11 or newer,
+- accounts at the providers you want to use.
+
+## Create the network, the data stores and the identities
+
+1. Create a versioned bucket for Terraform's state:
+
+   ```bash
+   export PROJECT=example-project REGION=europe-west4
+   gcloud auth application-default login
+   gcloud storage buckets create "gs://$PROJECT-tfstate" --project "$PROJECT" \
+     --location "$REGION" --uniform-bucket-level-access --public-access-prevention
+   gcloud storage buckets update "gs://$PROJECT-tfstate" --versioning
+   ```
+
+1. Describe your setup:
+
+   ```bash
+   cd deploy/terraform
+   cp terraform.tfvars.example terraform.tfvars
+   ```
+
+   Set the project, the region, the host names and, for deployments from GitHub, the ID of your repository.
+   `gh api repos/OWNER/REPO --jq .id` prints it.
+   Leave `image` and `config_object` out for now.
+
+1. Create everything except the containers, which need a config that doesn't exist yet:
+
+   ```bash
+   tofu init -backend-config="bucket=$PROJECT-tfstate" -backend-config=prefix=aigw
+   tofu apply -var platform=none
+   ```
+
+## Let the gateway into AWS and Azure
+
+The gateway stores no keys for either cloud.
+It signs in with its Google identity, and you tell each cloud which identity to trust.
+`tofu output google_subjects` prints the numeric IDs to pass on.
+
+- **AWS:** apply `deploy/terraform/aws` once per account.
+  For models that need zero data retention, use an account of their own and set its retention mode to `none`.
+  Then apply `deploy/terraform/aws/organization` from the organization's management account, so that nobody can change the mode.
+- **Azure:** apply `deploy/terraform/azure`.
+  It creates the app people sign in with, its roles, and a second app that calls Foundry.
+
+Only people with a role can sign in.
+List the Entra groups under `role_groups`, and name the groups that contain the people directly, because Entra ignores nested groups here.
+
+## Store the secrets
+
+Terraform creates the secrets without values, so that its state never contains one.
+
+The sealing key protects encrypted reasoning on its way through the clients.
+Cloud KMS encrypts it before it's stored:
+
+```bash
+KEY=$(tofu output -json config_values | jq -r '."sealing.keys[].kmsKey"')
+openssl rand -base64 32 | tr -d '\n' |
+  gcloud kms encrypt --key "$KEY" --plaintext-file=- --ciphertext-file=- |
+  base64 | tr -d '\n' |
+  gcloud secrets versions add aigw-sealing-key-1 --project "$PROJECT" --data-file=-
+```
+
+Add the key of Vercel's AI Gateway the same way, without the encryption, if you use it.
+Otherwise remove `vercel-api-key` from `secrets`.
+
+## Write the config
+
+Start from [`config.example.yaml`](../config.example.yaml) and add the addresses that `tofu output config_values` prints:
+
+```yaml
+server:
+  publicURL: "https://ai.example.com"
+
+admin:
+  publicURL: "https://ai-admin.example.com"
+
+state:
+  redis: { address: "<state.redis.address>", tls: true }
+
+store:
+  postgres:
+    address: "<store.postgres.address>"
+    database: aigw
+    username: "${AIGW_POSTGRES_USER:-}"   # Cloud Run sets it for each role
+    password: gcp-iam://
+    tls: require
+    owner: aigw                           # owns the tables, `aigw migrate` creates it
+    members:                              # the logins of `worker` and `admin`
+      - "<store.postgres.username.worker>"
+      - "<store.postgres.username.admin>"
+
+sealing:
+  active: key-1
+  keys:
+    - { id: key-1, secret: "gcp-sm://example-project/aigw-sealing-key-1", kmsKey: "<sealing.keys[].kmsKey>" }
+```
+
+Check it and upload it.
+The gateway gets the exact generation of the object, so a later upload changes nothing until you roll it out:
+
+```bash
+aigw config validate --config config.yaml
+BUCKET=$(tofu output -json buckets | jq -r .config)
+gcloud storage cp config.yaml "gs://$BUCKET/config.yaml"
+GENERATION=$(gcloud storage objects describe "gs://$BUCKET/config.yaml" --format='value(generation)')
+echo "gs://$BUCKET/config.yaml#$GENERATION"
+```
+
+## Start the gateway
+
+1. Look up the digest of the image, and check who built it:
+
+   ```bash
+   IMAGE=ghcr.io/spechtlabs/ai-gateway
+   DIGEST=$(docker buildx imagetools inspect "$IMAGE:v0.1.0" --format '{{.Manifest.Digest}}')
+   cosign verify \
+     --certificate-identity https://github.com/SpechtLabs/ai-gateway/.github/workflows/release.yaml@refs/heads/main \
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+     "$IMAGE@$DIGEST"
+   echo "$DIGEST"
+   ```
+
+1. Put the image and the config into `terraform.tfvars`.
+   The image name starts with the output `image_repository`, which is a mirror of `ghcr.io` in your project:
+
+   ```hcl
+   image         = "<image_repository>/spechtlabs/ai-gateway@sha256:<digest>"
+   config_object = "gs://example-project-aigw-config/config.yaml#<generation>"
+   ```
+
+1. Create the database schema, then start the rest:
+
+   ```bash
+   tofu apply -target='module.cloudrun[0].google_cloud_run_v2_job.migrate'
+   gcloud run jobs execute aigw-migrate --project "$PROJECT" --region "$REGION" --wait
+   tofu apply
+   ```
+
+1. Create the DNS records.
+   Both host names point to `tofu output load_balancer_ip`, and `tofu output dns_authorizations` lists the CNAME records the certificates wait for.
+
+Terraform ignores later changes to the image and the config.
+[Roll out a new version](rollout.md) describes how to change them.
+
+## Check that it works
+
+A request without a token has to be refused by the gateway itself:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://ai.example.com/v1/models
+```
+
+`401` means that DNS, the certificate, the load balancer and the gateway work.
+Don't test `/healthz` from outside, because Cloud Run reserves some paths that end in `z`.
+
+Then sign in and send a request:
+
+```bash
+aigw login
+curl https://ai.example.com/v1/messages -H "Authorization: Bearer $(aigw token)" \
+  -d '{"model":"claude-haiku-5-5","max_tokens":50,"messages":[{"role":"user","content":"Hi"}]}'
+```
+
+A 403 that says no provider confirms zero data retention means that the worker has no proof.
+Its log names the upstream and the reason.
+
+## Run it on Kubernetes instead
+
+With `platform = "none"` and `kubernetes` set, Terraform creates the network, the data stores and the identities, and leaves the containers to you.
+`deploy/kubernetes/base` contains them, and `deploy/kubernetes/gke` is an example overlay to copy.
+The overlay needs a metrics adapter for scaling on open streams, and a load balancer, which it doesn't include.

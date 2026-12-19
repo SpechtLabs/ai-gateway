@@ -1,0 +1,143 @@
+# The local stack. Start it with `mise run dev:up`. See docs/local-development.md.
+#
+#   gateway  http://localhost:8080   load balancer in front of three `serve` replicas
+#   admin    http://localhost:8082   web UI and usage API
+#   mock     http://localhost:9000   fake providers and fake OIDC issuer
+#   traces   http://localhost:3001   Grafana, Explore > Tempo
+#
+# Every port is bound to this machine only: the mock signs a token for anyone.
+
+name: aigw
+
+x-aigw: &aigw
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  image: aigw:local
+  environment: &environment
+    OTEL_EXPORTER_OTLP_ENDPOINT: traces:4317
+    OTEL_EXPORTER_OTLP_INSECURE: "true"
+    OTEL_SERVICE_NAME: aigw
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    AI_GATEWAY_API_KEY: ${AI_GATEWAY_API_KEY:-}
+    AIGW_TSIDP_ISSUER: ${AIGW_TSIDP_ISSUER:-}
+    AIGW_TSIDP_CLIENT_ID: ${AIGW_TSIDP_CLIENT_ID:-}
+    AIGW_CONFIG: /etc/aigw/aigw.yaml
+    # Not secret: everything here only holds made-up data.
+    AIGW_POSTGRES_PASSWORD: local
+    AIGW_SEALING_KEY: bG9jYWwtc2VhbGluZy1rZXktbm90LWEtc2VjcmV0ISE=
+  volumes:
+    - ./local:/etc/aigw:ro
+  depends_on:
+    redis: { condition: service_healthy }
+    mock: { condition: service_started }
+    migrate: { condition: service_completed_successfully }
+
+services:
+  gateway:
+    image: caddy:2-alpine
+    ports: ["127.0.0.1:${AIGW_PORT:-8080}:8080"]
+    volumes: ["./local/Caddyfile:/etc/caddy/Caddyfile:ro"]
+    depends_on: [serve]
+    healthcheck:
+      test: [CMD, wget, -qO-, "http://127.0.0.1:8080/readyz"]
+      interval: 1s
+      timeout: 2s
+      retries: 60
+
+  serve:
+    <<: *aigw
+    command: [serve]
+    deploy: { replicas: 3 }
+    restart: unless-stopped
+    stop_grace_period: 2m
+
+  worker:
+    <<: *aigw
+    command: [worker]
+    deploy: { replicas: 2 }
+    restart: unless-stopped
+
+  migrate:
+    <<: *aigw
+    command: [migrate]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Shares the network of the mock, so that the issuer is at localhost:9000
+  # for the browser and for the admin role alike.
+  admin:
+    <<: *aigw
+    command: [admin]
+    network_mode: "service:mock"
+    restart: unless-stopped
+
+  # Another version for `aigw shadow start --tag candidate`.
+  candidate:
+    <<: *aigw
+    command: [serve]
+    environment:
+      <<: *environment
+      AIGW_SONNET_OUTPUT: ${AIGW_CANDIDATE_SONNET_OUTPUT:-10}
+      OTEL_SERVICE_NAME: aigw-candidate
+    restart: unless-stopped
+
+  mock:
+    image: aigw:local
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    entrypoint: [/aigw-mock]
+    environment:
+      MOCK_LISTEN: ":9000"
+      MOCK_ISSUER_URL: http://localhost:9000
+      MOCK_METADATA_LISTEN: ":80"
+    # 8082 belongs to `admin`, which shares this network.
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:${AIGW_ADMIN_PORT:-8082}:8082"]
+    networks:
+      default:
+        # Also plays the metadata server of Google Cloud, where the gateway
+        # gets its own identity.
+        aliases: [metadata.google.internal]
+
+  postgres:
+    image: postgres:18-alpine
+    environment: { POSTGRES_PASSWORD: local, POSTGRES_DB: aigw }
+    volumes: ["postgres:/var/lib/postgresql"]
+    ports: ["127.0.0.1:${AIGW_POSTGRES_PORT:-5433}:5432"]
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, aigw]
+      interval: 1s
+      timeout: 2s
+      retries: 60
+
+  redis:
+    image: valkey/valkey:8.1-alpine
+    command: [valkey-server, --maxmemory-policy, noeviction, --appendonly, "yes"]
+    ports: ["127.0.0.1:${AIGW_REDIS_PORT:-6380}:6379"]
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: [CMD, valkey-cli, ping]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+
+  traces:
+    image: grafana/otel-lgtm:0.11.10
+    ports: ["127.0.0.1:${AIGW_TRACES_PORT:-3001}:3000"]
+
+  # Only with `--profile tsidp`, for people without a tsidp in their tailnet.
+  tsidp:
+    profiles: [tsidp]
+    image: ghcr.io/tailscale/tsidp:v0.0.23
+    environment:
+      TAILSCALE_USE_WIP_CODE: "1"
+      TS_STATE_DIR: /data
+      TS_HOSTNAME: ${AIGW_TSIDP_HOSTNAME:-idp-aigw}
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+    volumes: ["tsidp:/data"]
+
+volumes:
+  redis:
+  postgres:
+  tsidp:

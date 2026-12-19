@@ -1,0 +1,832 @@
+// Package config defines the gateway's configuration: its types, its
+// defaults and its validation. Every key that exists here has an effect; a
+// key the gateway doesn't know stops it from starting.
+//
+//	types.go     the sections and their fields
+//	validate.go  the checks across sections
+//	file/        loads the configuration from YAML files
+package config
+
+import "time"
+
+// UpstreamType names a kind of provider.
+type UpstreamType string
+
+// The kinds of provider an upstream can be.
+const (
+	// UpstreamAnthropic is Anthropic's own API.
+	UpstreamAnthropic UpstreamType = "anthropic"
+
+	// UpstreamVercel is the Vercel AI Gateway.
+	UpstreamVercel UpstreamType = "vercel"
+
+	// UpstreamBedrock is AWS Bedrock.
+	UpstreamBedrock UpstreamType = "bedrock"
+
+	// UpstreamFoundry is Azure AI Foundry.
+	UpstreamFoundry UpstreamType = "foundry"
+
+	// UpstreamOracle is Oracle Cloud's generative AI service.
+	UpstreamOracle UpstreamType = "oracle"
+
+	// UpstreamMock is the fake provider of cmd/aigw-mock. It is only
+	// accepted in development.
+	UpstreamMock UpstreamType = "mock"
+)
+
+// Config is the whole configuration.
+type Config struct {
+	// Development allows settings that are unsafe in production: mock
+	// upstreams, issuers without TLS, and upstreams without credentials.
+	Development bool `mapstructure:"development"`
+
+	// Server configures the HTTP server of the `serve` role.
+	Server Server `mapstructure:"server"`
+
+	// Worker configures the background jobs of the `worker` role.
+	Worker Worker `mapstructure:"worker"`
+
+	// Admin configures the `admin` role: the web UI and the usage API.
+	Admin Admin `mapstructure:"admin"`
+
+	// State configures the shared state in Redis.
+	State State `mapstructure:"state"`
+
+	// Store configures the database of the `admin` and `worker` roles.
+	Store Store `mapstructure:"store"`
+
+	// Auth says whose tokens the gateway accepts.
+	Auth Auth `mapstructure:"auth"`
+
+	// Upstreams are the places models run, by name.
+	Upstreams map[string]Upstream `mapstructure:"upstreams"`
+
+	// Routes pick the upstreams of a model. The first match wins.
+	Routes []Route `mapstructure:"routes"`
+
+	// Failover says when a request moves to the next upstream.
+	Failover Failover `mapstructure:"failover"`
+
+	// Sealing holds the keys for encrypted content that passes through
+	// clients.
+	Sealing Sealing `mapstructure:"sealing"`
+
+	// DataPolicies restrict where data may go. Every matching rule applies.
+	DataPolicies []DataPolicy `mapstructure:"dataPolicies"`
+
+	// ModelGroups name sets of models, as patterns.
+	ModelGroups map[string][]string `mapstructure:"modelGroups"`
+
+	// ModelAccess decides who may use which model groups.
+	ModelAccess ModelAccess `mapstructure:"modelAccess"`
+
+	// Budgets limit what each user can spend. Every one that matches a
+	// request has to have room.
+	Budgets []Budget `mapstructure:"budgets"`
+
+	// UserLimits is an optional CSV file with limits of single users:
+	// a path, or `gs://bucket/object`.
+	UserLimits string `mapstructure:"userLimits"`
+
+	// SpendAlerts watch the total of all users.
+	SpendAlerts []SpendAlert `mapstructure:"spendAlerts"`
+
+	// Secrets configures the search for secrets in prompts.
+	Secrets Secrets `mapstructure:"secrets"`
+
+	// Telemetry says what traces may contain.
+	Telemetry Telemetry `mapstructure:"telemetry"`
+
+	// Policies is an optional directory or zip file with Sigil policies, or
+	// `gs://bucket/object.zip`.
+	Policies string `mapstructure:"policies"`
+
+	// WebSearch serves the web search tool where the upstream lacks it.
+	WebSearch WebSearch `mapstructure:"webSearch"`
+
+	// Shadow says who may send copies of requests to this gateway.
+	Shadow Shadow `mapstructure:"shadow"`
+
+	// Aliases map a name clients may use to a model's name.
+	Aliases map[string]string `mapstructure:"aliases"`
+
+	// Models lists every model on offer. Others don't exist.
+	Models []Model `mapstructure:"models"`
+}
+
+// Server configures the HTTP server of the `serve` role.
+type Server struct {
+	// PublicURL is the address clients use. Requests for other host names
+	// are refused when it is set.
+	PublicURL string `mapstructure:"publicURL"`
+
+	// Listen is the address to listen on.
+	Listen string `mapstructure:"listen"`
+
+	// MaxBodyMiB limits the size of one request body.
+	MaxBodyMiB int64 `mapstructure:"maxBodyMiB"`
+
+	// MaxBufferedMiB limits the request bodies a replica holds at once.
+	MaxBufferedMiB int64 `mapstructure:"maxBufferedMiB"`
+
+	// MaxConcurrentPerUser limits one user's requests in flight.
+	MaxConcurrentPerUser int64 `mapstructure:"maxConcurrentPerUser"`
+
+	// DrainDelay is how long a replica keeps serving after it reported not
+	// ready, so that the load balancer notices.
+	DrainDelay time.Duration `mapstructure:"drainDelay"`
+
+	// DrainTimeout is how long open streams may take to finish at shutdown.
+	DrainTimeout time.Duration `mapstructure:"drainTimeout"`
+}
+
+// Worker configures the background jobs of the `worker` role.
+type Worker struct {
+	// Listen is the address of the worker's health endpoints.
+	Listen string `mapstructure:"listen"`
+
+	// ReapInterval is the pause between searches for dead replicas.
+	ReapInterval time.Duration `mapstructure:"reapInterval"`
+
+	// ProofInterval is the pause between checks of the upstreams' retention.
+	ProofInterval time.Duration `mapstructure:"proofInterval"`
+}
+
+// State configures the shared state.
+type State struct {
+	// Redis is the connection to Redis or Valkey, without cluster mode.
+	Redis Redis `mapstructure:"redis"`
+}
+
+// Redis configures the connection to Redis or Valkey.
+type Redis struct {
+	// Address is host:port.
+	Address string `mapstructure:"address"`
+
+	// Username is optional.
+	Username string `mapstructure:"username"`
+
+	// Password is an optional reference to a secret.
+	Password string `mapstructure:"password"`
+
+	// TLS turns on encryption.
+	TLS bool `mapstructure:"tls"`
+}
+
+// Auth says whose tokens the gateway accepts.
+type Auth struct {
+	// Issuers are the accepted OIDC issuers.
+	Issuers []Issuer `mapstructure:"issuers"`
+
+	// AdminGroups may change things in the admin API.
+	AdminGroups []string `mapstructure:"adminGroups"`
+
+	// ViewerGroups may read everyone's usage.
+	ViewerGroups []string `mapstructure:"viewerGroups"`
+
+	// Login is the app people use to sign in to the web UI.
+	Login Login `mapstructure:"login"`
+}
+
+// Login is an app at one of the issuers.
+type Login struct {
+	// Issuer is the name of the issuer.
+	Issuer string `mapstructure:"issuer"`
+
+	// ClientID identifies the app.
+	ClientID string `mapstructure:"clientID"`
+
+	// ClientSecret is an optional reference to a secret. Without one, the
+	// app logs in with the platform's identity token.
+	ClientSecret string `mapstructure:"clientSecret"`
+
+	// Scopes are requested at sign-in.
+	Scopes []string `mapstructure:"scopes"`
+}
+
+// Issuer is one OIDC issuer.
+type Issuer struct {
+	// Name identifies the issuer in user IDs and logs.
+	Name string `mapstructure:"name"`
+
+	// Issuer is the exact `iss` claim.
+	Issuer string `mapstructure:"issuer"`
+
+	// JWKSURL is where the signing keys are. Without it, the gateway asks
+	// the issuer's discovery document.
+	JWKSURL string `mapstructure:"jwksURL"`
+
+	// Audiences are the accepted `aud` values. One has to match.
+	Audiences []string `mapstructure:"audiences"`
+
+	// UserClaim names the claim that identifies the user for good.
+	UserClaim string `mapstructure:"userClaim"`
+
+	// NameClaim names the claim shown to people.
+	NameClaim string `mapstructure:"nameClaim"`
+
+	// GroupsClaim names the claim that lists the user's groups.
+	GroupsClaim string `mapstructure:"groupsClaim"`
+
+	// Groups are given to every user of this issuer.
+	Groups []string `mapstructure:"groups"`
+
+	// Match lists claims that must have exactly this value.
+	Match map[string]string `mapstructure:"match"`
+
+	// MaxTokenAge refuses older tokens, whatever their expiry says.
+	MaxTokenAge time.Duration `mapstructure:"maxTokenAge"`
+}
+
+// Signing is the API signing key of an Oracle Cloud user.
+type Signing struct {
+	// Tenancy is the OCID of the tenancy.
+	Tenancy string `mapstructure:"tenancy"`
+
+	// User is the OCID of the user the key belongs to.
+	User string `mapstructure:"user"`
+
+	// Fingerprint is what the console shows for the key, such as
+	// `12:34:56:...`.
+	Fingerprint string `mapstructure:"fingerprint"`
+
+	// PrivateKey is a reference to the key in PEM format, such as
+	// `gcp-sm://project/aigw-oci-key`.
+	PrivateKey string `mapstructure:"privateKey"`
+}
+
+// Set reports whether any of it is configured.
+func (signing Signing) Set() bool { return signing != Signing{} }
+
+// Upstream is a place models run.
+type Upstream struct {
+	// Type is the kind of provider.
+	Type UpstreamType `mapstructure:"type"`
+
+	// BaseURL replaces the provider's public address.
+	BaseURL string `mapstructure:"baseURL"`
+
+	// APIKey is a reference to a secret, such as `env://ANTHROPIC_API_KEY`.
+	APIKey string `mapstructure:"apiKey"`
+
+	// Region is the cloud region, for Bedrock and Oracle.
+	Region string `mapstructure:"region"`
+
+	// Role is the AWS role to take on. Empty uses the developer's own
+	// short-lived login.
+	Role string `mapstructure:"role"`
+
+	// ProfileScope chooses inference profiles on Bedrock: `global`, `us`,
+	// `eu` or empty for none.
+	ProfileScope string `mapstructure:"profileScope"`
+
+	// Resource is the name of the resource on Foundry.
+	Resource string `mapstructure:"resource"`
+
+	// Subscription and ResourceGroup locate the resource on Azure. They are
+	// needed to list its deployments and to prove its retention.
+	Subscription string `mapstructure:"subscription"`
+
+	// ResourceGroup is the Azure resource group.
+	ResourceGroup string `mapstructure:"resourceGroup"`
+
+	// TenantID and ClientID are the Entra app the gateway logs in with.
+	// Empty uses the developer's own short-lived login.
+	TenantID string `mapstructure:"tenantID"`
+
+	// ClientID is the Entra app's ID, or Anthropic's service account.
+	ClientID string `mapstructure:"clientID"`
+
+	// Workspace is the Anthropic workspace, to prove its retention.
+	Workspace string `mapstructure:"workspace"`
+
+	// Compartment is the Oracle Cloud compartment.
+	Compartment string `mapstructure:"compartment"`
+
+	// Project is the OCID of the Generative AI project on Oracle Cloud.
+	Project string `mapstructure:"project"`
+
+	// Signing signs requests to Oracle Cloud with the API key of a user,
+	// instead of `apiKey`.
+	Signing Signing `mapstructure:"signing"`
+
+	// Quota turns on routing by quota.
+	Quota Quota `mapstructure:"quota"`
+
+	// DropParams lists parameters the provider rejects.
+	DropParams []DropRule `mapstructure:"dropParams"`
+
+	// Failover can be `off`, so that errors of this upstream go straight to
+	// the client.
+	Failover string `mapstructure:"failover"`
+
+	// Discount is a negotiated rate, for every model.
+	Discount Percent `mapstructure:"discount"`
+
+	// ProofExpires is when the provider's approval ends, such as
+	// `2027-06-30`. The gateway warns 90 days before.
+	ProofExpires string `mapstructure:"proofExpires"`
+
+	// Residency is where the upstream processes data, such as `global`.
+	Residency string `mapstructure:"residency"`
+
+	// FirstByteTimeout bounds the wait for the response headers.
+	FirstByteTimeout time.Duration `mapstructure:"firstByteTimeout"`
+
+	// IdleTimeout bounds the silence within a response.
+	IdleTimeout time.Duration `mapstructure:"idleTimeout"`
+
+	// Models lists the models this upstream can run.
+	Models []UpstreamModel `mapstructure:"models"`
+}
+
+// UpstreamModel is a model at an upstream.
+type UpstreamModel struct {
+	// Model is the name clients use.
+	Model string `mapstructure:"model"`
+
+	// ID is the string the provider receives. It defaults to Model.
+	ID string `mapstructure:"id"`
+
+	// Endpoint forces `runtime` or `mantle` on Bedrock.
+	Endpoint string `mapstructure:"endpoint"`
+
+	// Formats are the API formats the model has here. Empty uses what is
+	// known about the provider.
+	Formats []string `mapstructure:"formats"`
+
+	// ReasoningBoundary names a group of upstreams that can read each
+	// other's encrypted reasoning.
+	ReasoningBoundary string `mapstructure:"reasoningBoundary"`
+
+	// Price is what the provider charges. Missing rates come from the lock
+	// file.
+	Price Price `mapstructure:"price"`
+
+	// Quota overrides the provider's value.
+	Quota ModelQuota `mapstructure:"quota"`
+
+	// Limits override the provider's values.
+	Limits Limits `mapstructure:"limits"`
+
+	// Capabilities override what is known about the provider.
+	Capabilities Capabilities `mapstructure:"capabilities"`
+
+	// Retires is the date the provider announced. It comes from the lock
+	// file only.
+	Retires string `mapstructure:"-"`
+}
+
+// Limits are the sizes a model can handle.
+type Limits struct {
+	// ContextWindow is the most tokens of input and output together.
+	ContextWindow int64 `mapstructure:"contextWindow" yaml:"contextWindow,omitempty"`
+
+	// MaxOutput is the most tokens of output.
+	MaxOutput int64 `mapstructure:"maxOutput" yaml:"maxOutput,omitempty"`
+}
+
+// Capabilities are features a model has at an upstream.
+type Capabilities struct {
+	// WebSearch is set when the provider runs the web search tool itself.
+	WebSearch *bool `mapstructure:"webSearch" yaml:"webSearch,omitempty"`
+}
+
+// Quota turns on routing by quota for an upstream.
+type Quota struct {
+	// Source is `auto` to follow the provider's numbers. Empty turns
+	// routing by quota off.
+	Source string `mapstructure:"source"`
+
+	// NewSessionsUntil is how full a pool may be for new sessions.
+	NewSessionsUntil Percent `mapstructure:"newSessionsUntil"`
+
+	// RunningSessionsUntil is how full a pool may be for running sessions.
+	RunningSessionsUntil Percent `mapstructure:"runningSessionsUntil"`
+
+	// Counting is how the provider counts: `bedrock` or `foundry`. Empty
+	// follows the upstream's type.
+	Counting string `mapstructure:"counting"`
+}
+
+// ModelQuota is the quota of one model at an upstream.
+type ModelQuota struct {
+	// TokensPerMinute is the size of the pool.
+	TokensPerMinute int64 `mapstructure:"tokensPerMinute" yaml:"tokensPerMinute,omitempty"`
+
+	// OutputWeight is how many tokens of quota one token of output uses.
+	OutputWeight int64 `mapstructure:"outputWeight" yaml:"outputWeight,omitempty"`
+}
+
+// DropRule removes parameters a provider rejects.
+type DropRule struct {
+	// Params are names of top-level fields, or paths into them such as
+	// `reasoning.effort`.
+	Params []string `mapstructure:"params"`
+
+	// Models limits the rule to these patterns.
+	Models []string `mapstructure:"models"`
+
+	// Clients limits the rule to these client programs.
+	Clients []string `mapstructure:"clients"`
+}
+
+// Percent is a share between 0 and 100, written as `80%`.
+type Percent float64
+
+// Rates are US dollars per million tokens.
+type Rates struct {
+	// Input is the price of new input.
+	Input *float64 `mapstructure:"input" yaml:"input,omitempty"`
+
+	// Output is the price of output, reasoning included.
+	Output *float64 `mapstructure:"output" yaml:"output,omitempty"`
+
+	// CacheRead is the price of input read from the cache.
+	CacheRead *float64 `mapstructure:"cacheRead" yaml:"cacheRead,omitempty"`
+
+	// CacheWrite is the price of input written to the five minute cache.
+	CacheWrite *float64 `mapstructure:"cacheWrite" yaml:"cacheWrite,omitempty"`
+
+	// CacheWrite1h is the price of input written to the one hour cache.
+	CacheWrite1h *float64 `mapstructure:"cacheWrite1h" yaml:"cacheWrite1h,omitempty"`
+}
+
+// Price is what a provider charges for a model.
+type Price struct {
+	Rates `mapstructure:",squash" yaml:",inline"`
+
+	// Free is set by writing `price: free`. It is the only way to run a
+	// model without a price.
+	Free bool `mapstructure:"-" yaml:"free,omitempty"`
+
+	// Tiers replace the rates of requests with a long input.
+	Tiers []Tier `mapstructure:"tiers" yaml:"tiers,omitempty"`
+}
+
+// Tier holds the rates above an input size.
+type Tier struct {
+	Rates `mapstructure:",squash" yaml:",inline"`
+
+	// AboveInputTokens is the input size the tier starts after.
+	AboveInputTokens int64 `mapstructure:"aboveInputTokens" yaml:"aboveInputTokens"`
+}
+
+// Route picks the upstreams of a model.
+type Route struct {
+	// Models are patterns of model names.
+	Models []string `mapstructure:"models"`
+
+	// Groups limits the route to people in one of these groups.
+	Groups []string `mapstructure:"groups"`
+
+	// Upstreams are in order of preference.
+	Upstreams []string `mapstructure:"upstreams"`
+}
+
+// DataPolicy restricts where data may go.
+type DataPolicy struct {
+	// Models limits the rule to these patterns. Empty means every model.
+	Models []string `mapstructure:"models"`
+
+	// Groups limits the rule to people in one of these groups.
+	Groups []string `mapstructure:"groups"`
+
+	// Retention is the most a provider may keep: `none`, `efs` or `any`.
+	Retention string `mapstructure:"retention"`
+
+	// Residency is where data has to stay, such as `eu`.
+	Residency string `mapstructure:"residency"`
+}
+
+// ModelAccess decides who may use which model groups.
+type ModelAccess struct {
+	// Restricted groups are only open to people granted them by name.
+	Restricted []string `mapstructure:"restricted"`
+
+	// Default applies to people no grant matches.
+	Default []string `mapstructure:"default"`
+
+	// Grants add up.
+	Grants []Grant `mapstructure:"grants"`
+}
+
+// Grant gives a group of people some model groups.
+type Grant struct {
+	// Group is a group from the user's token.
+	Group string `mapstructure:"group"`
+
+	// User is a user's ID or sign-in name, instead of a group.
+	User string `mapstructure:"user"`
+
+	// Models are names of model groups.
+	Models []string `mapstructure:"models"`
+}
+
+// Model is a model on offer.
+type Model struct {
+	// Name is what clients send.
+	Name string `mapstructure:"name"`
+
+	// DisplayName is what people see.
+	DisplayName string `mapstructure:"displayName"`
+
+	// DefaultMaxOutput is used when a translated request has no limit and
+	// the provider requires one.
+	DefaultMaxOutput int64 `mapstructure:"defaultMaxOutput"`
+
+	// Auto makes this a name that stands for one of several models.
+	Auto *AutoModel `mapstructure:"auto"`
+
+	// Metadata is for tools that read the model list. The gateway ignores it.
+	Metadata map[string]any `mapstructure:"metadata"`
+}
+
+// AutoModel picks a real model once per session. The first rule that matches
+// wins.
+type AutoModel struct {
+	// Rules are tried in order.
+	Rules []AutoRule `mapstructure:"rules"`
+
+	// Default is the model when no rule matches.
+	Default string `mapstructure:"default"`
+}
+
+// AutoRule picks a model by simple facts of the session's first request.
+type AutoRule struct {
+	// Model is the real model.
+	Model string `mapstructure:"model"`
+
+	// MaxPromptBytes matches requests up to this size. 0 matches any.
+	MaxPromptBytes int64 `mapstructure:"maxPromptBytes"`
+
+	// Tools matches requests with tools if true, without if false.
+	Tools *bool `mapstructure:"tools"`
+
+	// Effort matches requests that ask for one of these efforts, such as
+	// `[high, xhigh, max]`. Empty matches any.
+	Effort []string `mapstructure:"effort"`
+}
+
+// Admin configures the `admin` role.
+type Admin struct {
+	// Listen is the address to listen on.
+	Listen string `mapstructure:"listen"`
+
+	// PublicURL is the address people open, needed for the sign-in.
+	PublicURL string `mapstructure:"publicURL"`
+}
+
+// Store configures the database.
+type Store struct {
+	// Postgres is the connection to Postgres.
+	Postgres Postgres `mapstructure:"postgres"`
+
+	// KeepEvents is how long single usage events are kept.
+	KeepEvents time.Duration `mapstructure:"keepEvents"`
+}
+
+// Postgres configures the connection to Postgres.
+type Postgres struct {
+	// Address is host:port, or `/cloudsql/project:region:instance`.
+	Address string `mapstructure:"address"`
+
+	// Database is the name of the database.
+	Database string `mapstructure:"database"`
+
+	// Username is the login.
+	Username string `mapstructure:"username"`
+
+	// Password is a reference to a secret. `gcp-iam://` uses the platform's
+	// identity instead.
+	Password string `mapstructure:"password"`
+
+	// TLS is `disable`, `require` or `verify-full`.
+	TLS string `mapstructure:"tls"`
+
+	// Owner is the database role that owns the tables, if each role of the
+	// gateway has its own login. `aigw migrate` creates it.
+	Owner string `mapstructure:"owner"`
+
+	// Members are the logins that act as the owner. `aigw migrate` grants
+	// them the role.
+	Members []string `mapstructure:"members"`
+}
+
+// Failover says when a request moves to the next upstream.
+type Failover struct {
+	// Retries are extra attempts at the same upstream, by kind of error.
+	Retries FailureCounts `mapstructure:"retries"`
+
+	// OpenAfter is how many errors in a row take an upstream out, by kind.
+	OpenAfter FailureCounts `mapstructure:"openAfter"`
+
+	// OpenFor is how long it stays out.
+	OpenFor time.Duration `mapstructure:"openFor"`
+
+	// Timeout bounds the wait for the first byte, where the upstream sets
+	// no other.
+	Timeout time.Duration `mapstructure:"timeout"`
+
+	// EncryptedAgentMessages keeps the messages between Codex's agents
+	// encrypted. A session can then only move to another provider with a gap
+	// in its history.
+	EncryptedAgentMessages bool `mapstructure:"encryptedAgentMessages"`
+}
+
+// FailureCounts holds a number per kind of error.
+type FailureCounts struct {
+	// RateLimit counts status 429.
+	RateLimit int64 `mapstructure:"rateLimit"`
+
+	// ServerError counts status 5xx and broken connections.
+	ServerError int64 `mapstructure:"serverError"`
+
+	// Timeout counts calls without a first byte in time.
+	Timeout int64 `mapstructure:"timeout"`
+
+	// Auth counts refused logins.
+	Auth int64 `mapstructure:"auth"`
+}
+
+// Sealing holds the keys for encrypted content.
+type Sealing struct {
+	// Active is the ID of the key for new content.
+	Active string `mapstructure:"active"`
+
+	// Keys can all be read. Keep an old one for 90 days after it was last
+	// active: losing a key loses compacted conversations.
+	Keys []SealingKey `mapstructure:"keys"`
+}
+
+// SealingKey is one key.
+type SealingKey struct {
+	// ID names the key inside the sealed content.
+	ID string `mapstructure:"id"`
+
+	// Secret is a reference to 32 random bytes in base64.
+	Secret string `mapstructure:"secret"`
+
+	// KMSKey is set when the secret is encrypted with this Cloud KMS key.
+	KMSKey string `mapstructure:"kmsKey"`
+}
+
+// Budget limits what each user can spend.
+type Budget struct {
+	// Name identifies the budget in errors, reports and the limits file.
+	Name string `mapstructure:"name"`
+
+	// Models is a model group. Empty counts every model.
+	Models string `mapstructure:"models"`
+
+	// Window says when the budget starts over.
+	Window Window `mapstructure:"window"`
+
+	// Default is the limit of everyone without another one. Without it, the
+	// budget applies only to the users and groups it lists.
+	Default *Limit `mapstructure:"default"`
+
+	// Limits are for groups and single users.
+	Limits []BudgetLimit `mapstructure:"limits"`
+}
+
+// Limit is an amount of US dollars, or `unlimited`.
+type Limit struct {
+	// Dollars is the amount.
+	Dollars float64
+
+	// Unlimited switches the budget off.
+	Unlimited bool
+}
+
+// WindowType is the kind of a budget's window.
+type WindowType string
+
+// The kinds of window.
+const (
+	// WindowFixed follows the calendar.
+	WindowFixed WindowType = "fixed"
+
+	// WindowSession opens with the user's first request.
+	WindowSession WindowType = "session"
+)
+
+// Window says when a budget starts over.
+type Window struct {
+	// Type is `fixed` or `session`.
+	Type WindowType `mapstructure:"type"`
+
+	// Every is `hour`, `day`, `week` or `month`, for fixed windows.
+	Every string `mapstructure:"every"`
+
+	// Start is the weekday a week starts on.
+	Start string `mapstructure:"start"`
+
+	// Timezone is an IANA name.
+	Timezone string `mapstructure:"timezone"`
+
+	// Duration is the length of a session window.
+	Duration time.Duration `mapstructure:"duration"`
+}
+
+// BudgetLimit is the limit of a group or a user.
+type BudgetLimit struct {
+	// Group is a group from the user's token.
+	Group string `mapstructure:"group"`
+
+	// User is a user's ID or sign-in name.
+	User string `mapstructure:"user"`
+
+	// Limit is the amount.
+	Limit Limit `mapstructure:"limit"`
+}
+
+// SpendAlert watches the total of all users.
+type SpendAlert struct {
+	// Every is `day`, `week` or `month`.
+	Every string `mapstructure:"every"`
+
+	// WarnAt is in US dollars.
+	WarnAt float64 `mapstructure:"warnAt"`
+
+	// AlertAt is in US dollars.
+	AlertAt float64 `mapstructure:"alertAt"`
+}
+
+// The modes for secrets in prompts.
+const (
+	// SecretsOff doesn't search.
+	SecretsOff = "off"
+
+	// SecretsFlag reports secrets and changes nothing.
+	SecretsFlag = "flag"
+
+	// SecretsEnforce does what the policy decides.
+	SecretsEnforce = "enforce"
+)
+
+// Secrets configures the search for secrets in prompts.
+type Secrets struct {
+	// Mode is `off`, `flag` or `enforce`.
+	Mode string `mapstructure:"mode"`
+
+	// Disable lists detectors that stay off.
+	Disable []string `mapstructure:"disable"`
+}
+
+// The kinds of content in traces.
+const (
+	// ContentNone keeps prompts and responses out.
+	ContentNone = "none"
+
+	// ContentRedacted removes secrets and personal data first.
+	ContentRedacted = "redacted"
+
+	// ContentFull records everything.
+	ContentFull = "full"
+)
+
+// Telemetry says what traces may contain.
+type Telemetry struct {
+	// Content is `none`, `redacted` or `full`.
+	Content string `mapstructure:"content"`
+}
+
+// WebSearch serves the web search tool where the upstream lacks it.
+type WebSearch struct {
+	// Provider is `agentcore`, `mock` or empty for none.
+	Provider string `mapstructure:"provider"`
+
+	// Gateway is the address of the AgentCore gateway, or of the mock.
+	Gateway string `mapstructure:"gateway"`
+
+	// Region is the AWS region of the AgentCore gateway.
+	Region string `mapstructure:"region"`
+
+	// Role is the AWS role to take on.
+	Role string `mapstructure:"role"`
+
+	// PricePerThousand is in US dollars.
+	PricePerThousand float64 `mapstructure:"pricePerThousand"`
+
+	// MaxUses bounds the searches of one request.
+	MaxUses int `mapstructure:"maxUses"`
+
+	// Retention is what the search service keeps: `none` or `any`. With
+	// `any`, it is off for requests that need `none`.
+	Retention string `mapstructure:"retention"`
+}
+
+// Shadow says who may send copies of requests.
+type Shadow struct {
+	// Senders are the user IDs of the gateways that may, as `issuer:user`.
+	Senders []string `mapstructure:"senders"`
+
+	// Candidates are the addresses copies can be sent to, by tag.
+	Candidates map[string]string `mapstructure:"candidates"`
+
+	// Credential is a reference to the token that proves where a copy comes
+	// from. Without one, it is the identity token of the Google service
+	// account.
+	Credential string `mapstructure:"credential"`
+}

@@ -1,0 +1,56 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+bin/
+custom-gcl
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool
+*.out
+coverage.txt
+
+# Go workspace file
+go.work
+/vendor/
+
+# goreleaser build output, and the shell completions its before hook generates
+dist/
+completions/
+
+# Container logs of a failed `mise run e2e`
+e2e-logs/
+
+# editor and IDE paraphernalia
+.idea
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+*.swp
+*.swo
+*~
+__debug_bin*
+.DS_Store
+.history/
+
+# listing files likely to include secrets
+**.secret.yaml
+.env
+.env.*
+!.env.example
+
+# Documentation website
+docs/node_modules/
+docs/.vuepress/.cache/
+docs/.vuepress/.temp/
+docs/.vuepress/dist/
+
+# Agent workflow scratch
+.superpowers/
+docs/superpowers/
+.claude/settings.local.json

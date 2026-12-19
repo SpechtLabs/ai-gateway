@@ -1,0 +1,206 @@
+package postgres
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	humane "github.com/sierrasoftworks/humane-errors-go"
+
+	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/store"
+	"github.com/spechtlabs/ai-gateway/pkg/store/query"
+)
+
+// maxRows bounds a summary. It is refused instead of cut off, because a sum
+// over a part would look like the whole.
+const maxRows = 50_000
+
+// Both sources give the same columns.
+const (
+	fromHours = `
+		SELECT hour AS at, user_id, groups, client, '' AS session, model, upstream, requests, errors, input_tokens,
+		       output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, cost_micros
+		FROM usage_hourly `
+
+	fromEvents = `
+		SELECT started_at AS at, user_id, groups, client, session, model, upstream, 1 AS requests,
+		       (status >= 400)::integer AS errors, input_tokens, output_tokens, cache_read_tokens,
+		       cache_write_tokens, cache_write_1h_tokens, cost_micros
+		FROM usage_events `
+)
+
+// column returns the expression of a dimension.
+func column(dimension store.Dimension) (string, bool) {
+	switch dimension {
+	case store.DimensionUser:
+		return userColumn, true
+	case store.DimensionGroup:
+		return "unnest(CASE WHEN groups = '{}' THEN ARRAY[''] ELSE groups END)", true
+	case store.DimensionModel:
+		return "model", true
+	case store.DimensionUpstream:
+		return "upstream", true
+	case store.DimensionClient:
+		return clientColumn, true
+	case store.DimensionSession:
+		return "session", true
+	case store.DimensionDay:
+		return "to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD')", true
+	default:
+		return "", false
+	}
+}
+
+// Summary implements store.Reader.
+func (database *Database) Summary(ctx context.Context, filter store.SummaryFilter) ([]v1alpha1.UsageSummaryRow, humane.Error) {
+	columns := make([]string, len(filter.GroupBy))
+
+	for index, dimension := range filter.GroupBy {
+		expression, known := column(dimension)
+		if !known || slices.Contains(filter.GroupBy[:index], dimension) {
+			return nil, invalid(fmt.Sprintf("Usage can't be grouped by %q.", dimension), "Use each of user, group, model, upstream, client, session and day at most once.")
+		}
+
+		columns[index] = fmt.Sprintf("%s AS dimension_%d", expression, index)
+	}
+
+	source, where := fromEvents, eventConditions(filter.Scope)
+	if hoursSuffice(filter) {
+		source, where = fromHours, hourConditions(filter.Scope)
+	}
+
+	rows, queryErr := database.pool.Query(ctx, summarySQL(filter.GroupBy, columns, source+where.sql()), where.arguments...)
+	if queryErr != nil {
+		return nil, humane.Wrap(queryErr, "The usage could not be summed up.", advice)
+	}
+
+	summary, collectErr := pgx.CollectRows(rows, func(found pgx.CollectableRow) (v1alpha1.UsageSummaryRow, error) {
+		return scanSummary(found, filter.GroupBy)
+	})
+	if collectErr != nil {
+		return nil, humane.Wrap(collectErr, "The usage could not be summed up.", advice)
+	}
+
+	if len(summary) > maxRows {
+		return nil, invalid(fmt.Sprintf("The summary has more than %d rows.", maxRows), "Choose a shorter time or fewer dimensions.")
+	}
+
+	return summary, nil
+}
+
+// summarySQL groups the source by the dimensions and adds the user's name.
+func summarySQL(dimensions []store.Dimension, columns []string, source string) string {
+	positions := make([]string, len(columns))
+	names := make([]string, len(columns))
+
+	for index := range columns {
+		positions[index] = fmt.Sprint(index + 1)
+		names[index] = fmt.Sprintf("dimension_%d", index)
+	}
+
+	userName, join, grouping := "''", "", ""
+	if position := slices.Index(dimensions, store.DimensionUser); position >= 0 {
+		userName = "coalesce(users.name, '')"
+		join = fmt.Sprintf("LEFT JOIN users ON users.id = dimension_%d", position)
+	}
+
+	if len(columns) > 0 {
+		grouping = "GROUP BY " + strings.Join(positions, ", ")
+	}
+
+	order := append([]string{"cost DESC"}, names...)
+	if len(dimensions) > 0 && dimensions[0] == store.DimensionDay {
+		order = append([]string{names[0]}, order...)
+	}
+
+	return fmt.Sprintf(`
+		SELECT %s requests, errors, input, output, cache_read, cache_write, cache_write_1h, cost, %s
+		FROM (
+			SELECT %s sum(requests)::bigint AS requests, sum(errors)::bigint AS errors, sum(input_tokens)::bigint AS input,
+			       sum(output_tokens)::bigint AS output, sum(cache_read_tokens)::bigint AS cache_read,
+			       sum(cache_write_tokens)::bigint AS cache_write, sum(cache_write_1h_tokens)::bigint AS cache_write_1h,
+			       sum(cost_micros)::bigint AS cost
+			FROM (%s) AS source
+			%s
+			HAVING sum(requests) <> 0
+		) AS grouped
+		%s
+		ORDER BY %s
+		LIMIT %d`,
+		list(names), userName, list(columns), source, grouping, join, strings.Join(order, ", "), maxRows+1)
+}
+
+// list joins columns that come before others.
+func list(columns []string) string {
+	if len(columns) == 0 {
+		return ""
+	}
+
+	return strings.Join(columns, ", ") + ","
+}
+
+func scanSummary(found pgx.CollectableRow, dimensions []store.Dimension) (v1alpha1.UsageSummaryRow, error) {
+	var (
+		summary  v1alpha1.UsageSummaryRow
+		userName string
+	)
+
+	values := make([]string, len(dimensions))
+	targets := make([]any, 0, len(dimensions)+9)
+
+	for index := range values {
+		targets = append(targets, &values[index])
+	}
+
+	targets = append(targets, &summary.Requests, &summary.Errors, &summary.Usage.Input, &summary.Usage.Output, &summary.Usage.CacheRead,
+		&summary.Usage.CacheWrite, &summary.Usage.CacheWrite1h, &summary.CostMicros, &userName)
+
+	scanErr := found.Scan(targets...)
+
+	summary.Key = make(map[string]string, len(dimensions)+1)
+	for index, dimension := range dimensions {
+		summary.Key[string(dimension)] = values[index]
+	}
+
+	if userName != "" {
+		summary.Key["userName"] = userName
+	}
+
+	return summary, scanErr
+}
+
+// hoursSuffice reports whether the hourly totals can answer. They are much
+// smaller than the events, and stay when old events are gone.
+func hoursSuffice(filter store.SummaryFilter) bool {
+	if slices.Contains(filter.GroupBy, store.DimensionSession) || !wholeHour(filter.From) || !wholeHour(filter.To) {
+		return false
+	}
+
+	return !slices.ContainsFunc(filter.Query, func(term query.Term) bool {
+		return term.Field != query.FieldUpstream && term.Field != query.FieldClient && term.Field != query.FieldGroup
+	})
+}
+
+func wholeHour(at time.Time) bool {
+	return at.Truncate(time.Hour).Equal(at)
+}
+
+func hourConditions(scope store.Scope) *conditions {
+	where := &conditions{}
+
+	if scope.User != "" {
+		where.add("user_id = %s", scope.User)
+	}
+
+	where.addRange("hour", scope)
+
+	for _, term := range scope.Query {
+		where.addRequest(term)
+	}
+
+	return where
+}

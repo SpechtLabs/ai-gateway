@@ -1,0 +1,12 @@
+# Managed Service for Prometheus scrapes every role.
+apiVersion: monitoring.googleapis.com/v1
+kind: PodMonitoring
+metadata:
+  name: aigw
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: aigw }
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
