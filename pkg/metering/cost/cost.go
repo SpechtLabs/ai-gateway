@@ -90,6 +90,14 @@ func NewPrice(configured config.Price) Price {
 	return price
 }
 
+// PerMillion returns the base rates in US dollars for a million tokens:
+// input, output, cached input and cache writes. It is for display only.
+func (price Price) PerMillion() (float64, float64, float64, float64) {
+	each := func(micros int64) float64 { return float64(micros) / float64(Dollar) }
+
+	return each(price.base.input), each(price.base.output), each(price.base.cacheRead), each(price.base.cacheWrite)
+}
+
 // PerToken returns the base rates in US dollars for one token, the unit that
 // tools written for LiteLLM read. It is for display only.
 func (price Price) PerToken() (float64, float64, float64) {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/spechtlabs/ai-gateway/pkg/clients/codex"
+	"github.com/spechtlabs/ai-gateway/pkg/metering/cost"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/anthropic"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/openai"
@@ -50,7 +51,10 @@ func (handler *Handler) models(writer http.ResponseWriter, request *http.Request
 
 	listed := make([]openai.ListedModel, 0, len(offers))
 	for _, offer := range offers {
-		entry := openai.ListedModel{ID: offer.Model.Name, DisplayName: offer.Model.DisplayName, Description: offer.Model.Description}
+		entry := openai.ListedModel{
+			ID: offer.Model.Name, DisplayName: offer.Model.DisplayName, Description: offer.Model.Description,
+			ContextWindow: offer.Target.ContextWindow, MaxOutput: offer.Target.MaxOutput, Pricing: pricing(offer.Target.Price),
+		}
 		if len(offer.Model.Metadata) > 0 {
 			// Metadata comes from the configuration file, so it always
 			// has a JSON form.
@@ -61,4 +65,15 @@ func (handler *Handler) models(writer http.ResponseWriter, request *http.Request
 	}
 
 	openai.WriteModels(writer, listed)
+}
+
+// pricing shows a price in the list. A model without rates, such as one
+// that picks another model, has none.
+func pricing(price cost.Price) *openai.ListedPrice {
+	input, output, cacheRead, cacheWrite := price.PerMillion()
+	if input == 0 && output == 0 {
+		return nil
+	}
+
+	return &openai.ListedPrice{Input: input, Output: output, CacheRead: cacheRead, CacheWrite: cacheWrite}
 }

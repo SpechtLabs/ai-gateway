@@ -21,6 +21,7 @@ aigw setup
 It changes only its own entries and keeps each file as it was beside it, with the ending `.bak`.
 `aigw setup --print` shows what it would write and changes nothing.
 `aigw setup codex` sets up one program only.
+`aigw setup --remove` takes the gateway out of the files again and leaves everything else in them.
 
 Start the program again and type `/model`.
 The list comes from the gateway each time, so nothing on your machine changes when your admin adds a model or your groups change.
@@ -58,6 +59,7 @@ With the last line, Claude Code asks the gateway for its models at every start.
 It keeps only names that contain `claude` or `anthropic`.
 For the other models you may use, `aigw setup` adds a row each to `modelPicker.options` in the same file.
 Run it again when you want a new one of those in the picker, or pass `--other-models=false` to leave them out.
+`aigw setup` remembers the rows it wrote, so a later run removes the row of a model that is gone and never touches a row of your own.
 
 ### Codex
 

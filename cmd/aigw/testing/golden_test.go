@@ -69,6 +69,12 @@ func TestGolden(t *testing.T) {
 	t.Setenv("AIGW_ADMIN_URL", "")
 	t.Setenv("AIGW_CONFIG", "")
 
+	// `aigw setup` must not find the files of whoever runs the tests.
+	t.Setenv("HOME", "/nonexistent/home")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
+
 	broken := filepath.Join(t.TempDir(), "broken.yaml")
 	if writeErr := os.WriteFile(broken, []byte("development: true\nmodelAcces: { default: [all] }\n"), 0o600); writeErr != nil {
 		t.Fatal(writeErr)
@@ -104,6 +110,7 @@ func TestGolden(t *testing.T) {
 
 		{name: "setup-help", args: []string{"setup", "--help"}},
 		{name: "setup-unknown", args: []string{"setup", "cursor"}, wantExit: 1},
+		{name: "setup-remove-nothing", args: []string{"setup", "--remove"}},
 		{name: "login-help", args: []string{"login", "--help"}},
 	}
 

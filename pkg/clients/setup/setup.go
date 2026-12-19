@@ -1,18 +1,30 @@
 // Package setup writes the gateway into the configuration files of coding
-// agents: `~/.claude/settings.json` of Claude Code and `~/.codex/config.toml`
-// of Codex.
+// agents, such as `~/.claude/settings.json` of Claude Code and
+// `~/.codex/config.toml` of Codex.
 //
-// It only writes what can't be discovered: the gateway's address and how to
-// get a token. Both programs then read the list of models from the gateway.
-// Everything else in a file stays as it is.
+// It only writes what a program can't discover: the gateway's address and
+// how to get a token. Everything else in a file stays as it is.
+//
+// # Adding a program
+//
+// A program is one type that implements Client, in a file of its own, plus
+// one line in the list of Clients. Nothing else knows the programs by name:
+// the command, its help and its messages read the list.
+//
+//   - Path says which file to edit.
+//   - Apply merges a Plan into the content of that file and returns a Record
+//     of what it wrote. The next run gets the Record back, which is how an
+//     entry for a model that is gone leaves the file again.
+//   - Remove takes out what the Record names and nothing else.
+//
+// Apply and Remove get and return bytes and never touch the disk. Reading,
+// the copy of the file as it was, the atomic write and the Records are the
+// job of Machine, for every program alike. A new program therefore needs
+// no test of files, only rows in the table of client_test.go.
 package setup
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
 	"slices"
-	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 )
@@ -25,13 +37,13 @@ type Plan struct {
 	// Program is the absolute path of `aigw`, which prints tokens.
 	Program string
 
-	// OtherModels are models that Claude Code's own discovery leaves out,
-	// because their names don't contain `claude`. They are added to its
-	// model picker by name.
-	OtherModels []Model
+	// Models are the models the person may use. A program that reads the
+	// gateway's list by itself ignores them, or uses them for what its own
+	// discovery leaves out.
+	Models []Model
 }
 
-// Model is an entry for a model picker.
+// Model is a model the person may use.
 type Model struct {
 	// Name is what to send as `model`.
 	Name string
@@ -43,191 +55,79 @@ type Model struct {
 	Description string
 }
 
-// document is a settings file of Claude Code. It is a map, because every
-// key this package doesn't know has to stay.
-type document map[string]any
+// Record is what one run wrote into a file, for the next run and for Remove.
+type Record struct {
+	// Models are the names of the model entries the run wrote.
+	Models []string `json:"models,omitempty"`
+
+	// Values are the settings the run wrote, by a name the client chooses.
+	// Remove takes a setting out only while it still has this value, so a
+	// value the person changed afterwards stays.
+	Values map[string]string `json:"values,omitempty"`
+}
+
+// Client is a coding agent that `aigw setup` connects to the gateway.
+type Client interface {
+	// Name is what people type, as in `aigw setup codex`.
+	Name() string
+
+	// Title is the program's name in sentences.
+	Title() string
+
+	// Path returns the file to edit. lookup reads the environment, because
+	// most programs let a variable move their directory.
+	Path(home string, lookup Lookup) string
+
+	// Apply merges the plan into the content of the file, which is empty
+	// for a file that doesn't exist. before is the Record of the last run.
+	// Applying the same plan to its own result must change nothing.
+	Apply(existing []byte, plan Plan, before Record) ([]byte, Record, humane.Error)
+
+	// Remove takes out what the Record names. Everything else stays.
+	Remove(existing []byte, before Record) ([]byte, humane.Error)
+}
+
+// Lookup reads a variable of the environment.
+type Lookup func(name string) (string, bool)
+
+// Clients lists the programs in the order they are set up.
+func Clients() []Client {
+	return []Client{ClaudeCode{}, Codex{}}
+}
+
+// Names lists what people can type.
+func Names() []string {
+	names := make([]string, 0, len(Clients()))
+	for _, client := range Clients() {
+		names = append(names, client.Name())
+	}
+
+	return names
+}
+
+// Titles lists the programs' names for sentences.
+func Titles() []string {
+	titles := make([]string, 0, len(Clients()))
+	for _, client := range Clients() {
+		titles = append(titles, client.Title())
+	}
+
+	return titles
+}
+
+// Find returns the program with the name.
+func Find(name string) (Client, bool) {
+	clients := Clients()
+
+	position := slices.IndexFunc(clients, func(client Client) bool { return client.Name() == name })
+	if position < 0 {
+		return nil, false
+	}
+
+	return clients[position], true
+}
 
 // tokenLifetime is how long the programs keep a token before they ask for a
 // new one, in milliseconds. `aigw token` renews one that has less than a
 // minute left, so a kept token never expires in use.
 const tokenLifetime = 50_000
-
-// ClaudeCode merges the plan into Claude Code's settings.
-func ClaudeCode(existing []byte, plan Plan) ([]byte, humane.Error) {
-	settings := document{}
-
-	if len(bytes.TrimSpace(existing)) > 0 {
-		if decodeErr := json.Unmarshal(existing, &settings); decodeErr != nil {
-			return nil, humane.Wrap(decodeErr, "Claude Code's settings file isn't valid JSON.", "Repair or remove the file, then run the command again.")
-		}
-	}
-
-	environment, _ := settings["env"].(map[string]any)
-	if environment == nil {
-		environment = map[string]any{}
-	}
-
-	environment["ANTHROPIC_BASE_URL"] = strings.TrimSuffix(plan.Gateway, "/")
-	environment["CLAUDE_CODE_API_KEY_HELPER_TTL_MS"] = fmt.Sprint(tokenLifetime)
-
-	// Claude Code asks the gateway for its models only with this.
-	environment["CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY"] = "1"
-
-	settings["env"] = environment
-	settings["apiKeyHelper"] = quote(plan.Program) + " token"
-
-	pick(settings, plan.OtherModels)
-
-	encoded, encodeErr := json.MarshalIndent(settings, "", "  ")
-	if encodeErr != nil {
-		return nil, humane.Wrap(encodeErr, "The settings can't be written as JSON.", "Report this as a bug.")
-	}
-
-	return append(encoded, '\n'), nil
-}
-
-// pick adds rows to Claude Code's model picker. A row for the same model
-// is replaced, and every other row stays, the person's own included. The
-// rows carry only fields Claude Code documents, because it drops a row it
-// can't parse.
-func pick(settings document, models []Model) {
-	if len(models) == 0 {
-		return
-	}
-
-	picker, _ := settings["modelPicker"].(map[string]any)
-	if picker == nil {
-		picker = map[string]any{}
-	}
-
-	current, _ := picker["options"].([]any)
-	options := slices.DeleteFunc(slices.Clone(current), func(option any) bool {
-		entry, _ := option.(map[string]any)
-
-		return slices.ContainsFunc(models, func(model Model) bool { return entry["model"] == model.Name })
-	})
-
-	for _, model := range models {
-		entry := map[string]any{"model": model.Name}
-		if model.Label != "" {
-			entry["label"] = model.Label
-		}
-
-		if model.Description != "" {
-			entry["description"] = model.Description
-		}
-
-		options = append(options, entry)
-	}
-
-	picker["options"] = options
-	settings["modelPicker"] = picker
-}
-
-// provider is the name of the gateway in Codex's file.
-const provider = "aigw"
-
-// Codex merges the plan into Codex's configuration. The file is edited as
-// text, so that comments and layout stay.
-func Codex(existing []byte, plan Plan) []byte {
-	var root, rest []string
-
-	section, mine := "", false
-
-	for line := range strings.SplitSeq(strings.TrimRight(string(existing), "\n"), "\n") {
-		trimmed := strings.TrimSpace(line)
-
-		if strings.HasPrefix(trimmed, "[") {
-			section = strings.Trim(trimmed, "[] ")
-			mine = section == "model_providers."+provider || strings.HasPrefix(section, "model_providers."+provider+".")
-		}
-
-		switch {
-		case mine:
-		case section == "" && key(trimmed) == "model_provider":
-		case section == "":
-			root = append(root, line)
-		default:
-			rest = append(rest, line)
-		}
-	}
-
-	root = append(trimBlank(root), `model_provider = "`+provider+`"`)
-
-	tables := []string{
-		"[model_providers." + provider + "]",
-		`name = "AI gateway"`,
-		`base_url = ` + text(strings.TrimSuffix(plan.Gateway, "/")+"/v1"),
-		`wire_api = "responses"`,
-		"",
-		"[model_providers." + provider + ".auth]",
-		`command = ` + text(plan.Program),
-		`args = ["token"]`,
-		fmt.Sprintf("refresh_interval_ms = %d", tokenLifetime),
-	}
-
-	parts := [][]string{trimBlank(root), trimBlank(rest), tables}
-
-	var written []string
-
-	for _, part := range parts {
-		if len(part) == 0 {
-			continue
-		}
-
-		if len(written) > 0 {
-			written = append(written, "")
-		}
-
-		written = append(written, part...)
-	}
-
-	return []byte(strings.Join(written, "\n") + "\n")
-}
-
-// key returns the name a line of TOML sets, or nothing.
-func key(line string) string {
-	name, _, isPair := strings.Cut(line, "=")
-	if !isPair || strings.HasPrefix(line, "#") {
-		return ""
-	}
-
-	return strings.TrimSpace(name)
-}
-
-func trimBlank(lines []string) []string {
-	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
-		lines = lines[1:]
-	}
-
-	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
-		lines = lines[:len(lines)-1]
-	}
-
-	return lines
-}
-
-// text writes a TOML string. JSON's escapes are valid in TOML's basic
-// strings.
-func text(value string) string {
-	encoded, _ := json.Marshal(value) //nolint:errchkjson // A string always has a JSON form.
-
-	return string(encoded)
-}
-
-// quote makes a path safe for the shell that runs Claude Code's helper.
-func quote(path string) string {
-	if !strings.ContainsAny(path, " \t'\"\\$`") {
-		return path
-	}
-
-	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
-}
-
-// Found reports whether Claude Code's own discovery would list a model. It
-// keeps names that contain `claude` or `anthropic` and drops the rest.
-func Found(name string) bool {
-	lower := strings.ToLower(name)
-
-	return strings.Contains(lower, "claude") || strings.Contains(lower, "anthropic")
-}

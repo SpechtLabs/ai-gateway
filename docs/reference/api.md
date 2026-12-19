@@ -20,7 +20,7 @@ The bodies are those of the original APIs, so their SDKs work unchanged.
 | `POST /v1/responses/compact` | OpenAI compaction |
 | `POST /v1/chat/completions` | OpenAI Chat Completions |
 | `POST /v1/systemone` | System One decisions |
-| `GET /v1/models` | The models you may use, in the shape the caller reads: Anthropic's, OpenAI's, or with `client_version` in the query the catalog of Codex |
+| `GET /v1/models` | The models you may use, in the shape the caller reads: Anthropic's, OpenAI's, or with `client_version` in the query the catalog of Codex. The OpenAI shape also has `context_window`, `max_output_tokens` and `pricing` in US dollars per million tokens, where the gateway knows them |
 | `GET /.well-known/ai-gateway` | Without a sign-in: the gateway's address and how to sign in. Nothing else |
 | `GET /model/info`, `GET /model_group/info` | The same models in LiteLLM's two list formats |
 

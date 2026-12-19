@@ -76,10 +76,32 @@ type ListedModel struct {
 	// Metadata is the operator's data for client tools, as a JSON object.
 	// Empty leaves it out.
 	Metadata json.RawMessage
+
+	// ContextWindow and MaxOutput are the model's limits in tokens. 0 means
+	// unknown.
+	ContextWindow, MaxOutput int64
+
+	// Pricing is what a million tokens cost in US dollars. Nil leaves it out.
+	Pricing *ListedPrice
 }
 
-// WriteModels sends the model list. `display_name` and `metadata` are
-// additions for client tools. Codex reads a list of its own from `models`
+// ListedPrice is what a million tokens of a listed model cost in US dollars.
+type ListedPrice struct {
+	// Input is new input.
+	Input float64 `json:"input"`
+
+	// Output is what the model writes.
+	Output float64 `json:"output"`
+
+	// CacheRead is input the provider had cached.
+	CacheRead float64 `json:"cache_read"`
+
+	// CacheWrite is input the provider caches.
+	CacheWrite float64 `json:"cache_write"`
+}
+
+// WriteModels sends the model list. `display_name`, `metadata`, the limits
+// and `pricing` are additions for client tools, which `aigw setup` reads. Codex reads a list of its own from `models`
 // and logs an error without one. It stays empty, so that Codex uses the model
 // data it ships with.
 func WriteModels(writer http.ResponseWriter, models []ListedModel) {
@@ -91,12 +113,16 @@ func WriteModels(writer http.ResponseWriter, models []ListedModel) {
 		DisplayName string          `json:"display_name,omitempty"`
 		Description string          `json:"description,omitempty"`
 		Metadata    json.RawMessage `json:"metadata,omitempty"`
+		Context     int64           `json:"context_window,omitempty"`
+		MaxOutput   int64           `json:"max_output_tokens,omitempty"`
+		Pricing     *ListedPrice    `json:"pricing,omitempty"`
 	}
 
 	entries := make([]entry, 0, len(models))
 	for _, model := range models {
 		entries = append(entries, entry{
 			ID: model.ID, Object: "model", Created: modelCreated, OwnedBy: "aigw", DisplayName: model.DisplayName, Description: model.Description, Metadata: model.Metadata,
+			Context: model.ContextWindow, MaxOutput: model.MaxOutput, Pricing: model.Pricing,
 		})
 	}
 
