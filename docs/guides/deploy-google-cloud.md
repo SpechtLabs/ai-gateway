@@ -183,6 +183,7 @@ On Kubernetes, the ingress you bring needs the same three path rules.
 
 `aigw all` runs the gateway, the web UI and the worker in one container, on one port.
 That is enough for a trial next to the gateway you run today, or for a small team: one Cloud Run service, no load balancer rules by path, and no migration job.
+[Run a trial beside your gateway](trial-beside-a-gateway.md) does exactly that with a Terraform module, and shares nothing with the gateway that is there except its service account.
 
 ```bash
 gcloud run deploy aigw --project "$PROJECT" --region "$REGION" \

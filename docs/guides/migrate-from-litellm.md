@@ -202,7 +202,7 @@ If your pipelines run on your own runners, set `api_allowed_cidrs` as in [Deploy
 
 1. Copy `docs/config.example.yaml`, fill in your accounts and run `aigw config validate`. It lists the groups your rules use, which you compare with the app roles of your identity provider. [Write the configuration](configure.md) explains the parts of the file.
 1. Port your guardrails and run `aigw policy test`.
-1. Deploy the gateway next to LiteLLM, as in [Deploy on Google Cloud](deploy-google-cloud.md).
+1. Deploy the gateway next to LiteLLM, as in [Deploy on Google Cloud](deploy-google-cloud.md). For a first look with real traffic, [Run a trial beside your gateway](trial-beside-a-gateway.md) is the smaller step: one service that takes over LiteLLM's sign-in at the providers and can be removed again.
 1. Point one client at it and work through [Connect a client](../getting-started/connect-a-client.md).
 1. Move users in groups. Where a setup tool writes the client configuration, check it against [what clients lose](#what-clients-lose) first: a tool that only lists models and writes addresses moves with a new address, and one that also reads spend or manages keys needs a release that uses the gateway's API, or `aigw setup` in its place. LiteLLM keeps running until the last group has moved.
 

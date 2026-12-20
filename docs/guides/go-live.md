@@ -42,6 +42,7 @@ With Entra these are app roles, and only groups that contain people directly cou
 ## Step 3: deploy next to what you run today
 
 1. Decide between [one host name and two](deploy-google-cloud.md#one-host-name-or-two). One is less to set up and is what people expect; a second one for the web UI lets you keep it inside your network while pipelines reach the API.
+1. If a gateway already runs in the project, consider [a trial beside it](trial-beside-a-gateway.md) first. It is one service that can be removed again, and it answers most questions of step 1 with real traffic.
 1. Follow [Deploy on Google Cloud](deploy-google-cloud.md) to the end. It contains the first run of the migration job, the secrets and the DNS records.
 1. Set `api_allowed_cidrs` if pipelines will sign in with tokens of a public issuer.
 1. Create the alerts' notification channel, and open the dashboard from [Watch the gateway](observe.md).
