@@ -31,11 +31,12 @@ variable "image" {
 }
 
 variable "config_object" {
-  description = "The config, as gs://bucket/object#generation, in a bucket the service account can read."
+  description = "The config, as gs://bucket/object#generation, in a bucket the service account can read. Leave it out for the first apply: the config needs the addresses in the output `config_values`, so the service is only made once this is set."
   type        = string
+  default     = null
 
   validation {
-    condition     = can(regex("^gs://[^/]+/.+#[0-9]+$", var.config_object))
+    condition     = var.config_object == null || can(regex("^gs://[^/]+/.+#[0-9]+$", var.config_object))
     error_message = "Give the config with its generation (`gs://bucket/object#1234`), so that an upload can't change what runs."
   }
 }

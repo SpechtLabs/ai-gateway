@@ -135,7 +135,11 @@ resource "google_secret_manager_secret_iam_member" "this" {
 
 # --- The service --------------------------------------------------------------
 
+# Made once there is a config. The first apply makes the data stores, whose
+# addresses the config has to name.
 resource "google_cloud_run_v2_service" "this" {
+  count = var.config_object == null ? 0 : 1
+
   name     = var.name
   location = var.region
   labels   = var.labels
@@ -221,8 +225,10 @@ resource "google_compute_region_network_endpoint_group" "this" {
   network_endpoint_type = "SERVERLESS"
 
   cloud_run {
-    service = google_cloud_run_v2_service.this.name
+    service = var.name
   }
+
+  depends_on = [google_cloud_run_v2_service.this]
 }
 
 resource "google_compute_backend_service" "this" {

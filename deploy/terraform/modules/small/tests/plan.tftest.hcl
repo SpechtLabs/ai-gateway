@@ -37,17 +37,17 @@ run "one_service" {
   command = plan
 
   assert {
-    condition     = google_cloud_run_v2_service.this.template[0].containers[0].args == tolist(["all", "--migrate", "--config", "gs://example-config/aigw.yaml#1"])
+    condition     = google_cloud_run_v2_service.this[0].template[0].containers[0].args == tolist(["all", "--migrate", "--config", "gs://example-config/aigw.yaml#1"])
     error_message = "The one service runs every role and applies the migrations."
   }
 
   assert {
-    condition     = google_cloud_run_v2_service.this.template[0].service_account == "gateway@example.iam.gserviceaccount.com"
+    condition     = google_cloud_run_v2_service.this[0].template[0].service_account == "gateway@example.iam.gserviceaccount.com"
     error_message = "The service runs as the account the providers already trust."
   }
 
   assert {
-    condition     = google_cloud_run_v2_service.this.ingress == "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+    condition     = google_cloud_run_v2_service.this[0].ingress == "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
     error_message = "Nothing reaches the service except through a load balancer."
   }
 
@@ -102,5 +102,23 @@ run "scim_has_its_own_policy" {
   assert {
     condition     = length(google_compute_backend_service.scim) == 1
     error_message = "Provisioning gets a backend service of its own."
+  }
+}
+
+run "data_stores_first" {
+  command = plan
+
+  variables {
+    config_object = null
+  }
+
+  assert {
+    condition     = length(google_cloud_run_v2_service.this) == 0
+    error_message = "Without a config there is no service yet."
+  }
+
+  assert {
+    condition     = output.config_values.state.redis.tls == true
+    error_message = "The first apply already says what the config has to name."
   }
 }
