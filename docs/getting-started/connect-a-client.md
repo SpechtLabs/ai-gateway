@@ -347,7 +347,7 @@ The models with the Messages API are under `aigw-claude`, whose address has no `
 With `prompt_caching` Zed marks what the provider should cache, as it does for Anthropic itself.
 A model with the Responses API says `"chat_completions": false`, and Zed wants the other abilities next to it.
 `tools` and `images` are [what the gateway knows about the model](#what-a-model-can-do), and Zed's own defaults where it knows nothing.
-Zed needs version 1.8 or later for `anthropic_compatible`; `zed --version` shows yours.
+Zed needs version 1.8 or later for `anthropic_compatible`; `zed --version` shows yours. An older Zed ignores the block and shows only the models under `aigw`.
 `aigw setup` doesn't turn on thinking for the models under `aigw-claude`: Zed wants a `mode` with a token budget for that, which the gateway doesn't know, so add it yourself where you want it.
 
 Zed takes the key of a provider from its keychain or from a variable it names after the provider, here `AIGW_API_KEY` and `AIGW_CLAUDE_API_KEY`, and tells you not to put one into the file.
@@ -388,7 +388,7 @@ A gateway that is too old to name the APIs leaves every model on chat completion
 ### What a model can do
 
 The gateway's model list also says, where the gateway knows it, whether a model reads images and PDF files, calls tools and thinks before it answers.
-`aigw setup` writes that into the model's entry in each program's own words, when it first writes the model:
+`aigw setup` writes that into the model's entry in each program's own words:
 
 | Program | Fields of the model |
 | --- | --- |
@@ -398,7 +398,8 @@ The gateway's model list also says, where the gateway knows it, whether a model 
 | Zed | `tools` and `images` in `capabilities` |
 
 Where the gateway says nothing, the program keeps its own assumption and the field stays out.
-These fields are yours once they are in the file: `aigw setup` never overwrites one, so a value you corrected stays, and a model that learns something new keeps its old line until you change it or remove the model's entry.
+OpenCode and Zed read their fields together or not at all: once the gateway knows one ability of a model, `aigw setup` writes the others too, with what the program would assume.
+`aigw setup` remembers what it wrote: a line that is still as it wrote it follows the gateway when the gateway learns better, and a line you changed is yours and stays, as does one in a file whose record is lost.
 
 ### The version of the setup
 

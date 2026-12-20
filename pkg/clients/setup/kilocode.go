@@ -78,7 +78,7 @@ func (KiloCode) Apply(existing []byte, plan Plan, before Record) ([]byte, Record
 	sendHeader(file, plan, append(entry, "options", "headers")...)
 
 	after := Record{Values: map[string]string{recorded: provider}}
-	after.Models = modelMembers(file, append(entry, "models"), plan.Models, before.Models, func(model Model) []field {
+	after.Models = modelMembers(file, append(entry, "models"), plan.Models, ledger{before: before, after: after.Values}, func(model Model) []field {
 		return slices.Concat(limits("context", "output")(model), kiloAbilities(model), native(model, kiloMessages, kiloResponses, "provider", "npm"))
 	})
 

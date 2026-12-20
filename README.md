@@ -3,7 +3,8 @@
 One address between your coding agents and your model providers.
 People sign in with their company account instead of an API key, and one configuration file decides which models they may use, what they may spend, and which provider may see their data.
 
-It is one Go binary, `aigw`, built for teams that run Claude Code and Codex against more than one provider and have outgrown a LiteLLM proxy.
+It is one Go binary, `aigw`, built for teams that run Claude Code, Codex and other coding agents against more than one provider.
+It replaces a LiteLLM proxy: clients keep their model names, paths and model lists, and [the migration guide](docs/guides/migrate-from-litellm.md) says what they lose.
 
 - **Sign-in in place of keys.** Every request carries a token of your OIDC identity provider. Groups in the token decide about models and budgets, and nobody has a key to leak.
 - **Budgets per person,** by hour, day, week, month or session, for all models or for one. A request over the limit is refused before it costs anything, with a message that says when the budget starts over.
@@ -21,7 +22,7 @@ Everything runs against a mock provider, and the clients for the real ones follo
 ## Try it
 
 You need Docker and [mise](https://mise.jdx.dev).
-The first start builds the image, which takes a few minutes.
+The first start builds the image, which takes a few minutes; after that the four commands take less than one.
 
 ```bash
 mise install
@@ -31,7 +32,14 @@ curl localhost:8080/v1/messages -H "Authorization: Bearer $TOKEN" \
   -d '{"model":"claude-sonnet-5-5","max_tokens":100,"messages":[{"role":"user","content":"Hi"}]}'
 ```
 
-The answer comes from a mock provider, so this costs nothing, as long as no `deploy/.env` with provider keys exists.
+`mise run dev:up` ends with a line that says whether requests cost money.
+On a fresh clone it is this one, and the answer to the `curl` comes from a mock provider:
+
+```text
+MOCK ONLY: no real provider has a key, so no request is billed.
+```
+
+If it says `REAL PROVIDERS` instead, a file `deploy/.env` or your shell holds a provider key, and the same requests are billed.
 The web UI is at `http://localhost:8080/ui/`, on the same address as the API.
 To use Claude Code through it:
 

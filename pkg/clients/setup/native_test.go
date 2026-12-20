@@ -379,3 +379,74 @@ func TestZedSaysWhichVersionListsClaude(t *testing.T) {
 		})
 	}
 }
+
+// TestAbilitiesFollowTheGateway checks that a line this package wrote
+// changes when the gateway learns better, that a line a person changed
+// stays theirs from then on, and that a file whose Record is lost counts as
+// the person's.
+func TestAbilitiesFollowTheGateway(t *testing.T) {
+	t.Parallel()
+
+	yes, no := true, false
+
+	seeing := func(vision *bool) setup.Plan {
+		return setup.Plan{Gateway: "https://ai.example.com", Program: "/opt/tools/aigw", Models: []setup.Model{
+			{Name: "glm-5.3", API: setup.APIChat, Context: 200_000, Output: 32_000, Vision: vision, Tools: &yes},
+		}}
+	}
+
+	cases := []struct {
+		name   string
+		client setup.Client
+		// blind and sighted are in the file for a model that reads no
+		// images and for one that does.
+		blind, sighted string
+		// own is what a person makes of blind, and it is neither.
+		own string
+	}{
+		{name: "opencode", client: setup.OpenCode{}, blind: `"input":["text"]`, sighted: `"input":["text","image"]`, own: `"input":["text","audio"]`},
+		{name: "kilo", client: setup.KiloCode{}, blind: `"input":["text"]`, sighted: `"input":["text","image"]`, own: `"input":["text","video"]`},
+		{name: "pi", client: setup.Pi{}, blind: `"input":["text"]`, sighted: `"input":["text","image"]`, own: `"input":["image"]`},
+		{name: "zed", client: setup.Zed{}, blind: `"images":false`, sighted: `"images":true`, own: `"images":"sometimes"`},
+	}
+
+	squeeze := func(text []byte) string { return strings.Join(strings.Fields(string(text)), "") }
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			first, record, applyErr := tc.client.Apply(nil, seeing(&no), setup.Record{})
+			if applyErr != nil || !strings.Contains(squeeze(first), tc.blind) {
+				t.Fatalf("Apply wrote, with %v:\n%s", applyErr, first)
+			}
+
+			second, later, laterErr := tc.client.Apply(first, seeing(&yes), record)
+			if laterErr != nil || !strings.Contains(squeeze(second), tc.sighted) {
+				t.Errorf("the file didn't follow the gateway: %v\n%s", laterErr, second)
+			}
+
+			if back, _, _ := tc.client.Apply(second, seeing(&no), later); !strings.Contains(squeeze(back), tc.blind) {
+				t.Errorf("the file didn't follow the gateway back:\n%s", back)
+			}
+
+			// The same change without the Record: the line is the person's.
+			if lost, _, _ := tc.client.Apply(first, seeing(&yes), setup.Record{}); !strings.Contains(squeeze(lost), tc.blind) {
+				t.Errorf("a line no run recorded was overwritten:\n%s", lost)
+			}
+
+			// A person writes their own value in the file's own layout.
+			edited := strings.Replace(squeeze(first), tc.blind, tc.own, 1)
+
+			kept, mine, keepErr := tc.client.Apply([]byte(edited), seeing(&yes), record)
+			if keepErr != nil || !strings.Contains(squeeze(kept), tc.own) {
+				t.Fatalf("a person's value was overwritten: %v\n%s", keepErr, kept)
+			}
+
+			// It stays theirs when the gateway changes its mind again.
+			if still, _, _ := tc.client.Apply(kept, seeing(&no), mine); !strings.Contains(squeeze(still), tc.own) {
+				t.Errorf("a person's value was overwritten on the run after:\n%s", still)
+			}
+		})
+	}
+}

@@ -812,9 +812,9 @@ func TestSettlingTwice(t *testing.T) {
 			t.Errorf("events = %v, want one", got)
 		}
 
-		// The key is the number and nothing else, for a quarter of an hour.
+		// The key is the number and nothing else, for an hour.
 		value, life := client.Get(t.Context(), key).Val(), client.TTL(t.Context(), key).Val()
-		if value != "300" || life <= 14*time.Minute || life > 15*time.Minute {
+		if value != "300" || life <= 59*time.Minute || life > time.Hour {
 			t.Errorf("the key is %q for %v", value, life)
 		}
 
@@ -899,9 +899,9 @@ func TestSettlingTwice(t *testing.T) {
 
 		window := client.Keys(t.Context(), "aigw:spend:session:*").Val()
 
-		// The request runs on for an hour, long after the person's session
-		// window closed and far beyond the life of an ordinary key.
-		now.Add(time.Hour)
+		// The request runs on for three hours, long after the person's
+		// session window closed and beyond the life of an ordinary key.
+		now.Add(3 * time.Hour)
 		settle(t, store, begin, state.Started{}, 80, state.KindFinal, 0)
 
 		if got := events(t, store); !slices.Equal(got, []int64{50, 30}) {
@@ -914,7 +914,7 @@ func TestSettlingTwice(t *testing.T) {
 		}
 
 		// From here on only a repeat can come, so the key is short again.
-		if value, life := client.Get(t.Context(), key).Val(), client.TTL(t.Context(), key).Val(); value != "80" || life > 15*time.Minute {
+		if value, life := client.Get(t.Context(), key).Val(), client.TTL(t.Context(), key).Val(); value != "80" || life > time.Hour {
 			t.Errorf("the key is %q for %v", value, life)
 		}
 
@@ -945,4 +945,71 @@ func TestSettlingTwice(t *testing.T) {
 			t.Errorf("spent = %d, want the request twice", got)
 		}
 	})
+}
+
+// An amount keeps all its digits on the way through the scripts, also one
+// that nobody meant: a limit with three zeros too many must not stop the
+// gateway from reading Redis's answer.
+func TestLargeAmounts(t *testing.T) {
+	const huge = cost.Micros(1_000_000_000_000_007) // a little over 10^15
+
+	cases := []struct {
+		name  string
+		limit cost.Micros
+		spend cost.Micros
+		grant cost.Micros
+	}{
+		{name: "a limit of 10^15", limit: huge, spend: 300},
+		{name: "a spend of 10^15", limit: 2 * huge, spend: huge},
+		{name: "a grant of 10^15", limit: 1000, spend: 300, grant: huge},
+		{name: "fourteen digits, the most that was ever right", limit: 99_999_999_999_999, spend: 99_999_999_999_998},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store, now, _ := newStore(t)
+
+			weekly := state.Budget{Name: "weekly", Limit: tc.limit, Start: now.Now().Unix() - 100, End: now.Now().Unix() + 86400}
+			session := state.Budget{Name: "session", Limit: tc.limit, Duration: 3600}
+			with := func(begin *state.Start) { begin.Budgets = []state.Budget{weekly, session}; begin.Estimate = huge }
+
+			first := start("q1", with)
+			started := mustStart(t, store, first)
+
+			if started.Verdict != state.VerdictOK || started.Budgets[0].Limit != tc.limit {
+				t.Fatalf("start = %+v", started)
+			}
+
+			if tc.grant != 0 {
+				if _, grantErr := store.Grant(t.Context(), "u:1", session, int64(tc.grant), now.Now()); grantErr != nil {
+					t.Fatal(grantErr.Display())
+				}
+			}
+
+			// A move to the other upstream writes the record of the
+			// running request a second time.
+			if _, nextErr := store.Next(t.Context(), first, []string{"a"}); nextErr != nil {
+				t.Fatal(nextErr.Display())
+			}
+
+			settle(t, store, first, state.Started{Candidate: 1}, tc.spend, state.KindFinal, 0)
+
+			second := mustStart(t, store, start("q2", with))
+			if second.Verdict != state.VerdictOK || second.Budgets[0].Spent != tc.spend || second.Budgets[1].Spent != tc.spend || second.Budgets[1].Limit != tc.limit+tc.grant {
+				t.Fatalf("second start = %+v", second)
+			}
+
+			states, readErr := store.Budgets(t.Context(), "u:1", []state.Budget{weekly, session}, now.Now())
+			if readErr != nil || states[1].Spent != tc.spend || states[1].Granted != tc.grant {
+				t.Fatalf("budgets = %+v, %v", states, readErr)
+			}
+
+			_, _ = store.Events(t.Context(), "w1", 10, time.Millisecond)
+
+			events, eventsErr := store.Events(t.Context(), "w1", 10, 10*time.Millisecond)
+			if eventsErr != nil || len(events) != 1 || events[0].Difference != tc.spend || events[0].Event.Cost != tc.spend {
+				t.Fatalf("events = %+v, %v", events, eventsErr)
+			}
+		})
+	}
 }

@@ -24,7 +24,7 @@ func NewCommand(options ...Option) *cobra.Command {
 		Use:   "run [--] program [argument]...",
 		Short: "Start a program with a fresh token in its environment",
 		Long: "Start a program with a token for the gateway in its environment, and with\n" +
-			"nothing else changed. It is for the programs that read their key from the\n" +
+			"nothing else changed. It is for the programs that read their token from the\n" +
 			"environment and can't run a command to get one: " + starters() + ".\n" +
 			"`aigw setup` makes them read these variables, which all get the same token:\n" +
 			strings.Join(setup.Variables(), ", ") + ".\n\n" +

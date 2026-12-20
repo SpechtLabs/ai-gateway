@@ -5,7 +5,7 @@ Zed now uses http://gateway.test.
   changed  /home/eva/.config/zed/settings.json
   before   /home/eva/.config/zed/settings.json.bak
   note     Zed can't run a command for its token, so it reads the token from AIGW_API_KEY and AIGW_CLAUDE_API_KEY when it starts. Start it with `aigw run -- zed`, which sets them, and again when the token has run out, which the gateway answers with 401. Quit Zed first: a window that is open keeps the environment it started with.
-  note     Zed lists the models of `aigw-claude` from version 1.8 on. `zed --version` shows yours; update an older one.
+  note     Zed lists the models of `aigw-claude` from version 1.8 on. `zed --version` shows yours; an older Zed ignores them and shows the other models, so update it.
   note     The gateway doesn't say how large the context window of gpt-6.2-sol is, and Zed needs a number, so the file says 128000. Correct `max_tokens` in the file if you know better; `aigw setup` keeps your number.
 
 Start the programs again, then pick a model with `/model`. `aigw status` checks the connection.

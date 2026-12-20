@@ -16,7 +16,7 @@ Start with the metric, and then read the logs of the role it belongs to.
 
 | Alert | Users notice | Do this |
 |---|---|---|
-| Usage events wait for more than 5 minutes | Nothing at first. After 10 minutes without a worker, models that need zero data retention stop | Check that the workers run and Postgres answers. Valkey is sized to keep 24 hours of events, which is [up to 9 GB at 100 requests per second](../understanding/budgets.md#what-redis-keeps-for-a-request) |
+| Usage events wait for more than 5 minutes | Nothing at first. After 10 minutes without a worker, models that need zero data retention stop | Check that the workers run and Postgres answers. Valkey is sized to keep 24 hours of events, which is [9 GB at 100 requests per second](../understanding/budgets.md#what-redis-keeps-for-a-request). [Handle an outage](#handle-an-outage) has the hours for other loads |
 | No worker reports | The same | Check that the workers run |
 | An upstream lost its proof of zero data retention | These models answer with 403 if no other upstream qualifies | Find out who changed the provider's setting, then restore it. The gateway notices within a minute |
 | A policy fails to evaluate | Requests are refused | Upload the last good policy file again |
@@ -77,7 +77,19 @@ Don't create the missing keys by hand: the marker that says the state is complet
 **Postgres is down.**
 Inference continues, and the web UI shows no usage.
 Events wait in Valkey, and the workers catch up by themselves.
-Watch the memory of Valkey: waiting events are the only thing in it that grows, by up to 1 KB for each request.
+Waiting events are the only thing that fills Valkey, by about 1 KB for each request.
+The default node, `HIGHMEM_MEDIUM`, takes 10.4 GB of keys, which is this long:
+
+| Requests per second, around the clock | The 70% alert fires after | Valkey is full after |
+|---|---|---|
+| 50 | 39 hours | 55 hours |
+| 100 | 19 hours | 27 hours |
+| 115 | 17 hours | 24 hours |
+| 200 | 10 hours | 14 hours |
+
+The alert on waiting events fires first, after 5 minutes, and the one on memory is the last warning before the gateway stops.
+Above 115 requests per second the node doesn't hold a full day: set `valkey.node_type` to `STANDARD_LARGE`, which takes twice as much.
+[What Redis keeps for a request](../understanding/budgets.md#what-redis-keeps-for-a-request) has the measurement behind the table.
 
 **A provider is down.**
 Sessions move to the next upstream of their route.

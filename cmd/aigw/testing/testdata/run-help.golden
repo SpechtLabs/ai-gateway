@@ -1,5 +1,5 @@
 Start a program with a token for the gateway in its environment, and with
-nothing else changed. It is for the programs that read their key from the
+nothing else changed. It is for the programs that read their token from the
 environment and can't run a command to get one: Kilo Code and Zed.
 `aigw setup` makes them read these variables, which all get the same token:
 AIGW_API_KEY, AIGW_CLAUDE_API_KEY.

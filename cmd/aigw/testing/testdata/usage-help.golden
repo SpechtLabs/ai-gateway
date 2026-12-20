@@ -33,8 +33,7 @@ Flags:
                          hour (default "model")
       --everyone         count all people, for viewers and admins
   -h, --help             help for get
+  -o, --output string    output format: text, json or statusline (default
+                         "text")
       --since duration   how far to look back, such as 36h, 7d or 2w
                          (default 30d)
-
-Global Flags:
-  -o, --output string   output format: text or json (default "text")

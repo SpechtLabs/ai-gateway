@@ -60,32 +60,43 @@ func cachePoints(object scan.Object) []scan.Change {
 
 // markLast puts the marker into the last object of a list.
 func markLast(list string) (string, bool) {
+	inside, rest, found := lastObject(list)
+	if !found {
+		return "", false
+	}
+
+	return inside + cacheMarker + rest, true
+}
+
+// lastObject cuts a list in front of the closing brace of its last object,
+// which is where a marker goes. It finds nothing in a list that doesn't end
+// with an object, and nothing in one that ends with an object without
+// fields, where the marker would start with its comma.
+func lastObject(list string) (inside, rest string, found bool) {
 	before, _, closed := strings.CutLast(list, "]")
 	if !closed {
-		return "", false
+		return "", "", false
 	}
 
 	last := strings.TrimRight(before, " \t\r\n")
 	if !strings.HasSuffix(last, "}") {
-		return "", false
+		return "", "", false
 	}
 
-	// An object without fields would start with the comma.
-	inside := strings.TrimRight(last[:len(last)-1], " \t\r\n")
+	inside = strings.TrimRight(last[:len(last)-1], " \t\r\n")
 	if strings.HasSuffix(inside, "{") {
-		return "", false
+		return "", "", false
 	}
 
-	return inside + cacheMarker + list[len(last)-1:], true
+	return inside, list[len(last)-1:], true
 }
 
-// markContent puts the marker at the end of a system prompt or of a turn's
-// content: into the last block of a list, or into the text block that a
-// plain string stands for.
+// markContent puts the marker at the end of a system prompt: into the last
+// block of a list, or into the text block that a plain string stands for.
 func markContent(content gjson.Result) (string, bool) {
 	switch {
 	case content.Type == gjson.String && content.Str != "":
-		return blockOf(content, cacheMarker), true
+		return blockStart + content.Raw + cacheMarker + blockEnd, true
 	case content.IsArray():
 		return markLast(content.Raw)
 	default:
@@ -93,65 +104,118 @@ func markContent(content gjson.Result) (string, bool) {
 	}
 }
 
-// blockOf writes a plain string as the text block it stands for.
-func blockOf(content gjson.Result, marker string) string {
-	return `[{"type":"text","text":` + content.Raw + marker + `}]`
+// A plain string becomes a text block between these two.
+const (
+	blockStart = `[{"type":"text","text":`
+	blockEnd   = `}]`
+)
+
+// markedTurns is how many of the user's turns get a marker: the last ones.
+const markedTurns = 2
+
+// turn is the place of the content of one turn of the user in the messages.
+type turn struct {
+	start, end int
+	text       bool
+	list       bool
+}
+
+// turns writes the messages with the user's turns rewritten. It makes one
+// pass over the messages and writes into one buffer, because it runs for
+// every request of a conversation that may be megabytes long.
+type turns struct {
+	messages string
+	out      strings.Builder
+	position int
+	changed  bool
+
+	// The last turns of the user are held back until it is known that
+	// they are the last, and so get a marker.
+	held  [markedTurns]turn
+	count int
 }
 
 // markTurns marks the last two user turns of the messages, and writes the
 // earlier ones that are plain strings as blocks.
 func markTurns(messages string) (string, bool) {
-	const perConversation = 2
+	writer := turns{messages: messages}
+	// Each of the user's turns can grow by the block around its string.
+	writer.out.Grow(len(messages) + markedTurns*len(cacheMarker) + strings.Count(messages, `"user"`)*len(blockStart+blockEnd))
 
-	// The places of the contents of the user turns, the last ones last.
-	type place struct {
-		start   int
-		content gjson.Result
+	gjson.Parse(messages).ForEach(writer.message)
+
+	for index := range min(writer.count, markedTurns) {
+		writer.write(writer.held[index], cacheMarker)
 	}
 
-	var places []place
+	if !writer.changed {
+		return "", false
+	}
 
-	gjson.Parse(messages).ForEach(func(_, message gjson.Result) bool {
-		content := message.Get("content")
-		// Without the place of the content in the list nothing can be
-		// inserted, and the request goes out as it came.
-		if message.Get("role").Str == "user" && within(messages, content) {
-			places = append(places, place{start: content.Index, content: content})
-		}
+	writer.out.WriteString(messages[writer.position:])
 
+	return writer.out.String(), true
+}
+
+// message takes the next message. A turn of the user pushes the oldest one
+// that was held back out, which is then known not to be one of the last.
+func (writer *turns) message(_, message gjson.Result) bool {
+	if message.Get("role").Str != "user" {
 		return true
-	})
-
-	first := max(0, len(places)-perConversation)
-
-	var (
-		marked   strings.Builder
-		position int
-		changed  bool
-	)
-
-	marked.Grow(len(messages) + perConversation*len(cacheMarker) + len(places)*len(`[{"type":"text","text":}]`))
-
-	for index, turn := range places {
-		content, placed := markContent(turn.content)
-
-		if index < first {
-			content, placed = blockOf(turn.content, ""), turn.content.Type == gjson.String && turn.content.Str != ""
-		}
-
-		if !placed {
-			continue
-		}
-
-		marked.WriteString(messages[position:turn.start])
-		marked.WriteString(content)
-
-		position, changed = turn.start+len(turn.content.Raw), true
 	}
 
-	marked.WriteString(messages[position:])
+	content := message.Get("content")
+	// Without the place of the content in the list nothing can be
+	// inserted, and the turn goes out as it came.
+	if !within(writer.messages, content) {
+		return true
+	}
 
-	return marked.String(), changed
+	next := turn{
+		start: content.Index, end: content.Index + len(content.Raw),
+		text: content.Type == gjson.String && content.Str != "", list: content.IsArray(),
+	}
+
+	if writer.count >= markedTurns {
+		writer.write(writer.held[0], "")
+		copy(writer.held[:], writer.held[1:])
+		writer.count--
+	}
+
+	writer.held[writer.count] = next
+	writer.count++
+
+	return true
+}
+
+// write writes everything up to a turn's content and then the content: a
+// plain string as a block, and a list with the marker in its last block. An
+// empty marker leaves a list as it is.
+func (writer *turns) write(place turn, marker string) {
+	raw := writer.messages[place.start:place.end]
+
+	switch {
+	case place.text:
+		writer.out.WriteString(writer.messages[writer.position:place.start])
+		writer.out.WriteString(blockStart)
+		writer.out.WriteString(raw)
+		writer.out.WriteString(marker)
+		writer.out.WriteString(blockEnd)
+	case place.list && marker != "":
+		inside, rest, found := lastObject(raw)
+		if !found {
+			return
+		}
+
+		writer.out.WriteString(writer.messages[writer.position:place.start])
+		writer.out.WriteString(inside)
+		writer.out.WriteString(marker)
+		writer.out.WriteString(rest)
+	default:
+		return
+	}
+
+	writer.position, writer.changed = place.end, true
 }
 
 // within reports whether a value lies in the text at the place it names.

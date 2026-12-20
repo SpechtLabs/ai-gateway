@@ -125,22 +125,25 @@ There are three ways one can arrive:
 | A worker took the replica for dead and sends an estimate, while the replica settled first | Within seconds: the worker read the open requests just before | Nothing but its existence. An estimate never replaces a measured cost |
 | A worker's estimate came first, and the replica was only cut off and reports the real cost | When the request ends, which can be an hour later | The estimate and the windows it was charged to, so that the difference goes to the same windows |
 
-The first two follow a measured cost, and so the key is then the cost as a number and lives for 15 minutes.
-That is three times the 5 minutes a replica serves without Redis.
+The first two follow a measured cost, and so the key is then the cost as a number and lives for an hour.
+A replica serves without Redis for 5 minutes, so an hour covers a partition twelve times as long as one it works through.
 Only the third needs more: after an estimate the key also holds the charged windows and lives for a day, which is longer than any request.
 Such a key exists only for requests that were open on a replica when it died.
 
 The key is the one thing the gateway writes for every request and keeps afterwards, so its size decides how much memory Redis needs at a steady load.
-Measured on Valkey 8.1 with 90,000 keys:
+Measured on Valkey 8.1, the keys with 90,000 of them and the event with 50,000:
 
 | | Per request | Lives for | At 100 requests per second |
 |---|---|---|---|
-| The key after a measured cost | 107 bytes | 15 minutes | 90,000 keys, 9.7 MB |
+| The key after a measured cost | 107 bytes | 1 hour | 360,000 keys, 39 MB |
 | For comparison, the key as a hash with the windows, kept for a day | 403 bytes | 24 hours | 8.6 million keys, 3.5 GB |
 | The record of a running request | About the size of its event | As long as the request runs | A few MB, with a few thousand requests open |
-| The usage event until a worker wrote it to Postgres | 0.6 to 1 KB | Seconds. As long as Postgres is down otherwise | Under 1 MB. 5 to 9 GB after 24 hours without Postgres |
+| The usage event until a worker wrote it to Postgres | About 1 KB | Seconds. As long as Postgres is down otherwise | Under 1 MB. 373 MB for each hour without Postgres, 9 GB after 24 hours |
 
-What the short life gives up: a replica that was cut off from Redis for more than 15 minutes, and that holds a settle whose answer it never got, charges that request twice when it returns.
+The event in that measurement took 1,036 bytes. It had a name, three groups, a program with its version, a session, two tags and two budgets; an event with findings or with several attempts is larger.
+Waiting events are therefore the only thing that fills Redis, and [the operations guide](../guides/operate.md#handle-an-outage) says how long a node lasts.
+
+What the hour gives up: a replica that was cut off from Redis for more than an hour, and that holds a settle whose answer it never got, charges that request twice when it returns.
 Both have to happen to the same request, and the charge then counts twice in that person's budget windows. The usage report still shows the request once, because Postgres stores a request under its ID.
 
 ## When Redis is away

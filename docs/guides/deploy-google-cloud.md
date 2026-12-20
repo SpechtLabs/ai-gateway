@@ -14,7 +14,7 @@ The Terraform files pass validation and tests against fake providers, but nobody
 You need:
 
 - a Google Cloud project with billing, and the right to administer it,
-- two host names, one for the API and one for the web UI,
+- a host name for the gateway, and a second one if the web UI should have its own, as in [One host name or two](#one-host-name-or-two),
 - `gcloud`, `jq`, `cosign`, Docker and [OpenTofu](https://opentofu.org/docs/intro/install/) 1.11 or newer,
 - accounts at the providers you want to use.
 
@@ -157,7 +157,7 @@ echo "gs://$BUCKET/config.yaml#$GENERATION"
    ```
 
 1. Create the DNS records.
-   Both host names point to `tofu output load_balancer_ip`, and `tofu output dns_authorizations` lists the CNAME records the certificates wait for.
+   Each host name points to `tofu output load_balancer_ip`, and `tofu output dns_authorizations` lists the CNAME records the certificates wait for.
 
 Terraform ignores later changes to the image and the config.
 [Roll out a new version](rollout.md) describes how to change them.
@@ -174,7 +174,7 @@ On Kubernetes, the ingress you bring needs the same three path rules.
 
 ## Limit who can reach it
 
-Without further settings, everyone on the internet can reach both host names, and the gateway refuses whoever has no valid token.
+Without further settings, everyone on the internet can reach the gateway's host names, and the gateway refuses whoever has no valid token.
 Two variables add a network boundary in front of that:
 
 ```hcl

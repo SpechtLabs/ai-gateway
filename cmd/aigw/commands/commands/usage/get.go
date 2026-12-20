@@ -59,6 +59,7 @@ func newGetCommand(opts *options) *cobra.Command {
 	}
 
 	support.AddAddressFlag(cmd)
+	support.AddOutputFormats(cmd, outputStatusLine)
 	cmd.Flags().StringVar(&cfg.query.GroupBy, "by", "model", "what to sum up by, separated by commas: "+strings.Join(dimensions, ", "))
 	cmd.Flags().Var(&cfg.since, "since", "how far to look back, such as 36h, 7d or 2w (default 30d)")
 	cmd.Flags().BoolVar(&cfg.query.Everyone, "everyone", false, "count all people, for viewers and admins")

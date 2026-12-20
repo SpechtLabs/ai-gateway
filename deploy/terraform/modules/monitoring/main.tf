@@ -9,7 +9,7 @@ locals {
       severity = "CRITICAL"
       for      = "0s"
       query    = "max(aigw_events_oldest_seconds) > 300"
-      text     = "The workers or Postgres are down. Inference continues and events wait in Valkey, which is sized for 24 hours. Proofs expire after 10 minutes without a worker, and then models that need zero data retention stop."
+      text     = "The workers or Postgres are down. Inference continues and events wait in Valkey. The default node holds them for 27 hours at 100 requests per second, and for less at more. Proofs expire after 10 minutes without a worker, and then models that need zero data retention stop."
     }
     "workers-silent" = {
       title    = "No worker reports"

@@ -28,6 +28,8 @@ mise run dev:up
 
 `mise install` fetches the pinned tools, Go among them.
 `mise run dev:up` builds the image, starts the containers and returns once all of them report healthy.
+Its last line has to be `MOCK ONLY: no real provider has a key, so no request is billed.`
+If it says `REAL PROVIDERS` instead, a provider key is set in `deploy/.env` or in your shell, and the requests of this tutorial are billed.
 Every port is bound to `127.0.0.1`, because the mock issuer of this stack signs a token for anyone who asks.
 
 Check that the gateway answers.

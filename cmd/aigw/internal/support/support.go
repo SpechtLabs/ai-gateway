@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -47,17 +48,78 @@ const (
 	flagConfig = "config"
 	flagOutput = "output"
 
+	// annotationFormats holds, on a command's own --output flag, the formats
+	// that command takes.
+	annotationFormats = "aigw_output_formats"
+
 	envConfig = "AIGW_CONFIG"
 
 	defaultConfig = "aigw.yaml"
 )
 
-// AddGlobalFlags adds the flags of every command.
+// AddGlobalFlags adds the flags of every command, and the check of the output
+// format before a command runs.
 func AddGlobalFlags(root *cobra.Command) {
 	root.PersistentFlags().String(flagConfig, "", "configuration file, or gs://bucket/object#generation ("+envConfig+", or "+defaultConfig+")")
-	root.PersistentFlags().StringP(flagOutput, "o", outputText, "output format: text or json")
+	root.PersistentFlags().StringP(flagOutput, "o", outputText, "output format: "+choice(outputText, outputJSON))
+	root.PersistentPreRunE = checkOutput
 
 	_ = root.RegisterFlagCompletionFunc(flagOutput, cobra.FixedCompletions([]string{outputText, outputJSON}, cobra.ShellCompDirectiveNoFileComp))
+}
+
+// AddOutputFormats gives one command more output formats than text and JSON.
+// The command gets an --output flag of its own in place of the global one, so
+// that its help names the formats it takes and every other command refuses
+// them.
+func AddOutputFormats(cmd *cobra.Command, formats ...string) {
+	all := append([]string{outputText, outputJSON}, formats...)
+
+	cmd.Flags().StringP(flagOutput, "o", outputText, "output format: "+choice(all...))
+	cmd.Flag(flagOutput).Annotations = map[string][]string{annotationFormats: all}
+
+	_ = cmd.RegisterFlagCompletionFunc(flagOutput, cobra.FixedCompletions(all, cobra.ShellCompDirectiveNoFileComp))
+}
+
+// checkOutput refuses an output format the command doesn't take, before the
+// command does anything.
+func checkOutput(cmd *cobra.Command, _ []string) error {
+	flag := cmd.Flag(flagOutput)
+	if flag == nil {
+		return nil
+	}
+
+	formats := flag.Annotations[annotationFormats]
+	if len(formats) == 0 {
+		formats = []string{outputText, outputJSON}
+	}
+
+	if slices.Contains(formats, flag.Value.String()) {
+		return nil
+	}
+
+	return unknownOutput(cmd, flag.Value.String(), formats)
+}
+
+// unknownOutput is the error for a format a command doesn't take.
+func unknownOutput(cmd *cobra.Command, format string, formats []string) humane.Error {
+	uses := make([]string, 0, len(formats))
+	for _, known := range formats {
+		uses = append(uses, "`--output "+known+"`")
+	}
+
+	return Usage(
+		fmt.Sprintf("`%s` has no output format %q.", cmd.CommandPath(), format),
+		"Use "+choice(uses...)+".",
+	)
+}
+
+// choice joins words as "a, b or c".
+func choice(words ...string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+
+	return strings.Join(words[:len(words)-1], ", ") + " or " + words[len(words)-1]
 }
 
 // ConfigPath returns the chosen configuration file.
@@ -109,7 +171,7 @@ func Emit(cmd *cobra.Command, value any, text string) humane.Error {
 
 		return nil
 	default:
-		return Usage(fmt.Sprintf("The output format %q is unknown.", format), "Use `--output text` or `--output json`.")
+		return unknownOutput(cmd, format, []string{outputText, outputJSON})
 	}
 }
 

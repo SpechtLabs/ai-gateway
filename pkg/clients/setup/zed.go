@@ -28,7 +28,9 @@ import (
 //
 // `anthropic_compatible` is in Zed since version 1.8, whose first stable
 // release is 1.8.2. Its release notes name it: "Added Anthropic-compatible
-// provider support in settings".
+// provider support in settings". Zed 1.7.2 has no such member in its
+// settings type and doesn't refuse members it doesn't know, so an older
+// Zed reads the rest of the file as before.
 type Zed struct{}
 
 var _ Starter = Zed{}
@@ -106,7 +108,8 @@ func (Zed) Apply(existing []byte, plan Plan, before Record) ([]byte, Record, hum
 	others := slices.DeleteFunc(slices.Clone(plan.Models), native)
 
 	after := Record{Values: map[string]string{recorded: provider}}
-	after.Models = zedBlock(file, plan, before, zedEntry(), root+openAIPath, others, zedOpenAI)
+	book := ledger{before: before, after: after.Values}
+	after.Models = zedBlock(file, plan, book, zedEntry(), root+openAIPath, others, zedOpenAI)
 
 	// The models with the Messages API get a provider of their own, which
 	// asks for them below `/v1` itself. Without such a model it leaves.
@@ -116,13 +119,13 @@ func (Zed) Apply(existing []byte, plan Plan, before Record) ([]byte, Record, hum
 		return file.Bytes(), after, nil
 	}
 
-	after.Models = append(after.Models, zedBlock(file, plan, before, zedMessages(), root, claude, zedAnthropic)...)
+	after.Models = append(after.Models, zedBlock(file, plan, book, zedMessages(), root, claude, zedAnthropic)...)
 
 	return file.Bytes(), after, nil
 }
 
 // zedBlock writes one provider with its models.
-func zedBlock(file *JSONFile, plan Plan, before Record, entry []string, address string, models []Model, fields func(Model) []field) []string {
+func zedBlock(file *JSONFile, plan Plan, book ledger, entry []string, address string, models []Model, fields func(Model) []field) []string {
 	file.Set(address, append(slices.Clone(entry), "api_url")...)
 	sendHeader(file, plan, append(slices.Clone(entry), "custom_headers")...)
 
@@ -132,7 +135,7 @@ func zedBlock(file *JSONFile, plan Plan, before Record, entry []string, address 
 		file.Set([]string{}, list...)
 	}
 
-	return modelRows(file, list, "name", models, before.Models, fields)
+	return modelRows(file, list, "name", models, book, fields)
 }
 
 // zedShared are the fields of a model that both kinds of provider have.
@@ -205,7 +208,7 @@ func (client Zed) Check(written []byte, plan Plan, lookup Lookup) []Finding {
 	// release notes name them, and this package can't ask Zed for its
 	// version.
 	if file, openErr := OpenJSONC(written, zedTitle); openErr == nil && file.Len(zedMessages()...) > 0 {
-		findings = append(findings, Finding{Severity: Note, Text: "Zed lists the models of `" + zedClaude + "` from version 1.8 on. `zed --version` shows yours; update an older one."})
+		findings = append(findings, Finding{Severity: Note, Text: "Zed lists the models of `" + zedClaude + "` from version 1.8 on. `zed --version` shows yours; an older Zed ignores them and shows the other models, so update it."})
 	}
 
 	var unknown []string

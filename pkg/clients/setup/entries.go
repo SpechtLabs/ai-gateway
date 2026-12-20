@@ -98,8 +98,10 @@ type field struct {
 	name  []string
 	value any
 
-	// guess marks a value this package had to make up. It is written only
-	// where the entry has none, so a person's correction stays.
+	// guess marks a value a person may know better: one this package had
+	// to make up, or one the gateway knows and a person may correct. It
+	// is written where the entry has none, and over a value that is still
+	// what an earlier run wrote there. A value a person changed stays.
 	guess bool
 
 	// unset takes the value out if it is one of these strings: what this
@@ -131,10 +133,10 @@ func native(model Model, messages, responses string, name ...string) []field {
 // modelMembers keeps a model list that is an object with a member for each
 // model. A member an earlier run wrote for a model that is gone leaves.
 // Whatever else a person added, to the list or to a member, stays.
-func modelMembers(file *JSONFile, list []string, models []Model, written []string, fields func(Model) []field) []string {
+func modelMembers(file *JSONFile, list []string, models []Model, book ledger, fields func(Model) []field) []string {
 	names := make([]string, 0, len(models))
 
-	for _, gone := range written {
+	for _, gone := range book.before.Models {
 		if !slices.ContainsFunc(models, func(model Model) bool { return model.Name == gone }) {
 			file.Remove(append(slices.Clone(list), gone)...)
 		}
@@ -144,7 +146,7 @@ func modelMembers(file *JSONFile, list []string, models []Model, written []strin
 		names = append(names, model.Name)
 
 		for _, value := range fields(model) {
-			write(file, value, slices.Concat(list, []string{model.Name}, value.name))
+			book.write(file, value, slices.Concat(list, []string{model.Name}, value.name), book.key(list, model, value))
 		}
 	}
 
@@ -153,7 +155,9 @@ func modelMembers(file *JSONFile, list []string, models []Model, written []strin
 
 // modelRows keeps a model list that is an array with a row for each model,
 // which names the model under key. It follows the rules of modelMembers.
-func modelRows(file *JSONFile, list []string, key string, models []Model, written []string, fields func(Model) []field) []string {
+func modelRows(file *JSONFile, list []string, key string, models []Model, book ledger, fields func(Model) []field) []string {
+	written := book.before.Models
+
 	names := make([]string, 0, len(models))
 	rows := map[string]int{}
 
@@ -183,7 +187,7 @@ func modelRows(file *JSONFile, list []string, key string, models []Model, writte
 		}
 
 		for _, value := range fields(model) {
-			write(file, value, slices.Concat(list, []string{strconv.Itoa(position)}, value.name))
+			book.write(file, value, slices.Concat(list, []string{strconv.Itoa(position)}, value.name), book.key(list, model, value))
 		}
 	}
 
@@ -226,16 +230,71 @@ func listed(file *JSONFile, list []string, key, name string) bool {
 	return false
 }
 
-func write(file *JSONFile, value field, path []string) {
-	raw, exists := file.Raw(path...)
+// ledger is what the last run wrote as a guess, and what this one writes.
+// It is how a guess follows the gateway while a person's correction stays.
+type ledger struct {
+	before Record
+
+	// after are the Values of the Record this run returns.
+	after map[string]string
+}
+
+// key names a field of a model in the Values of a Record.
+func (ledger) key(list []string, model Model, value field) string {
+	return strings.Join(list, ".") + "/" + model.Name + "/" + strings.Join(value.name, ".")
+}
+
+func (book ledger) write(file *JSONFile, value field, path []string, key string) {
+	raw, _ := file.Raw(path...)
 
 	switch {
 	case value.unset != nil:
 		clear(file, value, path)
-	case exists && value.guess, value.instead != "" && raw != value.instead:
+	case value.instead != "" && raw != value.instead:
+	case value.guess:
+		book.guess(file, value, path, key)
 	default:
 		file.Set(value.value, path...)
 	}
+}
+
+// guess writes a value a person may know better. A value in the file that
+// no run recorded, or that differs from what the last run recorded, is the
+// person's, and stays.
+func (book ledger) guess(file *JSONFile, value field, path []string, key string) {
+	wanted, encodeErr := json.Marshal(value.value)
+	if encodeErr != nil {
+		return
+	}
+
+	raw, exists := file.Raw(path...)
+	earlier, wrote := book.before.Values[key]
+
+	if exists && (!wrote || compact(raw) != earlier) {
+		return
+	}
+
+	if !exists || compact(raw) != string(wanted) {
+		file.Set(value.value, path...)
+	}
+
+	book.after[key] = string(wanted)
+}
+
+// compact writes a value of the file as this package records one: without
+// its layout and its comments.
+func compact(raw string) string {
+	var value any
+	if decodeErr := json.Unmarshal(plain([]byte(raw)), &value); decodeErr != nil {
+		return raw
+	}
+
+	encoded, encodeErr := json.Marshal(value)
+	if encodeErr != nil {
+		return raw
+	}
+
+	return string(encoded)
 }
 
 // clear takes out a value that is one of the field's unset strings, and

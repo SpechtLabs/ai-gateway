@@ -73,7 +73,7 @@ func (Pi) Apply(existing []byte, plan Plan, before Record) ([]byte, Record, huma
 	sendHeader(file, plan, append(entry, "headers")...)
 
 	after := Record{Values: map[string]string{recorded: provider}}
-	after.Models = modelRows(file, append(entry, "models"), "id", plan.Models, before.Models, func(model Model) []field {
+	after.Models = modelRows(file, append(entry, "models"), "id", plan.Models, ledger{before: before, after: after.Values}, func(model Model) []field {
 		fields := append([]field{{name: []string{"name"}, value: label(model)}}, native(model, piMessages, piResponses, "api")...)
 
 		// Pi adds `/v1/messages` to the address itself, so a model with

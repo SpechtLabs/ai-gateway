@@ -83,7 +83,7 @@ func (OpenCode) Apply(existing []byte, plan Plan, before Record) ([]byte, Record
 	file.Remove(append(entry, "settings", "apiKey")...)
 
 	after := Record{Values: map[string]string{recorded: provider}}
-	after.Models = modelMembers(file, append(entry, "models"), plan.Models, before.Models, func(model Model) []field {
+	after.Models = modelMembers(file, append(entry, "models"), plan.Models, ledger{before: before, after: after.Values}, func(model Model) []field {
 		return slices.Concat(limits("context", "output")(model), openCodeAbilities(model), native(model, openCodeMessages, openCodeResponses, "package"))
 	})
 

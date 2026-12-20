@@ -114,9 +114,10 @@ type Model struct {
 
 	// Vision, PDF, Tools and Reasoning say whether the model reads images,
 	// reads PDF files, calls tools and thinks before it answers. Nil means
-	// the gateway doesn't say, and a program keeps its own assumption. A
-	// program is told once, when the model is first written, so that what
-	// a person corrects in the file stays.
+	// the gateway doesn't say, and a program keeps its own assumption. What
+	// a run writes for them goes into the Values of the Record, so that the
+	// next run can tell its own line, which follows the gateway, from one
+	// a person corrected, which stays.
 	Vision, PDF, Tools, Reasoning *bool
 }
 

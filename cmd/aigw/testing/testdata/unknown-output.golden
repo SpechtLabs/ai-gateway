@@ -1,2 +1,2 @@
-Error: The output format "xml" is unknown.
+Error: `aigw version` has no output format "xml".
   - Use `--output text` or `--output json`.

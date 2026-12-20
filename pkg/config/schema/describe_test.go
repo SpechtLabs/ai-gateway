@@ -90,7 +90,13 @@ func TestAllowedValues(t *testing.T) {
 	allowed := map[string][]string{}
 
 	walk("", schema.New(), func(place string, described schema.Object) {
-		if values, isEnum := described["enum"].([]string); isEnum {
+		// The values are the first choice; the second is a variable.
+		choices, _ := described["oneOf"].([]schema.Object)
+		if len(choices) == 0 {
+			return
+		}
+
+		if values, isEnum := choices[0]["enum"].([]string); isEnum {
 			allowed[place] = values
 		}
 	})

@@ -19,7 +19,7 @@ Use a gateway:
   models      List the models you may use, or look at how they are configured
   run         Start a program with a fresh token in its environment
   setup       Connect your coding agents to the gateway
-  status      Check the sign-in, the gateway and the connected programs
+  status      Check the sign-in, the gateway and your coding agents
   token       Print a fresh token for the gateway
   usage       Show usage, or import it from a log
 

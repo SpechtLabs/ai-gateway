@@ -32,12 +32,25 @@ const (
 	typeString     = "string"
 	typeNumber     = "number"
 
+	// variable is `${NAME}` or `${NAME:-fallback}`, which the loader
+	// replaces before it reads the file. It can stand for any value, so
+	// every value that isn't text may also be text with a variable in it.
+	variable = `\$\{[A-Z][A-Z0-9_]*(:-[^}]*)?\}`
+
+	patternVariable = `^.*` + variable + `.*$`
+
 	// The forms of the values that have a decoder of their own in
 	// pkg/config, as the decoder takes them.
-	patternDuration = `^([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$`
-	patternPercent  = `^(100(\.0+)?|[0-9]{1,2}(\.[0-9]+)?)%$`
-	patternAmount   = `^[0-9]+(\.[0-9]+)?$`
+	patternDuration = `^(([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+|.*` + variable + `.*)$`
+	patternPercent  = `^((100(\.0+)?|[0-9]{1,2}(\.[0-9]+)?)%|.*` + variable + `.*)$`
+	patternAmount   = `^([0-9]+(\.[0-9]+)?|.*` + variable + `.*)$`
 )
+
+// scalar describes a value that is no text: the kind itself, or text with
+// a variable.
+func scalar(kind string) Object {
+	return Object{keyType: []string{kind, typeString}, keyPattern: patternVariable}
+}
 
 // writer carries what the structure alone doesn't say.
 type writer struct {
@@ -71,7 +84,7 @@ func (schema writer) describe(kind reflect.Type, path string) Object {
 		// person put it in quotes.
 		return Object{keyChoices: []Object{
 			{keyType: typeNumber, "minimum": 0, keyDescription: "An amount of US dollars."},
-			{keyType: typeString, keyPattern: patternAmount, keyDescription: "An amount of US dollars, in quotes."},
+			{keyType: typeString, keyPattern: patternAmount, keyDescription: "An amount of US dollars, in quotes or from a variable."},
 			{"const": "unlimited", keyDescription: "No limit."},
 		}, "examples": []any{25, "unlimited"}}
 	}
@@ -96,26 +109,27 @@ func (schema writer) describe(kind reflect.Type, path string) Object {
 
 		return described
 	case reflect.Bool:
-		return Object{keyType: "boolean"}
+		return scalar("boolean")
 	case reflect.String:
 		return schema.text(kind)
 	case reflect.Int, reflect.Int64:
-		return Object{keyType: "integer"}
+		return scalar("integer")
 	case reflect.Float64:
-		return Object{keyType: typeNumber}
+		return scalar(typeNumber)
 	default:
 		return Object{}
 	}
 }
 
-// text describes a string, with its values if the type lists them.
+// text describes a string, with its values if the type lists them. A
+// variable can stand for one of the values.
 func (schema writer) text(kind reflect.Type) Object {
-	described := Object{keyType: typeString}
-	if values := schema.docs.values[kind.Name()]; len(values) > 0 {
-		described["enum"] = values
+	values := schema.docs.values[kind.Name()]
+	if len(values) == 0 {
+		return Object{keyType: typeString}
 	}
 
-	return described
+	return Object{keyChoices: []Object{{keyType: typeString, "enum": values}, {keyType: typeString, keyPattern: patternVariable}}}
 }
 
 func (schema writer) properties(kind reflect.Type, path string) Object {

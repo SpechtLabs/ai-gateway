@@ -1,0 +1,2 @@
+Error: `aigw usage get` has no output format "xml".
+  - Use `--output text`, `--output json` or `--output statusline`.

@@ -395,6 +395,8 @@ func TestGolden(t *testing.T) {
 		{name: "migrate-extra-argument", args: []string{"migrate", "status", "now"}, wantExit: 2},
 		{name: "version-json", args: []string{"version", "-o", "json"}},
 		{name: "unknown-output", args: []string{"version", "-o", "xml"}, wantExit: 2},
+		{name: "models-get-output-statusline", args: []string{"models", "get", "-o", "statusline"}, wantExit: 2},
+		{name: "usage-get-unknown-output", args: []string{"usage", "get", "-o", "xml"}, wantExit: 2},
 		{name: "unknown-command", args: []string{"frobnicate"}, wantExit: 2},
 		{name: "unknown-command-close", args: []string{"logn"}, wantExit: 2},
 		{name: "unknown-verb", args: []string{"models", "lst"}, wantExit: 2},

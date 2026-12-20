@@ -71,7 +71,7 @@ Your coding agents stay connected to the gateway; `aigw setup --remove` disconne
 
 ### `aigw status`
 
-Shows the sign-in, the gateway and the connected programs, each with the command that fixes what is missing.
+Shows the sign-in, the gateway and your coding agents, each with the command that fixes what is missing.
 It exits with 1 while a step is left, and with 0 when there are only notes: things worth knowing that keep nothing from working, such as Codex needing its model named when the gateway has no HTTPS.
 With `-o json`, `problems` and `notes` list the two kinds, and each program carries its `findings` with a `severity` of `problem` or `note`.
 `--gateway <address>` checks another gateway.
@@ -133,7 +133,7 @@ These read the file and need no running gateway.
 | `aigw config validate` | Reports every problem in the file, and lists the groups its rules use. `--online` also asks the providers whether each model exists and where it runs |
 | `aigw config resolve` | Asks the providers for model strings, prices and sizes, and writes the lock file next to the configuration. `--public` uses public price lists only, without a login. `--force` writes the file although something is missing |
 | `aigw config diff <old configuration>` | Shows who gains or loses models, whose budget changes, and what runs elsewhere, compared with the configuration `--config` names |
-| `aigw config schema` | Prints a JSON Schema of the file, for editors. Every key has its description, its default if it has one, and its allowed values if they are fixed, all taken from the code |
+| `aigw config schema` | Prints a JSON Schema of the file, for editors. Every key has its description, its default if it has one, and its allowed values if they are fixed, all taken from the code. A value with a short form, such as an alias that is a name or a block and a limit that is an amount or `unlimited`, is described in each form, and `${NAME}` is accepted wherever a value is no text |
 | `aigw models get [model]` | Without a configuration file, lists the models the gateway offers you; `--gateway` picks another gateway. With `--config`, lists the models of the file, where they run and who may use them. Also `aigw models list` |
 | `aigw models explain <model>` | Shows where every value of a model comes from. `--upstream <name>` narrows it to one upstream |
 

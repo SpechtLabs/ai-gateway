@@ -20,6 +20,26 @@ local now = arg.now
 
 local function int(value) return string.format('%.0f', value) end
 local function num(value) return tonumber(value or '0') or 0 end
+
+-- Writes a value as JSON. cjson writes a number with 14 digits, which turns
+-- an amount from 10^14 on into a rounded number with an exponent that
+-- nothing reads as an integer. Here a whole number keeps all its digits. A
+-- table with a first element is a list, any other one an object.
+local function encode(value)
+  local kind = type(value)
+  if kind == 'number' then
+    if value == math.floor(value) and math.abs(value) < 2^63 then return int(value) end
+    return string.format('%.17g', value)
+  end
+  if kind ~= 'table' then return cjson.encode(value) end
+  local parts = {}
+  if #value > 0 then
+    for i, item in ipairs(value) do parts[i] = encode(item) end
+    return '[' .. table.concat(parts, ',') .. ']'
+  end
+  for name, item in pairs(value) do parts[#parts + 1] = cjson.encode(tostring(name)) .. ':' .. encode(item) end
+  return '{' .. table.concat(parts, ',') .. '}'
+end
 local function model_key(kind, c) return 'aigw:' .. kind .. ':' .. c.upstream .. ':' .. c.modelId end
 local function breaker(c) return model_key('open', c) end
 
@@ -180,7 +200,7 @@ end
 -- Lua writes an empty table as {}, which is not a list.
 local function answer(value)
   if value.budgets and #value.budgets == 0 then value.budgets = nil end
-  return cjson.encode(value)
+  return encode(value)
 end
 `
 
@@ -206,7 +226,7 @@ if num(redis.call('GET', concurrent)) >= arg.maxConcurrent then return answer({v
 local chosen, skipped, wait, reserved = choose({})
 if not chosen then return answer({verdict = wait and 'full' or 'none', retryAfter = wait, skipped = skipped, budgets = states}) end
 
-local held = cjson.encode({charges = charges_of(arg.user, arg.budgets), reserved = reserved, estimate = arg.estimate, chosen = arg.candidates[chosen]})
+local held = encode({charges = charges_of(arg.user, arg.budgets), reserved = reserved, estimate = arg.estimate, chosen = arg.candidates[chosen]})
 redis.call('HSET', 'aigw:inflight:' .. arg.replica, arg.id, held .. '\n' .. ARGV[2])
 redis.call('INCR', concurrent)
 redis.call('SADD', 'aigw:replicas', arg.replica)
@@ -231,7 +251,7 @@ local chosen, skipped, wait, reserved = choose(tried)
 if held then
   held.reserved = reserved
   if chosen then held.chosen = arg.candidates[chosen] end
-  redis.call('HSET', inflight, arg.id, cjson.encode(held) .. '\n' .. event)
+  redis.call('HSET', inflight, arg.id, encode(held) .. '\n' .. event)
 end
 if not chosen then return answer({verdict = wait and 'full' or 'none', retryAfter = wait, skipped = skipped}) end
 return answer({verdict = 'ok', candidate = chosen - 1, skipped = skipped})`)
@@ -273,10 +293,11 @@ return 1`)
 const (
 	// settledFor is how long the gateway remembers a request it charged
 	// with a measured cost. A replica that never got the answer to its
-	// settle repeats it once it reaches Redis again. Replicas serve
-	// without Redis for five minutes (grace.Period), so this is three
-	// times that. A repeat that comes later is charged a second time.
-	settledFor = 15 * time.Minute
+	// settle repeats it once it reaches Redis again, and a repeat that
+	// comes after this time is charged a second time. An hour is far more
+	// than a network partition that a replica survives, and costs about
+	// 39 MB of Redis at 100 requests per second.
+	settledFor = time.Hour
 
 	// estimatedFor is how long it remembers a request that a worker
 	// charged by estimate, for the replica that may still report the real
@@ -345,7 +366,7 @@ else
 end
 
 local difference = arg.cost - num(before)
-local encoded = #charges > 0 and cjson.encode(charges) or '[]'
+local encoded = #charges > 0 and encode(charges) or '[]'
 if arg.kind == 'estimated' then
   redis.call('SET', settled, int(arg.cost) .. '\n' .. encoded, 'EX', ` + strconv.Itoa(int(estimatedFor.Seconds())) + `)
 else
@@ -368,7 +389,7 @@ func newBudgetsScript() *redis.Script {
 	return redis.NewScript(library + `
 local states = {}
 for i, b in ipairs(arg.budgets) do states[i] = budget_state(arg.user, b) end
-return #states > 0 and cjson.encode(states) or '[]'`)
+return #states > 0 and encode(states) or '[]'`)
 }
 
 // newGrantScript raises a budget's limit in the current window.
@@ -393,7 +414,7 @@ for i, c in ipairs(arg.candidates) do
     states[i].limit = pool_limit(c)
   end
 end
-return #states > 0 and cjson.encode(states) or '[]'`)
+return #states > 0 and encode(states) or '[]'`)
 }
 
 // newForgetScript removes a replica once it has neither a lease nor requests.

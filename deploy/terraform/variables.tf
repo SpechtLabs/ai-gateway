@@ -114,11 +114,16 @@ variable "database" {
 }
 
 variable "valkey" {
-  description = "Memorystore for Valkey. The node has to hold 24 hours of usage events, in case Postgres is down that long: up to 1 KB for each request, which is 9 GB at 100 requests per second. Everything else stays below 100 MB at that load. docs/understanding/budgets.md has the arithmetic."
+  description = "Memorystore for Valkey. The node has to hold the usage events of 24 hours, in case Postgres is down that long. An event takes about 1 KB, so that is 9 GB at 100 requests per second, and everything else stays below 100 MB at that load. docs/guides/operate.md has a table for other loads."
   type = object({
     engine_version = optional(string, "VALKEY_8_0")
-    node_type      = optional(string, "HIGHMEM_MEDIUM")
-    replicas       = optional(number, 1)
+    # HIGHMEM_MEDIUM has 13 GB, of which 10.4 GB take keys by default. That
+    # holds 24 hours of events up to about 115 requests per second around the
+    # clock, and 27 hours at 100. STANDARD_LARGE takes 20.8 GB and
+    # HIGHMEM_XLARGE 46.4 GB. The sizes are from
+    # https://docs.cloud.google.com/memorystore/docs/valkey/instance-node-specification
+    node_type = optional(string, "HIGHMEM_MEDIUM")
+    replicas  = optional(number, 1)
   })
   default = {}
 }

@@ -1,0 +1,2 @@
+Error: `aigw models get` has no output format "statusline".
+  - Use `--output text` or `--output json`.

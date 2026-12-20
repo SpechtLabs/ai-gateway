@@ -104,13 +104,17 @@ func NewCommand(options ...Option) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Check the sign-in, the gateway and the connected programs",
+		Short: "Check the sign-in, the gateway and your coding agents",
 		Long: "Show whether you are signed in, whether your gateway answers, and which of\n" +
-			"your coding agents are connected to it: " + setup.Listed() + ".\n\n" +
+			"your coding agents are connected to it:\n" + setup.Listed() + ".\n\n" +
 			"Each line that isn't as it should be comes with the command that fixes it.\n" +
 			"The command fails while a step is left, so a script can test it. A note\n" +
-			"doesn't make it fail: a program that needs its model named, or one that is\n" +
-			"on this machine and not connected while another is.",
+			"doesn't make it fail: a program that needs its model named, one that is on\n" +
+			"this machine and not connected while another is, or a file that an aigw\n" +
+			"from before the setup header wrote.\n\n" +
+			"A program is connected when its file is what `aigw setup` would write now.\n" +
+			"The version of aigw in the file doesn't count: a file that an older aigw\n" +
+			"wrote and that differs in nothing else is connected.",
 		Example: "  aigw status\n  aigw status --output json\n  aigw status || aigw login",
 		Args:    support.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
