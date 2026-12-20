@@ -19,16 +19,31 @@ type Span time.Duration
 
 // String implements pflag.Value.
 func (span *Span) String() string {
-	if *span == 0 {
+	length := time.Duration(*span)
+
+	switch {
+	case length == 0:
 		return ""
+	case length%day == 0:
+		return strconv.Itoa(int(length/day)) + "d"
 	}
 
-	return time.Duration(*span).String()
+	// Go writes an hour as 1h0m0s.
+	text := length.String()
+	if minutes, whole := strings.CutSuffix(text, "m0s"); whole {
+		text = minutes + "m"
+	}
+
+	if hours, whole := strings.CutSuffix(text, "h0m"); whole {
+		text = hours + "h"
+	}
+
+	return text
 }
 
 // Type implements pflag.Value. It is the word the help shows for the value.
 func (*Span) Type() string {
-	return "time"
+	return "duration"
 }
 
 // Set implements pflag.Value.

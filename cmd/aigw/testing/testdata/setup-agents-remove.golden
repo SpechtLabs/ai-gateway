@@ -1,0 +1,123 @@
+OpenCode: /home/eva/.config/opencode/opencode.json would change:
+  {
+    "$schema": "https://opencode.ai/config.json",
+-   "model": "anthropic/claude-opus-5-5",
+-   "identities": {
+-     "aigw": {
+-       "type": "command",
+-       "name": "AI gateway",
+-       "command": [
+-         "/usr/local/bin/aigw",
+-         "token",
+-         "--helper",
+-         "opencode"
+-       ]
+-     }
+-   },
+-   "providers": {
+-     "aigw": {
+-       "name": "AI gateway",
+-       "package": "@opencode/ai/providers/openai-compatible",
+-       "identity": "aigw",
+-       "settings": {
+-         "baseURL": "http://gateway.test/v1"
+-       },
+-       "models": {
+-         "claude-opus-5-5": {
+-           "name": "Claude Opus 5.5",
+-           "limit": {
+-             "context": 1000000,
+-             "output": 128000
+-           }
+-         },
+-         "gpt-6.2-sol": {
+-           "name": "GPT-6.2 Sol"
+-         }
+-       }
+-     }
+-   }
++   "model": "anthropic/claude-opus-5-5"
+  }
+Kilo Code: /home/eva/.config/kilo/kilo.jsonc would change:
+  ...
+        "options": { "baseURL": "http://127.0.0.1:8000/v1", "apiKey": "<hidden>" },
+      },
+-     "aigw": {
+-       "npm": "@ai-sdk/openai-compatible",
+-       "name": "AI gateway",
+-       "options": {
+-         "baseURL": "http://gateway.test/v1",
+-         "apiKey": "{env:AIGW_API_KEY}"
+-       },
+-       "models": {
+-         "claude-opus-5-5": {
+-           "name": "Claude Opus 5.5",
+-           "limit": {
+-             "context": 1000000,
+-             "output": 128000
+-           }
+-         },
+-         "gpt-6.2-sol": {
+-           "name": "GPT-6.2 Sol"
+-         }
+-       }
+-     },
+    },
+  }
+Pi: /home/eva/.pi/agent/models.json would change:
+- {
+-   "providers": {
+-     "aigw": {
+-       "name": "AI gateway",
+-       "baseUrl": "http://gateway.test/v1",
+-       "api": "openai-completions",
+-       "apiKey": "!/usr/local/bin/aigw token",
+-       "compat": {
+-         "sendSessionAffinityHeaders": true,
+-         "sessionAffinityFormat": "openai"
+-       },
+-       "models": [
+-         {
+-           "id": "claude-opus-5-5",
+-           "name": "Claude Opus 5.5",
+-           "contextWindow": 1000000,
+-           "maxTokens": 128000
+-         },
+-         {
+-           "id": "gpt-6.2-sol",
+-           "name": "GPT-6.2 Sol"
+-         }
+-       ]
+-     }
+-   }
+- }
++ {}
+Zed: /home/eva/.config/zed/settings.json would change:
+  ...
+    "theme": "One Dark", // the dark one
+    "buffer_font_size": 15,
+-   "language_models": {
+-     "openai_compatible": {
+-       "aigw": {
+-         "api_url": "http://gateway.test/v1",
+-         "available_models": [
+-           {
+-             "name": "claude-opus-5-5",
+-             "display_name": "Claude Opus 5.5",
+-             "max_tokens": 1000000,
+-             "max_output_tokens": 128000
+-           },
+-           {
+-             "name": "gpt-6.2-sol",
+-             "display_name": "GPT-6.2 Sol",
+-             "max_tokens": 128000
+-           }
+-         ]
+-       }
+-     }
+-   },
+  }
+Not on this machine: Claude Code (claude-code), Codex (codex).
+  `aigw setup <name>` connects one anyway, before its first start.
+
+Nothing was written. Run the command without `--dry-run` to make the changes.

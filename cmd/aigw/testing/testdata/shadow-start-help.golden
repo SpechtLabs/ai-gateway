@@ -1,0 +1,28 @@
+Start a run. For the time of `--for`, the gateway decides a share of its real
+requests a second time, with the candidate's configuration or with the policies
+you pass, and notes where the two decisions differ. Nobody's request changes,
+and no provider is called twice.
+
+`aigw shadow report` shows the differences once requests have come in.
+
+Usage:
+  aigw shadow start [flags]
+
+Examples:
+  aigw shadow start --tag candidate --sample 10% --for 1h
+  aigw shadow start --policies ./policies --for 1h
+
+Flags:
+      --for duration      how long the run goes on before it stops by
+                          itself, such as 30m or 2h (default 1h)
+  -h, --help              help for start
+      --policies string   directory of policies to compare with the live
+                          ones, on every request
+      --sample string     share of requests to copy (default "10%")
+      --tag string        name of the candidate, one of shadow.candidates
+                          in the configuration
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

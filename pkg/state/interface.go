@@ -53,6 +53,14 @@ type Replica interface {
 	Published(ctx context.Context, name string) (Document, humane.Error)
 }
 
+// Counts takes the numbers of requests that leave no usage event.
+type Counts interface {
+	// Refused stores how many requests a source refused so far, per minute,
+	// side and code. The counts are totals, so storing one twice changes
+	// nothing.
+	Refused(ctx context.Context, source string, counts []Refusal) humane.Error
+}
+
 // Jobs is what workers need.
 type Jobs interface {
 	// Ready reports whether the state is complete. An empty Redis isn't.
@@ -100,6 +108,13 @@ type Jobs interface {
 
 	// ForgetBreaks removes breaks that are stored.
 	ForgetBreaks(ctx context.Context, identifiers []string) humane.Error
+
+	// Refusals returns the counts of refused requests that replicas sent.
+	Refusals(ctx context.Context) ([]Refusal, humane.Error)
+
+	// ForgetRefusals removes the counts of minutes before the given time.
+	// A minute that old doesn't change anymore.
+	ForgetRefusals(ctx context.Context, before time.Time) humane.Error
 
 	// Lock gives a job to one worker at a time. It reports whether this
 	// worker has it, and renews it if so.

@@ -2,6 +2,7 @@ package responses
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -49,6 +50,20 @@ func (decode *decoder) tool(tool gjson.Result, namespace string) humane.Error {
 		decoded.Syntax, decoded.Grammar = tool.Get("format.syntax").String(), tool.Get("format.definition").String()
 	case typeLocalShell:
 		decoded.Kind, decoded.Name = ir.ToolLocalShell, ir.ToolName{Name: typeLocalShell}
+	case typeToolSearch:
+		if !byClient(tool) {
+			// The provider would search among the tools itself. Here every
+			// tool is offered from the start, so nothing is lost but the
+			// search.
+			decode.report.Drop(toolPath + "." + typeToolSearch)
+
+			return nil
+		}
+
+		decode.report.DropUnknown(toolPath, tool, "type", "execution", "description", "parameters")
+
+		decoded.Kind, decoded.Name = ir.ToolSearch, ir.ToolName{Name: typeToolSearch}
+		decoded.Schema = present(tool.Get("parameters"))
 	default:
 		if !strings.HasPrefix(kind, webSearch) {
 			return ir.Unsupported(fmt.Sprintf("the tool type %q", kind))
@@ -66,6 +81,39 @@ func (decode *decoder) tool(tool gjson.Result, namespace string) humane.Error {
 
 	return nil
 }
+
+// byClient reports whether the client runs a tool search, which Codex
+// says with `execution: client`. The other kind runs at OpenAI.
+func byClient(value gjson.Result) bool {
+	return value.Get("execution").String() == "client"
+}
+
+// offer adds a tool that a search found, once. Codex repeats what it found
+// in every request, and a provider refuses two tools of one name.
+func (decode *decoder) offer(tool gjson.Result) humane.Error {
+	before := len(decode.request.Tools)
+
+	if problem := decode.topTool(tool); problem != nil {
+		return problem
+	}
+
+	added := decode.request.Tools[before:]
+	decode.request.Tools = decode.request.Tools[:before]
+
+	for _, found := range added {
+		decode.found = append(decode.found, found.Name.Flat(flatLimit))
+
+		if !slices.ContainsFunc(decode.request.Tools, func(known ir.Tool) bool { return known.Name == found.Name }) {
+			decode.request.Tools = append(decode.request.Tools, found)
+		}
+	}
+
+	return nil
+}
+
+// flatLimit is the longest name of a tool at any provider. The model reads
+// the names in the result of a search.
+const flatLimit = 64
 
 func present(value gjson.Result) string {
 	if !ir.Present(value) {

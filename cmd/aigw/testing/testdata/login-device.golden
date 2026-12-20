@@ -1,0 +1,15 @@
+To sign in, open this address on your phone or another computer:
+
+  https://login.example.com/device
+
+and type this code there:
+
+  ABCD-EFGH
+
+This address has the code in it already:
+
+  https://login.example.com/device?user_code=ABCD-EFGH
+
+The code works for 10 minutes. Waiting for you to finish there. Ctrl-C stops.
+You are signed in as local@example.com.
+Run `aigw setup` to connect your coding agents to http://gateway.test.

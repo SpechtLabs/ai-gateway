@@ -1,0 +1,2 @@
+Error: `--device` and `--no-browser` are two ways to sign in without a browser on this machine.
+  - Pass `--device` alone. If your identity provider has no sign-in with a code, pass `--no-browser` alone.

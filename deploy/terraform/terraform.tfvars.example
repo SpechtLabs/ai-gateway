@@ -12,6 +12,10 @@ domains = {
 # image         = "europe-west4-docker.pkg.dev/example-project/aigw-ghcr/spechtlabs/ai-gateway@sha256:<digest>"
 # config_object = "gs://example-project-aigw-config/config.yaml#<generation>"
 
+# Networks that may reach each host name. Empty means everyone with a token.
+# api_allowed_cidrs   = ["192.0.2.0/24"]
+# admin_allowed_cidrs = ["192.0.2.0/24"]
+
 github = {
   repository_id = "<numeric-id>"
   environment   = "production"

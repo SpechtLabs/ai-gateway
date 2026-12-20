@@ -2,6 +2,8 @@ package client_test
 
 import (
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
@@ -31,6 +33,41 @@ func TestDetect(t *testing.T) {
 			want:   client.Info{Name: "opencode", Version: "1.2.3", SetupTool: "acme", SetupVersion: "2026.11.0"},
 		},
 		{
+			name:   "codex as a desktop app",
+			header: map[string]string{"User-Agent": "Codex Desktop/1.2 (Mac OS 26.2.0; arm64)", "Thread-Id": "t1"},
+			want:   client.Info{Name: "codex", Version: "1.2", Session: "t1"},
+		},
+		{
+			name:   "codex as a desktop app, as its originator spells it",
+			header: map[string]string{"User-Agent": "codex_desktop/1.2.0", "Originator": "codex_desktop"},
+			want:   client.Info{Name: "codex", Version: "1.2.0", Entrypoint: "codex_desktop"},
+		},
+		{
+			name:   "a name in capitals",
+			header: map[string]string{"User-Agent": "OpenCode/1.2.3"},
+			want:   client.Info{Name: "opencode", Version: "1.2.3"},
+		},
+		{
+			name:   "the session of a tool written for LiteLLM",
+			header: map[string]string{"User-Agent": "curl/8.7.1", "X-Litellm-Session-Id": "s3"},
+			want:   client.Info{Name: "curl", Version: "8.7.1", Session: "s3"},
+		},
+		{
+			name:   "a development build of a setup tool",
+			header: map[string]string{"X-Litellm-Tags": "acme-2026.11.0-dev"},
+			want:   client.Info{SetupTool: "acme", SetupVersion: "2026.11.0-dev"},
+		},
+		{
+			name:   "a build of a setup tool with its commit",
+			header: map[string]string{"X-Litellm-Tags": "team-a,acme-2026.11.0+a1b2c3"},
+			want:   client.Info{SetupTool: "acme", SetupVersion: "2026.11.0+a1b2c3"},
+		},
+		{
+			name:   "a tag that only looks like a release",
+			header: map[string]string{"X-Litellm-Tags": "acme-2026.11.0 dev,acme-2026.11"},
+			want:   client.Info{},
+		},
+		{
 			name:   "tags without a release",
 			header: map[string]string{"User-Agent": "curl/8.7.1", "X-Litellm-Tags": "team-a,v-2"},
 			want:   client.Info{Name: "curl", Version: "8.7.1"},
@@ -53,6 +90,40 @@ func TestDetect(t *testing.T) {
 
 			if got := client.Detect(header); got != tc.want {
 				t.Errorf("Detect() = %+v\nwant     %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTags(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name   string
+		header map[string][]string
+		want   []string
+	}{
+		{name: "none"},
+		{name: "the gateway's header", header: map[string][]string{"X-Aigw-Tags": {"ci, nightly"}}, want: []string{"ci", "nightly"}},
+		{name: "LiteLLM's header", header: map[string][]string{"X-Litellm-Tags": {"team-a,acme-2026.11.0,sbx-namespace:x"}}, want: []string{"team-a", "acme-2026.11.0", "sbx-namespace:x"}},
+		{name: "both, and one tag twice", header: map[string][]string{"X-Aigw-Tags": {"ci"}, "X-Litellm-Tags": {"ci,team-a"}}, want: []string{"ci", "team-a"}},
+		{name: "a header sent twice", header: map[string][]string{"X-Aigw-Tags": {"a", "b"}}, want: []string{"a", "b"}},
+		{name: "empty ones", header: map[string][]string{"X-Aigw-Tags": {",, ci ,"}}, want: []string{"ci"}},
+		{
+			name:   "unsafe ones",
+			header: map[string][]string{"X-Aigw-Tags": {`ci,<script>,a b,"quoted",-dash,ok_1,line\nbreak,` + "caf\u00e9"}},
+			want:   []string{"ci", "ok_1"},
+		},
+		{name: "one that is too long", header: map[string][]string{"X-Aigw-Tags": {strings.Repeat("a", 65) + "," + strings.Repeat("b", 64)}}, want: []string{strings.Repeat("b", 64)}},
+		{name: "more than eight", header: map[string][]string{"X-Aigw-Tags": {"1,2,3,4,5,6,7,8,9,10"}}, want: []string{"1", "2", "3", "4", "5", "6", "7", "8"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := client.Tags(http.Header(tc.header)); !slices.Equal(got, tc.want) {
+				t.Errorf("Tags() = %q, want %q", got, tc.want)
 			}
 		})
 	}

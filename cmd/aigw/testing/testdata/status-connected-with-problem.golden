@@ -1,0 +1,10 @@
+Sign-in      signed in as eva@example.com
+Gateway      http://gateway.test answers, with 2 models for you
+Claude Code  connected, but something is in the way (see below): /home/eva/.claude/settings.json
+Codex        not on this machine
+OpenCode     not on this machine
+Kilo Code    not on this machine
+Pi           not on this machine
+Zed          not on this machine
+Error: aigw isn't ready to use yet.
+  - ANTHROPIC_API_KEY is set in this shell, and Claude Code sends it in place of your sign-in at the gateway. Take it out of your shell's profile and open a new terminal.

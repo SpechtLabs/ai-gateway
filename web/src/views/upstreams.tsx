@@ -87,6 +87,8 @@ export function UpstreamsView() {
 
   const items = upstreams.data?.items ?? [];
   const troubled = items.filter((upstream) => skippedNow(upstream, now).length > 0);
+  const callsTo = (name: string) => (report ? sumSteps(stepsOf(report, name)).attempts : undefined);
+  const unused = items.filter(({ name }) => callsTo(name) === 0);
   // Every provider shares one scale for the wait, so that a slow one stands out.
   const slowest = report
     ? Math.max(1_000, ...report.buckets.filter(({ upstream }) => upstream).map((bucket) => bucket.firstByteP95Millis))
@@ -100,7 +102,10 @@ export function UpstreamsView() {
           upstreams.data && items.length > 0 ? (
             troubled.length === 0 ? (
               <>
-                All <Figure>{items.length}</Figure> providers answer.
+                The gateway passes over none of its <Figure>{items.length}</Figure> providers.
+                {unused.length > 0 &&
+                  unused.length < items.length &&
+                  ` ${unused.length === 1 ? "One" : count(unused.length)} of them had no calls in ${span.words}, so nothing shows whether ${unused.length === 1 ? "it answers" : "they answer"}.`}
               </>
             ) : (
               <>
@@ -149,7 +154,7 @@ export function UpstreamsView() {
                   now={now}
                   stateOf={(name) => {
                     const upstream = items.find((item) => item.name === name);
-                    return upstream ? <State skipped={skippedNow(upstream, now).length} /> : null;
+                    return upstream ? <State skipped={skippedNow(upstream, now).length} calls={callsTo(name)} /> : null;
                   }}
                 />
               </div>
@@ -196,7 +201,13 @@ export function UpstreamsView() {
   );
 }
 
-function State({ skipped }: { skipped: number }) {
+/**
+ * What a provider is doing. `calls` are the calls to it in the time the page
+ * looks at: without a single one, nothing shows that it answers, so the page
+ * doesn't say so.
+ */
+function State({ skipped, calls }: { skipped: number; calls?: number }) {
+  if (skipped === 0 && calls === 0) return <Badge>No calls in this time</Badge>;
   return skipped > 0 ? (
     <Badge variant="warning">
       <TriangleAlert aria-hidden />
@@ -265,7 +276,7 @@ function UpstreamRow({
       <div>
         <h2 className="text-xl leading-tight font-bold">{upstream.name}</h2>
         <p className="mt-1">
-          <State skipped={skipped.length} />
+          <State skipped={skipped.length} calls={health ? sumSteps(health.steps).attempts : undefined} />
         </p>
         <dl className="mt-3 grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-3 gap-y-1">
           <Fact name="Service">{upstream.type}</Fact>

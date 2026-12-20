@@ -44,6 +44,17 @@ type member struct {
 // OpenJSON reads a document. An empty one is an empty object. title names
 // the file in errors, such as "Claude Code's settings file".
 func OpenJSON(existing []byte, title string) (*JSONFile, humane.Error) {
+	return open(existing, title, false)
+}
+
+// OpenJSONC reads a document of a program that allows comments and a comma
+// after the last member, which editors call JSONC. Both stay where they
+// are.
+func OpenJSONC(existing []byte, title string) (*JSONFile, humane.Error) {
+	return open(existing, title, true)
+}
+
+func open(existing []byte, title string, relaxed bool) (*JSONFile, humane.Error) {
 	file := &JSONFile{newline: "\n", unit: "  "}
 
 	if bytes.HasPrefix(existing, []byte(byteOrderMark)) {
@@ -56,8 +67,13 @@ func OpenJSON(existing []byte, title string) (*JSONFile, humane.Error) {
 		return file, nil
 	}
 
+	strict := existing
+	if relaxed {
+		strict = plain(existing)
+	}
+
 	var probe any
-	if decodeErr := json.Unmarshal(existing, &probe); decodeErr != nil {
+	if decodeErr := json.Unmarshal(strict, &probe); decodeErr != nil {
 		return nil, humane.Wrap(decodeErr, title+" isn't valid JSON.",
 			"Repair the file, or move it away, then run the command again.", "`aigw setup --dry-run` shows the entries to add by hand.")
 	}
@@ -166,15 +182,94 @@ func (file *JSONFile) Remove(path ...string) {
 	}
 
 	items := parent.items
+	if len(items) == 1 {
+		file.splice(parent.start+1, parent.end-1, "")
+
+		return
+	}
+
+	if file.removeLines(items, position) {
+		return
+	}
+
+	if position == 0 {
+		file.splice(items[0].start, items[1].start, "")
+
+		return
+	}
+
+	file.splice(items[position-1].value.end, items[position].value.end, "")
+}
+
+// removeLines takes out a member that has its lines to itself, with the
+// comment behind it, and reports whether it did. The comments around other
+// members stay that way.
+func (file *JSONFile) removeLines(items []member, position int) bool {
+	item := items[position]
+	first := bytes.LastIndexByte(file.text[:item.start], '\n') + 1
+
+	comma, tail := trailing(file.text, item.value.end)
+
+	end := tail
+	for end < len(file.text) && (file.text[end] == ' ' || file.text[end] == '\t' || file.text[end] == '\r') {
+		end++
+	}
+
+	if len(bytes.TrimSpace(file.text[first:item.start])) > 0 || end >= len(file.text) || file.text[end] != '\n' {
+		return false
+	}
+
+	file.splice(first, end+1, "")
+
+	// The member before the last one loses its comma, unless the file puts
+	// one after every member.
+	if position == len(items)-1 && comma < 0 {
+		if before, _ := trailing(file.text, items[position-1].value.end); before >= 0 {
+			file.splice(before, before+1, "")
+		}
+	}
+
+	return true
+}
+
+// trailing looks at what follows a value in its line. It returns the
+// position of the comma, or -1, and where the comma and a comment in the
+// same line end.
+func trailing(text []byte, end int) (int, int) {
+	comma, tail := -1, end
+
+	position := skipBlanks(text, end)
+	if position < len(text) && text[position] == ',' {
+		comma, tail = position, position+1
+	}
+
+	position = skipBlanks(text, tail)
 
 	switch {
-	case len(items) == 1:
-		file.splice(parent.start+1, parent.end-1, "")
-	case position == 0:
-		file.splice(items[0].start, items[1].start, "")
-	default:
-		file.splice(items[position-1].value.end, items[position].value.end, "")
+	case bytes.HasPrefix(text[position:], []byte("//")):
+		tail = position + len(bytes.TrimRight(line(text[position:]), "\r"))
+	case bytes.HasPrefix(text[position:], []byte("/*")):
+		if closes := bytes.Index(line(text[position:]), []byte("*/")); closes >= 0 {
+			tail = position + closes + len("*/")
+		}
 	}
+
+	return comma, tail
+}
+
+// line returns the text up to the end of its first line.
+func line(text []byte) []byte {
+	first, _, _ := bytes.Cut(text, []byte("\n"))
+
+	return first
+}
+
+func skipBlanks(text []byte, position int) int {
+	for position < len(text) && (text[position] == ' ' || text[position] == '\t') {
+		position++
+	}
+
+	return position
 }
 
 // writer returns a value as text, for a place with an indentation, or for
@@ -249,17 +344,29 @@ func (file *JSONFile) insert(holder span, name string, write writer) {
 
 	last := holder.items[len(holder.items)-1]
 
+	// A comma after the last member is the file's style and stays the last
+	// thing; a comment in the line stays with the member it stands behind.
+	comma, tail := trailing(file.text, last.value.end)
+
+	closing := ""
+	if comma >= 0 {
+		closing = ","
+	}
+
 	// A member that starts its own line sets the style for the next one.
+	added := " " + label + write("", true) + closing
+
 	before := file.text[:last.start]
 	if trimmed := bytes.TrimRight(before, " \t"); bytes.HasSuffix(trimmed, []byte("\n")) {
 		indent := string(before[len(trimmed):])
-
-		file.splice(last.value.end, last.value.end, ","+file.newline+indent+label+write(indent, false))
-
-		return
+		added = file.newline + indent + label + write(indent, false) + closing
 	}
 
-	file.splice(last.value.end, last.value.end, ", "+label+write("", true))
+	file.splice(tail, tail, added)
+
+	if comma < 0 {
+		file.splice(last.value.end, last.value.end, ",")
+	}
 }
 
 // find walks the path.
@@ -386,7 +493,7 @@ func scanValue(text []byte, position int) (span, int) {
 		return span{kind: '"', start: position, end: end}, end
 	default:
 		end := position
-		for end < len(text) && !strings.ContainsRune(",]} \t\r\n", rune(text[end])) {
+		for end < len(text) && !strings.ContainsRune(",]}/ \t\r\n", rune(text[end])) {
 			end++
 		}
 
@@ -449,10 +556,63 @@ func scanString(text []byte, position int) int {
 	return position
 }
 
+// skipSpace steps over white space and comments. Strict JSON has no slash
+// outside of a string, so it reads both kinds of file.
 func skipSpace(text []byte, position int) int {
-	for position < len(text) && strings.ContainsRune(" \t\r\n", rune(text[position])) {
-		position++
+	for position < len(text) {
+		switch {
+		case strings.ContainsRune(" \t\r\n", rune(text[position])):
+			position++
+		case bytes.HasPrefix(text[position:], []byte("//")):
+			position += len(line(text[position:]))
+		case bytes.HasPrefix(text[position:], []byte("/*")):
+			closes := bytes.Index(text[position:], []byte("*/"))
+			if closes < 0 {
+				return len(text)
+			}
+
+			position += closes + len("*/")
+		default:
+			return position
+		}
 	}
 
 	return position
+}
+
+// plain returns a relaxed document as strict JSON of the same length:
+// comments and the comma after a last member become spaces.
+func plain(text []byte) []byte {
+	strict := bytes.Clone(text)
+	comma := -1
+
+	for position := 0; position < len(strict); {
+		next := skipSpace(strict, position)
+		for blank := position; blank < next; blank++ {
+			if !strings.ContainsRune("\t\r\n", rune(strict[blank])) {
+				strict[blank] = ' '
+			}
+		}
+
+		if position = next; position >= len(strict) {
+			break
+		}
+
+		switch strict[position] {
+		case '"':
+			comma, position = -1, scanString(strict, position)
+		case ',':
+			comma, position = position, position+1
+		case '}', ']':
+			if comma >= 0 {
+				strict[comma] = ' '
+			}
+
+			comma, position = -1, position+1
+		default:
+			comma, position = -1, position+1
+		}
+	}
+
+	return strict
 }

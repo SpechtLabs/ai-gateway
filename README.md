@@ -46,7 +46,7 @@ ANTHROPIC_BASE_URL=http://localhost:8080 ANTHROPIC_AUTH_TOKEN=$TOKEN claude
 | If you want to | Read |
 |---|---|
 | Run it on your laptop | [Quickstart](docs/getting-started/quickstart.md), then [The local stack](docs/local-development.md) |
-| Connect Claude Code or Codex | [Connect Claude Code and Codex](docs/getting-started/connect-a-client.md) |
+| Connect a coding agent | [Connect your coding agents](docs/getting-started/connect-a-client.md) |
 | Write a configuration | [Write the configuration](docs/guides/configure.md) and the [configuration reference](docs/reference/configuration.md) |
 | Deploy and operate it | [Deploy on Google Cloud](docs/guides/deploy-google-cloud.md), [Roll out a new version](docs/guides/rollout.md), [Operate the gateway](docs/guides/operate.md), [Watch the gateway](docs/guides/observe.md) |
 | Find out why a request failed | [Troubleshooting](docs/guides/troubleshooting.md) |

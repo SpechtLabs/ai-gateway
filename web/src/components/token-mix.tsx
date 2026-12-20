@@ -4,11 +4,12 @@ import { totalTokens } from "@/lib/usage";
 import { cn } from "@/lib/utils";
 
 // From cheap to expensive, as steps of one gray, because they are an order.
+// The palest step still stands out from the page by 3 to 1.
 const parts: { field: keyof Usage; label: string; className: string }[] = [
-  { field: "cacheRead", label: "Reused input", className: "bg-foreground/25" },
-  { field: "input", label: "New input", className: "bg-foreground/50" },
-  { field: "cacheWrite", label: "Kept for reuse", className: "bg-foreground/75" },
-  { field: "cacheWrite1h", label: "Kept for an hour", className: "bg-foreground/75" },
+  { field: "cacheRead", label: "Reused input", className: "bg-foreground/50" },
+  { field: "input", label: "New input", className: "bg-foreground/65" },
+  { field: "cacheWrite", label: "Kept for reuse", className: "bg-foreground/80" },
+  { field: "cacheWrite1h", label: "Kept for an hour", className: "bg-foreground/80" },
   { field: "output", label: "Answers", className: "bg-foreground" },
 ];
 

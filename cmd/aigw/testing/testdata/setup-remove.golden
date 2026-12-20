@@ -4,3 +4,5 @@ Claude Code no longer uses the gateway.
 Codex no longer uses the gateway.
   changed  /home/eva/.codex/config.toml
   before   /home/eva/.codex/config.toml.bak
+Not on this machine: OpenCode (opencode), Kilo Code (kilo), Pi (pi), Zed (zed).
+  `aigw setup <name>` connects one anyway, before its first start.

@@ -11,6 +11,16 @@ export interface Me {
   groups: string[];
   /** Role is `user`, `viewer` or `admin`. */
   role: "user" | "viewer" | "admin";
+  /** Support is whom to ask for help, if the configuration names somebody. */
+  support?: Support;
+}
+
+/** Support is whom people ask when the gateway refuses them. */
+export interface Support {
+  /** Name is what the link says, such as a team or a channel. */
+  name: string;
+  /** URL is where it leads: a page, a chat channel or a `mailto:` address. */
+  url: string;
 }
 
 /** Budget is the state of one budget of a user. */
@@ -27,6 +37,8 @@ export interface Budget {
   unlimited?: boolean;
   /** GrantedMicros is the part that comes from temporary grants. */
   grantedMicros?: number;
+  /** StartedAt is when the window began. It is missing for a session window that isn't open. */
+  startedAt?: string;
   /** ResetsAt is when the window ends. It is missing for a session window that isn't open. */
   resetsAt?: string;
 }
@@ -163,10 +175,14 @@ export interface AuditEntry {
   at: string;
   /** Actor is the admin's ID. */
   actor: string;
+  /** ActorName is the admin's name as they last signed in. It is missing for somebody the gateway hasn't seen sending a request. */
+  actorName?: string;
   /** Action is such as `user.block`. */
   action: string;
   /** Target is what it was done to. */
   target: string;
+  /** TargetName is the name of the person, if the target is one. */
+  targetName?: string;
   /** Details depend on the action. */
   details?: Record<string, string>;
 }
@@ -191,6 +207,8 @@ export interface Model {
   vendor?: string;
   /** Aliases are other names that reach this model. */
   aliases?: string[];
+  /** AliasOf is set for an alias that is listed as an entry of its own, and names the model behind it. Access, limits, price and route are those of that model. */
+  aliasOf?: string;
   /** Groups are the model groups it is in. Budgets and access name them. */
   groups?: string[];
   /** Allowed is set when the caller may use the model. */
@@ -417,6 +435,18 @@ export interface HealthReport {
   failovers: Failover[];
   /** Breaks lists the times a model was taken out at a provider, newest first, including the ones still open. */
   breaks: Break[];
+  /** Refusals counts the requests the gateway refused before they started, by error code, most frequent first. These are counts only: such a request leaves no usage event, so there is nothing to list. */
+  refusals: Refusal[];
+}
+
+/** Refusal counts the requests that were refused with one error code before they started. */
+export interface Refusal {
+  /** Code is the error code the clients got, as in the header `X-Aigw-Error`. */
+  code: string;
+  /** Side says whose the refusal is: `rule`, `request` or `gateway`. */
+  side: string;
+  /** Count is how many there were. */
+  count: number;
 }
 
 /** HealthBucket is one step of one provider. */
@@ -429,6 +459,8 @@ export interface HealthBucket {
   requests: number;
   /** Failed counts those of them with a status of 400 or more, by side. */
   failed: SideCounts;
+  /** Refused counts the requests the gateway refused before they started, by side. It is only filled in the bucket without an upstream. Unlike every other number here, these have no usage events behind them and are not part of Requests: a search for them finds nothing. */
+  refused: SideCounts;
   /** Attempts counts the calls to this provider, including the ones another provider made up for. */
   attempts: number;
   /** FailedAttempts counts the calls that failed, by kind. */
@@ -489,15 +521,15 @@ export interface Break {
   upstream: string;
   /** Model is the configured name of the request that tripped it. */
   model: string;
-  /** OpenedAt is when the model was taken out. */
+  /** OpenedAt is when the model was taken out. A model that is taken out again before a request was answered there stays in the same break. */
   openedAt: string;
-  /** ClosedAt is when requests went there again. It is missing while the model is still out. */
+  /** ClosedAt is when a request was answered there again, which is what ends a break. It is missing until then: after Until the gateway sends requests there again, and the first of them shows whether the provider is back. */
   closedAt?: string;
-  /** Until is when the gateway tries again, while the model is out. */
-  until?: string;
+  /** Until is how long the gateway sends nothing there. It can be in the past while ClosedAt is missing: then nobody has asked for the model since, or the first request is still running. */
+  until: string;
   /** Kind is the kind of failure that opened it. */
   kind: "rate_limit" | "server_error" | "timeout" | "auth" | "stream";
-  /** Failures is how many came in a row before it opened. */
+  /** Failures is how many calls failed in a row before the model was taken out, added up over the times that happened in this break. */
   failures: number;
   /** LastStatus is the HTTP status of the last failed call, when there was an answer. */
   lastStatus?: number;
@@ -565,6 +597,8 @@ export interface UsageEvent {
   durationMillis: number;
   /** Attempts counts the calls to providers. */
   attempts: number;
+  /** Tags are the tags the program put on the request, in the headers `X-Aigw-Tags` or `X-Litellm-Tags`. */
+  tags?: string[];
   /** Tried lists the calls to providers in order. */
   tried?: Attempt[];
   /** Usage counts the tokens. */
@@ -663,8 +697,22 @@ export interface Session {
 export interface SessionList {
   /** Items are the newest first, unless sorted by cost. */
   items: Session[];
+  /** Total adds up every session the question matches, not only this page. It comes with the first page. */
+  total?: SessionTotal;
   /** NextPage is empty at the end. */
   nextPage?: string;
+}
+
+/** SessionTotal adds up sessions. */
+export interface SessionTotal {
+  /** Sessions counts them. */
+  sessions: number;
+  /** Requests counts their requests. */
+  requests: number;
+  /** Errors counts the failed ones. */
+  errors: number;
+  /** CostMicros is what they cost together. */
+  costMicros: number;
 }
 
 /** SessionDetail is a session with its requests. */
@@ -692,10 +740,12 @@ export const arrayFields: ReadonlySet<string> = new Set([
   "items",
   "models",
   "pools",
+  "refusals",
   "route",
   "rules",
   "scopes",
   "skipped",
+  "tags",
   "tiers",
   "tried",
   "warnings",

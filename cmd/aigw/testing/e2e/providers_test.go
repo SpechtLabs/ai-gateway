@@ -197,9 +197,51 @@ var _ = Describe("providers", func() {
 			g.Expect(taken.Get("lastStatus").Int()).To(BeEquivalentTo(http.StatusServiceUnavailable))
 			g.Expect(taken.Get("lastRequestId").String()).NotTo(BeEmpty())
 			g.Expect(taken.Get("failures").Int()).To(BeNumerically(">=", 1))
+
+			// The break lasts until a request is answered there again,
+			// and Bedrock still fails.
+			g.Expect(taken.Get("until").String()).NotTo(BeEmpty(), report.body)
+			g.Expect(taken.Get("closedAt").Exists()).To(BeFalse(), report.body)
 		}).Should(Succeed())
 
 		Expect(mine(unique("nobody"), "/health").status).To(Equal(http.StatusForbidden))
+	})
+
+	It("counts what it refuses before a request starts, with a code for programs", func() {
+		user := unique("refused")
+		began := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+
+		unknown := ask(token(user, ""), "/v1/messages", prompt("no-such-model", ""))
+		Expect(unknown.status).To(Equal(http.StatusNotFound), unknown.body)
+		Expect(unknown.header.Get("X-Aigw-Error")).To(Equal("unknown_model"))
+		Expect(unknown.get("error.aigw_code")).To(Equal("unknown_model"), unknown.body)
+		Expect(unknown.get("error.type")).To(Equal("not_found_error"), "Anthropic's clients read this field")
+
+		stranger := ask("", "/v1/responses", `{"model":"gpt-6.1-sol","input":"Let me in."}`)
+		Expect(stranger.status).To(Equal(http.StatusUnauthorized), stranger.body)
+		Expect(stranger.header.Get("X-Aigw-Error")).To(Equal("sign_in_required"))
+		Expect(stranger.get("error.aigw_code")).To(Equal("sign_in_required"), stranger.body)
+
+		// The replicas send their counts every few seconds, and the worker
+		// copies them to Postgres.
+		Eventually(func(g Gomega) {
+			report := admin(http.MethodGet, "/health?from="+began, "")
+			g.Expect(report.status).To(Equal(http.StatusOK), report.body)
+
+			g.Expect(gjson.Get(report.body, `refusals.#(code=="unknown_model").count`).Int()).To(BeNumerically(">=", 1), report.body)
+			g.Expect(gjson.Get(report.body, `refusals.#(code=="unknown_model").side`).String()).To(Equal("request"))
+			g.Expect(gjson.Get(report.body, `refusals.#(code=="sign_in_required").count`).Int()).To(BeNumerically(">=", 1), report.body)
+
+			refused := int64(0)
+			for _, bucket := range gjson.Get(report.body, `buckets.#(upstream=="")#`).Array() {
+				refused += bucket.Get("refused.request").Int()
+			}
+
+			g.Expect(refused).To(BeNumerically(">=", 2), report.body)
+		}).WithTimeout(time.Minute).Should(Succeed())
+
+		// Nothing else remembers them: a refused request is no usage event.
+		Expect(mineSum(user, "requests")).To(BeZero())
 	})
 
 	It("translates between the formats, with tools", func() {

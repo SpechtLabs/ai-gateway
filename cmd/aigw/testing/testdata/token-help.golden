@@ -1,10 +1,14 @@
 Print a token for the gateway, and nothing else, for programs that run a
-command to get one. `aigw setup` makes Claude Code and Codex run it.
+command to get one. `aigw setup` makes the coding agents run it that can.
 
-The token is the one of your sign-in. It lasts a few minutes, and aigw gets
-the next one by itself when less than a minute is left, so run the command
-each time you need a token and don't keep its output. With `--output json`
-the answer also says when the token ends.
+The token is the one of your sign-in. It lasts as long as your identity
+provider says, often an hour, and aigw gets the next one by itself when less
+than a minute is left, so run the command each time you need a token and
+don't keep its output. With `--output json` the answer also says when the
+token ends.
+
+`--helper` prints the token in the form one program's setting for such a
+command reads. `aigw setup` writes it where a program needs it.
 
 The token is a secret: it lets anyone act as you at the gateway until it ends.
 
@@ -16,7 +20,9 @@ Examples:
   aigw token --output json
 
 Flags:
-  -h, --help   help for token
+  -h, --help            help for token
+      --helper string   print the token the way a program's helper setting
+                        reads it: opencode
 
 Global Flags:
   -o, --output string   output format: text or json (default "text")

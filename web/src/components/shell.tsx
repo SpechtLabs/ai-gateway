@@ -8,6 +8,7 @@ import { openPalette, Palette } from "@/components/palette";
 import { MeProvider, useMe } from "@/components/session-context";
 import { openShortcuts, Shortcuts } from "@/components/shortcuts";
 import { Empty, ErrorNote, Loading } from "@/components/states";
+import { Support } from "@/components/support";
 import { Toaster } from "@/components/toast";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -76,7 +77,8 @@ function Guarded({ children }: { children: ReactNode }) {
   if (me.canView) return children;
   return (
     <Empty title="This page is for viewers and admins">
-      What you spent yourself is on the <Link href="/">overview</Link>. An admin of the gateway can make you a viewer.
+      What you spent yourself is on the <Link href="/">overview</Link>. <Support otherwise="An admin of the gateway" />{" "}
+      can make you a viewer.
     </Empty>
   );
 }

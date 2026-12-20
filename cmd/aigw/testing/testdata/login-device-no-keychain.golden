@@ -1,0 +1,17 @@
+To sign in, open this address on your phone or another computer:
+
+  https://login.example.com/device
+
+and type this code there:
+
+  ABCD-EFGH
+
+This address has the code in it already:
+
+  https://login.example.com/device?user_code=ABCD-EFGH
+
+The code works for 10 minutes. Waiting for you to finish there. Ctrl-C stops.
+This machine has no keychain, so your session is kept in /home/eva/.local/state/aigw/session.json, which only you can read.
+Whoever gets that file can use the gateway as you. `aigw logout` deletes it.
+You are signed in as local@example.com.
+Run `aigw setup` to connect your coding agents to http://gateway.test.

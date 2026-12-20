@@ -34,6 +34,10 @@ type Server struct {
 	delay    time.Duration
 	timeout  time.Duration
 	logger   *otelzap.Logger
+
+	// alive and able are further paths with the answers of `/healthz` and
+	// `/readyz`.
+	alive, able []string
 }
 
 // Option configures a Server.
@@ -42,6 +46,15 @@ type Option func(*Server)
 // WithReadiness adds a condition for being ready.
 func WithReadiness(ready func() bool) Option {
 	return func(server *Server) { server.ready = ready }
+}
+
+// WithProbePaths serves the answer of `/healthz` at alive as well, and the
+// one of `/readyz` at able, for probes that were written for another
+// server and ask at its paths.
+func WithProbePaths(alive, able string) Option {
+	return func(server *Server) {
+		server.alive, server.able = append(server.alive, alive), append(server.able, able)
+	}
 }
 
 // WithDrainDelay sets how long to keep serving after reporting not ready.
@@ -73,16 +86,21 @@ func NewServer(address string, mux *http.ServeMux, logger *otelzap.Logger, optio
 		option(server)
 	}
 
-	mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusOK) })
-	mux.HandleFunc("GET /readyz", func(writer http.ResponseWriter, _ *http.Request) {
-		if server.draining.Load() || !server.ready() {
-			writer.WriteHeader(http.StatusServiceUnavailable)
+	for _, path := range append([]string{"/healthz"}, server.alive...) {
+		mux.HandleFunc("GET "+path, func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusOK) })
+	}
 
-			return
-		}
+	for _, path := range append([]string{"/readyz"}, server.able...) {
+		mux.HandleFunc("GET "+path, func(writer http.ResponseWriter, _ *http.Request) {
+			if server.draining.Load() || !server.ready() {
+				writer.WriteHeader(http.StatusServiceUnavailable)
 
-		writer.WriteHeader(http.StatusOK)
-	})
+				return
+			}
+
+			writer.WriteHeader(http.StatusOK)
+		})
+	}
 
 	return server
 }

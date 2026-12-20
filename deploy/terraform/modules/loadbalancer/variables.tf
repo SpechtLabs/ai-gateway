@@ -28,6 +28,19 @@ variable "admin_allowed_cidrs" {
   type        = list(string)
 }
 
+variable "api_allowed_cidrs" {
+  description = "Networks that may reach the API host. Empty allows all."
+  type        = list(string)
+}
+
+variable "extra_paths" {
+  description = "Paths of the API host that go to another backend service."
+  type = list(object({
+    paths           = list(string)
+    backend_service = string
+  }))
+}
+
 variable "requests_per_minute_per_ip" {
   description = "Requests one address may send per minute."
   type        = number

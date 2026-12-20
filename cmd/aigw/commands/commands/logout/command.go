@@ -2,24 +2,22 @@
 package logout
 
 import (
-	"strings"
-
 	"github.com/spf13/cobra"
 
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
-	"github.com/spechtlabs/ai-gateway/pkg/clients/setup"
 )
 
 // NewCommand returns the `aigw logout` command.
 func NewCommand(options ...Option) *cobra.Command {
 	cfg := newConfig(options...)
-	programs := strings.Join(setup.Titles(), " and ")
+	const programs = "Your coding agents"
 
 	return &cobra.Command{
 		Use:   "logout",
-		Short: "Sign out and remove the session from the keychain",
+		Short: "Sign out and remove the session from this machine",
 		Long: "Sign out on this machine: remove the session from the keychain of your\n" +
-			"operating system. Your company account stays signed in in the browser.\n\n" +
+			"operating system, or the session file where the machine has no keychain.\n" +
+			"Your company account stays signed in in the browser.\n\n" +
 			programs + " stay connected to the gateway and ask you to sign in\n" +
 			"again. `aigw setup --remove` disconnects them.",
 		Example: "  aigw logout\n  aigw logout && aigw setup --remove",

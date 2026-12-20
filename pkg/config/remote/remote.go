@@ -141,6 +141,41 @@ func (reader *Reader) download(ctx context.Context, reference string) ([]byte, h
 	return content, nil
 }
 
+// missingFile is the error for one file that isn't there. It is ErrMissing
+// for errors.Is and shows no cause, which would only say the same again.
+type missingFile struct {
+	reference string
+}
+
+var _ humane.Error = (*missingFile)(nil)
+
 func missing(reference string) humane.Error {
-	return humane.Wrap(ErrMissing, fmt.Sprintf("There is no file %q.", reference), "Check the path.")
+	return &missingFile{reference: reference}
+}
+
+// Error implements humane.Error.
+func (problem *missingFile) Error() string {
+	return fmt.Sprintf("There is no file %q.", problem.reference)
+}
+
+// Advice implements humane.Error.
+func (problem *missingFile) Advice() []string {
+	if Is(problem.reference) {
+		return []string{"Check the bucket, the path and the generation."}
+	}
+
+	return []string{"Check the path."}
+}
+
+// Cause implements humane.Error.
+func (*missingFile) Cause() error { return nil } //nolint:golint-sl,nolintlint // humane.Error has this signature.
+
+// Display implements humane.Error.
+func (problem *missingFile) Display() string {
+	return humane.New(problem.Error(), problem.Advice()...).Display()
+}
+
+// Is makes the error ErrMissing for errors.Is.
+func (*missingFile) Is(target error) bool { //nolint:golint-sl,nolintlint // errors.Is asks for this signature.
+	return target == error(ErrMissing) //nolint:errorlint // The comparison is what errors.Is delegates here.
 }

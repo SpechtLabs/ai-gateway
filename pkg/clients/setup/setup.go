@@ -2,17 +2,28 @@
 // agents, such as `~/.claude/settings.json` of Claude Code and
 // `~/.codex/config.toml` of Codex.
 //
-// It only writes what a program can't discover: the gateway's address and
-// how to get a token. Everything else in a file stays as it is, byte for
-// byte.
+// It only writes what a program can't discover: the gateway's address, how
+// to get a token, and for a program that doesn't ask the gateway, the
+// models. Everything else in a file stays as it is, byte for byte. No file
+// gets a token: a program runs `aigw token`, or it is a Starter, which
+// reads the token from the variable `aigw run` sets.
 //
 //	setup.go       the Client interface, the Plan, the Record, the list
 //	files.go       Machine: reads, locks, backs up and replaces the files
-//	jsonfile.go    JSONFile: edits JSON where it stands
+//	jsonfile.go    JSONFile: edits JSON where it stands, comments included
 //	tomlfile.go    TOMLFile: edits TOML line by line
 //	diff.go        shows what a run changes
+//	entries.go     Starter, and the model lists of the programs below
 //	claudecode.go  Claude Code
 //	codex.go       Codex
+//	opencode.go    OpenCode
+//	kilocode.go    Kilo Code
+//	pi.go          Pi
+//	zed.go         Zed
+//
+// The format of each program comes from its public documentation, which
+// the comment on its type names. Don't guess a format: a program that
+// can't be read up on stays out.
 //
 // # Adding a program
 //
@@ -27,10 +38,14 @@
 //     back, which is how an entry for a model that is gone leaves the file
 //     again.
 //   - Remove takes out what the Record names, puts back what the Record
-//     says was replaced, and touches nothing else.
-//   - Check returns warnings about things Apply leaves alone that would
-//     keep the program from using the gateway, such as a variable in the
-//     person's shell that the program prefers.
+//     says was replaced, and touches nothing else. A setting that Apply
+//     took out without writing one in its place, such as the key for
+//     another gateway, is in Replaced under a name that Values lacks; the
+//     person is told once, and Remove puts it back too.
+//   - Check returns Findings about things Apply leaves alone: a Problem
+//     keeps the program from using the gateway, such as a variable in the
+//     person's shell that the program prefers, and a Note is worth knowing
+//     while everything works.
 //
 // Apply and Remove get and return bytes and never touch the disk. Use
 // JSONFile or TOMLFile for the edit: they keep comments, the order of the
@@ -47,6 +62,7 @@ package setup
 
 import (
 	"slices"
+	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 )
@@ -75,6 +91,10 @@ type Model struct {
 
 	// Description is one sentence.
 	Description string
+
+	// Context is how many tokens a conversation may hold, and Output how
+	// many one answer may have. Zero means the gateway doesn't say.
+	Context, Output int64
 }
 
 // Record is what one run wrote into a file, for the next run and for Remove.
@@ -118,10 +138,33 @@ type Client interface {
 	// file is lost, it takes out what is the gateway's beyond doubt.
 	Remove(existing []byte, before Record) ([]byte, humane.Error)
 
-	// Check returns one sentence for each thing that Apply left alone and that
-	// would keep the program from using the gateway, with what to do about
-	// it. written is the file after Apply. Most programs have none.
-	Check(written []byte, plan Plan, lookup Lookup) []string
+	// Check returns a Finding for each thing that Apply left alone and that a
+	// person should know, with what to do about it. written is the file
+	// after Apply. Most programs have none.
+	Check(written []byte, plan Plan, lookup Lookup) []Finding
+}
+
+// Severity says how much a Finding matters.
+type Severity string
+
+// The severities of a Finding.
+const (
+	// Problem keeps the program from using the gateway although its file is
+	// right. `aigw status` fails on it.
+	Problem Severity = "problem"
+
+	// Note is worth knowing and breaks nothing: the program works with the
+	// gateway, perhaps with a step more.
+	Note Severity = "note"
+)
+
+// Finding is one thing a Client noticed outside of what it writes.
+type Finding struct {
+	// Severity is problem or note.
+	Severity Severity `json:"severity"`
+
+	// Text says what is the matter and what to do, in full sentences.
+	Text string `json:"text"`
 }
 
 // Lookup reads a variable of the environment.
@@ -129,7 +172,7 @@ type Lookup func(name string) (string, bool)
 
 // Clients lists the programs in the order they are set up.
 func Clients() []Client {
-	return []Client{ClaudeCode{}, Codex{}}
+	return []Client{ClaudeCode{}, Codex{}, OpenCode{}, KiloCode{}, Pi{}, Zed{}}
 }
 
 // Names lists what people can type.
@@ -150,6 +193,17 @@ func Titles() []string {
 	}
 
 	return titles
+}
+
+// Listed names the programs in one sentence part, such as "Claude Code,
+// Codex and Zed".
+func Listed() string {
+	titles := Titles()
+	if len(titles) < 2 {
+		return strings.Join(titles, "")
+	}
+
+	return strings.Join(titles[:len(titles)-1], ", ") + " and " + titles[len(titles)-1]
 }
 
 // Find returns the program with the name.

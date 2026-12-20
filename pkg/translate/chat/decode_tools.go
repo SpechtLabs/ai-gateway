@@ -15,6 +15,8 @@ func (decode *decoder) tool(tool gjson.Result) humane.Error {
 		return ir.Unsupported(fmt.Sprintf("the tool type %q", kind))
 	}
 
+	decode.report.DropUnknown("tools[]", tool, "type", typeFunction, typeCustom)
+
 	body := tool.Get(kind)
 	decoded := ir.Tool{
 		Kind: ir.ToolKind(kind), Name: ir.ToolName{Name: body.Get("name").String()}, Description: body.Get("description").String(),

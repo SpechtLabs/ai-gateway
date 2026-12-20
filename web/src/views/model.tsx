@@ -7,6 +7,7 @@ import { type ReactNode, useState } from "react";
 import { Code, CopyButton } from "@/components/copy";
 import { RouteRail } from "@/components/route-rail";
 import { Empty, ErrorNote, Figure, Loading, PageHeader, Result, Section } from "@/components/states";
+import { Support } from "@/components/support";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -192,11 +193,14 @@ function Locked({ model }: { model: Model }) {
           {model.grantedTo?.length ? (
             <>
               It is open to {model.grantedTo.length === 1 ? "the group" : "the groups"}{" "}
-              <strong className="font-bold">{model.grantedTo.join(", ")}</strong>. Ask whoever manages groups where you
-              sign in to add you to {model.grantedTo.length === 1 ? "it" : "one of them"}, then sign in here again.
+              <strong className="font-bold">{model.grantedTo.join(", ")}</strong>. Ask{" "}
+              <Support otherwise="whoever manages groups where you sign in" /> to add you to{" "}
+              {model.grantedTo.length === 1 ? "it" : "one of them"}, then sign in here again.
             </>
           ) : (
-            "No group may use it at the moment. Ask an operator of the gateway."
+            <>
+              No group may use it at the moment. Ask <Support otherwise="the people who run the gateway" />.
+            </>
           )}
         </p>
       </div>

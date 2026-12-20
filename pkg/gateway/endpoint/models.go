@@ -34,7 +34,7 @@ func (handler *Handler) models(writer http.ResponseWriter, request *http.Request
 		for _, offer := range offers {
 			listed = append(listed, anthropic.ListedModel{
 				ID: offer.Model.Name, DisplayName: offer.Model.DisplayName, Description: offer.Model.Description,
-				ContextWindow: offer.Target.ContextWindow, MaxOutput: offer.Target.MaxOutput,
+				ContextWindow: offer.Target.ContextWindow, MaxOutput: offer.Target.MaxOutput, AliasOf: offer.AliasOf,
 			})
 		}
 
@@ -53,7 +53,7 @@ func (handler *Handler) models(writer http.ResponseWriter, request *http.Request
 	for _, offer := range offers {
 		entry := openai.ListedModel{
 			ID: offer.Model.Name, DisplayName: offer.Model.DisplayName, Description: offer.Model.Description,
-			ContextWindow: offer.Target.ContextWindow, MaxOutput: offer.Target.MaxOutput, Pricing: pricing(offer.Target.Price),
+			ContextWindow: offer.Target.ContextWindow, MaxOutput: offer.Target.MaxOutput, Pricing: pricing(offer.Target.Price), AliasOf: offer.AliasOf,
 		}
 		if len(offer.Model.Metadata) > 0 {
 			// Metadata comes from the configuration file, so it always

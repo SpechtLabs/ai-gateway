@@ -65,6 +65,14 @@ Every chart has the same numbers as a table or a list, and every mark leads to t
 
 `GET /api/v1/health` answers what failed and on whose side, and the filter names `side`, `error_code` and `tried` lead from a mark to the requests behind it. The mock serves the same from `mock/health.ts`. Against a gateway from before the endpoint existed, which answers 404, the page shows the provider list without the timetable.
 
+The gateway keeps no usage event for a request it refuses before it starts, such as one against a used-up budget. It counts them, and the report carries the counts as `refusals` (by code) and as `refused` in the buckets without a provider. The page shows them as numbers without a link, and the mock invents such counts in `stageRefusals` instead of writing events. A gateway that doesn't send `refusals` gets a page without the "Refused" row.
+
+The rings of the Spending page ask for `groupBy=user,model&top=25`. The row with the empty user is everyone else: it is striped, labelled from `others`, and can't be opened.
+
+### Colors of marks
+
+Every text color reaches 4.5:1 on its background and every mark 3:1, in light and dark. Separators, disabled controls and marks that are dimmed while another one is pointed at are the exceptions. Measure again after changing a color in `globals.css`.
+
 ## How it is served
 
 `web.NewHandler()` returns an `http.Handler`. The export is built with the base path `/ui`, so mount the handler at `/ui/` and strip that prefix, as `pkg/adminapi` does. The API stays at `/api/` and the sign-in at `/auth/`, which lets one address serve the UI next to the inference API under `/v1/`.

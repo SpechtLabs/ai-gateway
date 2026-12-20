@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -18,14 +19,25 @@ import (
 type Sessions func() (*login.Store, humane.Error)
 
 // SessionStore is the Sessions of the real program: the keychain of the
-// operating system.
+// operating system, and on a machine without one a file in the state
+// directory of the person, `$XDG_STATE_HOME/aigw/session.json`.
 func SessionStore() (*login.Store, humane.Error) {
 	directory, directoryErr := os.UserCacheDir()
 	if directoryErr != nil {
 		return nil, humane.Wrap(directoryErr, "Your cache directory is unknown.", "Set HOME.")
 	}
 
-	return login.NewStore(directory), nil
+	state := os.Getenv("XDG_STATE_HOME")
+	if state == "" {
+		home, homeErr := os.UserHomeDir()
+		if homeErr != nil {
+			return nil, humane.Wrap(homeErr, "Your home directory is unknown.", "Set HOME.")
+		}
+
+		state = filepath.Join(home, ".local", "state")
+	}
+
+	return login.NewStore(directory, login.WithSessionFile(filepath.Join(state, "aigw", "session.json"))), nil
 }
 
 // Identity is what a token says about its owner. Nothing here is checked:

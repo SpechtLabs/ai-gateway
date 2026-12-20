@@ -95,6 +95,40 @@ func foundryFormats(model string) []protocol.Format {
 	}
 }
 
+// unreasoning are the starts of the keys of models that refuse a reasoning
+// effort. OpenAI's models before GPT-5 that aren't o-series answer a request
+// with `reasoning.effort` with "Unsupported parameter", and Claude before
+// 3.7 knows no thinking. This list was written from memory of these pages
+// and not read off them on the date above; `capabilities.reasoning` in the
+// configuration corrects it.
+// https://platform.openai.com/docs/guides/reasoning
+// https://platform.claude.com/docs/en/build-with-claude/extended-thinking
+func unreasoning() []string {
+	return []string{"gpt-3.5", "gpt-4-", "gpt-4o", "gpt-4.1", "gpt-4.5", "claude-3-haiku", "claude-3-opus", "claude-3-sonnet", "claude-3-5-"}
+}
+
+// Reasons says whether a model takes a reasoning effort at an upstream. The
+// configuration wins. For a model nobody wrote down the answer is yes: the
+// effort goes on, and the provider says if it doesn't want it.
+func Reasons(entry config.UpstreamModel) bool {
+	if entry.Capabilities.Reasoning != nil {
+		return *entry.Capabilities.Reasoning
+	}
+
+	key := Key(entry.Model)
+	if key == "gpt-4" {
+		return false
+	}
+
+	for _, start := range unreasoning() {
+		if strings.HasPrefix(key, start) {
+			return false
+		}
+	}
+
+	return true
+}
+
 // Capabilities returns the features a model has at an upstream. Values in the
 // configuration win. Nil means that the documentation doesn't say, which
 // counts as no.
@@ -143,4 +177,88 @@ func bedrockSearches(region, model string) bool {
 
 func webSearch(supported bool) config.Capabilities {
 	return config.Capabilities{WebSearch: &supported}
+}
+
+// Abilities are what a model can do, for the model lists that client tools
+// read. Nil means that nobody knows, and a list then says nothing.
+type Abilities struct {
+	// Vision is set for a model that reads images.
+	Vision *bool
+
+	// PDF is set for a model that reads PDF files.
+	PDF *bool
+
+	// Tools is set for a model that calls tools.
+	Tools *bool
+
+	// Reasoning is set for a model that takes a reasoning effort.
+	Reasoning *bool
+}
+
+// beforePDF lists the Claude models from before PDF input.
+func beforePDF() []string {
+	return []string{"claude-3-haiku", "claude-3-opus", "claude-3-sonnet"}
+}
+
+// AbilitiesOf returns what a model can do at an upstream. The configuration
+// wins. Beyond it the gateway only speaks for Claude and for OpenAI's GPT
+// models, whose pages say it: every Claude model since 3 reads images and
+// calls tools, PDF input came with 3.5, and GPT reads images since 4o.
+// These lines were written from memory of those pages, as the list of
+// models that don't reason was. `capabilities` in the configuration corrects
+// them.
+// https://platform.claude.com/docs/en/build-with-claude/vision
+// https://platform.claude.com/docs/en/build-with-claude/pdf-support
+// https://platform.openai.com/docs/guides/images-vision
+func AbilitiesOf(entry config.UpstreamModel) Abilities {
+	yes, key := true, Key(entry.Model)
+
+	var found Abilities
+
+	switch {
+	case IsClaude(entry.Model):
+		found = Abilities{Vision: &yes, Tools: &yes}
+		if !slices.ContainsFunc(beforePDF(), func(start string) bool { return strings.HasPrefix(key, start) }) {
+			found.PDF = &yes
+		}
+	case IsGPT(entry.Model):
+		found = Abilities{Tools: &yes}
+		if key != "gpt-4" && !strings.HasPrefix(key, "gpt-3.5") && !strings.HasPrefix(key, "gpt-4-") {
+			found.Vision = &yes
+		}
+	}
+
+	if found.Tools != nil || entry.Capabilities.Reasoning != nil {
+		reasons := Reasons(entry)
+		found.Reasoning = &reasons
+	}
+
+	for _, set := range []struct{ configured, known **bool }{
+		{&entry.Capabilities.Vision, &found.Vision}, {&entry.Capabilities.PDF, &found.PDF}, {&entry.Capabilities.Tools, &found.Tools},
+	} {
+		if *set.configured != nil {
+			*set.known = *set.configured
+		}
+	}
+
+	return found
+}
+
+// With returns what holds for both: an ability only if both have it, and
+// nothing where it isn't known for one of them.
+func (abilities Abilities) With(other Abilities) Abilities {
+	both := func(left, right *bool) *bool {
+		if left == nil || right == nil {
+			return nil
+		}
+
+		held := *left && *right
+
+		return &held
+	}
+
+	return Abilities{
+		Vision: both(abilities.Vision, other.Vision), PDF: both(abilities.PDF, other.PDF),
+		Tools: both(abilities.Tools, other.Tools), Reasoning: both(abilities.Reasoning, other.Reasoning),
+	}
 }

@@ -24,19 +24,24 @@ type startConfig struct {
 }
 
 func newStartCommand(opts *options) *cobra.Command {
-	cfg := &startConfig{options: opts}
+	cfg := &startConfig{options: opts, duration: time.Hour}
 	cmd := &cobra.Command{
 		Use:   "start",
 		Short: "Start copying requests to a candidate, or comparing policies",
+		Long: "Start a run. For the time of `--for`, the gateway decides a share of its real\n" +
+			"requests a second time, with the candidate's configuration or with the policies\n" +
+			"you pass, and notes where the two decisions differ. Nobody's request changes,\n" +
+			"and no provider is called twice.\n\n" +
+			"`aigw shadow report` shows the differences once requests have come in.",
 		Example: "  aigw shadow start --tag candidate --sample 10% --for 1h\n" +
 			"  aigw shadow start --policies ./policies --for 1h",
 		Args: support.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runStart(cmd, cfg) },
 	}
 
-	cmd.Flags().StringVar(&cfg.tag, "tag", "", "name of the candidate in `shadow.candidates`")
+	cmd.Flags().StringVar(&cfg.tag, "tag", "", "name of the candidate, one of shadow.candidates in the configuration")
 	cmd.Flags().StringVar(&cfg.sample, "sample", "10%", "share of requests to copy")
-	cmd.Flags().DurationVar(&cfg.duration, "for", time.Hour, "when the run stops by itself")
+	cmd.Flags().Var((*support.Span)(&cfg.duration), "for", "how long the run goes on before it stops by itself, such as 30m or 2h")
 	cmd.Flags().StringVar(&cfg.policies, "policies", "", "directory of policies to compare with the live ones, on every request")
 
 	return cmd

@@ -35,13 +35,23 @@ func newGetCommand(opts *options) *cobra.Command {
 			"says otherwise, summed up by model unless `--by` says otherwise.\n\n" +
 			"A filter narrows it down, with the same words as the search of the web UI.\n" +
 			"Put it in single quotes, so that the shell leaves it alone.\n\n" +
-			"Viewers and admins see the usage of all people with `--everyone`.",
+			"Viewers and admins see the usage of all people with `--everyone`.\n\n" +
+			"`--output statusline` prints one short line for the status line of a coding\n" +
+			"agent instead: what you spent of the budget that is closest to its limit, and\n" +
+			"when it starts over. The answer is kept for three minutes, so a status line\n" +
+			"may run it every second. It prints nothing, and doesn't fail, while you are\n" +
+			"signed out or the gateway doesn't answer.",
 		Example: "  aigw usage get\n" +
 			"  aigw usage get --by day,model --since 7d\n" +
 			"  aigw usage get 'model contains \"opus\" && cost > 5' --by session\n" +
-			"  aigw usage get --everyone --by user --output json",
+			"  aigw usage get --everyone --by user --output json\n" +
+			"  aigw usage get --output statusline",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if support.Output(cmd) == outputStatusLine {
+				return runStatusLine(cmd, cfg.options)
+			}
+
 			cfg.query.Filter = strings.Join(args, " ")
 
 			return runGet(cmd, cfg)

@@ -5,9 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -74,18 +78,35 @@ type Result struct {
 	// Content is what the file holds now, or would hold after a dry run.
 	Content string `json:"content,omitempty"`
 
-	// Warnings name what keeps the program from using the gateway although
-	// the file is right, with what to do about it.
-	Warnings []string `json:"warnings,omitempty"`
+	// Findings name what the program's own checks noticed beside the file:
+	// problems that keep it from using the gateway, and notes.
+	Findings []Finding `json:"findings,omitempty"`
 
 	// before is what the file held.
 	before []byte
 }
 
 // Diff shows the lines the run changed, or would change after a dry run.
+// The value of a line that holds a credential is hidden: a diff ends up in
+// terminals, chats and tickets.
 func (result Result) Diff() string {
-	return Diff(string(result.before), result.Content)
+	return secretValue.ReplaceAllStringFunc(Diff(string(result.before), result.Content), func(pair string) string {
+		parts := secretValue.FindStringSubmatch(pair)
+
+		// A value that names a variable or a command holds no credential,
+		// and it is what a person adds by hand.
+		value := pair[len(parts[1]) : len(pair)-len(parts[2])]
+		if strings.HasPrefix(value, "{env:") || strings.HasPrefix(value, "!") || strings.HasPrefix(value, "$") {
+			return pair
+		}
+
+		return parts[1] + "<hidden>" + parts[2]
+	})
 }
+
+// secretValue finds the value of a key whose name ends like a credential's,
+// in JSON and in TOML.
+var secretValue = regexp.MustCompile(`(?i)((?:token|key|secret|password)"?[ \t]*[:=][ \t]*")[^"\n]*(")`) //nolint:gochecknoglobals // A compiled pattern, never changed.
 
 // records is the content of the state file: a Record for each file.
 type records map[string]Record
@@ -98,8 +119,11 @@ type edit func(existing []byte, before Record) ([]byte, *Record, humane.Error)
 // reports what it would write. The file as it was is kept beside it with
 // the ending `.bak`.
 func (machine Machine) Update(ctx context.Context, client Client, plan Plan, dryRun bool) (Result, humane.Error) {
+	var gone []string
+
 	result, changeErr := machine.change(ctx, client, dryRun, func(existing []byte, before Record) ([]byte, *Record, humane.Error) {
 		written, after, applyErr := client.Apply(existing, plan, before)
+		gone = takenOut(before, after)
 
 		return written, &after, applyErr
 	})
@@ -107,9 +131,32 @@ func (machine Machine) Update(ctx context.Context, client Client, plan Plan, dry
 		return result, changeErr
 	}
 
-	result.Warnings = client.Check([]byte(result.Content), plan, machine.Lookup)
+	for _, name := range gone {
+		result.Findings = append(result.Findings, Finding{Severity: Note, Text: fmt.Sprintf(
+			"%s was in the file and would have kept %s from using the gateway, so it is taken out. `aigw setup --remove` puts it back.", name, client.Title())})
+	}
+
+	result.Findings = append(result.Findings, client.Check([]byte(result.Content), plan, machine.Lookup)...)
 
 	return result, nil
+}
+
+// takenOut names the settings this run removed without writing one in
+// their place: those a Record remembers as replaced for the first time,
+// and that are none of the gateway's own.
+func takenOut(before, after Record) []string {
+	var names []string
+
+	for name := range after.Replaced {
+		_, written := after.Values[name]
+		if _, earlier := before.Replaced[name]; !written && !earlier {
+			names = append(names, name)
+		}
+	}
+
+	slices.Sort(names)
+
+	return names
 }
 
 // Remove takes out of the file of one client what Update wrote. A file

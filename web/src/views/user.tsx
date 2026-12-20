@@ -179,7 +179,7 @@ function About({ user, now }: { user: User; now: number }) {
         <dd>
           <Moment time={user.lastSeen} now={now} />
         </dd>
-        <dt className="text-muted-foreground">Estimated costs</dt>
+        <dt className="text-muted-foreground">Cut off early</dt>
         <dd>
           {user.estimatedRequests === 0
             ? "None in the last 7 days"

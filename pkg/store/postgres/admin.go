@@ -192,8 +192,11 @@ func (database *Database) Audit(ctx context.Context, page string) (v1alpha1.Audi
 		where.add(`(at, id) < (%s::text::timestamptz, %s::text::uuid)`, after[0], after[1])
 	}
 
-	rows, queryErr := database.pool.Query(ctx, `SELECT id::text, at, actor, action, target, details FROM audit_log `+where.sql()+
-		fmt.Sprintf(` ORDER BY at DESC, id DESC LIMIT %d`, pageSize+1), where.arguments...)
+	rows, queryErr := database.pool.Query(ctx, `
+		SELECT id::text, at, actor, action, target, details,
+		       coalesce((SELECT name FROM users WHERE users.id = actor), ''),
+		       coalesce((SELECT name FROM users WHERE users.id = target), '')
+		FROM audit_log `+where.sql()+fmt.Sprintf(` ORDER BY at DESC, id DESC LIMIT %d`, pageSize+1), where.arguments...)
 	if queryErr != nil {
 		return v1alpha1.AuditList{}, humane.Wrap(queryErr, "The audit log could not be read.", advice)
 	}
@@ -206,7 +209,7 @@ func (database *Database) Audit(ctx context.Context, page string) (v1alpha1.Audi
 			identifier string
 		)
 
-		scanErr := found.Scan(&identifier, &entry.At, &entry.Actor, &entry.Action, &entry.Target, &entry.Details)
+		scanErr := found.Scan(&identifier, &entry.At, &entry.Actor, &entry.Action, &entry.Target, &entry.Details, &entry.ActorName, &entry.TargetName)
 		identifiers = append(identifiers, identifier)
 
 		return entry, scanErr

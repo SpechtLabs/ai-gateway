@@ -65,6 +65,9 @@ type Failure struct {
 	// Budget is set when a budget is used up.
 	Budget bool
 
+	// Code names the problem for programs. See ErrorCode.
+	Code Code
+
 	// RetryAfter is when to try again. 0 means unknown.
 	RetryAfter time.Duration
 
@@ -123,6 +126,11 @@ type Meter interface {
 	// asked for, or with several, and each has its own price. It is empty
 	// when the provider names no model; Usage is then all there is.
 	Shares() []Share
+
+	// Model returns the model that wrote the answer as the provider names
+	// it, which is another one than was asked after the provider fell back
+	// by itself. It is empty when the provider doesn't say.
+	Model() string
 
 	// Failed returns the kind of error the provider reported inside a
 	// stream, such as `overloaded_error`, and "" without one. The status of

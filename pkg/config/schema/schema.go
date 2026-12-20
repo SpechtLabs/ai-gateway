@@ -1,5 +1,13 @@
 // Package schema describes the configuration file as JSON Schema, so that
-// editors complete keys and mark mistakes.
+// editors complete keys, show what a key does and mark mistakes.
+//
+//	schema.go  the structure, from the types the file is decoded into
+//	docs.go    the descriptions and the allowed values, from the doc
+//	           comments and constants of those types
+//
+// Nothing here is written by hand: the structure follows the struct tags,
+// a description is the doc comment of its field, and a default is the one
+// the loader applies. A field without a doc comment fails the tests.
 package schema
 
 import (
@@ -9,54 +17,71 @@ import (
 	"time"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/config/file"
 )
 
 // Object is a JSON object.
 type Object = map[string]any
 
 const (
-	keyType    = "type"
-	typeString = "string"
+	keyType        = "type"
+	keyDescription = "description"
+	keyDefault     = "default"
+	typeString     = "string"
 )
+
+// writer carries what the structure alone doesn't say.
+type writer struct {
+	docs     *docs
+	defaults Object
+}
 
 // New returns the schema.
 func New() Object {
-	described := describe(reflect.TypeFor[config.Config]())
+	schema := writer{docs: readDocs(config.TypesSource()), defaults: file.Defaults()}
+
+	described := schema.describe(reflect.TypeFor[config.Config](), "")
 	described["$schema"] = "https://json-schema.org/draft/2020-12/schema"
 	described["title"] = "AI gateway configuration"
+	described[keyDescription] = "The configuration file of the AI gateway. `aigw config validate` checks it."
 
 	return described
 }
 
-// describe follows the struct tags the file is decoded with.
-func describe(kind reflect.Type) Object {
+// describe follows the struct tags the file is decoded with. The path is
+// the place of the value in the file, and empty below a list or a map,
+// where no default applies.
+func (schema writer) describe(kind reflect.Type, path string) Object {
 	switch kind {
 	case reflect.TypeFor[time.Duration]():
 		return Object{keyType: typeString, "examples": []string{"30s", "10m", "2h"}}
 	case reflect.TypeFor[config.Percent]():
 		return Object{keyType: []string{typeString, "number"}, "examples": []string{"80%"}}
 	case reflect.TypeFor[config.Limit]():
-		return Object{keyType: []string{"number", typeString}, "description": "US dollars, or `unlimited`"}
+		return Object{keyType: []string{"number", typeString}, "examples": []any{25, "unlimited"}}
 	}
 
 	switch kind.Kind() { //nolint:exhaustive // The configuration has no other kinds.
 	case reflect.Pointer:
-		return describe(kind.Elem())
+		return schema.describe(kind.Elem(), path)
 	case reflect.Slice:
-		return Object{keyType: "array", "items": describe(kind.Elem())}
+		return Object{keyType: "array", "items": schema.describe(kind.Elem(), "")}
 	case reflect.Map:
-		return Object{keyType: "object", "additionalProperties": describe(kind.Elem())}
+		return Object{keyType: "object", "additionalProperties": schema.describe(kind.Elem(), "")}
 	case reflect.Struct:
-		described := Object{keyType: "object", "additionalProperties": false, "properties": properties(kind)}
-		if kind == reflect.TypeFor[config.Price]() {
+		described := Object{keyType: "object", "additionalProperties": false, "properties": schema.properties(kind, path)}
+		switch kind {
+		case reflect.TypeFor[config.Price]():
 			return Object{"anyOf": []Object{described, {"const": "free"}}}
+		case reflect.TypeFor[config.Alias]():
+			return Object{"anyOf": []Object{{keyType: typeString}, described}}
 		}
 
 		return described
 	case reflect.Bool:
 		return Object{keyType: "boolean"}
 	case reflect.String:
-		return Object{keyType: typeString}
+		return schema.text(kind)
 	case reflect.Int, reflect.Int64:
 		return Object{keyType: "integer"}
 	case reflect.Float64:
@@ -66,21 +91,84 @@ func describe(kind reflect.Type) Object {
 	}
 }
 
-func properties(kind reflect.Type) Object {
+// text describes a string, with its values if the type lists them.
+func (schema writer) text(kind reflect.Type) Object {
+	described := Object{keyType: typeString}
+	if values := schema.docs.values[kind.Name()]; len(values) > 0 {
+		described["enum"] = values
+	}
+
+	return described
+}
+
+func (schema writer) properties(kind reflect.Type, path string) Object {
 	found := Object{}
 
 	for field := range kind.Fields() {
 		name, options, _ := strings.Cut(field.Tag.Get("mapstructure"), ",")
 		if options == "squash" {
-			maps.Copy(found, properties(field.Type))
+			maps.Copy(found, schema.properties(field.Type, path))
 
 			continue
 		}
 
-		if name != "" && name != "-" {
-			found[name] = describe(field.Type)
+		if name == "" || name == "-" {
+			continue
 		}
+
+		place := name
+		if path != "" {
+			place = path + "." + name
+		}
+
+		described := schema.describe(field.Type, place)
+		if text := schema.docs.field(kind.Name(), field.Name, name); text != "" {
+			described[keyDescription] = text
+		}
+
+		if value, hasDefault := schema.fallback(place); hasDefault {
+			described[keyDefault] = value
+		}
+
+		found[name] = described
 	}
 
 	return found
+}
+
+// fallback returns the default of a key in the form the file takes. An
+// empty text is no default worth showing.
+func (schema writer) fallback(place string) (any, bool) { //nolint:golint-sl,nolintlint // A default has the type of its key.
+	value, hasDefault := schema.defaults[place]
+	if !hasDefault {
+		return nil, false
+	}
+
+	switch value := value.(type) {
+	case time.Duration:
+		return span(value), true
+	case string:
+		return value, value != ""
+	default:
+		if text := reflect.ValueOf(value); text.Kind() == reflect.String {
+			return text.String(), text.Len() > 0
+		}
+
+		return value, true
+	}
+}
+
+// span writes a duration as a person would in the file: `10m` and not
+// `10m0s`.
+func span(value time.Duration) string {
+	text := value.String()
+	if minutes, whole := strings.CutSuffix(text, "m0s"); whole {
+		text = minutes + "m"
+	}
+
+	if hours, whole := strings.CutSuffix(text, "h0m"); whole {
+		text = hours + "h"
+	}
+
+	return text
 }

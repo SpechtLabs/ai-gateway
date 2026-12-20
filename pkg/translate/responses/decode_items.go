@@ -57,6 +57,10 @@ func (decode *decoder) item(item gjson.Result) humane.Error {
 		}
 
 		decode.add(ir.RoleAssistant, ir.Block{Kind: ir.KindSearch, Reasoning: &ir.Reasoning{}})
+	case typeToolSearchCall:
+		return decode.searchCall(item)
+	case typeToolSearchOutput:
+		return decode.searchOutput(item)
 	case "additional_tools":
 		return ir.Each(item.Get("tools"), decode.topTool)
 	case "configuration_update":
@@ -164,6 +168,66 @@ func (decode *decoder) call(kind string, item gjson.Result) humane.Error {
 
 	decode.report.DropUnknown(itemPath, item, known...)
 	decode.add(ir.RoleAssistant, ir.Block{Kind: ir.KindCall, Call: call})
+
+	return nil
+}
+
+// searchCall reads the model's request for more tools. For another
+// provider it is a call of a function like any other.
+//
+// A search that ran at OpenAI has no part in the conversation of another
+// provider: the model there never asked. What it found still counts.
+func (decode *decoder) searchCall(item gjson.Result) humane.Error {
+	if !byClient(item) || !ir.Present(item.Get("call_id")) {
+		decode.report.Drop(itemPath + "." + typeToolSearchCall)
+
+		return nil
+	}
+
+	decode.report.DropUnknown(itemPath, item, "type", "id", "call_id", "status", "execution", "arguments")
+
+	input := item.Get("arguments")
+	call := &ir.Call{ID: ir.CallID(item.Get("call_id").String()), Kind: ir.ToolSearch, Name: ir.ToolName{Name: typeToolSearch}, Input: input.Raw}
+
+	// Function calls carry their arguments as text, and Codex has sent
+	// these both ways.
+	if input.Type == gjson.String {
+		call.Input = input.String()
+	}
+
+	decode.add(ir.RoleAssistant, ir.Block{Kind: ir.KindCall, Call: call})
+
+	return nil
+}
+
+// searchOutput reads what a search found. The tools join the tools of the
+// request, in the order they were found, and the model reads their names
+// as the result of its call. The same conversation gives the same list and
+// the same text each time, so the provider's cache holds until the next
+// search.
+func (decode *decoder) searchOutput(item gjson.Result) humane.Error {
+	decode.found = decode.found[:0]
+
+	if problem := ir.Each(item.Get("tools"), decode.offer); problem != nil {
+		return problem
+	}
+
+	if !byClient(item) || !ir.Present(item.Get("call_id")) {
+		decode.report.Drop(itemPath + "." + typeToolSearchOutput)
+
+		return nil
+	}
+
+	decode.report.DropUnknown(itemPath, item, "type", "id", "call_id", "status", "execution", "tools")
+
+	text := "No tool was found."
+	if len(decode.found) > 0 {
+		text = "These tools were found and can be called now: " + strings.Join(decode.found, ", ") + "."
+	}
+
+	decode.add(ir.RoleUser, ir.Block{Kind: ir.KindResult, Result: &ir.Result{
+		CallID: ir.CallID(item.Get("call_id").String()), Kind: ir.ToolSearch, Blocks: []ir.Block{{Kind: ir.KindText, Text: text}},
+	}})
 
 	return nil
 }

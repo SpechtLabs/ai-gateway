@@ -13,6 +13,8 @@ import {
   fewestToJudge,
   kindWords,
   mainKind,
+  refusalReason,
+  refusedOf,
   type Step,
   sides,
   sideWords,
@@ -72,7 +74,24 @@ function label(report: HealthReport, step: Step, now: number): string {
 /** The answer in a sentence: how much failed, and on whose side. */
 export function VerdictSentence({ verdict, span, now }: { verdict: Verdict; span: string; now: number }) {
   const failed = sides.reduce((sum, side) => sum + verdict.failed[side], 0);
-  if (verdict.requests === 0) return <p className="text-xl font-semibold">No requests came in {span}.</p>;
+  if (verdict.requests === 0) {
+    return (
+      <div className="max-w-4xl space-y-2">
+        <p className="text-xl font-semibold">
+          {verdict.refused > 0 ? `No request was served in ${span}.` : `No requests came in ${span}.`}
+        </p>
+        <RefusedSentence verdict={verdict} />
+        <p>
+          So there is nothing to judge the providers by. Choose a longer time above, or see{" "}
+          <Link href="/connect" className="link">
+            Connect
+          </Link>{" "}
+          for how to send the first request.
+        </p>
+      </div>
+    );
+  }
+  const intended = verdict.failed.rule + verdict.failed.request;
   const { worst } = verdict;
   return (
     <div className="max-w-4xl space-y-2 text-xl leading-snug font-semibold text-pretty">
@@ -97,15 +116,23 @@ export function VerdictSentence({ verdict, span, now }: { verdict: Verdict; span
                 <Figure>{count(verdict.failed.provider)}</Figure> failed at a provider.{" "}
               </>
             )}
-            {verdict.failed.rule + verdict.failed.request > 0 && (
-              <>
-                The other <Figure>{count(verdict.failed.rule + verdict.failed.request)}</Figure> were turned away as
-                intended: by a rule such as a budget, or because the request was wrong.
-              </>
-            )}
+            {intended > 0 &&
+              (intended === failed ? (
+                // "The other 2" of 2 would point at requests that aren't there.
+                <>
+                  {intended === 1 ? "It was" : "They were"} turned away as intended: by a rule such as a budget, or
+                  because the request was wrong.
+                </>
+              ) : (
+                <>
+                  The other <Figure>{count(intended)}</Figure> {intended === 1 ? "was" : "were"} turned away as
+                  intended: by a rule such as a budget, or because the request was wrong.
+                </>
+              ))}
           </>
         )}
       </p>
+      <RefusedSentence verdict={verdict} />
       {worst && (
         <p className="text-base font-normal">
           {worst.upstream} had the most trouble: <Figure>{count(worst.failedAttempts)}</Figure>{" "}
@@ -113,10 +140,41 @@ export function VerdictSentence({ verdict, span, now }: { verdict: Verdict; span
           {worst.kind && `, most because it ${kindWords[worst.kind]}`}, and the worst of it was between{" "}
           {moment(new Date(worst.from).toISOString(), now)} and {timeOfDay(worst.to)}.{" "}
           {worst.rescued > 0 &&
-            `The gateway made up for ${count(worst.rescued)} of them by trying again or going to another provider, so people only felt ${count(worst.failedAttempts - worst.rescued)}.`}
+            (worst.rescued >= worst.failedAttempts
+              ? "The gateway made up for all of them by trying again or going to another provider, so nobody got an error. People only waited longer."
+              : `The gateway made up for ${count(worst.rescued)} of them by trying again or going to another provider, so people only felt ${count(worst.failedAttempts - worst.rescued)}.`)}
         </p>
       )}
     </div>
+  );
+}
+
+/** At most this many reasons are spelled out. The rest is one number. */
+const mostReasons = 3;
+
+/**
+ * What the gateway turned away before it started, and why that can't be
+ * opened: such a request leaves a count and nothing else.
+ */
+function RefusedSentence({ verdict }: { verdict: Verdict }) {
+  if (verdict.refused === 0) return null;
+  const named = verdict.refusals.slice(0, mostReasons);
+  const rest = verdict.refused - named.reduce((sum, { count: own }) => sum + own, 0);
+  const one = verdict.refused === 1;
+  return (
+    <p className="text-base font-normal">
+      {verdict.requests > 0 ? "On top of that, the" : "The"} gateway refused <Figure>{count(verdict.refused)}</Figure>{" "}
+      {one ? "request" : "requests"} before {one ? "it" : "they"} started
+      {named.length > 0 && ": "}
+      {named.map(({ code, count: own }, index) => (
+        <span key={code}>
+          {index > 0 && ", "}
+          {count(own)} because {refusalReason(code)}
+        </span>
+      ))}
+      {named.length > 0 && rest > 0 && `, and ${count(rest)} for other reasons`}. These are only counted. A refused
+      request never starts, so the gateway keeps nothing of it that could be opened here.
+    </p>
   );
 }
 
@@ -136,7 +194,14 @@ export function SideLegend({ report }: { report: HealthReport }) {
                   {count(all.failed[side])} {all.failed[side] === 1 ? "request" : "requests"}
                 </Link>
               ) : (
-                <span className="font-normal text-muted-foreground">none</span>
+                all.refused[side] === 0 && <span className="font-normal text-muted-foreground">none</span>
+              )}
+              {/* Counted and not kept, so there is nothing to link to. */}
+              {all.refused[side] > 0 && (
+                <span className="font-normal tabular-nums">
+                  {all.failed[side] > 0 && ", "}
+                  {count(all.refused[side])} refused
+                </span>
               )}
             </p>
             <p className="text-sm text-pretty text-muted-foreground">{sideWords[side].about}</p>
@@ -146,6 +211,14 @@ export function SideLegend({ report }: { report: HealthReport }) {
     </ul>
   );
 }
+
+/** A refusal by side, in the words of the readout. A provider refuses nothing before a request starts. */
+const refusedWords: Record<Side, (count: number) => string> = {
+  rule: (own) => `${count(own)} by a rule such as a budget`,
+  request: (own) => `${count(own)} because the request was wrong or not signed in`,
+  gateway: (own) => `${count(own)} because the gateway couldn't decide`,
+  provider: (own) => `${count(own)} at a provider`,
+};
 
 interface Layer {
   value: number;
@@ -166,6 +239,7 @@ function Strip({
   totalOf,
   up,
   down,
+  upFill = "fill-input",
   pick,
   breaks = [],
   from,
@@ -178,6 +252,8 @@ function Strip({
   /** The room above and below the line, in pixels. */
   up: number;
   down: number;
+  /** The fill of the bars above the line. */
+  upFill?: string;
   pick: Pick;
   breaks?: Break[];
   from: number;
@@ -239,7 +315,7 @@ function Strip({
                   />
                 )}
                 {total > 0 ? (
-                  <rect x={left} y={up - tall} width={bar} height={tall} className="fill-input" />
+                  <rect x={left} y={up - tall} width={bar} height={tall} className={upFill} />
                 ) : (
                   <rect x={x + band * 0.3} y={up - 1} width={band * 0.4} height={1} className="fill-input" />
                 )}
@@ -373,6 +449,32 @@ export function Timetable({
             ]}
           />
         </div>
+        {/* An older gateway doesn't count refusals, and then the row would claim there were none. */}
+        {report.refusals !== undefined && (
+          <div className={row}>
+            <div>
+              <p className="leading-tight font-bold">Refused</p>
+              <p className="text-sm text-muted-foreground">before they started</p>
+            </div>
+            <Strip
+              steps={all}
+              up={24}
+              down={0}
+              upFill="fill-foreground"
+              totalOf={refusedOf}
+              layersOf={() => []}
+              pick={pick}
+              from={from}
+              stepMillis={stepMillis}
+              now={now}
+            />
+            <Tally
+              lines={
+                refusedOf(sum) === 0 ? ["none refused"] : [`${count(refusedOf(sum))} refused`, "counted, not kept"]
+              }
+            />
+          </div>
+        )}
         {providers.map((upstream) => {
           const steps = stepsOf(report, upstream);
           const total = sumSteps(steps);
@@ -526,6 +628,17 @@ function StepReadout({
           </>
         )}
       </p>
+      {refusedOf(sum) > 0 && (
+        <p>
+          {count(refusedOf(sum))} more {refusedOf(sum) === 1 ? "was" : "were"} refused before{" "}
+          {refusedOf(sum) === 1 ? "it" : "they"} started:{" "}
+          {sides
+            .filter((side) => sum.refused[side] > 0)
+            .map((side) => refusedWords[side](sum.refused[side]))
+            .join(", ")}
+          . They are counted and not kept, so there is no list of them.
+        </p>
+      )}
       {troubled.map(({ upstream, sum: own }) => {
         const kind = mainKind(own.kinds);
         return (
@@ -722,8 +835,10 @@ export function BreakLine({ entry, now }: { entry: Break; now: number }) {
         <strong className="font-bold">{entry.model}</strong>{" "}
         {open ? (
           <>
-            has been passed over since {timeOfDay(entry.openedAt)}
-            {entry.until && `. The gateway tries here again in ${duration(Date.parse(entry.until) - now)}`}.
+            has been passed over since {timeOfDay(entry.openedAt)}.{" "}
+            {Date.parse(entry.until) > now
+              ? `The gateway tries here again in ${duration(Date.parse(entry.until) - now)}.`
+              : "The gateway sends requests here again, and the first answer will show whether the provider is back."}
           </>
         ) : (
           <>
@@ -733,7 +848,7 @@ export function BreakLine({ entry, now }: { entry: Break; now: number }) {
         )}
       </p>
       <p className="text-muted-foreground">
-        {entry.failures} calls in a row failed because the provider {kindWords[entry.kind]}.
+        {entry.failures} {entry.failures === 1 ? "call" : "calls"} failed because the provider {kindWords[entry.kind]}.
         {entry.lastMessage && (
           <>
             {" "}

@@ -17,6 +17,7 @@
 package adminapi
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"strings"
@@ -103,6 +104,7 @@ type Handler struct {
 
 	adminGroups  []string
 	viewerGroups []string
+	support      *v1alpha1.Support
 	config       ConfigView
 	discovery    v1alpha1.Discovery
 	numbers      ShadowNumbers
@@ -137,6 +139,15 @@ func WithViewerGroups(groups []string) Option {
 // WithConfig sets the configuration to show.
 func WithConfig(config ConfigView) Option {
 	return func(handler *Handler) { handler.config = config }
+}
+
+// WithSupport names whom people ask for help. Without a URL there is nobody.
+func WithSupport(name, url string) Option {
+	return func(handler *Handler) {
+		if url != "" {
+			handler.support = &v1alpha1.Support{Name: cmp.Or(name, "Support"), URL: url}
+		}
+	}
 }
 
 // WithDiscovery sets what the gateway tells programs about itself. The web

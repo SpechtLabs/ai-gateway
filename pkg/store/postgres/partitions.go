@@ -227,7 +227,7 @@ func (database *Database) Maintain(ctx context.Context, now time.Time, keep time
 
 	// What the provider page reads is about the events, and leaves with them.
 	for _, statement := range []string{
-		`DELETE FROM health_minutes WHERE minute < $1`, `DELETE FROM failovers_hourly WHERE hour < $1`, `DELETE FROM breaks WHERE until < $1`,
+		`DELETE FROM health_minutes WHERE minute < $1`, `DELETE FROM failovers_hourly WHERE hour < $1`, `DELETE FROM breaks WHERE until < $1`, `DELETE FROM refusal_minutes WHERE minute < $1`,
 	} {
 		if deleteErr == nil {
 			_, deleteErr = database.pool.Exec(ctx, statement, now.Add(-keep))

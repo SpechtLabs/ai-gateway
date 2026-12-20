@@ -6,6 +6,7 @@ package client
 import (
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -40,13 +41,7 @@ const codex = "codex"
 
 // Detect reads the client from the headers.
 func Detect(header http.Header) Info {
-	product, _, _ := strings.Cut(header.Get("User-Agent"), " ")
-	name, version, _ := strings.Cut(product, "/")
-
-	known := map[string]string{"claude-cli": "claude-code", "codex_cli_rs": codex, "codex_exec": codex, "codex_vscode": codex, "codex-tui": codex}
-	if short, isKnown := known[name]; isKnown {
-		name = short
-	}
+	name, version := program(header.Get("User-Agent"))
 
 	tool, toolVersion := setup(header)
 
@@ -56,13 +51,70 @@ func Detect(header http.Header) Info {
 		Version: limit(version),
 		// Codex doesn't document its headers. These names come from its
 		// source and may change (S5).
-		Session: limit(first(header, "X-Claude-Code-Session-Id", "Session-Id", "Session_id", "Thread-Id", "Conversation_id")),
+		Session: limit(first(header, "X-Claude-Code-Session-Id", "Session-Id", "Session_id", "Thread-Id", "Conversation_id", "X-Litellm-Session-Id")),
 		Agent:   limit(first(header, "X-Claude-Code-Agent-Id", "X-Codex-Agent-Id")),
 	}
 }
 
-// released matches a tag such as `acme-2026.11.0`.
-var released = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9_]*)-([0-9]+\.[0-9]+\.[0-9]+)$`)
+// program reads the name and the version from a user agent. Names are in
+// lower case, so that a rule about a client matches however the client
+// spells itself, and everything that starts with `codex` is Codex: the CLI
+// calls itself `codex_cli_rs`, the desktop app `Codex Desktop`.
+func program(agent string) (string, string) {
+	if strings.HasPrefix(strings.ToLower(agent), codex) {
+		_, rest, _ := strings.Cut(agent, "/")
+		version, _, _ := strings.Cut(rest, " ")
+
+		return codex, version
+	}
+
+	product, _, _ := strings.Cut(agent, " ")
+	name, version, _ := strings.Cut(product, "/")
+
+	if name = strings.ToLower(name); name == "claude-cli" {
+		name = "claude-code"
+	}
+
+	return name, version
+}
+
+// released matches a tag such as `acme-2026.11.0`. A build that is no
+// release has more after the numbers, as in `acme-2026.11.0-dev` and
+// `acme-2026.11.0+a1b2c3`, which stays part of the version.
+var released = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9_]*)-([0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]{1,64})?)$`)
+
+// The limits of tags: how many a request may carry, and how long one is.
+const (
+	maxTags      = 8
+	maxTagLength = 64
+)
+
+// tagged matches a tag that is safe to store and to show.
+var tagged = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/=@-]*$`)
+
+// Tags reads the tags a client put on its request, from `X-Aigw-Tags` and
+// from LiteLLM's `X-Litellm-Tags`, each a list with commas. A tag that is
+// too long or has other characters than letters, digits and `._:/=@-` is
+// left out, and so is everything after the eighth. Tags are claims of the
+// client, like everything else in this package.
+func Tags(header http.Header) []string {
+	var tags []string
+
+	sent := append(header.Values("X-Aigw-Tags"), header.Values("X-Litellm-Tags")...)
+
+	for tag := range strings.SplitSeq(strings.Join(sent, ","), ",") {
+		tag = strings.TrimSpace(tag)
+		if len(tag) > maxTagLength || !tagged.MatchString(tag) || slices.Contains(tags, tag) {
+			continue
+		}
+
+		if tags = append(tags, tag); len(tags) == maxTags {
+			return tags
+		}
+	}
+
+	return tags
+}
 
 // setup reads the tool that configured the client and its version from
 // `X-Aigw-Setup: name/version`. Tools written for LiteLLM send a tag such as

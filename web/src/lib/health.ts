@@ -1,6 +1,6 @@
 // Tells whose side a failure is on, and turns the health report into what
 // the provider page draws.
-import type { Break, HealthBucket, HealthReport, UsageEvent } from "./api/types.gen.ts";
+import type { Break, HealthBucket, HealthReport, Refusal, UsageEvent } from "./api/types.gen.ts";
 
 /**
  * Whose side a failed request is on. The gateway decides it and stores it
@@ -37,12 +37,14 @@ export const sideWords: Record<Side, { name: string; counted: (count: number) =>
   rule: {
     name: "Stopped by a rule",
     counted: (count) => `${count} stopped by a rule`,
-    about: "The gateway said no as it was set up to: a used-up budget, a model the person may not use, no sign-in.",
+    about:
+      "The gateway said no as an operator set it up to: a used-up budget, a model the person may not use, a blocked account, a limit on requests at once.",
   },
   request: {
     name: "The request was wrong",
     counted: (count) => `${count} wrong ${count === 1 ? "request" : "requests"}`,
-    about: "The program sent something that can't be answered, such as an unknown model or a prompt that is too long.",
+    about:
+      "The program sent something nobody can answer, such as an unknown model or a prompt that is too long, wasn't signed in, or hung up.",
   },
 };
 
@@ -81,7 +83,7 @@ export function sideOf(status: number, code = ""): Side | undefined {
     return "request";
   }
   if (status >= 500) return "gateway";
-  if (status === 401 || status === 403 || status === 429) return "rule";
+  if (status === 403 || status === 429) return "rule";
   return "request";
 }
 
@@ -96,11 +98,53 @@ export function kindOf(code: string): FailureKind | undefined {
   return "server_error";
 }
 
+/**
+ * Why the gateway refused a request before it started, by the code the
+ * program got, to finish the sentence "refused because ...". The codes are
+ * the ones of pkg/protocol. An unknown one is shown as it is.
+ */
+const refusalReasons: Record<string, string> = {
+  budget_exhausted: "a budget was used up",
+  budget_excludes_model: "the person's budget doesn't cover the model",
+  too_many_requests: "one person sent too many at once",
+  quota_full: "everyone together used up a model's quota",
+  model_not_allowed: "the person may not use the model",
+  account_blocked: "the account is blocked",
+  policy_denied: "a policy of the organization said no",
+  secret_in_prompt: "the prompt held a secret",
+  sign_in_required: "the program wasn't signed in",
+  unknown_model: "the model doesn't exist",
+  unknown_endpoint: "the address doesn't exist",
+  wrong_address: "the request went to the wrong host name",
+  invalid_request: "the request couldn't be read",
+  unsupported_encoding: "the request was compressed",
+  request_too_large: "the request was too large",
+  unsupported_by_model: "the model can't do what was asked",
+  unsupported_request: "the request doesn't fit the provider's format",
+  retention_feature: "a feature isn't known to work without keeping prompts",
+  retention_unproven: "no provider confirmed that it keeps no prompts",
+  no_provider: "every provider of the model was ruled out",
+  gateway_busy: "the gateway had no memory left",
+  state_unavailable: "the gateway couldn't check budgets",
+  policy_unavailable: "the gateway couldn't evaluate its policy",
+  sign_in_unavailable: "the gateway couldn't reach the sign-in service",
+  gateway_error: "the gateway failed",
+};
+
+export function refusalReason(code: string): string {
+  return refusalReasons[code] ?? `of “${code}”`;
+}
+
 export interface Step {
   /** Start of the step in milliseconds. */
   start: number;
   requests: number;
   failed: Record<Side, number>;
+  /**
+   * Requests the gateway refused before they started, by side. They are not
+   * part of `requests`, and no usage event stands behind them.
+   */
+  refused: Record<Side, number>;
   attempts: number;
   failedAttempts: number;
   rescued: number;
@@ -118,6 +162,10 @@ export function failedOf(step: Pick<Step, "failed">): number {
   return sides.reduce((sum, side) => sum + step.failed[side], 0);
 }
 
+export function refusedOf(step: Pick<Step, "refused">): number {
+  return sides.reduce((sum, side) => sum + step.refused[side], 0);
+}
+
 /**
  * Every step of the report in order, also the ones without traffic. With a
  * provider it is that provider's steps, without one the sum of all, which
@@ -132,6 +180,7 @@ export function stepsOf(report: HealthReport, upstream?: string): Step[] {
       start,
       requests: 0,
       failed: emptySides(),
+      refused: emptySides(),
       attempts: 0,
       failedAttempts: 0,
       rescued: 0,
@@ -158,6 +207,8 @@ function add(step: Step, bucket: HealthBucket): void {
   step.attempts += bucket.attempts;
   step.rescued += bucket.rescued;
   for (const side of sides) step.failed[side] += bucket.failed[side] ?? 0;
+  // An older gateway doesn't count refusals.
+  for (const side of sides) step.refused[side] += bucket.refused?.[side] ?? 0;
   for (const [kind, count] of Object.entries(bucket.failedAttempts) as [FailureKind, number][]) {
     step.kinds[kind] = (step.kinds[kind] ?? 0) + count;
     step.failedAttempts += count;
@@ -170,6 +221,7 @@ export function sumSteps(steps: Step[]): Step {
     start: steps[0]?.start ?? 0,
     requests: 0,
     failed: emptySides(),
+    refused: emptySides(),
     attempts: 0,
     failedAttempts: 0,
     rescued: 0,
@@ -183,6 +235,7 @@ export function sumSteps(steps: Step[]): Step {
     sum.failedAttempts += step.failedAttempts;
     sum.rescued += step.rescued;
     for (const side of sides) sum.failed[side] += step.failed[side];
+    for (const side of sides) sum.refused[side] += step.refused[side];
     for (const [kind, count] of Object.entries(step.kinds) as [FailureKind, number][]) {
       sum.kinds[kind] = (sum.kinds[kind] ?? 0) + count;
     }
@@ -213,6 +266,10 @@ export function typicalWait(steps: Step[]): { median: number; slow: number } | u
 export interface Verdict {
   requests: number;
   failed: Record<Side, number>;
+  /** Requests the gateway refused before they started. They come on top of `requests`. */
+  refused: number;
+  /** The same by the code the program got, most frequent first. */
+  refusals: Refusal[];
   /** The provider with the most failed calls, when one has any, and the stretch of time in which most of them fell. */
   worst?: { upstream: string; failedAttempts: number; rescued: number; kind?: FailureKind; from: number; to: number };
 }
@@ -220,7 +277,8 @@ export interface Verdict {
 /** The short answer to "did it fail because of us or because of a provider?". */
 export function verdictOf(report: HealthReport): Verdict {
   const all = sumSteps(stepsOf(report));
-  const verdict: Verdict = { requests: all.requests, failed: all.failed };
+  const refusals = [...(report.refusals ?? [])].sort((left, right) => right.count - left.count);
+  const verdict: Verdict = { requests: all.requests, failed: all.failed, refused: refusedOf(all), refusals };
   const names = [...new Set(report.buckets.map((bucket) => bucket.upstream))].filter(Boolean);
   for (const upstream of names) {
     const steps = stepsOf(report, upstream);

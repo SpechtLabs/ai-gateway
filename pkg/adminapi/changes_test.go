@@ -443,14 +443,15 @@ func TestReads(t *testing.T) {
 	t.Parallel()
 
 	configuration := &config.Config{Budgets: []config.Budget{{Name: "weekly", Limits: []config.BudgetLimit{{User: "eva@example.com"}}}}}
-	test := newWorld(WithConfig(ConfigView{YAML: "a: 1\n", People: func() map[string]string { return NamedUsers(configuration, []string{"max@example.com"}) }}))
+	test := newWorld(WithSupport("", "https://chat.example.com/ai"),
+		WithConfig(ConfigView{YAML: "a: 1\n", People: func() map[string]string { return NamedUsers(configuration, []string{"max@example.com"}) }}))
 
 	cases := []struct {
 		path string
 		want []string
 	}{
-		{path: "/api/v1/me", want: []string{`"role":"admin"`, `"user":"entra:admin-1"`}},
-		{path: "/api/v1/budgets/me", want: []string{`"name":"weekly","spentMicros":5,"limitMicros":100000000,"resetsAt":"2026-12-21T00:00:00Z"`, `{"name":"session","spentMicros":5,"limitMicros":10000000}`}},
+		{path: "/api/v1/me", want: []string{`"role":"admin"`, `"user":"entra:admin-1"`, `"support":{"name":"Support","url":"https://chat.example.com/ai"}`}},
+		{path: "/api/v1/budgets/me", want: []string{`"name":"weekly","spentMicros":5,"limitMicros":100000000,"startedAt":"2026-12-14T00:00:00Z","resetsAt":"2026-12-21T00:00:00Z"`, `{"name":"session","spentMicros":5,"limitMicros":10000000}`}},
 		{path: "/api/v1/users/entra:user-1/budgets", want: []string{`"user":"entra:user-1"`}},
 		{path: "/api/v1/users/entra%3Auser-1", want: []string{`"name":"Eva"`}},
 		{path: "/api/v1/upstreams", want: []string{

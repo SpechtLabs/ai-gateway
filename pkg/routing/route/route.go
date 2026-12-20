@@ -48,6 +48,21 @@ type Target struct {
 	// WebSearch is set when the provider runs Anthropic's web search.
 	WebSearch bool
 
+	// Abilities are what the model can do, for the model lists. The
+	// request path doesn't read them.
+	Abilities known.Abilities
+
+	// BetasInBody is set when the upstream reads Anthropic's betas from the
+	// field `anthropic_beta` of the body instead of from the header.
+	BetasInBody bool
+
+	// CachePoints is set when requests in the Messages format that set no
+	// cache markers get them here.
+	CachePoints bool
+
+	// NoReasoning is set when the model refuses a reasoning effort here.
+	NoReasoning bool
+
 	// Quota is nil when the upstream isn't routed by quota.
 	Quota *Quota
 
@@ -79,9 +94,33 @@ type Quota struct {
 	RunningUntil float64
 }
 
-// Drops returns the parameters to remove for a client.
-func (target Target) Drops(client string) []string {
+// effortFields are the fields that ask a model to reason, in each format.
+// Responses also asks for the reasoning itself in an entry of `include`,
+// which the executor takes out.
+func effortFields(format protocol.Format) []string {
+	switch format {
+	case protocol.FormatMessages:
+		return []string{"thinking", "output_config.effort"}
+	case protocol.FormatResponses:
+		return []string{"reasoning"}
+	case protocol.FormatChat:
+		return []string{"reasoning_effort"}
+	default:
+		return nil
+	}
+}
+
+// Drops returns the parameters to remove for a client from a request in the
+// given format: what the configuration lists, and the reasoning effort for
+// a model that doesn't reason. LiteLLM's `drop_params` did the same, so a
+// client that sends an effort with every request keeps working when its
+// model changes.
+func (target Target) Drops(client string, format protocol.Format) []string {
 	var params []string
+
+	if target.NoReasoning {
+		params = effortFields(format)
+	}
 
 	for _, rule := range target.drops {
 		if len(rule.Clients) == 0 || slices.Contains(rule.Clients, client) {
@@ -117,7 +156,9 @@ func newTarget(name string, upstream config.Upstream, entry config.UpstreamModel
 	target := Target{
 		Upstream: name, ModelID: entry.ID, Endpoint: entry.Endpoint, Price: cost.NewPrice(entry.Price), MaxOutput: entry.Limits.MaxOutput,
 		ContextWindow: entry.Limits.ContextWindow,
-		WebSearch:     searches(upstream, entry), NoFailover: upstream.Failover == "off",
+		WebSearch:     searches(upstream, entry), NoFailover: upstream.Failover == "off", NoReasoning: !known.Reasons(entry),
+		Abilities: known.AbilitiesOf(entry), CachePoints: injects(upstream, entry),
+		BetasInBody: betasInBody(upstream, entry),
 	}
 	if target.ModelID == "" {
 		target.ModelID = entry.Model
@@ -220,6 +261,30 @@ func (table *Table) Candidates(principal identity.Principal, model string) []Tar
 
 // searches reports whether the provider runs web searches itself. If nobody
 // knows, the request goes there unchanged.
+// betasInBody says where an upstream reads Anthropic's betas. Bedrock's
+// runtime endpoint documents the body, and everything else the header.
+// `betas` of the upstream overrides that.
+func betasInBody(upstream config.Upstream, entry config.UpstreamModel) bool {
+	switch upstream.Betas {
+	case config.BetasBody:
+		return true
+	case config.BetasHeader:
+		return false
+	default:
+		return upstream.Type == config.UpstreamBedrock && entry.Endpoint != known.EndpointMantle
+	}
+}
+
+// injects says whether cache markers are added for a model at an upstream.
+// The model's own setting wins over the upstream's.
+func injects(upstream config.Upstream, entry config.UpstreamModel) bool {
+	if entry.PromptCache.Inject != nil {
+		return *entry.PromptCache.Inject
+	}
+
+	return upstream.PromptCache.Inject != nil && *upstream.PromptCache.Inject
+}
+
 func searches(upstream config.Upstream, entry config.UpstreamModel) bool {
 	offered := known.Capabilities(upstream, entry).WebSearch
 

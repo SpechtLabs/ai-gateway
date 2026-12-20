@@ -36,7 +36,8 @@ func newResolveCommand(opts *options) *cobra.Command {
 		Use:     "resolve",
 		Short:   "Ask the providers for model strings, prices and sizes, and write the lock file",
 		Example: "  aigw config resolve --config aigw.yaml\n  aigw config resolve --public",
-		Long: "Ask the providers for model strings, prices and sizes, and write the lock file next to the configuration.\n" +
+		Long: "Ask the providers for model strings, prices and sizes, and write the lock file\n" +
+			"next to the configuration.\n" +
 			"Review and commit it: the running gateway uses nothing else.",
 		Args: support.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runResolve(cmd, cfg) },

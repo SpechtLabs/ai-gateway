@@ -1,0 +1,1 @@
+[the test starts ["sh" "-c" "true" "--output" "json"] with a fresh token in AIGW_API_KEY]

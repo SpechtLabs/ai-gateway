@@ -1,7 +1,8 @@
 Sign out on this machine: remove the session from the keychain of your
-operating system. Your company account stays signed in in the browser.
+operating system, or the session file where the machine has no keychain.
+Your company account stays signed in in the browser.
 
-Claude Code and Codex stay connected to the gateway and ask you to sign in
+Your coding agents stay connected to the gateway and ask you to sign in
 again. `aigw setup --remove` disconnects them.
 
 Usage:

@@ -30,7 +30,7 @@ func newReportCommand(opts *options) *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&cfg.failOnDiff, "fail-on-diff", false, "fail if there are differences, or if nothing was compared")
-	cmd.Flags().StringSliceVar(&cfg.accepted, "accept", nil, "`types` of differences that are expected, for example cost")
+	cmd.Flags().StringSliceVar(&cfg.accepted, "accept", nil, "types of differences that are expected and don't count, such as cost")
 
 	return cmd
 }

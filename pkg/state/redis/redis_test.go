@@ -556,3 +556,197 @@ func TestSessions(t *testing.T) {
 		t.Errorf("locks = %t %t %t", one, other, again)
 	}
 }
+
+// A break ends with the first answer after the model came back, not with
+// the timer. Until then, being taken out again is the same break.
+func TestBreakEndsWithAnAnswer(t *testing.T) {
+	store, clock, client := newStore(t)
+
+	failure := state.Failure{Upstream: "a", ModelID: "m", Model: "opus", Kind: state.FailureServer, OpenAfter: 1, OpenFor: time.Minute, Status: 500}
+	opened := time.Unix(clock.Now().Unix(), 0).UTC()
+
+	fail := func() {
+		t.Helper()
+
+		if failErr := store.Fail(t.Context(), failure); failErr != nil {
+			t.Fatal(failErr.Display())
+		}
+	}
+
+	// expire stands in for the timer of the real Valkey, which the test's
+	// clock doesn't move.
+	expire := func() {
+		t.Helper()
+
+		if deleteErr := client.Del(t.Context(), "aigw:open:a:m").Err(); deleteErr != nil {
+			t.Fatal(deleteErr)
+		}
+	}
+
+	answer := func(identifier string) {
+		t.Helper()
+
+		begin := start(identifier, func(begin *state.Start) { begin.Candidates = []state.Candidate{{Upstream: "a", ModelID: "m"}} })
+		settle(t, store, begin, mustStart(t, store, begin), 1, state.KindFinal, 0)
+	}
+
+	fail()
+	answer("while-out")
+	clock.Add(time.Minute)
+	expire()
+	fail()
+	clock.Add(2 * time.Minute)
+	expire()
+	answer("back")
+	answer("again")
+
+	breaks, readErr := store.Breaks(t.Context(), 10)
+	if readErr != nil {
+		t.Fatal(readErr.Display())
+	}
+
+	for index := range breaks {
+		breaks[index].ID = ""
+	}
+
+	want := []state.Break{
+		{Upstream: "a", ModelID: "m", Model: "opus", OpenedAt: opened, Until: opened.Add(time.Minute), Kind: state.FailureServer, Failures: 1, Status: 500},
+		{Upstream: "a", ModelID: "m", Model: "opus", OpenedAt: opened, Until: opened.Add(2 * time.Minute), Kind: state.FailureServer, Failures: 2, Status: 500},
+		{Upstream: "a", ModelID: "m", OpenedAt: opened, ClosedAt: opened.Add(3 * time.Minute)},
+	}
+
+	if len(breaks) != len(want) {
+		t.Fatalf("breaks = %+v, want %d entries: an answer while the model is out ends nothing, and only the first answer after it ends the break", breaks, len(want))
+	}
+
+	for index := range want {
+		if breaks[index] != want[index] {
+			t.Errorf("entry %d = %+v, want %+v", index, breaks[index], want[index])
+		}
+	}
+
+	// The next break is a new one.
+	fail()
+
+	if breaks, _ = store.Breaks(t.Context(), 10); len(breaks) != 4 || !breaks[3].OpenedAt.Equal(opened.Add(3*time.Minute)) || breaks[3].Failures != 1 {
+		t.Errorf("after the break ended, the next one = %+v, want a new start and a new count", breaks)
+	}
+}
+
+func TestRefusalsAreCounted(t *testing.T) {
+	store, clock, _ := newStore(t)
+
+	minute := clock.Now().Truncate(time.Minute).Unix()
+	first := []state.Refusal{{Minute: minute, Side: state.SideRule, Code: "budget_exhausted", Count: 2}, {Minute: minute - 60, Side: state.SideRequest, Code: "unknown_model", Count: 1}}
+
+	for _, counts := range [][]state.Refusal{first, first, {{Minute: minute, Side: state.SideRule, Code: "budget_exhausted", Count: 5}}} {
+		if countErr := store.Refused(t.Context(), "r1@1", counts); countErr != nil {
+			t.Fatal(countErr.Display())
+		}
+	}
+
+	if countErr := store.Refused(t.Context(), "r2@1", first[:1]); countErr != nil {
+		t.Fatal(countErr.Display())
+	}
+
+	total := func() map[string]int64 {
+		t.Helper()
+
+		refusals, readErr := store.Refusals(t.Context())
+		if readErr != nil {
+			t.Fatal(readErr.Display())
+		}
+
+		sums := map[string]int64{}
+		for _, refusal := range refusals {
+			sums[strconv.FormatInt(refusal.Minute-minute, 10)+" "+string(refusal.Side)+" "+refusal.Code+" "+refusal.Source] = refusal.Count
+		}
+
+		return sums
+	}
+
+	sums := total()
+	if len(sums) != 3 || sums["0 rule budget_exhausted r1@1"] != 5 || sums["0 rule budget_exhausted r2@1"] != 2 || sums["-60 request unknown_model r1@1"] != 1 {
+		t.Errorf("refusals = %v: a source's count replaces its earlier one, and sources stay apart", sums)
+	}
+
+	if forgetErr := store.ForgetRefusals(t.Context(), time.Unix(minute, 0)); forgetErr != nil {
+		t.Fatal(forgetErr.Display())
+	}
+
+	if sums = total(); len(sums) != 2 || sums["-60 request unknown_model r1@1"] != 0 {
+		t.Errorf("after forgetting the minute before, refusals = %v", sums)
+	}
+}
+
+// A request that runs while its budget changes still pays into the window
+// it started in. Three things change under running requests: an admin
+// edits the limit, the window ends, or the budget gets another window. None
+// of them may lose the request's cost or move it elsewhere.
+func TestBudgetChangesUnderARunningRequest(t *testing.T) {
+	store, now, _ := newStore(t)
+
+	begin := now.Now().Unix()
+	weekly := state.Budget{Name: "weekly", Limit: 1000, Start: begin - 100, End: begin + 3600}
+	with := func(budgets ...state.Budget) func(*state.Start) {
+		return func(begin *state.Start) { begin.Budgets = budgets }
+	}
+	spent := func(budget state.Budget) cost.Micros {
+		t.Helper()
+
+		states, readErr := store.Budgets(t.Context(), "u:1", []state.Budget{budget}, now.Now())
+		if readErr != nil {
+			t.Fatal(readErr.Display())
+		}
+
+		return states[0].Spent
+	}
+
+	running := start("running", with(weekly))
+	started := mustStart(t, store, running)
+
+	// The limit goes down while the request runs. The next request sees
+	// the new limit, and the running one is charged as it began.
+	lowered := weekly
+	lowered.Limit = 200
+
+	settle(t, store, running, started, 250, state.KindFinal, 0)
+
+	if got := spent(lowered); got != 250 {
+		t.Errorf("after the limit changed, the window holds %d, want the 250 of the request that ran", got)
+	}
+
+	if next := mustStart(t, store, start("after", with(lowered))); next.Verdict != state.VerdictBudget {
+		t.Errorf("start under the lowered limit = %+v, want the budget to be used up", next)
+	}
+
+	// The window ends while a request runs. Its cost belongs to the window
+	// it started in, and the new window begins empty.
+	late := start("late", with(weekly))
+	lateStarted := mustStart(t, store, late)
+
+	now.Add(2 * time.Hour)
+
+	following := state.Budget{Name: "weekly", Limit: 1000, Start: weekly.End, End: weekly.End + 3600}
+
+	settle(t, store, late, lateStarted, 40, state.KindFinal, 0)
+
+	if got := spent(following); got != 0 {
+		t.Errorf("the new window holds %d, want 0: the late request started in the old one", got)
+	}
+
+	// An admin gives the budget another window, such as a month in place
+	// of a week. A window is counted from its start, so the new one begins
+	// at zero and the old one keeps what it had.
+	monthly := state.Budget{Name: "weekly", Limit: 1000, Start: following.Start - 86400, End: following.End + 86400}
+
+	if got := spent(monthly); got != 0 {
+		t.Errorf("the budget with a new window holds %d, want 0", got)
+	}
+
+	now.Add(-2 * time.Hour)
+
+	if got := spent(weekly); got != 290 {
+		t.Errorf("the old window holds %d, want the 250 and the 40 that were charged to it", got)
+	}
+}

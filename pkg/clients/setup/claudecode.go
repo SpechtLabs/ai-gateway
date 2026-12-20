@@ -27,6 +27,10 @@ const (
 	claudeTitle = "Claude Code's settings file"
 )
 
+// claudeCredentials are the variables whose value Claude Code sends in
+// place of what the helper prints.
+var claudeCredentials = []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"} //nolint:gochecknoglobals // An immutable table.
+
 // claudeSetting is one value in the settings file.
 type claudeSetting struct {
 	name  string
@@ -79,6 +83,28 @@ func (ClaudeCode) Apply(existing []byte, plan Plan, before Record) ([]byte, Reco
 		after.Values[setting.name] = setting.value
 	}
 
+	// A credential under `env` is what a setup for another gateway leaves
+	// behind. Claude Code would send it in place of the sign-in, so it
+	// goes, and Remove puts it back.
+	for _, credential := range claudeCredentials {
+		raw, exists := file.Raw("env", credential)
+		if !exists {
+			raw, exists = before.Replaced[credential]
+		}
+
+		if !exists {
+			continue
+		}
+
+		if after.Replaced == nil {
+			after.Replaced = map[string]string{}
+		}
+
+		after.Replaced[credential] = raw
+
+		file.Remove("env", credential)
+	}
+
 	others := slices.DeleteFunc(slices.Clone(plan.Models), func(model Model) bool { return Found(model.Name) })
 	for _, model := range others {
 		after.Models = append(after.Models, model.Name)
@@ -118,6 +144,16 @@ func (ClaudeCode) Remove(existing []byte, before Record) ([]byte, humane.Error) 
 		file.Remove(setting.path...)
 	}
 
+	for _, credential := range claudeCredentials {
+		if _, isSet := file.Raw("env", credential); isSet {
+			continue
+		}
+
+		if raw, replaced := before.Replaced[credential]; replaced {
+			file.SetRaw(raw, "env", credential)
+		}
+	}
+
 	if environment > 0 && file.Len("env") == 0 {
 		file.Remove("env")
 	}
@@ -128,34 +164,32 @@ func (ClaudeCode) Remove(existing []byte, before Record) ([]byte, humane.Error) 
 }
 
 // Check implements Client. Claude Code prefers a credential in the
-// environment, or in `env` of its settings, to the helper, and with a
-// cloud provider selected it never asks the gateway.
-func (ClaudeCode) Check(written []byte, _ Plan, lookup Lookup) []string {
-	var warnings []string
+// environment to the helper, and with a cloud provider selected it never
+// asks the gateway. Apply takes a credential out of the settings; the
+// shell is the person's to change.
+func (ClaudeCode) Check(_ []byte, plan Plan, lookup Lookup) []Finding {
+	var problems []Finding
 
-	file, openErr := OpenJSON(written, claudeTitle)
-
-	for _, variable := range []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"} {
+	for _, variable := range claudeCredentials {
 		if value, set := lookup(variable); set && value != "" {
-			warnings = append(warnings, variable+" is set in this shell, and Claude Code sends it in place of your sign-in at the gateway. Take it out of your shell's profile and open a new terminal.")
-		}
-
-		if openErr != nil {
-			continue
-		}
-
-		if _, set := file.Raw("env", variable); set {
-			warnings = append(warnings, variable+" is set under `env` in Claude Code's settings, and Claude Code sends it in place of your sign-in at the gateway. Delete that line.")
+			problems = append(problems, Finding{Severity: Problem, Text: variable + " is set in this shell, and Claude Code sends it in place of your sign-in at the gateway. Take it out of your shell's profile and open a new terminal."})
 		}
 	}
 
 	for _, variable := range []string{"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"} {
 		if value, set := lookup(variable); set && value != "" {
-			warnings = append(warnings, variable+" is set in this shell, so Claude Code talks to that cloud and not to the gateway. Take it out of your shell's profile and open a new terminal.")
+			problems = append(problems, Finding{Severity: Problem, Text: variable + " is set in this shell, so Claude Code talks to that cloud and not to the gateway. Take it out of your shell's profile and open a new terminal."})
 		}
 	}
 
-	return warnings
+	// An address in the shell that isn't the gateway is what an earlier
+	// setup, for another gateway, leaves behind.
+	if address, set := lookup(claudeAddress); set && address != "" && strings.TrimRight(address, "/") != strings.TrimRight(plan.Gateway, "/") {
+		problems = append(problems, Finding{Severity: Note, Text: claudeAddress + " is set in this shell to " + address +
+			", which is not this gateway. If it is left from an earlier setup, take it out of your shell's profile, so that no program talks to the old address."})
+	}
+
+	return problems
 }
 
 // claudeSettings lists what the gateway needs, in the order it is written.

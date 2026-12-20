@@ -7,7 +7,9 @@
 package file
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"regexp"
 	"strings"
@@ -36,6 +38,10 @@ type Lookup func(name string) (string, bool)
 // with the lock file next to it.
 func Load(path string, lookup Lookup) (*config.Config, humane.Error) {
 	content, readErr := os.ReadFile(path) //nolint:gosec // The operator chooses the file.
+	if errors.Is(readErr, fs.ErrNotExist) {
+		return nil, Missing(path)
+	}
+
 	if readErr != nil {
 		return nil, humane.Wrap(readErr, fmt.Sprintf("The configuration %q can't be read.", path),
 			"Pass the right file with `--config`.")
@@ -52,6 +58,12 @@ func Load(path string, lookup Lookup) (*config.Config, humane.Error) {
 	}
 
 	return Complete(loaded, locked)
+}
+
+// Missing is the error for a configuration file that isn't there. It is one
+// sentence with one advice: the cause would only say it again.
+func Missing(path string) humane.Error {
+	return humane.New(fmt.Sprintf("There is no configuration file %q.", path), "Pass the file with `--config`, or name it in AIGW_CONFIG.")
 }
 
 // Complete fills in what the lock file knows and validates the result.
@@ -82,6 +94,10 @@ func Parse(path string, content []byte, lookup Lookup) (*config.Config, humane.E
 
 	loaded := &config.Config{}
 	if decodeErr := reader.UnmarshalExact(loaded, viper.DecodeHook(decodeHook())); decodeErr != nil {
+		if strays := unknownKeys(expanded); len(strays) > 0 {
+			return nil, unknownKey(path, strays)
+		}
+
 		return nil, humane.Wrap(decodeErr, fmt.Sprintf("The configuration %q has keys or values the gateway doesn't understand.", path),
 			"Check the spelling of the keys named in the cause.",
 			"Every key has to have an effect, so unknown ones are an error.")
@@ -98,13 +114,17 @@ func decodeHook() mapstructure.DecodeHookFunc {
 	return mapstructure.ComposeDecodeHookFunc(config.DecodeValue, mapstructure.StringToTimeDurationHookFunc())
 }
 
-// restoreMetadata reads the models' metadata once more. Viper writes every
-// key in lower case, but these keys belong to other tools.
+// restoreMetadata reads the metadata of the models and the aliases once
+// more. Viper writes every key in lower case, but these keys belong to
+// other tools.
 func restoreMetadata(content string, loaded *config.Config) humane.Error {
+	type described struct {
+		Metadata map[string]any `yaml:"metadata"` //nolint:golint-sl,nolintlint // Keys of other tools, which the gateway only passes on.
+	}
+
 	var original struct {
-		Models []struct {
-			Metadata map[string]any `yaml:"metadata"`
-		} `yaml:"models"`
+		Models  []described          `yaml:"models"`
+		Aliases map[string]yaml.Node `yaml:"aliases"`
 	}
 
 	if parseErr := yaml.Unmarshal([]byte(content), &original); parseErr != nil {
@@ -113,6 +133,19 @@ func restoreMetadata(content string, loaded *config.Config) humane.Error {
 
 	for index := range min(len(loaded.Models), len(original.Models)) {
 		loaded.Models[index].Metadata = original.Models[index].Metadata
+	}
+
+	for name, node := range original.Aliases {
+		alias, known := loaded.Aliases[strings.ToLower(name)]
+
+		// An alias that is only a name has no metadata.
+		var written described
+		if !known || node.Kind != yaml.MappingNode || node.Decode(&written) != nil {
+			continue
+		}
+
+		alias.Metadata = written.Metadata
+		loaded.Aliases[strings.ToLower(name)] = alias
 	}
 
 	return nil
@@ -128,49 +161,55 @@ func newReader() *viper.Viper {
 	reader.SetEnvPrefix("AIGW")
 	reader.AutomaticEnv()
 
-	defaults := map[string]any{
-		"development":                      false,
-		"server::listen":                   ":8080",
-		"server::maxBodyMiB":               64,
-		"server::maxBufferedMiB":           1024,
-		"server::maxConcurrentPerUser":     20,
-		"server::drainDelay":               5 * time.Second,
-		"server::drainTimeout":             10 * time.Minute,
-		"worker::listen":                   ":8081",
-		"worker::reapInterval":             2 * time.Second,
-		"worker::proofInterval":            time.Minute,
-		"admin::listen":                    ":8082",
-		"admin::publicURL":                 "",
-		"server::publicURL":                "",
-		"store::postgres::address":         "",
-		"store::postgres::database":        "aigw",
-		"store::postgres::username":        "",
-		"store::postgres::password":        "",
-		"store::postgres::tls":             "verify-full",
-		"store::postgres::owner":           "",
-		"store::keepEvents":                400 * 24 * time.Hour,
-		"failover::retries::rateLimit":     1,
-		"failover::retries::serverError":   1,
-		"failover::openAfter::rateLimit":   5,
-		"failover::openAfter::serverError": 3,
-		"failover::openAfter::timeout":     2,
-		"failover::openAfter::auth":        1,
-		"failover::openFor":                2 * time.Minute,
-		"secrets::mode":                    config.SecretsFlag,
-		"telemetry::content":               config.ContentNone,
-		"webSearch::pricePerThousand":      7.0,
-		"webSearch::maxUses":               8,
-		"webSearch::retention":             config.RetentionAny,
-		"state::redis::address":            "",
-		"state::redis::username":           "",
-		"state::redis::password":           "",
-		"state::redis::tls":                false,
-	}
-	for key, value := range defaults {
-		reader.SetDefault(key, value)
+	for key, value := range Defaults() {
+		reader.SetDefault(strings.ReplaceAll(key, ".", delimiter), value)
 	}
 
 	return reader
+}
+
+// Defaults returns the value of every key that has one when the file leaves
+// it out. A key is the path from the top of the file, with dots between the
+// names: `server.listen`.
+func Defaults() map[string]any {
+	return map[string]any{
+		"development":                    false,
+		"server.listen":                  ":8080",
+		"server.maxBodyMiB":              64,
+		"server.maxBufferedMiB":          1024,
+		"server.maxConcurrentPerUser":    20,
+		"server.drainDelay":              5 * time.Second,
+		"server.drainTimeout":            10 * time.Minute,
+		"worker.listen":                  ":8081",
+		"worker.reapInterval":            2 * time.Second,
+		"worker.proofInterval":           time.Minute,
+		"admin.listen":                   ":8082",
+		"admin.publicURL":                "",
+		"server.publicURL":               "",
+		"store.postgres.address":         "",
+		"store.postgres.database":        "aigw",
+		"store.postgres.username":        "",
+		"store.postgres.password":        "",
+		"store.postgres.tls":             "verify-full",
+		"store.postgres.owner":           "",
+		"store.keepEvents":               400 * 24 * time.Hour,
+		"failover.retries.rateLimit":     1,
+		"failover.retries.serverError":   1,
+		"failover.openAfter.rateLimit":   5,
+		"failover.openAfter.serverError": 3,
+		"failover.openAfter.timeout":     2,
+		"failover.openAfter.auth":        1,
+		"failover.openFor":               2 * time.Minute,
+		"secrets.mode":                   config.SecretsFlag,
+		"telemetry.content":              config.ContentNone,
+		"webSearch.pricePerThousand":     7.0,
+		"webSearch.maxUses":              8,
+		"webSearch.retention":            config.RetentionAny,
+		"state.redis.address":            "",
+		"state.redis.username":           "",
+		"state.redis.password":           "",
+		"state.redis.tls":                false,
+	}
 }
 
 // expand replaces the variables outside of comments.

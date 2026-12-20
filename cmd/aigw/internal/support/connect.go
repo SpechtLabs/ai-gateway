@@ -123,7 +123,9 @@ func Plan(ctx context.Context, client *gateway.Client, token string) (setup.Plan
 	}
 
 	for _, model := range models {
-		plan.Models = append(plan.Models, setup.Model{Name: model.ID, Label: model.DisplayName, Description: model.Description})
+		plan.Models = append(plan.Models, setup.Model{
+			Name: model.ID, Label: model.DisplayName, Description: model.Description, Context: model.ContextWindow, Output: model.MaxOutput,
+		})
 	}
 
 	return plan, nil

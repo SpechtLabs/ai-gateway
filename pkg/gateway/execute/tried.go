@@ -11,6 +11,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/refused"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
@@ -59,15 +60,8 @@ func sideOf(status int, code string) state.Side {
 		return upstreamSide(rest)
 	}
 
-	switch {
-	case status >= http.StatusInternalServerError:
-		return state.SideGateway
-	case status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusTooManyRequests:
-		return state.SideRule
-	default:
-		// A request nobody can answer, or a client that hung up.
-		return state.SideRequest
-	}
+	// What the gateway said itself, as for a request it never started.
+	return refused.SideOf(status)
 }
 
 // upstreamSide reads the rest of a code that starts with `upstream_`.

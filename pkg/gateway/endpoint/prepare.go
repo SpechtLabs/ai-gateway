@@ -22,18 +22,19 @@ func (handler *Handler) prepare(writer http.ResponseWriter, request *http.Reques
 
 	body, release, status, bodyErr := handler.bodies.read(writer, request)
 	if bodyErr != nil {
-		return nil, &protocol.Failure{Status: status, Problem: bodyErr}
+		return nil, &protocol.Failure{Status: status, Code: bodyCode(status), Problem: bodyErr}
 	}
 
 	parsed, parseErr := codec.Parse(body)
 	if parseErr != nil {
 		release()
 
-		return nil, &protocol.Failure{Status: http.StatusBadRequest, Problem: parseErr}
+		return nil, &protocol.Failure{Status: http.StatusBadRequest, Code: protocol.CodeInvalidRequest, Problem: parseErr}
 	}
 
 	job := &execute.Job{
 		RequestID: requestID, Path: request.URL.Path, Operation: operation, Principal: principal, Client: client.Detect(request.Header),
+		Tags:   client.Tags(request.Header),
 		Header: request.Header, Request: parsed, Codec: codec, Release: release,
 	}
 
@@ -44,6 +45,20 @@ func (handler *Handler) prepare(writer http.ResponseWriter, request *http.Reques
 	}
 
 	return job, nil
+}
+
+// bodyCode names why a body wasn't read.
+func bodyCode(status int) protocol.Code {
+	switch status {
+	case http.StatusUnsupportedMediaType:
+		return protocol.CodeUnsupportedEncoding
+	case http.StatusRequestEntityTooLarge:
+		return protocol.CodeTooLarge
+	case http.StatusServiceUnavailable:
+		return protocol.CodeBusy
+	default:
+		return protocol.CodeInvalidRequest
+	}
 }
 
 // decide finds out where the request can go.
@@ -63,7 +78,7 @@ func (handler *Handler) decide(request *http.Request, job *execute.Job, size int
 		handler.logger.Ctx(request.Context()).Warn("request refused", zap.String("request_id", job.RequestID), zap.String("user", job.Principal.ID),
 			zap.String("model", job.Request.Model), zap.Int("status", refusal.Status), zap.Any("ruled_out", refusal.Dropped))
 
-		return &protocol.Failure{Status: refusal.Status, Problem: refusal.Problem, Final: refusal.Status == http.StatusForbidden}
+		return &protocol.Failure{Status: refusal.Status, Code: refusal.Code, Problem: refusal.Problem, Final: refusal.Status == http.StatusForbidden}
 	}
 
 	job.Decision, job.Findings = decision, findings
@@ -113,11 +128,11 @@ func (handler *Handler) checkRules(request *http.Request, job *execute.Job, mode
 		handler.metrics.PolicyError(request.Context())
 		handler.logger.Ctx(request.Context()).Error("the request policy failed", zap.String("request_id", job.RequestID), zap.Error(failed))
 
-		return nil, &protocol.Failure{Status: http.StatusServiceUnavailable, Problem: humane.New("The gateway could not check its rules.", "Tell an administrator and give them the request ID.")}
+		return nil, &protocol.Failure{Status: http.StatusServiceUnavailable, Code: protocol.CodePolicyUnavailable, Problem: humane.New("The gateway could not check its rules.", "Tell an administrator and give them the request ID.")}
 	case denied != nil:
 		handler.logger.Ctx(request.Context()).Warn("request denied by a policy", zap.String("request_id", job.RequestID), zap.String("user", job.Principal.ID), zap.Any("findings", findings))
 
-		return nil, &protocol.Failure{Status: http.StatusForbidden, Final: true, Problem: denied}
+		return nil, &protocol.Failure{Status: http.StatusForbidden, Final: true, Code: protocol.CodePolicyDenied, Problem: denied}
 	default:
 		return findings, nil
 	}

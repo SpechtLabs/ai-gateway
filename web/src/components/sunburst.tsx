@@ -72,9 +72,12 @@ export type SliceCondition = { dimension: string; value: string };
  */
 export function SpendRings({
   rows,
+  others,
   hrefFor,
 }: {
   rows: UsageSummaryRow[];
+  /** How many people the rows without a person stand for, when the gateway named only the largest. */
+  others?: number;
   hrefFor: (conditions: SliceCondition[]) => string;
 }) {
   const [orderValue, setOrder] = useUrlState("rings", "people");
@@ -98,10 +101,10 @@ export function SpendRings({
       }
     >
       {asTable ? (
-        <PairTable rows={rows} hrefFor={hrefFor} />
+        <PairTable rows={rows} others={others} hrefFor={hrefFor} />
       ) : (
         // A new order is a new tree, so what was opened in the old one is forgotten.
-        <Rings key={order} rows={rows} levels={levelsOf[order]} hrefFor={hrefFor} />
+        <Rings key={order} rows={rows} others={others} levels={levelsOf[order]} hrefFor={hrefFor} />
       )}
     </Section>
   );
@@ -109,27 +112,42 @@ export function SpendRings({
 
 function hrefOf(slice: Slice, hrefFor: (conditions: SliceCondition[]) => string): string | undefined {
   const path = pathOf(slice);
-  if (path.some((step) => step.members)) return undefined;
+  // A group and the unnamed rest have no filter that finds exactly their requests.
+  if (path.some((step) => step.members || step.rest)) return undefined;
   const conditions = path.flatMap(({ property, key }) => (property ? [{ dimension: property, value: key }] : []));
   // Nothing to filter by would list every request, which isn't what the slice shows.
   return conditions.length > 0 && path.at(-1)?.property ? hrefFor(conditions) : undefined;
 }
 
 function nameOf(slice: Slice): string {
-  return slice.members ? `${slice.members.length} smaller ${slice.plural}` : slice.label;
+  // "Smaller people" would be about their height.
+  if (slice.members) {
+    return slice.plural === "people"
+      ? `${slice.members.length} people who spent less`
+      : `${slice.members.length} smaller ${slice.plural}`;
+  }
+  return slice.stands ? `${count(slice.stands)} ${slice.label}` : slice.label;
 }
+
+/** Drawn with stripes: stands for several, not for one. */
+const striped = (slice: Slice) => Boolean(slice.members || slice.rest);
 
 function Rings({
   rows,
+  others,
   levels,
   hrefFor,
 }: {
   rows: UsageSummaryRow[];
+  others?: number;
   levels: Level[];
   hrefFor: (conditions: SliceCondition[]) => string;
 }) {
   const [frame, width] = useWidth();
-  const tree = useMemo(() => buildTree(rows, levels, "Everyone"), [rows, levels]);
+  const tree = useMemo(
+    () => buildTree(rows, levels, "Everyone", { property: "user", count: others }),
+    [rows, levels, others],
+  );
   // The slices that were opened, as their ids, so that new numbers keep the place.
   const [trail, setTrail] = useState<string[]>([]);
   const [hovered, setHovered] = useState<string>();
@@ -150,6 +168,8 @@ function Rings({
     return steps;
   }, [tree, trail]);
   const root = opened.at(-1) ?? tree;
+  const named = useMemo(() => new Set(rows.map((row) => row.key.user).filter(Boolean)).size, [rows]);
+  const unnamed = rows.some((row) => !row.key.user && row.costMicros > 0);
   const arcs = useMemo(() => arcsOf(root, 3, narrowest), [root]);
 
   if (tree.value === 0) return <p className="text-muted-foreground">Nothing was spent in this time.</p>;
@@ -212,9 +232,7 @@ function Rings({
             const { slice, ring, start, end } = arc;
             const [inner, outer] = [radii[ring - 1], radii[ring]];
             const isActive = active === arc;
-            const colored = slice.model !== undefined && !slice.members;
-            const label = clip(nameOf(slice), 16);
-            const [labelX, labelY] = arcCenter(inner, outer, start, end);
+            const colored = slice.model !== undefined && !striped(slice);
             const marked = focused?.keyboard && focused.id === slice.id;
             return (
               <g
@@ -241,35 +259,14 @@ function Rings({
               >
                 <path
                   d={arcPath(inner, outer, start, end)}
-                  fill={slice.members ? `url(#${hatch})` : undefined}
+                  fill={striped(slice) ? `url(#${hatch})` : undefined}
                   className={cn(
                     "stroke-background stroke-[1.5px] transition-opacity",
-                    !slice.members && (colored ? fillClass[modelLine(slice.model ?? "").slot] : "fill-border"),
-                    !colored && !slice.members && isActive && "fill-foreground",
+                    !striped(slice) && (colored ? fillClass[modelLine(slice.model ?? "").slot] : "fill-input"),
+                    !colored && !striped(slice) && isActive && "fill-foreground",
                     !related(arc) && "opacity-30",
                   )}
                 />
-                {ring === 1 && labelFits(label.length * 7.4, inner, outer, start, end) && (
-                  <text
-                    aria-hidden
-                    x={labelX}
-                    y={labelY}
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    strokeLinejoin="round"
-                    className={cn(
-                      "pointer-events-none font-semibold",
-                      colored || slice.members
-                        ? "fill-foreground stroke-background stroke-[3px] [paint-order:stroke]"
-                        : isActive
-                          ? "fill-background"
-                          : "fill-foreground",
-                      !related(arc) && "opacity-40",
-                    )}
-                  >
-                    {label}
-                  </text>
-                )}
                 {marked && (
                   <>
                     <path d={arcPath(inner, outer, start, end)} className="fill-none stroke-foreground stroke-[6px]" />
@@ -277,6 +274,28 @@ function Rings({
                   </>
                 )}
               </g>
+            );
+          })}
+          {/* Names come last, so that no slice of the next ring covers one. */}
+          {first.map(({ slice, start, end }) => {
+            const [inner, outer] = [radii[0], radii[1]];
+            const label = clip(nameOf(slice), 16);
+            const [labelX, labelY] = arcCenter(inner, outer, start, end);
+            if (!labelFits(label.length * 7.4, inner, outer, start, end)) return null;
+            return (
+              <text
+                key={slice.id}
+                aria-hidden
+                x={labelX}
+                y={labelY}
+                textAnchor="middle"
+                dominantBaseline="central"
+                strokeLinejoin="round"
+                // The outline in the color of the page keeps a name readable on every slice, also on a dimmed one.
+                className="pointer-events-none fill-foreground stroke-background stroke-[3px] font-semibold [paint-order:stroke]"
+              >
+                {label}
+              </text>
             );
           })}
           <Middle root={root} active={active?.slice} radius={radii[0]} back={trail.length > 0 ? back : undefined} />
@@ -291,7 +310,8 @@ function Rings({
               key={arc.slice.id}
               slice={arc.slice}
               root={root}
-              highest={first[0].slice.value}
+              // The longest bar is the largest slice with a name. The rest has no bar.
+              highest={Math.max(0, ...first.filter((arc) => !arc.slice.rest).map((arc) => arc.slice.value))}
               quiet={!related(arc)}
               href={hrefOf(arc.slice, hrefFor)}
               onOpen={() => open(arc.slice)}
@@ -321,6 +341,8 @@ function Rings({
               Press a slice or a name to open it, and the middle to go back. The rings have the same area, so a slice is
               as large as its share in whichever ring it lies. Striped slices stand for several that are too narrow to
               point at.
+              {unnamed &&
+                ` Only the ${count(named)} people who spent most are listed by name. The others are added up, so their requests can't be opened from here.`}
             </p>
           )}
         </div>
@@ -358,7 +380,9 @@ export function neighborArc(arcs: Arc[], from: Arc, key: string): Arc | undefine
 
 function describe(slice: Slice, root: Slice): string {
   const parts = inside(slice).length > 0 ? ". Press Enter to open" : "";
-  return `${slice.kind} ${nameOf(slice)}: ${money(slice.value)}, ${percent(slice.value / (root.value || 1))} of ${root.label}${parts}`;
+  // "person 2,975 other people" would call the rest one person.
+  const kind = slice.rest ? "" : `${slice.kind} `;
+  return `${kind}${nameOf(slice)}: ${money(slice.value)}, ${percent(slice.value / (root.value || 1))} of ${root.label}${parts}`;
 }
 
 /** The hole in the middle says what the rings add up to, and leads back when a slice is open. */
@@ -453,15 +477,14 @@ function Row({
   onOpen: () => void;
   onPoint: (pointed: boolean) => void;
 }) {
-  const colored = slice.model !== undefined && !slice.members;
+  const colored = slice.model !== undefined && !striped(slice);
   const opens = inside(slice).length > 0;
   const parts = outward(slice);
   const name = colored && slice.kind === "model" ? <ModelName model={slice.label} /> : nameOf(slice);
   return (
     <li
       className={cn(
-        "grid grid-cols-[minmax(0,1fr)_auto_2.5rem_auto] items-center gap-x-3 border-b py-2 transition-opacity sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto_3rem_auto] sm:gap-x-4",
-        quiet && "opacity-40",
+        "grid grid-cols-[minmax(0,1fr)_auto_2.5rem_auto] items-center gap-x-3 border-b py-2 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto_3rem_auto] sm:gap-x-4",
       )}
       onPointerEnter={() => onPoint(true)}
       onPointerLeave={() => onPoint(false)}
@@ -479,27 +502,33 @@ function Row({
       ) : (
         <span className="truncate font-semibold">{name}</span>
       )}
-      {/* The bar is the slice unrolled: as long as its share, and split like the ring outside it. */}
-      <span
-        aria-hidden
-        className="flex h-2.5 gap-0.5 max-sm:hidden"
-        style={{ width: `${(slice.value / (highest || 1)) * 100}%` }}
-      >
-        {(parts.length > 0 ? parts : [slice]).map((part) => (
-          <span
-            key={part.id}
-            className={cn(
-              "block h-full min-w-px",
-              part.members
-                ? "hatched opacity-60"
-                : part.model !== undefined
-                  ? backgroundClass[modelLine(part.model).slot]
-                  : "bg-foreground",
-            )}
-            style={{ flexGrow: part.value, flexBasis: 0 }}
-          />
-        ))}
-      </span>
+      {slice.rest ? (
+        // Many people as one bar would dwarf every person with a name.
+        <span className="text-sm text-muted-foreground max-sm:hidden">added up, not listed by name</span>
+      ) : (
+        /* The bar is the slice unrolled: as long as its share, and split like the ring outside it. */
+        <span
+          aria-hidden
+          // Only the bar steps back while another slice is pointed at. The words stay readable.
+          className={cn("flex h-2.5 gap-0.5 transition-opacity max-sm:hidden", quiet && "opacity-40")}
+          style={{ width: `${(slice.value / (highest || 1)) * 100}%` }}
+        >
+          {(parts.length > 0 ? parts : [slice]).map((part) => (
+            <span
+              key={part.id}
+              className={cn(
+                "block h-full min-w-px",
+                striped(part)
+                  ? "hatched opacity-60"
+                  : part.model !== undefined
+                    ? backgroundClass[modelLine(part.model).slot]
+                    : "bg-foreground",
+              )}
+              style={{ flexGrow: part.value, flexBasis: 0 }}
+            />
+          ))}
+        </span>
+      )}
       <Money micros={slice.value} className="text-right tabular-nums" />
       <span className="text-right text-muted-foreground tabular-nums">{percent(slice.value / (root.value || 1))}</span>
       <span className="text-sm">
@@ -516,7 +545,15 @@ function Row({
 }
 
 /** The same money as rows: one for each person and model. */
-function PairTable({ rows, hrefFor }: { rows: UsageSummaryRow[]; hrefFor: (conditions: SliceCondition[]) => string }) {
+function PairTable({
+  rows,
+  others,
+  hrefFor,
+}: {
+  rows: UsageSummaryRow[];
+  others?: number;
+  hrefFor: (conditions: SliceCondition[]) => string;
+}) {
   const sorted = rows.filter((row) => row.costMicros > 0).sort((left, right) => right.costMicros - left.costMicros);
   const total = sorted.reduce((sum, row) => sum + row.costMicros, 0) || 1;
   return (
@@ -535,15 +572,19 @@ function PairTable({ rows, hrefFor }: { rows: UsageSummaryRow[]; hrefFor: (condi
           {sorted.slice(0, longestTable).map((row) => (
             <TableRow key={`${row.key.user}|${row.key.model}`}>
               <TableCell className="whitespace-nowrap">
-                <Link
-                  href={hrefFor([
-                    { dimension: "user", value: row.key.user ?? "" },
-                    { dimension: "model", value: row.key.model ?? "" },
-                  ])}
-                  className="font-semibold after:absolute after:inset-0"
-                >
-                  {row.key.userName || row.key.user || "unknown"}
-                </Link>
+                {row.key.user ? (
+                  <Link
+                    href={hrefFor([
+                      { dimension: "user", value: row.key.user },
+                      { dimension: "model", value: row.key.model ?? "" },
+                    ])}
+                    className="font-semibold after:absolute after:inset-0"
+                  >
+                    {row.key.userName || row.key.user}
+                  </Link>
+                ) : (
+                  <span className="font-semibold">{others ? `${count(others)} other people` : "other people"}</span>
+                )}
               </TableCell>
               <TableCell>
                 <ModelName model={row.key.model} />

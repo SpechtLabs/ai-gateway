@@ -14,10 +14,11 @@ Examples:
     aigw status
 
 Use a gateway:
-  login       Sign in through the browser
-  logout      Sign out and remove the session from the keychain
+  login       Sign in with your company account
+  logout      Sign out and remove the session from this machine
   models      List the models you may use, or look at how they are configured
-  setup       Connect Claude Code and Codex to the gateway
+  run         Start a program with a fresh token in its environment
+  setup       Connect your coding agents to the gateway
   status      Check the sign-in, the gateway and the connected programs
   token       Print a fresh token for the gateway
   usage       Show usage, or import it from a log

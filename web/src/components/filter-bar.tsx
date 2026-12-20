@@ -12,7 +12,7 @@ import { complete, type Suggestion } from "@/lib/filter/complete";
 import { cn } from "@/lib/utils";
 
 const clients = ["claude-code", "codex", "opencode"];
-const endpoints = ["messages", "responses", "chat"];
+const endpoints = ["/v1/messages", "/v1/responses", "/v1/chat/completions"];
 
 /** The server says what is wrong with a filter. This picks that answer out. */
 export function filterProblem(error?: ApiError): ApiError | undefined {

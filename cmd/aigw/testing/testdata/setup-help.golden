@@ -1,34 +1,46 @@
-Write the gateway into the settings of Claude Code and Codex.
+Write the gateway into the settings of your coding agents:
+Claude Code, Codex, OpenCode, Kilo Code, Pi and Zed.
 
-Each file gets the gateway's address and `aigw token` as the way to sign in.
-The programs then ask the gateway which models you may use, so nothing here
-needs to change when the models do.
+Each file gets the gateway's address and a way to sign in that renews itself:
+`aigw token` as the command the program runs for its token. Kilo Code and Zed
+can't run a command, so they read the token from the environment, and you
+start them with `aigw run`. No token is ever written into a file.
+
+Claude Code and Codex ask the gateway which models you may use. The others
+get the list written into their file, so run the command again when your
+models change; `aigw status` says when a file is behind.
 
 Only the gateway's entries change. Everything else in a file stays as you
-wrote it, and the file as it was is kept beside it with the ending `.bak`.
-`--dry-run` shows the lines that would change and writes nothing. With
-`--gateway` it works before you have signed in.
+wrote it, comments included, and the file as it was is kept beside it with
+the ending `.bak`. `--dry-run` shows the lines that would change and writes
+nothing. With `--gateway` it works before you have signed in.
 
 Without a name, every program found on this machine is connected. Name one to
 connect it alone, or before you start it for the first time. `--remove` takes
 the gateway out again and puts back what it replaced.
 
+For any other program, `--env` prints the variables that the SDKs for the
+OpenAI and the Anthropic API read, and writes nothing.
+
 Usage:
-  aigw setup [claude-code|codex]... [flags]
+  aigw setup [claude-code|codex|opencode|kilo|pi|zed]... [flags]
 
 Examples:
   aigw login https://ai.example.com && aigw setup
   aigw setup --dry-run
   aigw setup codex
   aigw setup --remove
+  eval "$(aigw setup --env)"
 
 Flags:
   -n, --dry-run          show the lines that would change and write nothing
+      --env              print the variables for any other program, as
+                         lines for your shell, and write nothing
       --gateway string   address of the gateway, if not the one you signed
                          in for (AIGW_GATEWAY)
   -h, --help             help for setup
-      --other-models     add models a program doesn't find by itself to
-                         its model picker by name (default true)
+      --other-models     write the models a program doesn't find by itself
+                         into its file (default true)
       --remove           take the gateway out of the files and put back
                          what it replaced
 

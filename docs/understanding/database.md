@@ -17,6 +17,7 @@ With an ORM, the queries that matter here (partition pruning, upserts into total
 
 `usage_events` has a row for every request: who, which model, which provider, tokens, cost, status, timings.
 It has no prompt and no answer.
+The tags a client sent with a request are in `tags`, an array of at most eight short strings.
 It is by far the largest table, so three decisions are about it.
 
 The table is partitioned by day.
@@ -42,17 +43,20 @@ The worker adds each event to three tables of totals in the same transaction tha
 | `usage_daily` | the same per day in UTC | Spending by person, group or day over weeks and months |
 | `usage_hourly_models` | hour, client, model and provider, of everyone | Organization-wide charts and the health of providers |
 
-The provider page has three small tables of its own, written in the same transaction:
+The provider page has small tables of its own. The first three are written in the same transaction as the events:
 
 | Table | One row per | Answers |
 |---|---|---|
 | `health_minutes` | minute and provider | Requests that ended there and whose failure the failed ones were, calls and failed calls by kind, and the wait for the first byte |
 | `failovers_hourly` | hour, model, the provider that failed, the one that answered, and the kind of failure | Which requests needed a second provider, and the time that cost |
-| `breaks` | time a model was taken out at a provider | The history of the circuit breaker |
+| `breaks` | time a model was taken out at a provider | The history of the circuit breaker. `until` is the end of the pause, `closed_at` the moment a request was answered there again |
+| `refusal_minutes` | minute, side, error code and replica | Requests the gateway refused before they started, which have no event |
 
 A percentile can't be added up, so `health_minutes` counts the waits in 34 slots with fixed bounds, and the percentile of any span is read from the sum of its slots.
 The replicas have no login at Postgres: a break goes into a Redis stream in the same script that takes the model out, and the worker copies it within seconds.
-These three are about the events and leave with them after `store.keepEvents`.
+A refused request never becomes an event, so each replica counts its refusals in memory and writes its totals per minute to Redis every five seconds, which costs a refusal no Redis command.
+The worker copies them with the higher number winning, so copying a minute twice changes nothing; a replica that is killed loses the count of its last five seconds.
+All four tables are about the same span as the events and leave with them after `store.keepEvents`.
 
 A question is answered from the smallest table that keeps apart what it asks about.
 The totals also count the failures a provider caused and the requests that needed a second provider, which is what the provider health views show.
@@ -110,5 +114,5 @@ Two files in the repository show what a migration did, and a review sees both: `
 
 ## What the worker keeps up
 
-Once an hour the worker creates the partitions of the next days and months, drops the days of events that are past `store.keepEvents`, and removes the sessions, the minutes of provider health, the failovers and the breaks of the same age.
+Once an hour the worker creates the partitions of the next days and months, drops the days of events that are past `store.keepEvents`, and removes the sessions, the minutes of provider health and of refusals, the failovers and the breaks of the same age.
 A second worker that does the same at the same moment finds the work done.

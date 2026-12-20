@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MoneyFlow } from "@/components/flow";
-import { Failovers, Timetable, VerdictSentence } from "@/components/health";
+import { Failovers, SideLegend, Timetable, VerdictSentence } from "@/components/health";
 import { SpendRings } from "@/components/sunburst";
 import type { HealthReport, UsageSummaryRow } from "@/lib/api/types.gen";
 import { verdictOf } from "@/lib/health";
@@ -129,14 +129,14 @@ test("the rings open a slice, list what they show and lead back", async () => {
   ).toEqual([
     "person Eva Example: $600.00, 60% of Everyone. Press Enter to open",
     "person Max Sample: $300.00, 30% of Everyone. Press Enter to open",
-    "person 10 smaller people: $100.00, 10% of Everyone. Press Enter to open",
+    "person 10 people who spent less: $100.00, 10% of Everyone. Press Enter to open",
   ]);
   // The list beside the rings carries the same slices, with their amounts and a way to the requests.
   const list = screen.getAllByRole("listitem");
   expect(list.map((item) => item.textContent)).toEqual([
     "Eva Example$600.0060%Requests",
     "Max Sample$300.0030%Requests",
-    "10 smaller people$100.0010%Requests",
+    "10 people who spent less$100.0010%Requests",
   ]);
   expect(within(list[0]).getByRole("link").getAttribute("href")).toBe("/search?user=u1");
   expect(within(list[2]).queryByRole("link")).toBeNull();
@@ -146,12 +146,12 @@ test("the rings open a slice, list what they show and lead back", async () => {
   await user.keyboard("{ArrowRight}");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("model claude-opus-5-5: $500.00, 50% of Everyone");
   await user.keyboard("{ArrowLeft}{ArrowDown}{ArrowDown}");
-  expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^person 10 smaller people/);
+  expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^person 10 people who spent less/);
   await user.keyboard("{Enter}");
   const opened = within(screen.getByRole("tree")).getAllByRole("treeitem");
   expect(opened.filter((item) => item.getAttribute("aria-level") === "1")).toHaveLength(10);
   expect(screen.getAllByRole("listitem")[0].textContent).toBe("Small 0$10.0010%Requests");
-  await user.click(screen.getByRole("button", { name: "Back from 10 smaller people" }));
+  await user.click(screen.getByRole("button", { name: "Back from 10 people who spent less" }));
   expect(screen.getAllByRole("listitem")).toHaveLength(3);
 
   await user.click(screen.getByRole("button", { name: "Eva Example" }));
@@ -162,6 +162,36 @@ test("the rings open a slice, list what they show and lead back", async () => {
   expect(within(screen.getAllByRole("listitem")[1]).getByRole("link").getAttribute("href")).toBe(
     "/search?user=u1&model=gpt-6.2-sol",
   );
+});
+
+test("the people the gateway didn't name are one row without a link, in the rings and in the table", async () => {
+  const user = userEvent.setup();
+  const rows = [
+    ...ringRows.slice(0, 3),
+    row({ user: "", model: "claude-haiku-5-5" }, 80_000_000, 40),
+    row({ user: "", model: "gpt-6.2-sol" }, 20_000_000, 10),
+  ];
+  render(<SpendRings rows={rows} others={2975} hrefFor={hrefFor} />);
+  const list = screen.getAllByRole("listitem");
+  expect(list.at(-1)?.textContent).toBe("2,975 other peopleadded up, not listed by name$100.0010%Requests");
+  expect(within(list.at(-1) as HTMLElement).queryByRole("link")).toBeNull();
+  expect(screen.getByText(/Only the 2 people who spent most are listed by name/)).toBeTruthy();
+  const rest = within(screen.getByRole("tree")).getByRole("treeitem", { name: /^2,975 other people: \$100.00, 10%/ });
+  expect(rest.querySelector("path")?.getAttribute("fill")).toMatch(/^url\(#/);
+
+  // It opens into the models those people used, which still can't be searched for.
+  await user.click(screen.getByRole("button", { name: "2,975 other people" }));
+  const inside = screen.getAllByRole("listitem");
+  expect(inside.map((item) => item.textContent)).toEqual([
+    "claude-haiku-5-5$80.0080%Requests",
+    "gpt-6.2-sol$20.0020%Requests",
+  ]);
+  expect(within(inside[0]).queryByRole("link")).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Show as a table" }));
+  const last = screen.getAllByRole("row").at(-1) as HTMLElement;
+  expect(last.textContent).toContain("2,975 other people");
+  expect(within(last).queryByRole("link")).toBeNull();
 });
 
 const failed = { gateway: 0, provider: 0, rule: 0, request: 0 };
@@ -175,6 +205,7 @@ const report: HealthReport = {
       upstream: "bedrock",
       requests: 40,
       failed,
+      refused: failed,
       attempts: 40,
       failedAttempts: {},
       rescued: 0,
@@ -186,6 +217,7 @@ const report: HealthReport = {
       upstream: "bedrock",
       requests: 4,
       failed: { ...failed, provider: 4 },
+      refused: failed,
       attempts: 30,
       failedAttempts: { timeout: 30 },
       rescued: 26,
@@ -197,6 +229,7 @@ const report: HealthReport = {
       upstream: "foundry-claude",
       requests: 26,
       failed,
+      refused: failed,
       attempts: 30,
       failedAttempts: { timeout: 4 },
       rescued: 0,
@@ -208,6 +241,7 @@ const report: HealthReport = {
       upstream: "",
       requests: 3,
       failed: { ...failed, rule: 2, gateway: 1 },
+      refused: { ...failed, rule: 9, request: 1 },
       attempts: 0,
       failedAttempts: {},
       rescued: 0,
@@ -235,6 +269,10 @@ const report: HealthReport = {
     { model: "claude-opus-5-5", from: "bedrock", to: "", kind: "timeout", requests: 4, lostMillis: 80_000 },
   ],
   breaks: [],
+  refusals: [
+    { code: "budget_exhausted", side: "rule", count: 9 },
+    { code: "unknown_model", side: "request", count: 1 },
+  ],
 };
 
 test("the verdict names the side, and the timetable leads from a column to its requests", async () => {
@@ -248,6 +286,21 @@ test("the verdict names the side, and the timetable leads from a column to its r
     "bedrock had the most trouble: 30 calls to it failed, most because it didn't answer in time",
   );
   expect(document.body.textContent).toContain("made up for 26 of them");
+  // What was refused is said with its reasons, and nothing in the sentence can be opened.
+  const refused = screen.getByText(/gateway refused/).closest("p") as HTMLElement;
+  expect(refused.textContent).toBe(
+    "On top of that, the gateway refused 10 requests before they started: 9 because a budget was used up, 1 because the model doesn't exist. These are only counted. A refused request never starts, so the gateway keeps nothing of it that could be opened here.",
+  );
+  expect(within(refused).queryByRole("link")).toBeNull();
+  cleanup();
+
+  render(<SideLegend report={report} />);
+  const rule = screen.getByText("Stopped by a rule").closest("li") as HTMLElement;
+  expect(rule.textContent).toContain("2 requests, 9 refused");
+  expect(within(rule).getAllByRole("link")).toHaveLength(1);
+  const wrong = screen.getByText("The request was wrong").closest("li") as HTMLElement;
+  expect(wrong.textContent).toContain("1 refused");
+  expect(within(wrong).queryByRole("link")).toBeNull();
   cleanup();
 
   let picked: number | undefined;
@@ -275,6 +328,10 @@ test("the verdict names the side, and the timetable leads from a column to its r
     "bedrock: 30 of 70 calls failed, most because it didn't answer in time. The gateway made up for 26.",
   );
   expect(screen.getByText("idle").closest("div")?.parentElement?.textContent).toContain("no calls");
+  expect(screen.getByText("Refused").closest("div")?.parentElement?.textContent).toContain("10 refused");
+  expect(readout().textContent).toContain(
+    "10 more were refused before they started: 9 by a rule such as a budget, 1 because the request was wrong or not signed in. They are counted and not kept, so there is no list of them.",
+  );
 
   // The keyboard chooses a stretch of time, and its failures link to their requests.
   const slider = screen.getByRole("slider");

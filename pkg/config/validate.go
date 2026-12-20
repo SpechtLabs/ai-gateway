@@ -139,8 +139,8 @@ func (config *Config) checkModels(found *problems) {
 			found.addf("Alias %q is also the name of a model. Rename the alias.", alias)
 		}
 
-		if !seen[config.Aliases[alias]] {
-			found.addf("Alias %q points to %q, which is not in `models`.", alias, config.Aliases[alias])
+		if !seen[config.Aliases[alias].Model] {
+			found.addf("Alias %q points to %q, which is not in `models`.", alias, config.Aliases[alias].Model)
 		}
 	}
 }
@@ -199,6 +199,10 @@ func (config *Config) checkUpstreamType(found *problems, name string, upstream U
 
 	if !slices.Contains([]string{"", "on", "off"}, upstream.Failover) {
 		found.addf("Set `failover` of upstream %q to `on` or `off`, not %q.", name, upstream.Failover)
+	}
+
+	if !slices.Contains([]string{"", BetasHeader, BetasBody}, upstream.Betas) {
+		found.addf("Set `betas` of upstream %q to `header` or `body`, not %q.", name, upstream.Betas)
 	}
 
 	if upstream.ProofExpires != "" {

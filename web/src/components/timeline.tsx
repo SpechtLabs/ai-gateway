@@ -89,7 +89,7 @@ function LaneRow({
           </span>
         )}
         <span className="truncate" title={lane.agent || undefined}>
-          {lane.agent || <span className="font-bold">The conversation</span>}
+          {lane.agent || <span className="font-bold">Main agent</span>}
         </span>
         <Money micros={lane.costMicros} className="ml-auto text-sm tabular-nums max-sm:hidden" />
       </div>
@@ -154,6 +154,8 @@ function Block({
         )}
       >
         <span className={cn("absolute inset-0", color, !failed && "opacity-40")} />
+        {/* The pale part is the wait. A line in the full color keeps it visible against the page. */}
+        {!failed && <span className={cn("absolute inset-x-0 bottom-0 h-0.5", color)} />}
         {!failed && <span className={cn("absolute inset-y-0 right-0", color)} style={{ left: `${wait * 100}%` }} />}
       </span>
       {failed && <TriangleAlert aria-hidden className="absolute -top-1 left-0 size-3 fill-background text-critical" />}

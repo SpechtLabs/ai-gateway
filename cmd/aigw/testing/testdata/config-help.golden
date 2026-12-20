@@ -1,0 +1,26 @@
+Check, complete and compare the configuration file of a gateway. None of
+these commands needs a running gateway.
+
+The file is the one `--config` names, or AIGW_CONFIG, or aigw.yaml in the
+directory you are in.
+
+Usage:
+  aigw config [flags]
+  aigw config [command]
+
+Available Commands:
+  diff        Show who gains or loses models, and what runs elsewhere
+  resolve     Ask the providers for model strings, prices and sizes, and write the lock file
+  schema      Print the JSON Schema of the configuration for editors
+  validate    Check the configuration file and report every problem
+
+Flags:
+  -h, --help   help for config
+
+Global Flags:
+      --config string   configuration file, or
+                        gs://bucket/object#generation (AIGW_CONFIG, or
+                        aigw.yaml)
+  -o, --output string   output format: text or json (default "text")
+
+Use "aigw config [command] --help" for more information about a command.

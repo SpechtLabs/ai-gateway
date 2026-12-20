@@ -36,6 +36,8 @@ Codex: /home/eva/.codex/config.toml would change:
 + command = "/usr/local/bin/aigw"
 + args = ["token"]
 + refresh_interval_ms = 50000
-  warning  Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.
+  note     Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.
+Not on this machine: OpenCode (opencode), Kilo Code (kilo), Pi (pi), Zed (zed).
+  `aigw setup <name>` connects one anyway, before its first start.
 
 Nothing was written. Run the command without `--dry-run` to make the changes.

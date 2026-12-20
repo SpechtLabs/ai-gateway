@@ -109,9 +109,11 @@ func (decode *decoder) setting(name string, value gjson.Result) humane.Error {
 		if value.String() != "standard" {
 			return ir.Unsupported("fast mode (`speed`)")
 		}
-	case "service_tier", "cache_control", "diagnostics", "top_k", "fallbacks":
+	case "service_tier", "cache_control", "diagnostics", "top_k", "fallbacks", "betas", "anthropic_beta":
 		// Hints for price, speed and sampling. The fallbacks name Claude
-		// models to try after a refusal.
+		// models to try after a refusal. The betas are lists of Claude's
+		// features in beta, as an SDK or Bedrock writes them into the
+		// body; another vendor's model has none of them.
 		decode.report.DropField(name, value)
 	default:
 		if ir.Present(value) {

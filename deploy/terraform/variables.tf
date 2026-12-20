@@ -165,9 +165,29 @@ variable "admin_allowed_cidrs" {
   default     = []
 
   validation {
-    condition     = length(var.admin_allowed_cidrs) <= 10
-    error_message = "One Cloud Armor rule takes at most 10 ranges."
+    condition     = length(var.admin_allowed_cidrs) <= 100
+    error_message = "At most 100 ranges, which are 20 Cloud Armor rules."
   }
+}
+
+variable "api_allowed_cidrs" {
+  description = "Networks that may reach the API host, such as the company's proxy and the runners of its pipelines. Empty means everyone with a valid token. Allowed networks have no limit per address, because a proxy sends thousands of people from a few addresses and the gateway limits each person itself."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = length(var.api_allowed_cidrs) <= 100
+    error_message = "At most 100 ranges, which are 20 Cloud Armor rules."
+  }
+}
+
+variable "extra_paths" {
+  description = "Paths of the API host that go to a backend service of your own, such as a download page that shares the address. Each names the paths (`/static/*`) and the ID of the backend service, which brings its own security policy."
+  type = list(object({
+    paths           = list(string)
+    backend_service = string
+  }))
+  default = []
 }
 
 variable "requests_per_minute_per_ip" {

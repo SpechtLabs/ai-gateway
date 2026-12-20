@@ -43,6 +43,11 @@ export function ConnectView() {
                         ? "Your browser opens and you sign in as usual. The session goes into the keychain of your system, not into a file."
                         : "Your browser opens and you sign in as usual."}
                     </p>
+                    <p className="text-muted-foreground">
+                      On a machine without a browser, as over SSH or in a container, add{" "}
+                      <code className="font-mono text-foreground">--device</code>. The command then shows a code that
+                      you type in on your phone or laptop.
+                    </p>
                     {!discovery.signIn && (
                       <div className="rounded-sm bg-warning-wash p-4">
                         <p className="font-bold">This gateway doesn't say where to sign in</p>
@@ -59,6 +64,13 @@ export function ConnectView() {
                       This writes the gateway into the settings of Claude Code and Codex and leaves everything else in
                       them alone. It keeps a copy of each file as it was. Start the agent again, type /model, and the
                       gateway's models are there.
+                    </p>
+                  </Step>
+                  <Step number={4} title="Check that it works">
+                    <Code text="aigw status" what="the command" label="Terminal" />
+                    <p className="text-muted-foreground">
+                      This says whether you are signed in, whether the gateway answers, and which of your agents are
+                      connected to it. Run it first when something stops working.
                     </p>
                   </Step>
                 </ol>
@@ -116,10 +128,9 @@ export function ConnectView() {
                       {(discovery.formats ?? []).map((format) => (
                         <TableRow key={format}>
                           <TableCell className="font-semibold">{formatNames[format]?.label ?? format}</TableCell>
-                          <TableCell>
+                          <TableCell className="whitespace-normal">
                             <code className="font-mono text-sm">
-                              {gateway}
-                              {formatNames[format]?.path ?? ""}
+                              <Breakable text={`${gateway}${formatNames[format]?.path ?? ""}`} />
                             </code>
                           </TableCell>
                           <TableCell className="whitespace-normal text-muted-foreground max-md:hidden">
@@ -190,12 +201,37 @@ function Step({ number, title, children }: { number: number; title: string; chil
   );
 }
 
+/**
+ * A long address or ID that may wrap after a slash, a dot or a hyphen, and
+ * nowhere else unless one part alone is wider than the line.
+ */
+function Breakable({ text }: { text: string }) {
+  const parts = text.split(/(?<=[/.-])(?=[^/])/);
+  return (
+    <span className="[overflow-wrap:anywhere]">
+      {parts.map((part, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never change order.
+        <span key={index}>
+          {index > 0 && <wbr />}
+          {part}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function Value({ name, text, plain = false }: { name: string; text: string; plain?: boolean }) {
   return (
     <>
       <dt className="text-muted-foreground">{name}</dt>
-      <dd className="flex min-w-0 items-center gap-1">
-        {plain ? text : <code className="truncate font-mono text-sm">{text}</code>}
+      <dd className="flex min-w-0 items-start gap-1">
+        {plain ? (
+          text
+        ) : (
+          <code className="min-w-0 font-mono text-sm">
+            <Breakable text={text} />
+          </code>
+        )}
         {!plain && <CopyButton text={text} what={`the ${name.toLowerCase()}`} />}
       </dd>
     </>

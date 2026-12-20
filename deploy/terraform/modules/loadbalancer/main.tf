@@ -49,6 +49,20 @@ resource "google_certificate_manager_certificate_map_entry" "this" {
 # No preconfigured WAF rules on the API: prompts are full of SQL, shell commands
 # and HTML, so those rules would block ordinary work. The limit per address is
 # high, because an office shares one. The gateway limits each user itself.
+locals {
+  allowed = { api = var.api_allowed_cidrs, admin = var.admin_allowed_cidrs }
+
+  # One expression takes five sub-expressions, so the ranges go into rules of
+  # five. A request is refused when it matches none of them, which one rule
+  # can only say for five ranges: more than five need the allow rules below
+  # and one deny rule for the rest.
+  allow_rules = merge([
+    for host, cidrs in local.allowed : {
+      for index, chunk in chunklist(cidrs, 5) : "${host}-${index}" => { host = host, index = index, cidrs = chunk }
+    }
+  ]...)
+}
+
 resource "google_compute_security_policy" "this" {
   for_each = var.domains
 
@@ -61,22 +75,44 @@ resource "google_compute_security_policy" "this" {
     }
   }
 
+  # Networks behind a shared proxy send thousands of people from a few
+  # addresses. They pass without a limit per address, because the gateway
+  # limits each person itself.
   dynamic "rule" {
-    for_each = each.key == "admin" && length(var.admin_allowed_cidrs) > 0 ? [1] : []
+    for_each = { for key, rule in local.allow_rules : key => rule if rule.host == each.key }
 
     content {
-      description = "Outside the allowed networks"
-      priority    = 1000
-      action      = "deny(403)"
+      description = "Allowed networks"
+      priority    = 1000 + rule.value.index
+      action      = "allow"
 
       match {
         expr {
-          expression = "!(${join(" || ", [for cidr in var.admin_allowed_cidrs : "inIpRange(origin.ip, '${cidr}')"])})"
+          expression = join(" || ", [for cidr in rule.value.cidrs : "inIpRange(origin.ip, '${cidr}')"])
         }
       }
     }
   }
 
+  dynamic "rule" {
+    for_each = length(local.allowed[each.key]) > 0 ? [1] : []
+
+    content {
+      description = "Outside the allowed networks"
+      priority    = 1900
+      action      = "deny(403)"
+
+      match {
+        versioned_expr = "SRC_IPS_V1"
+
+        config {
+          src_ip_ranges = ["*"]
+        }
+      }
+    }
+  }
+
+  # Reached only without an allowlist.
   rule {
     description = "Floods from one address"
     priority    = 2000
@@ -155,6 +191,35 @@ resource "google_compute_backend_service" "this" {
 resource "google_compute_url_map" "this" {
   name            = var.name
   default_service = google_compute_backend_service.this["api"].id # refuses other host names itself
+
+  # Other services that share the address of the API, such as a collector or
+  # a download page. They bring their own backend service and security policy.
+  dynamic "host_rule" {
+    for_each = length(var.extra_paths) > 0 ? [1] : []
+
+    content {
+      hosts        = [var.domains["api"]]
+      path_matcher = "api"
+    }
+  }
+
+  dynamic "path_matcher" {
+    for_each = length(var.extra_paths) > 0 ? [1] : []
+
+    content {
+      name            = "api"
+      default_service = google_compute_backend_service.this["api"].id
+
+      dynamic "path_rule" {
+        for_each = var.extra_paths
+
+        content {
+          paths   = path_rule.value.paths
+          service = path_rule.value.backend_service
+        }
+      }
+    }
+  }
 
   host_rule {
     hosts        = [var.domains["admin"]]

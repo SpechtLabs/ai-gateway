@@ -266,6 +266,27 @@ var _ = Describe("the gateway", Ordered, func() {
 		Expect(settled - int64(running.complete)*streamCost).To(BeNumerically("~", lost*10_040, lost*20))
 	}, SpecTimeout(2*time.Minute))
 
+	It("answers 120 people at the same moment", func(ctx SpecContext) {
+		control(http.MethodPut, "/control/behavior", `{"chunks":20,"chunkDelayMillis":10}`)
+
+		names := users(120)
+		bearers := make([]string, len(names))
+		for index, name := range names {
+			bearers[index] = token(name, "")
+		}
+
+		running := &load{}
+		for _, bearer := range bearers {
+			running.stream(bearer)
+		}
+
+		running.group.Wait()
+
+		Expect(running.broken).To(BeZero(), strings.Join(running.problems, "\n"))
+		Expect(running.complete).To(Equal(len(names)))
+		Eventually(inFlight).WithContext(ctx).WithArguments(names).Should(BeZero())
+	})
+
 	It("breaks no stream when it scales out and in", func(ctx SpecContext) {
 		DeferCleanup(func(ctx SpecContext) { scale(ctx, 3) })
 		control(http.MethodPut, "/control/behavior", `{"chunks":100,"chunkDelayMillis":30}`)

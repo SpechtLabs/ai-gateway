@@ -3,9 +3,10 @@
 import { More } from "@/components/more";
 import { Empty, PageHeader, Result } from "@/components/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Moment, ShortId } from "@/components/values";
+import { Moment, ShortId, UserName } from "@/components/values";
 import { usePages } from "@/lib/api/hooks";
 import type { AuditList } from "@/lib/api/types.gen";
+import { moment, money } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 
 /** The actions the gateway records, in words. An unknown one is shown as it is. */
@@ -17,6 +18,48 @@ const actions: Record<string, string> = {
   "shadow.start": "Started a shadow run",
   "shadow.stop": "Stopped a shadow run",
 };
+
+interface Detail {
+  name: string;
+  value: string;
+  /** An ID is shown short, with the whole of it on hover. */
+  id?: boolean;
+}
+
+/** The details the gateway writes down, in words. An unknown one is shown as it is. */
+const details: Record<string, (value: string, now: number) => Detail> = {
+  reason: (value) => ({ name: "because", value: `“${value}”` }),
+  amountMicros: (value) => ({ name: "amount", value: money(Number(value)) }),
+  budget: (value) => ({ name: "budget", value }),
+  samplePercent: (value) => ({ name: "share of requests", value: `${value}%` }),
+  mode: (value) => ({ name: "mode", value }),
+  endsAt: (value, now) => ({ name: "until", value: moment(value, now) }),
+  grant: (value) => ({ name: "grant", value, id: true }),
+  run: (value) => ({ name: "run", value, id: true }),
+};
+
+/** What an entry says beyond who did what to whom: the reason first, IDs last. */
+export function detailsOf(entry: Record<string, string>, now: number): Detail[] {
+  const order = Object.keys(details);
+  const place = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length - 2.5);
+  return Object.entries(entry)
+    .sort(([left], [right]) => place(left) - place(right) || left.localeCompare(right))
+    .map(([name, value]) => details[name]?.(String(value), now) ?? { name, value: String(value) });
+}
+
+function Details({ entry, now }: { entry?: Record<string, string>; now: number }) {
+  const list = detailsOf(entry ?? {}, now);
+  if (list.length === 0) return null;
+  return (
+    <p>
+      {list.map(({ name, value, id }) => (
+        <span key={name} className="mr-4 inline-block">
+          <span className="text-muted-foreground">{name}</span> {id ? <ShortId id={value} /> : value}
+        </span>
+      ))}
+    </p>
+  );
+}
 
 export function AuditView() {
   const now = useNow();
@@ -32,10 +75,10 @@ export function AuditView() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>When</TableHead>
-                    <TableHead>Who</TableHead>
+                    <TableHead className="max-md:hidden">Who</TableHead>
                     <TableHead>Did what</TableHead>
-                    <TableHead>To</TableHead>
-                    <TableHead>Details</TableHead>
+                    <TableHead className="max-md:hidden">To</TableHead>
+                    <TableHead className="max-md:hidden">Details</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -44,25 +87,29 @@ export function AuditView() {
                       <TableCell>
                         <Moment time={entry.at} now={now} />
                       </TableCell>
-                      <TableCell>
-                        <ShortId id={entry.actor} />
+                      <TableCell className="max-md:hidden">
+                        <UserName id={entry.actor} name={entry.actorName} />
                       </TableCell>
-                      <TableCell className="whitespace-nowrap">
+                      <TableCell className="md:whitespace-nowrap">
                         <span className="font-semibold" title={entry.action}>
                           {actions[entry.action] ?? entry.action}
                         </span>
+                        {/* A phone has no room for five columns, so the rest of the row stands below. */}
+                        <div className="mt-1 space-y-1 md:hidden">
+                          <p>
+                            <span className="text-muted-foreground">to</span>{" "}
+                            <UserName id={entry.target} name={entry.targetName} />{" "}
+                            <span className="text-muted-foreground">by</span>{" "}
+                            <UserName id={entry.actor} name={entry.actorName} />
+                          </p>
+                          <Details entry={entry.details} now={now} />
+                        </div>
                       </TableCell>
-                      <TableCell>
-                        <ShortId id={entry.target} />
+                      <TableCell className="max-md:hidden">
+                        <UserName id={entry.target} name={entry.targetName} />
                       </TableCell>
-                      <TableCell className="min-w-64">
-                        {Object.entries(entry.details ?? {})
-                          .sort(([left], [right]) => left.localeCompare(right))
-                          .map(([name, value]) => (
-                            <span key={name} className="mr-4">
-                              <span className="text-muted-foreground">{name}</span> {value}
-                            </span>
-                          ))}
+                      <TableCell className="min-w-64 max-md:hidden">
+                        <Details entry={entry.details} now={now} />
                       </TableCell>
                     </TableRow>
                   ))}

@@ -24,6 +24,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/endpoint"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/refused"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/screen"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
@@ -81,6 +82,7 @@ func (app *App) Serve(ctx context.Context, settings *config.Config) humane.Error
 	watcher := snapshot.New(store, gate, signals.Logger)
 	shared := grace.New(stateotel.New(store, signals.Tracer), watcher.Blocked, signals.Logger)
 	serving := &serving{settings: settings, connections: connections, gate: gate, watcher: watcher, shared: shared, metrics: metrics, signals: signals, counters: store, replica: processID(), version: app.build.Version}
+	serving.refusals = refused.New(store, serving.replica)
 
 	handlers, handlersErr := serving.handlers(ctx)
 	if handlersErr != nil {
@@ -102,6 +104,7 @@ func (app *App) Serve(ctx context.Context, settings *config.Config) humane.Error
 	go lifecycle.Loop(background, "renew lease", lifecycle.LeaseInterval, signals.Logger, lease.Renew)
 	go lifecycle.Loop(background, "refresh snapshot", snapshot.Interval, signals.Logger, watcher.Refresh)
 	go lifecycle.Loop(background, "settle late", flushInterval, signals.Logger, shared.Flush)
+	go lifecycle.Loop(background, "count refusals", refused.Interval, signals.Logger, serving.refusals.Flush)
 	go handlers.mirror.Run(background)
 
 	mux := http.NewServeMux()
@@ -113,12 +116,18 @@ func (app *App) Serve(ctx context.Context, settings *config.Config) humane.Error
 		lifecycle.WithReadiness(func() bool {
 			return watcher.Informed() && (lease.Held() || (shared.Away() && !shared.Expired()))
 		}),
+		// Probes that were written for LiteLLM ask here.
+		lifecycle.WithProbePaths("/health/liveliness", "/health/readiness"),
 		lifecycle.WithDrainDelay(settings.Server.DrainDelay), lifecycle.WithDrainTimeout(settings.Server.DrainTimeout))
 
 	runErr := server.Run(ctx)
 
 	flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
 	defer cancel()
+
+	if countErr := serving.refusals.Flush(flushCtx); countErr != nil {
+		signals.Logger.Ctx(flushCtx).Warn("the last refused requests were not counted", zap.Error(countErr))
+	}
 
 	if flushErr := shared.Flush(flushCtx); flushErr != nil {
 		signals.Logger.Ctx(flushCtx).Error("some requests could not be settled, see the log entries of each")
@@ -137,6 +146,7 @@ type serving struct {
 	metrics     *metric.Request
 	signals     *signals
 	counters    state.Counters
+	refusals    *refused.Tally
 	replica     string
 	version     string
 }
@@ -185,7 +195,7 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 	serving.watchShadow(mirror, screening)
 
 	executing := []execute.Option{
-		execute.WithMaxConcurrent(settings.Server.MaxConcurrentPerUser), execute.WithLogger(logger), execute.WithMetrics(serving.metrics),
+		execute.WithMaxConcurrent(settings.Server.MaxConcurrentPerUser), execute.WithLogger(logger), execute.WithMetrics(serving.metrics), execute.WithRefusals(serving.refusals),
 		execute.WithBudgets(budgets), execute.WithFailover(settings.Failover), execute.WithDefaultMaxOutput(maxOutputs(settings)),
 	}
 
@@ -215,7 +225,7 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 
 	found.inference = endpoint.New(verifier, decider, execute.New(serving.shared, providers, serving.replica, append(slices.Clone(executing), execute.WithMirror(mirror))...),
 		logger, serving.signals.Tracer, limits, endpoint.WithRules(screening), endpoint.WithAutoModels(serving.shared),
-		endpoint.WithPublicURL(settings.Server.PublicURL), endpoint.WithMetrics(serving.metrics),
+		endpoint.WithPublicURL(settings.Server.PublicURL), endpoint.WithMetrics(serving.metrics), endpoint.WithRefusals(serving.refusals),
 		endpoint.WithDiscovery(discoveryOf(settings, serving.version)), endpoint.WithCodexCatalog(catalog),
 		endpoint.WithContent(content.New(settings.Telemetry.Content, content.WithScanner(newScanner(config.Secrets{}, keys)))))
 
@@ -225,7 +235,7 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 
 	rebuild := &replaying{
 		verifier: verifier, decider: decider, names: slices.Collect(maps.Keys(providers)), gate: serving.gate, replica: serving.replica,
-		screening: screening, limits: limits, executing: append(slices.Clone(executing), execute.WithMetrics(metric.Discard())),
+		screening: screening, limits: limits, executing: append(slices.Clone(executing), execute.WithMetrics(metric.Discard()), execute.WithRefusals(nil)),
 	}
 	found.replay = shadow.NewReplay(verifier, settings.Shadow.Senders, rebuild.handler, serving.counters, shadow.WithReplayLogger(logger))
 

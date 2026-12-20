@@ -1,8 +1,10 @@
 package ir
 
 import (
+	"slices"
 	"strings"
 
+	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/tidwall/gjson"
 )
 
@@ -24,6 +26,37 @@ func ObjectSchema(schema string) string {
 	}
 
 	return `{"type":"object",` + rest
+}
+
+// CheckSchemas refuses a tool whose parameters aren't an object, such as
+// `{"type":"string"}`. Some providers take such a tool and others answer
+// with an error that names none of it, so the request stops here with one
+// that does. The schema can't be repaired: wrapping it in an object would
+// change what the model sends, and the client waits for the other shape.
+func CheckSchemas(tools []Tool) humane.Error {
+	for _, tool := range tools {
+		kind := gjson.Get(tool.Schema, "type")
+		if tool.Schema == "" || !kind.Exists() || kind.String() == "object" {
+			continue
+		}
+
+		// Only a word of JSON Schema is repeated. Anything else is the
+		// client's content.
+		named := "another type"
+
+		switch {
+		case kind.IsArray():
+			named = "a list of types"
+		case slices.Contains([]string{"string", "array", "number", "integer", "boolean", "null"}, kind.String()):
+			named = "`" + kind.String() + "`"
+		}
+
+		return humane.New("The parameters of a tool are a schema of the type "+named+", and this model only takes tools whose parameters are an object.",
+			"Give the tool the parameters `{\"type\":\"object\",\"properties\":{\"value\":…}}` with your schema as the one property.",
+			"Or choose a model that supports your client's API format directly.")
+	}
+
+	return nil
 }
 
 // PlainSchema removes the marker with which Codex asks for encrypted

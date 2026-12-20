@@ -14,7 +14,7 @@ import type {
   User,
 } from "../src/lib/api/types.gen.ts";
 import { emptyUsage } from "../src/lib/usage.ts";
-import { stageFailures } from "./health.ts";
+import { type MockRefusal, stageFailures, stageRefusals } from "./health.ts";
 import { uuid7 } from "./ids.ts";
 
 /** A small random generator with a seed (mulberry32). */
@@ -172,15 +172,17 @@ const names = [
   "Anna-Katharina von Beispielhausen",
 ];
 
-// The status the client gets and the gateway's short code, by how often they happen.
+// The status the client gets and the gateway's short code, by how often they
+// happen. These are requests that started and then failed. A request the
+// gateway refuses before it starts (a used-up budget, an unknown model)
+// leaves no event: `stageRefusals` counts those.
 const failures: [number, number, string][] = [
   [0.006, 529, "upstream_529"],
-  [0.018, 429, "budget"],
-  [0.021, 403, "refused_403"],
-  [0.024, 400, "upstream_400"],
-  [0.0255, 404, "refused_404"],
-  [0.0262, 500, "refused_500"],
-  [0.028, 502, "upstream_stream_broke_off"],
+  // A secret found in the prompt, after the request began.
+  [0.008, 403, "refused_403"],
+  [0.011, 400, "upstream_400"],
+  [0.0117, 500, "refused_500"],
+  [0.0135, 502, "upstream_stream_broke_off"],
 ];
 
 // One tool carries nearly all of the work, and a few are barely used.
@@ -214,6 +216,7 @@ export interface MockData {
   upstreams: Upstream[];
   reports: ShadowReport[];
   breaks: Break[];
+  refusals: MockRefusal[];
 }
 
 export const me = "entra:00000000-0000-4000-8000-000000000001";
@@ -405,6 +408,7 @@ export function generateData(now: number): MockData {
   addSession(users[0], now - 95 * minute, 48);
 
   const breaks = stageFailures(events, users, now, random);
+  const refusals = stageRefusals(now, random);
   // The staging changed what some requests cost, so the conversations add up again.
   const bySession = Map.groupBy(events, (event) => event.session ?? "");
   for (const session of sessions) {
@@ -585,7 +589,7 @@ export function generateData(now: number): MockData {
     },
   ];
 
-  return { now, events, sessions, users, grants, audit, upstreams, reports, breaks };
+  return { now, events, sessions, users, grants, audit, upstreams, reports, breaks, refusals };
 }
 
 export const configYAML = `server:

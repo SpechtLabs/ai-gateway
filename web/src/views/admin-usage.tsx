@@ -34,6 +34,7 @@ type Dimension = (typeof dimensions)[number]["value"];
 
 /** More rows than this say little, and the filter finds the rest. */
 const longestList = 100;
+const namedPeople = 25;
 
 export function AdminUsageView() {
   const now = useNow();
@@ -51,7 +52,8 @@ export function AdminUsageView() {
   const people = useApi<UsageSummary>(path("user"));
   const previous = useApi<UsageSummary>(path("day", before.from, before.to));
   const flow = useApi<UsageSummary>(path("client,model,upstream"));
-  const pairs = useApi<UsageSummary>(path("user,model"));
+  // The rings name the people who spent most. The gateway adds up everyone else, so the answer stays small.
+  const pairs = useApi<UsageSummary>(`${path("user,model")}&top=${namedPeople}`);
   // A band or a slice leads to the requests behind it, with the filter and the time of this page.
   const requestsOf = (conditions: { dimension: string; value: string }[]) =>
     searchHref(
@@ -96,7 +98,7 @@ export function AdminUsageView() {
                     {({ items }) => <MoneyFlow rows={items} hrefFor={requestsOf} />}
                   </Result>
                   <Result from={pairs} rows={6}>
-                    {({ items }) => <SpendRings rows={items} hrefFor={requestsOf} />}
+                    {({ items, others }) => <SpendRings rows={items} others={others} hrefFor={requestsOf} />}
                   </Result>
                 </>
               ) : (
@@ -104,27 +106,30 @@ export function AdminUsageView() {
               )
             }
           </Result>
-          <Section
-            title="Who and what"
-            description="The most expensive first. Open a row to see what is behind it."
-            aside={
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <Segmented label="Split by" value={dimension} options={dimensions} onChange={setBy} />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={!grouped.data?.items.length}
-                  onClick={() => grouped.data && exportSummary(grouped.data)}
-                >
-                  Save as CSV
-                </Button>
-              </div>
-            }
-          >
-            <Result from={grouped} rows={8}>
-              {(summary) => <Split summary={summary} query={query} since={range.from.slice(0, 10)} />}
-            </Result>
-          </Section>
+          {/* Without any spend the sentence above has said it, and an empty table adds nothing. */}
+          {grouped.data?.items.length !== 0 && (
+            <Section
+              title="Who and what"
+              description="The most expensive first. Open a row to see what is behind it."
+              aside={
+                <div className="flex flex-wrap items-center justify-end gap-2 max-sm:justify-start">
+                  <Segmented label="Split by" value={dimension} options={dimensions} onChange={setBy} />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!grouped.data?.items.length}
+                    onClick={() => grouped.data && exportSummary(grouped.data)}
+                  >
+                    Save as CSV
+                  </Button>
+                </div>
+              }
+            >
+              <Result from={grouped} rows={8}>
+                {(summary) => <Split summary={summary} query={query} since={range.from.slice(0, 10)} />}
+              </Result>
+            </Section>
+          )}
         </>
       )}
     </>

@@ -56,6 +56,8 @@ export function useApi<T>(path: string | null, refreshMillis?: number): Loaded<T
 
 export interface Pages<T> extends Omit<Loaded<T[]>, "data"> {
   items?: T[];
+  /** The first page as it came, for what a list says about all of its pages. */
+  first?: unknown;
   /** Loads the next page. Missing at the end. */
   more?: () => void;
   loadingMore: boolean;
@@ -124,6 +126,7 @@ export function usePages<Page extends { items: T[] }, T = Page["items"][number]>
   const failed = state?.error !== undefined && state.pages.length === 0;
   return {
     items: state && !failed ? state.items : undefined,
+    first: state && !failed ? state.pages[0] : undefined,
     error: state?.error,
     loading: path !== null && state?.path !== path,
     reload: useCallback(() => setRound((value) => value + 1), []),

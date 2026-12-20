@@ -41,6 +41,7 @@ run "cloud_run" {
 
   variables {
     admin_allowed_cidrs = ["192.0.2.0/24", "198.51.100.0/24"]
+    api_allowed_cidrs   = ["192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/26", "203.0.113.64/26", "203.0.113.128/26", "203.0.113.192/26"]
     github              = { repository_id = "123456", environment = "production" }
   }
 

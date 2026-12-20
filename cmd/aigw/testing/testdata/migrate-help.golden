@@ -20,7 +20,7 @@ Available Commands:
   status      Show which changes the database has, and which it still needs
 
 Flags:
-      --dry-run   say what would change, and change nothing
+  -n, --dry-run   say what would change, and change nothing
   -h, --help      help for migrate
 
 Global Flags:

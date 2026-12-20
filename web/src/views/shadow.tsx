@@ -91,7 +91,11 @@ function Report({ report, now, onChange }: { report: ShadowReport; now: number; 
       >
         <p className="max-w-4xl text-lg leading-snug text-pretty">
           {report.compared === 0 ? (
-            "Nothing was compared yet."
+            running ? (
+              "Nothing was compared yet."
+            ) : (
+              "Nothing was compared: no request came in while it ran."
+            )
           ) : (
             <>
               Of <Figure>{count(report.compared)}</Figure> compared requests, <Figure>{count(report.identical)}</Figure>{" "}

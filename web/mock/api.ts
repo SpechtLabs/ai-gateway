@@ -3,6 +3,7 @@
 // compared with it. Cookies switch it into other states, see the README.
 
 import type {
+  AuditEntry,
   AuditList,
   Budget,
   BudgetList,
@@ -112,7 +113,16 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
   switch (endpoint) {
     case "GET me": {
       const groups = role === "user" ? ["engineering"] : [role, "engineering"];
-      return { user: me, name: "Eva Example", groups, role } satisfies Me;
+      return {
+        user: me,
+        name: "Eva Example",
+        groups,
+        role,
+        support:
+          params.get("mock_support") === "0"
+            ? undefined
+            : { name: "the platform team", url: "https://chat.example.com/ai-gateway" },
+      } satisfies Me;
     }
     case "GET budgets/me":
       return budgets(data, me, now, empty);
@@ -163,7 +173,16 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
         return events !== undefined && inRange(session.startedAt) && matchesSession(terms, session, events);
       });
       if (params.get("sort") === "cost") matching.sort((left, right) => right.costMicros - left.costMicros);
-      return page(matching, params) satisfies SessionList;
+      // The total comes with the first page only, as the gateway does it.
+      const total = params.get("page")
+        ? undefined
+        : {
+            sessions: matching.length,
+            requests: matching.reduce((sum, session) => sum + session.requests, 0),
+            errors: matching.reduce((sum, session) => sum + session.errors, 0),
+            costMicros: matching.reduce((sum, session) => sum + session.costMicros, 0),
+          };
+      return { ...page(matching, params), total } satisfies SessionList;
     }
     case "GET sessions/*": {
       const session = data.sessions.find(({ id, user }) => id === path[1] && (role !== "user" || user === me));
@@ -248,7 +267,14 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
       const stepSeconds = Math.max(60, Number(params.get("stepSeconds")) || 1_800);
       const from = params.get("from") ?? new Date(now - day).toISOString();
       const to = params.get("to") ?? new Date(now).toISOString();
-      return healthReport(empty ? [] : data.events, empty ? [] : data.breaks, from, to, stepSeconds);
+      return healthReport(
+        empty ? [] : data.events,
+        empty ? [] : data.breaks,
+        empty ? [] : data.refusals,
+        from,
+        to,
+        stepSeconds,
+      );
     }
     case "GET upstreams":
       readAll();
@@ -262,7 +288,7 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
     }
     case "GET audit":
       readAll();
-      return page(empty ? [] : data.audit, params) satisfies AuditList;
+      return page(empty ? [] : data.audit.map((entry) => named(data, entry)), params) satisfies AuditList;
 
     case "GET shadow/reports":
       readAll();
@@ -309,6 +335,12 @@ function page<T>(items: T[], params: URLSearchParams): { items: T[]; nextPage?: 
 function required(value: unknown, name: string): string {
   if (typeof value === "string" && value.trim()) return value.trim();
   throw new Failure(400, `The field "${name}" is missing.`, ["Fill it in and send the request again."]);
+}
+
+/** Adds the display names, the way the gateway looks them up when it answers. */
+function named(data: MockData, entry: AuditEntry): AuditEntry {
+  const nameOf = (id: string) => data.users.find((user) => user.id === id)?.name;
+  return { ...entry, actorName: nameOf(entry.actor), targetName: nameOf(entry.target) };
 }
 
 function record(data: MockData, now: number, action: string, target: string, details?: Record<string, string>): void {
@@ -452,6 +484,7 @@ function budgets(data: MockData, user: string, now: number, empty: boolean): Bud
       spentMicros: sessionSpend,
       limitMicros: 25_000_000 + granted("session"),
       grantedMicros: granted("session") || undefined,
+      startedAt: sessionSpend ? new Date(now - 1.8 * 3_600_000).toISOString() : undefined,
       resetsAt: sessionSpend ? new Date(now + 3.2 * 3_600_000).toISOString() : undefined,
     },
     {
@@ -459,6 +492,7 @@ function budgets(data: MockData, user: string, now: number, empty: boolean): Bud
       spentMicros: spent(weekStart),
       limitMicros: 150_000_000 + granted("weekly"),
       grantedMicros: granted("weekly") || undefined,
+      startedAt: new Date(weekStart).toISOString(),
       resetsAt: weekEnd,
     },
     {
@@ -467,6 +501,7 @@ function budgets(data: MockData, user: string, now: number, empty: boolean): Bud
       spentMicros: user === me ? 40_120_000 : spent(weekStart, "fable"),
       limitMicros: 40_000_000 + granted("fable-weekly"),
       grantedMicros: granted("fable-weekly") || undefined,
+      startedAt: new Date(weekStart).toISOString(),
       resetsAt: weekEnd,
     },
   ];

@@ -2,3 +2,5 @@ Claude Code has no gateway in its settings.
   file     /home/eva/.claude/settings.json
 Codex has no gateway in its settings.
   file     /home/eva/.codex/config.toml
+Not on this machine: OpenCode (opencode), Kilo Code (kilo), Pi (pi), Zed (zed).
+  `aigw setup <name>` connects one anyway, before its first start.

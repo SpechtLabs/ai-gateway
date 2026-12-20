@@ -1,6 +1,6 @@
 Claude Code now uses http://gateway.test.
   changed  /home/eva/.claude/settings.json
   before   /home/eva/.claude/settings.json.bak
-  warning  ANTHROPIC_API_KEY is set in this shell, and Claude Code sends it in place of your sign-in at the gateway. Take it out of your shell's profile and open a new terminal.
+  problem  ANTHROPIC_API_KEY is set in this shell, and Claude Code sends it in place of your sign-in at the gateway. Take it out of your shell's profile and open a new terminal.
 
 Start the programs again, then pick a model with `/model`. `aigw status` checks the connection.

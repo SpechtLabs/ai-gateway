@@ -1,0 +1,4 @@
+Error: `aigw run` needs the program to start.
+  - Usage: aigw run [--] program [argument]... [flags]
+  - For example: `aigw run -- zed`
+  - Run `aigw run --help` for more.

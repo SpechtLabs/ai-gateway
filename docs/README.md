@@ -15,7 +15,7 @@ config:
           link: /getting-started/quickstart.html
           theme: brand
           icon: mdi:rocket-launch
-        - text: Connect Claude Code and Codex
+        - text: Connect your coding agents
           link: /getting-started/connect-a-client.html
           theme: alt
           icon: mdi:connection
@@ -73,7 +73,7 @@ ANTHROPIC_BASE_URL=http://localhost:8080 ANTHROPIC_AUTH_TOKEN=$TOKEN claude
 
 | You are | Start with |
 |---|---|
-| Someone who was given a gateway address | [Connect Claude Code and Codex](getting-started/connect-a-client.md) |
+| Someone who was given a gateway address | [Connect your coding agents](getting-started/connect-a-client.md) |
 | Evaluating the gateway | [Quickstart](getting-started/quickstart.md), then [How a request travels](understanding/request-path.md) |
 | Setting it up for a team | [Write the configuration](guides/configure.md), then [Deploy on Google Cloud](guides/deploy-google-cloud.md) |
 | Running LiteLLM today | [Move over from LiteLLM](guides/migrate-from-litellm.md) |

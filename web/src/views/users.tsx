@@ -87,8 +87,12 @@ function UserTable({ users, now }: { users: User[]; now: number }) {
           <TableHead>Groups</TableHead>
           <TableHead className="max-lg:hidden">First seen</TableHead>
           <TableHead className="max-sm:hidden">Last seen</TableHead>
-          <TableHead numeric className="max-md:hidden" title="Requests of the last 7 days whose cost is an estimate">
-            Estimated costs
+          <TableHead
+            numeric
+            className="max-md:hidden"
+            title="Requests of the last 7 days that were cut off before the provider counted them, so their cost is an estimate"
+          >
+            Cut off early
           </TableHead>
           <TableHead>Access</TableHead>
         </TableRow>

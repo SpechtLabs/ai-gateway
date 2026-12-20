@@ -25,6 +25,9 @@ type ListedModel struct {
 
 	// MaxOutput is the most output, in tokens. 0 leaves it out.
 	MaxOutput int64
+
+	// AliasOf is the model behind an alias. Empty leaves it out.
+	AliasOf string
 }
 
 type modelEntry struct {
@@ -37,6 +40,9 @@ type modelEntry struct {
 	// These two have the names of Anthropic's own list.
 	MaxInputTokens int64 `json:"max_input_tokens,omitempty"`
 	MaxTokens      int64 `json:"max_tokens,omitempty"`
+
+	// AliasOf is an addition of the gateway.
+	AliasOf string `json:"alias_of,omitempty"`
 }
 
 type modelPage struct {
@@ -58,7 +64,7 @@ func WriteModels(writer http.ResponseWriter, models []ListedModel) {
 
 		page.Data = append(page.Data, modelEntry{
 			Type: "model", ID: model.ID, DisplayName: name, Description: model.Description, CreatedAt: modelCreated,
-			MaxInputTokens: model.ContextWindow, MaxTokens: model.MaxOutput,
+			MaxInputTokens: model.ContextWindow, MaxTokens: model.MaxOutput, AliasOf: model.AliasOf,
 		})
 	}
 

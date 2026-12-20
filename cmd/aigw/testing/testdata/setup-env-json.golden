@@ -1,0 +1,26 @@
+{
+  "openaiBaseUrl": "http://gateway.test/v1",
+  "anthropicBaseUrl": "http://gateway.test",
+  "tokenCommand": [
+    "/usr/local/bin/aigw",
+    "token"
+  ],
+  "variables": [
+    {
+      "name": "OPENAI_BASE_URL",
+      "value": "http://gateway.test/v1"
+    },
+    {
+      "name": "OPENAI_API_KEY",
+      "token": true
+    },
+    {
+      "name": "ANTHROPIC_BASE_URL",
+      "value": "http://gateway.test"
+    },
+    {
+      "name": "ANTHROPIC_AUTH_TOKEN",
+      "token": true
+    }
+  ]
+}

@@ -140,6 +140,7 @@ func (worker *Worker) Run(ctx context.Context) {
 	if worker.database != nil {
 		loop("maintain the database", maintainInterval, worker.maintain)
 		loop("store the history of the upstreams", breakInterval, worker.StoreBreaks)
+		loop("store the refused requests", breakInterval, worker.StoreRefusals)
 		// Ingest waits for events itself.
 		loop("store usage events", ingestInterval, worker.ingestAll)
 	}

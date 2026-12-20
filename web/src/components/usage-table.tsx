@@ -57,7 +57,8 @@ export function UsageTable({
       <TableBody>
         {totals.map((total) => (
           <TableRow key={total.key}>
-            <TableCell className="whitespace-nowrap">
+            {/* A long name is cut on a phone, so that the cost beside it stays on the screen. */}
+            <TableCell className="max-w-[55vw] truncate whitespace-nowrap sm:max-w-none">
               {href ? (
                 <Link href={href(total)} {...rowTarget} className="font-semibold after:absolute after:inset-0">
                   {name(total)}

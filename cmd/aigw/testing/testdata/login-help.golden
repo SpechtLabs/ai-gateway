@@ -6,12 +6,21 @@ The gateway says where to sign in, and aigw remembers it: later, `aigw login`
 alone signs you in again.
 
 Your browser opens for the sign-in and comes back to http://localhost:8765/callback.
-If this machine has no browser, as over SSH or in a container, use `--no-browser`:
-aigw prints the address to open elsewhere and says how to hand back the result.
 
-For a gateway that doesn't say where to sign in, pass `--issuer` and `--client-id`.
-The app at the issuer needs http://localhost:8765/callback as a redirect address.
-If the issuer needs a client secret, set AIGW_LOGIN_CLIENT_SECRET.
+On a machine without a browser, as over SSH or in a container, use `--device`:
+aigw prints a short code and an address, and you finish the sign-in on your
+phone or another computer. If your identity provider has no sign-in with a
+code, `--no-browser` prints the address to open elsewhere and takes back the
+address that browser ends on.
+
+Where the machine has no keychain either, the session is kept in a file that
+only you can read, and aigw says so.
+
+For a gateway that doesn't say where to sign in, pass `--issuer`, the address
+of your identity provider, and `--client-id`, the ID of the app registered
+there for aigw. That app needs http://localhost:8765/callback as a redirect
+address. If the identity provider needs a client secret, set
+AIGW_LOGIN_CLIENT_SECRET.
 
 Usage:
   aigw login [gateway] [flags]
@@ -19,19 +28,24 @@ Usage:
 Examples:
   aigw login https://ai.example.com
   aigw login
+  aigw login https://ai.example.com --device
   aigw login https://ai.example.com --no-browser
   aigw login --issuer https://login.example.com --client-id 1234
 
 Flags:
-      --client-id string   ID of the app at the issuer (AIGW_LOGIN_CLIENT_ID)
+      --client-id string   ID of the app registered for aigw at the
+                           identity provider (AIGW_LOGIN_CLIENT_ID)
+      --device             sign in with a code on another device, for a
+                           machine without a browser
   -h, --help               help for login
-      --issuer string      address of the issuer (AIGW_LOGIN_ISSUER)
-      --no-browser         print the address and open no browser, for a
-                           machine without one
+      --issuer string      address of your identity provider, the issuer
+                           of the tokens (AIGW_LOGIN_ISSUER)
+      --no-browser         print the address and open no browser, where
+                           --device isn't offered
       --scope strings      scopes to request (default openid, email,
                            profile, offline_access)
-      --token string       token to use: access, or id for tsidp
-                           (AIGW_LOGIN_TOKEN)
+      --token string       which of the identity provider's tokens the
+                           gateway gets: access, or id (AIGW_LOGIN_TOKEN)
 
 Global Flags:
   -o, --output string   output format: text or json (default "text")

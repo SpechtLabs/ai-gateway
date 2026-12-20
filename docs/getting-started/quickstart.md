@@ -119,7 +119,7 @@ ANTHROPIC_BASE_URL=http://localhost:8080 ANTHROPIC_AUTH_TOKEN=$TOKEN claude
 
 The mock gives every prompt the same answer, so this shows that the path works and not much more.
 The token lasts an hour.
-For a setup that renews it, and for Codex, continue with [Connect Claude Code and Codex](connect-a-client.md).
+For a setup that renews it, and for Codex, continue with [Connect your coding agents](connect-a-client.md).
 
 ## Stop the stack
 

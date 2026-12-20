@@ -46,7 +46,7 @@ func (executor *Executor) answer(ctx, client context.Context, writer http.Respon
 
 	stages, stagesErr := executor.stages(run, candidate, good.prepared, executor.newSummary(ctx, run, candidate, good.prepared))
 	if stagesErr != nil {
-		executor.refuse(client, writer, run, protocol.Failure{Status: http.StatusBadGateway, Problem: humane.New("The answer could not be translated.", "Report this as a bug.")})
+		executor.refuse(client, writer, run, protocol.Failure{Status: http.StatusBadGateway, Code: protocol.CodeAnswerUntranslated, Problem: humane.New("The answer could not be translated.", "Report this as a bug.")})
 
 		return
 	}
@@ -179,7 +179,8 @@ func (passing *passing) breakOff() {
 	}
 
 	passing.send(passing.run.job.Codec.StreamError(protocol.Failure{
-		Status: http.StatusBadGateway, RequestID: passing.run.job.RequestID, Problem: humane.New("The provider's answer broke off.", "Try again."),
+		Status: http.StatusBadGateway, Code: protocol.CodeUpstreamBrokeOff, RequestID: passing.run.job.RequestID,
+		Problem: humane.New("The provider's answer broke off.", "Try again."),
 	}))
 }
 
@@ -220,7 +221,8 @@ func (passing *passing) whole() error {
 	if readErr != nil {
 		passing.run.event.Status = http.StatusBadGateway
 		passing.run.job.Codec.WriteError(passing.writer, protocol.Failure{
-			Status: http.StatusBadGateway, RequestID: passing.run.job.RequestID, Problem: humane.New("The provider's answer broke off.", "Try again."),
+			Status: http.StatusBadGateway, Code: protocol.CodeUpstreamBrokeOff, RequestID: passing.run.job.RequestID,
+			Problem: humane.New("The provider's answer broke off.", "Try again."),
 		})
 
 		return humane.Wrap(readErr, "The upstream's answer broke off.", "Check the provider's status page.")

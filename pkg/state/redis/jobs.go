@@ -278,12 +278,18 @@ func newBreak(entry redis.XMessage) state.Break {
 		return value
 	}
 
-	return state.Break{
+	taken := state.Break{
 		ID: entry.ID, Upstream: text("upstream"), ModelID: text("modelId"), Model: text("model"),
 		OpenedAt: time.Unix(number("openedAt"), 0).UTC(), Until: time.Unix(number("until"), 0).UTC(),
 		Kind: state.FailureKind(text("kind")), Failures: number("failures"), Status: int(number("status")),
 		Message: text("message"), RequestID: text("requestId"),
 	}
+
+	if closed := number("closedAt"); closed > 0 {
+		taken.ClosedAt, taken.Until = time.Unix(closed, 0).UTC(), time.Time{}
+	}
+
+	return taken
 }
 
 // ForgetBreaks implements state.Jobs.
@@ -294,6 +300,81 @@ func (store *Store) ForgetBreaks(ctx context.Context, identifiers []string) huma
 
 	if deleteErr := store.client.XDel(ctx, keyBreaks, identifiers...).Err(); deleteErr != nil {
 		return humane.Wrap(deleteErr, "The stored history of the upstreams could not be removed.", advice)
+	}
+
+	return nil
+}
+
+// refusalSeparator parts a field of the refusals. A code, a side and the
+// name of a process don't contain it.
+const refusalSeparator = "|"
+
+// Refused implements state.Counts. It is one command however many counts.
+func (store *Store) Refused(ctx context.Context, source string, counts []state.Refusal) humane.Error {
+	if len(counts) == 0 {
+		return nil
+	}
+
+	values := make([]any, 0, 2*len(counts))
+	for _, count := range counts {
+		field := strings.Join([]string{strconv.FormatInt(count.Minute, 10), string(count.Side), count.Code, source}, refusalSeparator)
+		values = append(values, field, count.Count)
+	}
+
+	if setErr := store.client.HSet(ctx, keyRefusals, values...).Err(); setErr != nil {
+		return humane.Wrap(setErr, "The refused requests could not be counted.", advice)
+	}
+
+	return nil
+}
+
+// Refusals implements state.Jobs.
+func (store *Store) Refusals(ctx context.Context) ([]state.Refusal, humane.Error) {
+	fields, readErr := store.client.HGetAll(ctx, keyRefusals).Result()
+	if readErr != nil {
+		return nil, humane.Wrap(readErr, "The refused requests could not be read.", advice)
+	}
+
+	refusals := make([]state.Refusal, 0, len(fields))
+
+	for field, value := range fields {
+		parts := strings.SplitN(field, refusalSeparator, 4) //nolint:mnd // Minute, side, code and source.
+		minute, minuteErr := strconv.ParseInt(parts[0], 10, 64)
+		count, countErr := strconv.ParseInt(value, 10, 64)
+
+		// A field that nobody of this version wrote is left alone.
+		if len(parts) != 4 || minuteErr != nil || countErr != nil { //nolint:mnd // As above.
+			continue
+		}
+
+		refusals = append(refusals, state.Refusal{Minute: minute, Side: state.Side(parts[1]), Code: parts[2], Source: parts[3], Count: count})
+	}
+
+	return refusals, nil
+}
+
+// ForgetRefusals implements state.Jobs.
+func (store *Store) ForgetRefusals(ctx context.Context, before time.Time) humane.Error {
+	fields, readErr := store.client.HKeys(ctx, keyRefusals).Result()
+	if readErr != nil {
+		return humane.Wrap(readErr, "The refused requests could not be read.", advice)
+	}
+
+	var old []string
+
+	for _, field := range fields {
+		minute, _, _ := strings.Cut(field, refusalSeparator)
+		if at, parseErr := strconv.ParseInt(minute, 10, 64); parseErr == nil && at < before.Unix() {
+			old = append(old, field)
+		}
+	}
+
+	if len(old) == 0 {
+		return nil
+	}
+
+	if deleteErr := store.client.HDel(ctx, keyRefusals, old...).Err(); deleteErr != nil {
+		return humane.Wrap(deleteErr, "Old counts of refused requests could not be removed.", advice)
 	}
 
 	return nil

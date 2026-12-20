@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 
+	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/run"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
 	"github.com/spechtlabs/ai-gateway/internal/app"
 )
@@ -12,6 +13,7 @@ type deps struct {
 	application *app.App
 	sessions    support.Sessions
 	browser     func(ctx context.Context, address string) error
+	start       run.Start
 }
 
 // Option configures the root command.
@@ -31,6 +33,11 @@ func WithSessions(sessions support.Sessions) Option {
 // WithBrowser replaces how `aigw login` opens an address in the browser.
 func WithBrowser(browser func(ctx context.Context, address string) error) Option {
 	return func(deps *deps) { deps.browser = browser }
+}
+
+// WithStart replaces how `aigw run` starts a program.
+func WithStart(start run.Start) Option {
+	return func(deps *deps) { deps.start = start }
 }
 
 // resolveDeps applies the options over the production defaults.

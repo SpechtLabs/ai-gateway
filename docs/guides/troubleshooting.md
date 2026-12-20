@@ -38,6 +38,48 @@ A provider's own error passes through with the provider's status and body, and c
 | `aigw login` or `aigw setup` fails | [The command line](#the-command-line) |
 | A model is missing from the picker | [Models that are missing from the list](#models-that-are-missing-from-the-list) |
 
+## Error codes
+
+Every error the gateway answers with has a code in the header `X-Aigw-Error`, and in the body as `error.aigw_code` wherever the body is the gateway's own.
+The codes are for programs and keep their meaning; the messages are for people and can be reworded.
+The fields that clients of Anthropic and OpenAI already read, `error.type` and `error.code`, keep the values those clients expect.
+
+| Code | Status | Means | Section |
+|---|---|---|---|
+| `sign_in_required` | 401 | No token, or one that is expired or not for this gateway | [401](#status-401-not-signed-in) |
+| `sign_in_unavailable` | 503 | The identity provider can't be reached to check the token | [503](#status-503-the-gateway-cannot-decide-right-now) |
+| `wrong_address` | 421 | The request went to a host name that takes none | [401](#status-401-not-signed-in) |
+| `unknown_endpoint` | 404 | The path isn't one the gateway serves | [400](#status-400-the-request-is-refused-as-written) |
+| `invalid_request` | 400 | The body can't be read: no JSON, no `model`, too deeply nested | [400](#status-400-the-request-is-refused-as-written) |
+| `unsupported_encoding` | 415 | The body is compressed | [400](#status-400-the-request-is-refused-as-written) |
+| `request_too_large` | 413 | The body is above `limits.maxBodyBytes` | [400](#status-400-the-request-is-refused-as-written) |
+| `unsupported_request` | 400 | The request can't be put into the format of any provider of the model | [400](#status-400-the-request-is-refused-as-written) |
+| `unsupported_by_model` | 400 | No provider offers the model in the format the request came in | [400](#status-400-the-request-is-refused-as-written) |
+| `retention_feature` | 400 | Zero data retention is required, and the request uses a feature that isn't known to work with it | [403](#status-403-refused-by-a-rule) |
+| `unknown_model` | 404 | The model isn't configured | [400](#status-400-the-request-is-refused-as-written) |
+| `model_not_allowed` | 403 | The person's groups don't include the model | [403](#status-403-refused-by-a-rule) |
+| `retention_unproven` | 403 | The model requires zero data retention and no provider confirms it right now | [403](#status-403-refused-by-a-rule) |
+| `policy_denied` | 403 | The organization's policy refused the request | [403](#status-403-refused-by-a-rule) |
+| `secret_in_prompt` | 403 | The prompt contains a secret | [403](#status-403-refused-by-a-rule) |
+| `account_blocked` | 403 | An admin blocked the account | [403](#status-403-refused-by-a-rule) |
+| `budget_exhausted` | 429 | A budget is used up. Trying again before it starts over is pointless | [429](#status-429-budget-or-limit) |
+| `budget_excludes_model` | 429 | The person's budget for this model is zero | [429](#status-429-budget-or-limit) |
+| `too_many_requests` | 429 | The person has too many requests running at once | [429](#status-429-budget-or-limit) |
+| `quota_full` | 429 | Everyone together used up the model's quota for the moment | [429](#status-429-budget-or-limit) |
+| `upstream_error` | the provider's | The body is the provider's own error, passed on. Only the header has this code | [429](#a-429-in-the-words-of-the-provider) |
+| `upstream_failed` | 502 | Every provider of the route failed | [502 and 504](#status-502-and-504-the-provider-failed) |
+| `upstream_timeout` | 504 | The last provider sent no first byte in time | [502 and 504](#status-502-and-504-the-provider-failed) |
+| `upstream_auth` | 502 | A provider refused the gateway's own login | [502 and 504](#status-502-and-504-the-provider-failed) |
+| `upstream_broke_off` | 502, or inside a stream | The provider's answer ended early | [Errors inside a stream](#errors-inside-a-stream) |
+| `answer_untranslated` | 502 | The gateway couldn't put the answer into the client's format, which is a bug | [502 and 504](#status-502-and-504-the-provider-failed) |
+| `no_provider` | 503 | Every provider of the model is ruled out right now | [503](#status-503-the-gateway-cannot-decide-right-now) |
+| `policy_unavailable` | 503 | The policy could not be evaluated, so nothing goes ahead | [503](#status-503-the-gateway-cannot-decide-right-now) |
+| `state_unavailable` | 503 | The gateway can't check budgets | [503](#status-503-the-gateway-cannot-decide-right-now) |
+| `gateway_busy` | 503 | The replica has no memory left for another request body | [503](#status-503-the-gateway-cannot-decide-right-now) |
+| `gateway_error` | 5xx | Any other failure inside the gateway | [503](#status-503-the-gateway-cannot-decide-right-now) |
+
+A stream that the gateway translates between formats ends with the provider's error in the client's format, and that event has no code.
+
 ## Status 401: not signed in
 
 The gateway accepts tokens of the configured issuers and nothing else.
@@ -135,7 +177,7 @@ Every upstream of the model is at its tokens-per-minute quota.
 `Retry-After` says when tokens become free.
 `aigw_quota_used_ratio` shows each pool; raise the quota at the provider, or add an upstream to the route.
 
-### A 429 in the provider's own words
+### A 429 in the words of the provider
 
 If the body doesn't read like the messages above, the provider sent it, and the gateway had no other upstream to try.
 `aigw_upstream_errors_total{kind="rate_limit"}` counts these by upstream.

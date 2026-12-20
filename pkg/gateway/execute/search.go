@@ -37,14 +37,14 @@ func (executor *Executor) replaceSearch(run *run, candidate decide.Candidate, re
 	if run.job.Request.WebSearch {
 		available := executor.search != nil && (executor.search.StoresNothing || !run.job.Decision.ZeroRetention)
 		if !available {
-			return &outcome{failure: &protocol.Failure{Status: http.StatusBadRequest, Final: true, Problem: humane.New(
+			return &outcome{failure: &protocol.Failure{Status: http.StatusBadRequest, Final: true, Code: protocol.CodeUnsupportedRequest, Problem: humane.New(
 				fmt.Sprintf("Web search isn't available for %q here.", run.job.Request.Model), "Turn web search off or use another model.")}}
 		}
 	}
 
 	body, settings, replaceErr := intercept.Request(result.body)
 	if replaceErr != nil {
-		return &outcome{failure: &protocol.Failure{Status: http.StatusBadRequest, Final: true, Problem: replaceErr}}
+		return &outcome{failure: &protocol.Failure{Status: http.StatusBadRequest, Final: true, Code: protocol.CodeUnsupportedRequest, Problem: replaceErr}}
 	}
 
 	result.body, result.search, result.searching = body, settings, run.job.Request.WebSearch

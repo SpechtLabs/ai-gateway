@@ -14,7 +14,7 @@ const buttonVariants = cva(
         secondary: "bg-muted text-foreground hover:bg-border",
         ghost: "hover:bg-muted aria-expanded:bg-muted",
         destructive: "border-critical text-critical hover:bg-critical-wash",
-        danger: "bg-critical-fill text-white hover:bg-critical-fill/85",
+        danger: "bg-critical-fill text-white hover:brightness-90",
       },
       size: {
         default: "h-9 gap-2 px-3.5 text-sm",

@@ -14,6 +14,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/migrate"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/models"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/policy"
+	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/run"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/serve"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/setup"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/shadow"
@@ -58,6 +59,7 @@ func NewRoot(options ...Option) *cobra.Command {
 		setup.NewCommand(setup.WithApp(application), setup.WithSessions(sessions)),
 		status.NewCommand(status.WithApp(application), status.WithSessions(sessions)),
 		token.NewCommand(token.WithSessions(sessions)),
+		run.NewCommand(run.WithSessions(sessions), run.WithStart(resolved.start)),
 	)...)...)
 
 	root.AddCommand(support.InGroup(support.GroupUse,

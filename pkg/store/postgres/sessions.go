@@ -52,6 +52,21 @@ func (database *Database) Sessions(ctx context.Context, filter store.SessionFilt
 		return v1alpha1.SessionList{}, filterErr
 	}
 
+	// Before the page narrows the question.
+	var total *v1alpha1.SessionTotal
+
+	if after == nil {
+		total = &v1alpha1.SessionTotal{}
+
+		totalErr := database.pool.QueryRow(ctx, `
+			SELECT count(*), coalesce(sum(session.requests), 0)::bigint, coalesce(sum(session.errors), 0)::bigint,
+			       coalesce(sum(session.cost_micros), 0)::bigint
+			FROM sessions AS session `+where.sql(), where.arguments...).Scan(&total.Sessions, &total.Requests, &total.Errors, &total.CostMicros)
+		if totalErr != nil {
+			return v1alpha1.SessionList{}, humane.Wrap(totalErr, "The sessions could not be added up.", advice)
+		}
+	}
+
 	sorted, kind := "session.started_at", "timestamptz"
 	if filter.ByCost {
 		sorted, kind = "session.cost_micros", "bigint"
@@ -77,7 +92,7 @@ func (database *Database) Sessions(ctx context.Context, filter store.SessionFilt
 		return v1alpha1.SessionList{}, humane.Wrap(collectErr, "The sessions could not be read.", advice)
 	}
 
-	list := v1alpha1.SessionList{Items: sessions}
+	list := v1alpha1.SessionList{Items: sessions, Total: total}
 
 	if len(sessions) > pageSize {
 		last := sessions[pageSize-1]

@@ -91,3 +91,6 @@ func (*Meter) Shares() []protocol.Share { return nil }
 
 // Failed implements protocol.Meter. There are no streams.
 func (*Meter) Failed() string { return "" }
+
+// Model implements protocol.Meter.
+func (*Meter) Model() string { return "" }

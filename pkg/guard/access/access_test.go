@@ -8,6 +8,44 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 )
 
+// Pipelines and applications sign in with a token of their own. Only the
+// ones that are named get a model, each its own.
+func TestServiceAccounts(t *testing.T) {
+	t.Parallel()
+
+	policy := access.New(map[string][]string{"sonnet": {"claude-sonnet-*"}, "general": {"*"}}, config.ModelAccess{
+		Default: []string{"general"},
+		Grants: []config.Grant{
+			{Group: "ci", Models: nil},
+			{User: "example-org/reviewer", Models: []string{"sonnet"}},
+			{User: "github-actions:example-org/builder", Models: []string{"general"}},
+		},
+	})
+
+	cases := []struct {
+		name  string
+		user  string
+		model string
+		want  bool
+	}{
+		{name: "a named repository gets its model", user: "github-actions:example-org/reviewer", model: "claude-sonnet-5-5", want: true},
+		{name: "and no other", user: "github-actions:example-org/reviewer", model: "claude-opus-5-5"},
+		{name: "named with its issuer", user: "github-actions:example-org/builder", model: "claude-opus-5-5", want: true},
+		{name: "a repository nobody named gets nothing", user: "github-actions:example-org/unknown", model: "claude-sonnet-5-5"},
+		{name: "not even what everyone else gets", user: "github-actions:example-org/unknown", model: "claude-opus-5-5"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := policy.Allows(identity.Principal{ID: tc.user, Groups: []string{"ci"}}, tc.model); got != tc.want {
+				t.Errorf("Allows = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestAllows(t *testing.T) {
 	t.Parallel()
 

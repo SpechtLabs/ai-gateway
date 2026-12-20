@@ -74,7 +74,8 @@ Other 4xx answers don't: the request is wrong, and another provider would say th
 A provider's 401, 402, 403 or 404 is about the gateway's own login or setup, never the user's, so it counts as a failure of the upstream and the client gets a 502 if nothing else answers.
 
 Failover ends with the first byte that reaches the client.
-A provider that is overloaded often answers with status 200 and an error as the first event; the gateway reads the start of every stream before it passes anything on, so that case still moves.
+A provider that is overloaded often answers with status 200 and an error as the first event; the gateway reads the start of every answer before it passes anything on, so that case still moves.
+An answer with status 200 and not a single byte in it moves too, and nobody is charged for it.
 
 The numbers come from `failover` in the configuration:
 
@@ -87,9 +88,38 @@ The numbers come from `failover` in the configuration:
 
 An upstream that is out stays out for `openFor`, two minutes by default, per model.
 It still serves as the last resort, because trying a doubtful upstream beats refusing.
+
+Nothing probes an upstream that is out.
+When `openFor` is over, the next requests for that model go there again as if nothing had happened, all of them and not one test request first.
+If the provider is still down, they fail, move on as before, and take the model out again after the same number of errors.
+That costs each of those requests one failed call, and it needs no second kind of traffic that a provider could treat differently from the real one.
+
+The history in `GET /api/v1/health` says what really happened, and not what the timer assumed.
+A break has `openedAt`, and `until` for the end of the pause.
+It gets `closedAt` only when a request was answered there again; an answer to a request that began before the model was taken out doesn't count.
+A model that is taken out again before that is still in the same break: the row keeps its `openedAt`, `until` moves on, and `failures` adds up.
+So a row without `closedAt` whose `until` has passed means that nobody has asked for the model since, or that the first request is still running.
 `aigw_failovers_total` counts each move with `from`, `to` and `reason`, and the log line `request moves to another upstream` names the request.
 
 An upstream with `failover: off` sends its errors straight to the client.
+
+## Parameters a model refuses
+
+Coding agents send a reasoning effort with every request, whatever the model.
+A model that doesn't reason refuses such a request, and the person would have to change a setting of their agent for one model.
+So the gateway leaves the effort out for a model that doesn't reason: `reasoning` and the request for encrypted reasoning in `include` for Responses, `reasoning_effort` for Chat Completions, `thinking` and `output_config.effort` for Messages.
+The client isn't told, as with LiteLLM's `drop_params`; the log line of the request lists the names of what went in `dropped`, and its span has them in `aigw.dropped`.
+
+Whether a model reasons is decided per upstream and model, because the same name can be one model here and another there.
+`capabilities.reasoning` in the upstream's model entry says it. Without it the gateway knows that GPT before 5 and Claude before 3.7 don't reason, and sends the effort to every other model as it came.
+A model the gateway is wrong about answers with the provider's own 400, which names the parameter, and `capabilities.reasoning: false` or a `dropParams` rule settles it.
+
+## When the provider answers with another model
+
+Anthropic can fall back to another model by itself when the request lists one in `fallbacks`.
+Every model in that list goes through the same access rules as the first; `fallbacks: "default"`, which lets the provider choose, is refused.
+The usage event then names the model that wrote the answer in `model`, and what the client sent stays in `requestedModel`.
+Each part of the answer costs what its own model costs: the tokens the first model used before it declined at its price, the rest at the fallback's.
 
 ## What moves and what is lost
 
@@ -156,3 +186,25 @@ When every upstream of a route is full, the client gets a 429 with `Retry-After`
 A data policy with `retention: none` narrows a route to the upstreams that prove they store nothing.
 If the only such upstream fails, the request fails with it.
 The gateway never falls back to an upstream without proof, and never to another model: [the answer is a 403](../guides/troubleshooting.md#status-403-refused-by-a-rule) that says the prompt was not sent.
+
+## Failures seen in other gateways
+
+The gateway was checked against the bug reports of other gateways.
+Most rows of that list are a test now, and the comment above such a test starts with what went wrong elsewhere.
+The ones below have no test of their own, because the thing that broke elsewhere doesn't exist here.
+
+| Elsewhere | Why not here |
+|---|---|
+| A zero-cost model is blocked by a used-up budget, and the fix lets a paid fallback overspend | A budget covers model groups and doesn't look at prices, so a used-up budget stops every model in its groups. A model that should stay usable goes into a group the budget doesn't list. A fallback named in the request is paid from the budgets of the model that was asked, and can overspend them by one request at most, as any request can |
+| Giving a budget a window leaves the lifetime spend in place | Every budget has a window; there is no lifetime spend. A window is counted from its start, so a budget that gets another window starts at zero, and the old window keeps what was charged to it |
+| A 429 inside a stream spins one CPU forever | Nothing is tried again after the first byte reached the client. The error event passes through and the request ends |
+| One client's 429 cools the deployment for everyone | A 429 that the gateway answers itself, for a budget or a limit, is not a failure of an upstream. A provider's 429 is about the gateway's account, which everyone shares, and takes out that one model at that one upstream |
+| More than 200 groups in a token are replaced by a link | Groups come from the `roles` claim, which holds the app roles of this application only and is never replaced by a link |
+| Every request waits while the signing keys are fetched again | Tokens signed with a known key are checked from memory. Only a token with an unknown key ID waits, and all of those share one fetch |
+| The spend queue backs up without a limit | That holds here too, on purpose: the stream of usage events has no cap, because a cap would drop charges. `aigw_events_pending` and `aigw_events_oldest_seconds` show the backlog, and the worker warns after five minutes |
+| The reset path deadlocks | No job resets budgets. A window is part of the key, and old keys expire by themselves |
+| Template injection, `eval`, a hand-made sandbox | Nothing in a request is rendered as a template or run. Policies are compiled when they are loaded, see facts about the request and never its text, and a policy that doesn't compile keeps the last good one in place |
+| Prompts went unscanned for a while and nobody was told | The scanner is code inside the gateway, with no service that can be away. A scan that hits its time limit adds the finding `scan_incomplete` to the usage event, and a policy that fails stops the request with a 503 |
+| A 300-second timeout cuts long reasoning | The wait for the first byte is ten minutes by default and can be set per upstream; silence inside a stream is cut after two minutes, which is longer than the pauses between a provider's pings |
+| The start hangs | A replica doesn't wait for Redis or a provider to start. It serves `/readyz` at once, says "not ready" until it holds a lease in Redis, and asks again every few seconds |
+| Trace context isn't passed on | True here, on purpose. A `traceparent` from a client isn't joined, because anybody could put their requests into somebody else's traces, and no header but `Anthropic-Version` and `Anthropic-Beta` goes to a provider. The request ID in `X-Aigw-Request-Id` links the sides |

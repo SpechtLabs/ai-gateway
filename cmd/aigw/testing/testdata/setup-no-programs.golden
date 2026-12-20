@@ -1,3 +1,4 @@
-Error: None of Claude Code, Codex was found on this machine.
+Error: None of Claude Code, Codex, OpenCode, Kilo Code, Pi, Zed was found on this machine.
   - Install one and start it once, then run the command again.
   - Or name the one to connect before its first start, such as `aigw setup claude-code`.
+  - For another program, `aigw setup --env` prints what the SDKs for the Anthropic and the OpenAI API read.

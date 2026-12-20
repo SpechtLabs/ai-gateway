@@ -1,5 +1,5 @@
 Error: `aigw setup` has no flag `--dryrun`.
   - Did you mean `--dry-run`?
-  - Usage: aigw setup [claude-code|codex]... [flags]
+  - Usage: aigw setup [claude-code|codex|opencode|kilo|pi|zed]... [flags]
   - For example: `aigw login https://ai.example.com && aigw setup`
   - Run `aigw setup --help` for more.

@@ -98,12 +98,34 @@ func (price Price) PerMillion() (float64, float64, float64, float64) {
 	return each(price.base.input), each(price.base.output), each(price.base.cacheRead), each(price.base.cacheWrite)
 }
 
-// PerToken returns the base rates in US dollars for one token, the unit that
-// tools written for LiteLLM read. It is for display only.
-func (price Price) PerToken() (float64, float64, float64) {
-	each := func(micros int64) float64 { return float64(micros) / (float64(Dollar) * perMillion) }
+// Listed is a set of rates in US dollars for one token, for display only.
+type Listed struct {
+	// AboveInputTokens is the input size above which the rates apply. It
+	// is 0 for the base rates.
+	AboveInputTokens int64
 
-	return each(price.base.input), each(price.base.output), each(price.base.cacheRead)
+	// Input, Output, CacheRead, CacheWrite and CacheWrite1h are the rates.
+	Input, Output, CacheRead, CacheWrite, CacheWrite1h float64
+}
+
+// Listing returns the base rates and the rates of every tier, for one
+// token each.
+func (price Price) Listing() (Listed, []Listed) {
+	each := func(above int64, rates rates) Listed {
+		one := func(micros int64) float64 { return float64(micros) / (float64(Dollar) * perMillion) }
+
+		return Listed{
+			AboveInputTokens: above, Input: one(rates.input), Output: one(rates.output),
+			CacheRead: one(rates.cacheRead), CacheWrite: one(rates.cacheWrite), CacheWrite1h: one(rates.cacheWrite1h),
+		}
+	}
+
+	tiers := make([]Listed, 0, len(price.tiers))
+	for _, tier := range price.tiers {
+		tiers = append(tiers, each(tier.above, tier.rates))
+	}
+
+	return each(0, price.base), tiers
 }
 
 func newRates(configured config.Rates) rates {

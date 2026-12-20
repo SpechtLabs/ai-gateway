@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -98,11 +99,22 @@ func (systemKeychain) Delete(service, user string) error {
 	return keyring.Delete(service, user)
 }
 
-// Store keeps the session in the OS keychain.
+// Store keeps the session in the OS keychain. On a machine without one it
+// keeps it in a file that only the owner can read, if it was given one.
 type Store struct {
 	keychain Keychain
 	lockPath string
 	clock    func() time.Time
+
+	// file is the place for a machine without a keychain, and missing says
+	// whether this is one.
+	file    *sessionFile
+	missing func() bool
+
+	// choice settles once where the session is kept.
+	choice   sync.Once
+	chosen   Keychain
+	usesFile bool
 }
 
 // StoreOption configures a Store.
@@ -118,14 +130,52 @@ func WithKeychain(keychain Keychain) StoreOption {
 	return func(store *Store) { store.keychain = keychain }
 }
 
+// WithSessionFile names the file that keeps the session on a machine
+// without a keychain. Without this option such a machine can't sign in.
+func WithSessionFile(path string) StoreOption {
+	return func(store *Store) { store.file = &sessionFile{path: path} }
+}
+
+// WithKeychainProbe replaces the check for whether the machine has no
+// keychain.
+func WithKeychainProbe(missing func() bool) StoreOption {
+	return func(store *Store) { store.missing = missing }
+}
+
 // NewStore returns a store that keeps its lock file in directory.
 func NewStore(directory string, options ...StoreOption) *Store {
-	store := &Store{keychain: systemKeychain{}, lockPath: filepath.Join(directory, "aigw", "session.lock"), clock: time.Now}
+	store := &Store{keychain: systemKeychain{}, lockPath: filepath.Join(directory, "aigw", "session.lock"), clock: time.Now, missing: keychainMissing}
 	for _, option := range options {
 		option(store)
 	}
 
 	return store
+}
+
+// vault returns where the session is kept: the keychain, or the file when
+// the machine has no keychain and the store has a file.
+func (store *Store) vault() Keychain {
+	store.choice.Do(func() {
+		store.chosen = store.keychain
+
+		if store.file != nil && store.missing() {
+			store.chosen, store.usesFile = *store.file, true
+		}
+	})
+
+	return store.chosen
+}
+
+// File returns the file that keeps the session, and whether it is in use
+// because this machine has no keychain.
+func (store *Store) File() (string, bool) {
+	store.vault()
+
+	if !store.usesFile {
+		return "", false
+	}
+
+	return store.file.path, true
 }
 
 // Save replaces the session.
@@ -148,12 +198,12 @@ func (store *Store) Save(session *Session) humane.Error {
 	// The parts come first, so that a reader never finds a count without
 	// them.
 	for index, part := range parts {
-		if setErr := store.keychain.Set(keyringService, partName(index+1), part); setErr != nil {
+		if setErr := store.vault().Set(keyringService, partName(index+1), part); setErr != nil {
 			return saveFailed(setErr)
 		}
 	}
 
-	if setErr := store.keychain.Set(keyringService, keyringUser, first); setErr != nil {
+	if setErr := store.vault().Set(keyringService, keyringUser, first); setErr != nil {
 		return saveFailed(setErr)
 	}
 
@@ -162,11 +212,15 @@ func (store *Store) Save(session *Session) humane.Error {
 
 // saveFailed explains why the keychain took nothing.
 func saveFailed(setErr error) humane.Error {
+	if explained, isExplained := errors.AsType[humane.Error](setErr); isExplained {
+		return explained
+	}
+
 	if errors.Is(setErr, keyring.ErrSetDataTooBig) {
 		return humane.Wrap(setErr, "The session is too long for one entry of the keychain.", "Report this as a bug, and name your operating system.")
 	}
 
-	return humane.Wrap(setErr, "The session could not be saved in the keychain.", "Check that your keychain is unlocked.")
+	return humane.Wrap(setErr, "The session could not be saved in the keychain.", "Unlock your keychain and allow `aigw` to use it, then sign in again.")
 }
 
 // split cuts text into pieces of at most size bytes.
@@ -189,26 +243,47 @@ func partName(number int) string {
 // session left behind.
 func (store *Store) forget(from int) humane.Error {
 	for number := from; number <= maxParts; number++ {
-		deleteErr := store.keychain.Delete(keyringService, partName(number))
+		deleteErr := store.vault().Delete(keyringService, partName(number))
 		if errors.Is(deleteErr, keyring.ErrNotFound) {
 			return nil
 		}
 
 		if deleteErr != nil {
-			return humane.Wrap(deleteErr, "The session could not be removed from the keychain.", "Check that your keychain is unlocked.")
+			return removeFailed(deleteErr)
 		}
 	}
 
 	return nil
 }
 
-// Delete forgets the session.
-func (store *Store) Delete() humane.Error {
-	if deleteErr := store.keychain.Delete(keyringService, keyringUser); deleteErr != nil && !errors.Is(deleteErr, keyring.ErrNotFound) {
-		return humane.Wrap(deleteErr, "The session could not be removed from the keychain.", "Check that your keychain is unlocked.")
+// removeFailed explains why the session is still there.
+func removeFailed(deleteErr error) humane.Error {
+	if explained, isExplained := errors.AsType[humane.Error](deleteErr); isExplained {
+		return explained
 	}
 
-	return store.forget(1)
+	return humane.Wrap(deleteErr, "The session could not be removed from the keychain.", "Unlock your keychain and allow `aigw` to use it, then try again.")
+}
+
+// Delete forgets the session.
+func (store *Store) Delete() humane.Error {
+	if deleteErr := store.vault().Delete(keyringService, keyringUser); deleteErr != nil && !errors.Is(deleteErr, keyring.ErrNotFound) {
+		return removeFailed(deleteErr)
+	}
+
+	if forgetErr := store.forget(1); forgetErr != nil {
+		return forgetErr
+	}
+
+	// A file that an earlier sign-in left, before this machine had a
+	// keychain, holds secrets too.
+	if store.file != nil && !store.usesFile && store.file.exists() {
+		if removeErr := os.Remove(store.file.path); removeErr != nil {
+			return humane.Wrap(removeErr, "The session file "+store.file.path+" could not be removed.", "Delete it yourself: it holds an earlier sign-in.")
+		}
+	}
+
+	return nil
 }
 
 // Fresh returns a token that lasts at least a minute. Several programs can
@@ -253,9 +328,9 @@ func (store *Store) Addresses() (string, string, humane.Error) {
 }
 
 func (store *Store) load() (*Session, humane.Error) {
-	encoded, getErr := store.keychain.Get(keyringService, keyringUser)
+	encoded, getErr := store.vault().Get(keyringService, keyringUser)
 	if getErr != nil {
-		return nil, humane.Wrap(getErr, "You are not signed in.", "Run `aigw login`.")
+		return nil, loadFailed(getErr)
 	}
 
 	if count, isSplit := strings.CutPrefix(encoded, partsPrefix); isSplit {
@@ -275,6 +350,23 @@ func (store *Store) load() (*Session, humane.Error) {
 	return session, nil
 }
 
+// loadFailed tells a person who never signed in from one whose keychain
+// didn't answer. The first needs no cause; the second needs to know that
+// the session may well be there.
+func loadFailed(getErr error) humane.Error {
+	if errors.Is(getErr, keyring.ErrNotFound) {
+		return humane.New("You are not signed in.", "Run `aigw login https://ai.example.com`, with the address of your gateway.")
+	}
+
+	if explained, isExplained := errors.AsType[humane.Error](getErr); isExplained {
+		return explained
+	}
+
+	return humane.Wrap(getErr, "The keychain of this machine didn't hand out your session.",
+		"Unlock the keychain and allow `aigw` to read its entry, then try again.",
+		"If the keychain stays closed, as it can over SSH, sign in again with `aigw login`.")
+}
+
 // join reads the parts of a session.
 func (store *Store) join(count string) (string, humane.Error) {
 	damaged := humane.New("The saved session is damaged.", "Run `aigw login` again.")
@@ -287,7 +379,7 @@ func (store *Store) join(count string) (string, humane.Error) {
 	var joined strings.Builder
 
 	for number := 1; number <= parts; number++ {
-		part, getErr := store.keychain.Get(keyringService, partName(number))
+		part, getErr := store.vault().Get(keyringService, partName(number))
 		if getErr != nil {
 			return "", damaged
 		}

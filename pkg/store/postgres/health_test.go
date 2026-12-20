@@ -87,7 +87,7 @@ func TestHealth(t *testing.T) {
 			{Model: "claude-opus-5-5", From: "bedrock", To: "", Kind: "timeout", Requests: 1, LostMillis: 20_000},
 			{Model: "claude-opus-5-5", From: "bedrock", To: "foundry", Kind: "server_error", Requests: 1, LostMillis: 300},
 		},
-		Breaks: []v1alpha1.Break{},
+		Breaks: []v1alpha1.Break{}, Refusals: []v1alpha1.Refusal{},
 	}
 
 	cases := []struct {
@@ -127,13 +127,16 @@ func TestEventsKeepTheirCalls(t *testing.T) {
 			state.Attempt{Upstream: "bedrock", Kind: state.FailureRateLimit, Status: 429, Millis: 120}, state.Attempt{Upstream: "foundry", Status: 200, Millis: 900})),
 		charged(2, "lost", state.KindFinal, 0, 0, func(event *state.Event) { event.Error = "upstream_timeout" },
 			tried(0, 504, state.SideProvider, "bedrock", state.Attempt{Upstream: "bedrock", Kind: state.FailureTimeout, Millis: 10_000})),
-		charged(3, "fine", state.KindFinal, 5, 5),
+		charged(3, "fine", state.KindFinal, 5, 5, func(event *state.Event) { event.Tags = []string{"ci", "team:search"} }),
 	)
 
 	cases := []struct {
 		filter string
 		want   []string
 	}{
+		{filter: `"ci" in tags`, want: []string{"fine"}},
+		{filter: `"team:search" in tags && !error`, want: []string{"fine"}},
+		{filter: `"nightly" in tags`, want: []string{}},
 		{filter: `side == "provider"`, want: []string{"lost"}},
 		{filter: `side != "provider"`, want: []string{"moved", "fine"}},
 		{filter: `error_code == "upstream_timeout"`, want: []string{"lost"}},
@@ -202,19 +205,32 @@ func TestBreaks(t *testing.T) {
 	}
 	long := state.Break{Upstream: "bedrock", ModelID: "x", Model: "claude-opus-5-5", OpenedAt: noon.Add(-time.Hour), Until: noon.Add(-55 * time.Minute), Kind: state.FailureAuth, Failures: 1}
 
-	// A second worker read the same lines.
+	// The model was taken out again before a request was answered there,
+	// which goes on with the same break. Then one was.
+	again := over
+	again.Until, again.Failures, again.Status, again.Message, again.RequestID = noon.Add(9*time.Minute), 10, 500, "Broken", "r-2"
+
+	ends := []state.Break{
+		{Upstream: "bedrock", ModelID: "x", OpenedAt: over.OpenedAt, ClosedAt: noon.Add(11 * time.Minute)},
+		{Upstream: "bedrock", ModelID: "x", OpenedAt: long.OpenedAt, ClosedAt: noon.Add(-50 * time.Minute)},
+		// The end of a break nobody stored is dropped.
+		{Upstream: "foundry", ModelID: "z", OpenedAt: noon, ClosedAt: noon.Add(time.Minute)},
+	}
+
+	// A second worker read the same lines, and an older line comes late.
 	for range 2 {
-		if saveErr := database.SaveBreaks(t.Context(), []state.Break{over, open, long}); saveErr != nil {
+		if saveErr := database.SaveBreaks(t.Context(), append([]state.Break{over, open, long, again, over}, ends...)); saveErr != nil {
 			t.Fatal(saveErr.Display())
 		}
 	}
 
-	closed, until := noon.Add(4*time.Minute), noon.Add(13*time.Minute)
+	closed := noon.Add(11 * time.Minute)
 	want := []v1alpha1.Break{
-		{Upstream: "foundry", Model: "gpt", OpenedAt: noon.Add(8 * time.Minute), Until: &until, Kind: "timeout", Failures: 3},
+		// The time is up, and nobody has been answered there since.
+		{Upstream: "foundry", Model: "gpt", OpenedAt: noon.Add(8 * time.Minute), Until: noon.Add(13 * time.Minute), Kind: "timeout", Failures: 3},
 		{
-			Upstream: "bedrock", Model: "claude-opus-5-5", OpenedAt: noon.Add(-time.Minute), ClosedAt: &closed, Kind: "server_error", Failures: 5,
-			LastStatus: 529, LastMessage: "Overloaded", LastRequestID: "r-1",
+			Upstream: "bedrock", Model: "claude-opus-5-5", OpenedAt: noon.Add(-time.Minute), Until: noon.Add(9 * time.Minute), ClosedAt: &closed,
+			Kind: "server_error", Failures: 10, LastStatus: 500, LastMessage: "Broken", LastRequestID: "r-2",
 		},
 	}
 
@@ -332,5 +348,60 @@ func BenchmarkHealth(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// Refused requests have no events. What the replicas counted lands in the
+// bucket without an upstream, next to the requests that do have events.
+func TestRefusals(t *testing.T) {
+	t.Parallel()
+
+	database, connection := connect(t)
+
+	ingest(t, database, charged(1, "blocked", state.KindFinal, 0, 0, tried(time.Minute, 403, state.SideRule, "")))
+
+	minute := func(offset time.Duration) int64 { return noon.Add(offset).Unix() }
+	first := []state.Refusal{
+		{Source: "r1@1", Minute: minute(time.Minute), Side: state.SideRule, Code: "budget_exhausted", Count: 2},
+		{Source: "r2@1", Minute: minute(time.Minute), Side: state.SideRule, Code: "budget_exhausted", Count: 3},
+		{Source: "r1@1", Minute: minute(2 * time.Minute), Side: state.SideRequest, Code: "sign_in_required", Count: 40},
+		{Source: "r1@1", Minute: minute(7 * time.Minute), Side: state.SideGateway, Code: "state_unavailable", Count: 1},
+		{Source: "r1@1", Minute: minute(-time.Minute), Side: state.SideRule, Code: "budget_exhausted", Count: 100},
+		{Source: "r1@1", Minute: minute(-40 * 24 * time.Hour), Side: state.SideRule, Code: "budget_exhausted", Count: 100},
+	}
+	// The replica counted on, and an older count comes late from a second
+	// worker.
+	later := []state.Refusal{{Source: "r1@1", Minute: minute(time.Minute), Side: state.SideRule, Code: "budget_exhausted", Count: 4}}
+
+	for _, counts := range [][]state.Refusal{first, later, first} {
+		if saveErr := database.SaveRefusals(t.Context(), counts); saveErr != nil {
+			t.Fatal(saveErr.Display())
+		}
+	}
+
+	report := health(t, database, 5*time.Minute)
+
+	wantBuckets := []v1alpha1.HealthBucket{
+		{Start: noon, Requests: 1, Failed: v1alpha1.SideCounts{Rule: 1}, Refused: v1alpha1.SideCounts{Rule: 7, Request: 40}},
+		{Start: noon.Add(5 * time.Minute), Refused: v1alpha1.SideCounts{Gateway: 1}},
+	}
+	if !reflect.DeepEqual(report.Buckets, wantBuckets) {
+		t.Errorf("buckets:\n got %+v\nwant %+v", report.Buckets, wantBuckets)
+	}
+
+	wantRefusals := []v1alpha1.Refusal{
+		{Code: "sign_in_required", Side: "request", Count: 40}, {Code: "budget_exhausted", Side: "rule", Count: 7}, {Code: "state_unavailable", Side: "gateway", Count: 1},
+	}
+	if !reflect.DeepEqual(report.Refusals, wantRefusals) {
+		t.Errorf("refusals:\n got %+v\nwant %+v", report.Refusals, wantRefusals)
+	}
+
+	if maintainErr := database.Maintain(t.Context(), noon, 30*24*time.Hour); maintainErr != nil {
+		t.Fatal(maintainErr.Display())
+	}
+
+	var left int
+	if scanErr := connection.QueryRow(t.Context(), `SELECT count(*) FROM refusal_minutes`).Scan(&left); scanErr != nil || left != 5 {
+		t.Errorf("%d rows are left (%v), want 5: the count from forty days ago leaves with the events of its time", left, scanErr)
 	}
 }

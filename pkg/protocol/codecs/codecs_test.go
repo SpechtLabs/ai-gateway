@@ -161,3 +161,59 @@ func TestUsageFilter(t *testing.T) {
 		}
 	}
 }
+
+// Every format says what went wrong in the same header and the same field,
+// and leaves the fields alone that its clients already read.
+func TestErrorsCarryTheGatewaysCode(t *testing.T) {
+	t.Parallel()
+
+	failure := protocol.Failure{
+		Status: 429, Budget: true, Final: true, Code: protocol.CodeBudget, RequestID: "request-1",
+		Problem: humane.New("Your budget is used up.", "Ask an administrator."),
+	}
+
+	cases := []struct {
+		format     protocol.Format
+		wantType   string
+		wantCode   string
+		wantStream string
+	}{
+		{format: protocol.FormatMessages, wantType: "rate_limit_error", wantStream: "error.aigw_code"},
+		{format: protocol.FormatResponses, wantType: "insufficient_quota", wantCode: "insufficient_quota", wantStream: "response.error.aigw_code"},
+		{format: protocol.FormatChat, wantType: "insufficient_quota", wantCode: "insufficient_quota", wantStream: "error.aigw_code"},
+		{format: protocol.FormatSystemOne, wantType: "insufficient_quota", wantCode: "insufficient_quota"},
+	}
+
+	for _, tc := range cases {
+		t.Run(string(tc.format), func(t *testing.T) {
+			t.Parallel()
+
+			recorder := httptest.NewRecorder()
+			codecs.For(tc.format).WriteError(recorder, failure)
+
+			body := recorder.Body.String()
+			if got := recorder.Header().Get(protocol.ErrorHeader); got != "budget_exhausted" {
+				t.Errorf("header = %q", got)
+			}
+
+			if got := gjson.Get(body, "error.aigw_code").String(); got != "budget_exhausted" {
+				t.Errorf("code in %s = %q", body, got)
+			}
+
+			if kind, code := gjson.Get(body, "error.type").String(), gjson.Get(body, "error.code").String(); kind != tc.wantType || code != tc.wantCode {
+				t.Errorf("type %q and code %q, want %q and %q: the clients of this format read them", kind, code, tc.wantType, tc.wantCode)
+			}
+
+			if tc.wantStream == "" {
+				return
+			}
+
+			event := string(codecs.For(tc.format).StreamError(failure))
+			data := event[strings.Index(event, "data: ")+len("data: "):]
+
+			if got := gjson.Get(data, tc.wantStream).String(); got != "budget_exhausted" {
+				t.Errorf("code in the stream event %s = %q", event, got)
+			}
+		})
+	}
+}

@@ -23,6 +23,7 @@ The bodies are those of the original APIs, so their SDKs work unchanged.
 | `GET /v1/models` | The models you may use, in the shape the caller reads: Anthropic's, OpenAI's, or with `client_version` in the query the catalog of Codex. The OpenAI shape also has `context_window`, `max_output_tokens` and `pricing` in US dollars per million tokens, where the gateway knows them |
 | `GET /.well-known/ai-gateway` | Without a sign-in: the gateway's address and how to sign in. Nothing else |
 | `GET /model/info`, `GET /model_group/info` | The same models in LiteLLM's two list formats |
+| `GET /health/liveliness`, `GET /health/readiness` | The same answers as `/healthz` and `/readyz`, under LiteLLM's names. Nothing about models |
 
 Every address also answers without `/v1`, as LiteLLM does.
 [Move over from LiteLLM](../guides/migrate-from-litellm.md) lists what else a client of LiteLLM keeps.
@@ -41,6 +42,14 @@ Errors come in the format of the API that was called, so a client shows the gate
 A refusal for a used-up budget is a 429 with `X-Should-Retry: false`, because waiting a few seconds doesn't help; a 429 for a full quota or too many open requests has `Retry-After`.
 [Troubleshooting](../guides/troubleshooting.md) lists every status with its messages.
 
+A request can carry tags in `X-Aigw-Tags` or `X-Litellm-Tags`, separated by commas.
+The gateway keeps the first eight that are at most 64 characters of letters, digits and `._:/=@-`, and ignores the rest.
+They are stored with the usage event and are on the request's span as `aigw.tags`. A filter reads them as `"ci" in tags`.
+A tag is never a label of a metric, because anyone can send any number of them.
+
+A session is taken from `X-Claude-Code-Session-Id`, the session header of Codex or `X-Litellm-Session-Id`, and otherwise from how the conversation starts.
+The program is taken from the user agent. Every name that starts with `codex`, in any case, is the client `codex`, the desktop app included.
+
 ## What the gateway changes
 
 A request in the format of its provider reaches the provider as the client wrote it, and so does the answer on the way back.
@@ -49,8 +58,8 @@ Fields, content block types, tool types and events it has never heard of therefo
 
 | Part | Passed on | Changed |
 |---|---|---|
-| Request body | Every byte, including spacing and unknown fields | `model` gets the provider's name. Parameters listed in `dropParams` are removed. Requests to OpenAI formats get `store: false` |
-| Request headers | `Anthropic-Version` and every `Anthropic-Beta` | Everything else stays at the gateway, your token above all |
+| Request body | Every byte, including spacing and unknown fields | `model` gets the provider's name. Parameters listed in `dropParams` are removed, and [the reasoning effort for a model that doesn't reason](../understanding/failover.md#parameters-a-model-refuses). Requests to OpenAI formats get `store: false` |
+| Request headers | `Anthropic-Version` and every `Anthropic-Beta` | Everything else stays at the gateway, your token above all. On Bedrock the betas move into the body, [below](#betas) |
 | Answer headers | All of them | `Content-Length` |
 | Stream | Every event, comment and line end, sent on as it arrives | Encrypted reasoning is sealed if `sealing` is on, so that it can move to another provider |
 
@@ -59,6 +68,39 @@ A stream reaches the client in the pieces the provider sent. Only a piece that e
 
 A provider can fail after it started to answer, with status 200 and an `error` event inside the stream.
 The client gets that event unchanged. The gateway records the request as failed with status 502, and counts it in `aigw_upstream_errors_total` with a `kind` that starts with `stream_`.
+
+### Betas
+
+A client of Anthropic's API asks for features in beta with the header `Anthropic-Beta`. Where that list has to go depends on the upstream.
+
+| Upstream | What happens to the betas |
+|---|---|
+| `anthropic`, `foundry`, Bedrock's `mantle` endpoint | The header is passed on. A list an SDK wrote into the body as `betas` joins the header, and the field is removed |
+| `bedrock` with the `runtime` endpoint | The provider reads the list from the body, so the gateway adds `anthropic_beta` at the end of the body and doesn't send the header. Names already in an `anthropic_beta` of the client stay first. Betas of features Bedrock doesn't have (the Files API, code execution, web search and fetch, the MCP connector, skills, the fallback at the provider) are left out and named in the event's `dropped` |
+| Any upstream reached through another format | The betas are left out, and `dropped` has `header.anthropic-beta`. Another vendor's model has none of these features |
+
+The gateway doesn't judge a beta it doesn't know: it sends the name on, and the provider decides.
+This is the one case where a request in its provider's format gets bytes the client didn't write. The same header gives the same bytes on every turn, and a request without betas isn't touched.
+`betas: header` or `betas: body` on an upstream overrides the table.
+Nobody has run this against Bedrock yet. The field and its place are from the provider's documentation.
+
+### Cache points
+
+With [`promptCache.inject`](configuration.md#upstreams) a Messages request that sets no `cache_control` anywhere gets up to four: on the last tool, on the system prompt, and on the last two messages of the user.
+That is where the gateway puts them in a request it translates.
+A request with a marker of its own is never touched. Each turn writes the same bytes for the turns before it, apart from the two markers that move along with the conversation.
+
+Turning it on changes the bytes of every request it applies to, so the first request of each running conversation misses the provider's cache once.
+Roll it out like any change of bytes: first to one upstream or one model, watch the share of cached tokens in the usage summary, then to the rest.
+
+### Tools
+
+A tool whose JSON Schema isn't an object at its root is refused with a 400 before any provider is called, when the request has to be translated. Providers refuse such a schema with messages that don't name the tool, and the gateway doesn't rewrite a schema it can't know the meaning of.
+
+Codex can ask a model to search for tools (`tool_search`) and runs the search itself.
+Translated to another format, the search is an ordinary function, earlier searches are calls of it with the names of the found tools as their result, and the found tools join the tool list in the order they were found.
+The model's call comes back to Codex as the `tool_search_call` it expects. A search that ran at OpenAI itself is left out with an entry in `dropped`, and what it found is still offered.
+When a search finds new tools, the tool list grows, and the provider's cache starts again from there.
 
 A request in another format than its provider's is translated, which keeps what both formats can say and reports the rest in the usage event.
 
@@ -99,15 +141,19 @@ The gateway decides the side from the status the client got and the short code i
 |---|---|---|
 | `provider` | A provider didn't answer, was too busy, answered with its own error or broke off mid-answer | `upstream_server_error`, `upstream_timeout`, `upstream_rate_limit`, `upstream_408`, `upstream_429`, `upstream_5xx`, `upstream_stream_…` |
 | `gateway` | An error inside the gateway, or a provider refused the gateway's own login | `upstream_auth`, `refused_5xx` |
-| `rule` | The gateway said no as it was set up to | `refused_403`, `refused_429`, `budget` |
-| `request` | The program sent something no provider accepts, or it hung up | `upstream_400`, `upstream_413` and other `upstream_4xx`, `refused_400`, status 499 |
+| `rule` | The gateway said no as an operator set it up to: a budget, a limit, a model the person may not use, a block | `refused_403`, `refused_429`, `budget` |
+| `request` | The program sent something no provider accepts, it wasn't signed in, or it hung up | `upstream_400`, `upstream_413` and other `upstream_4xx`, `refused_400`, `refused_401` and other `refused_4xx`, status 499 |
+
+A request that the gateway refuses is on the same side whether it had started or not, so the events and the counts of refused requests add up under one name.
 
 Each entry of `tried` has the `upstream`, the `status` it answered with, the `millis` until its first byte or its failure, and a `kind` when the call failed: `rate_limit`, `server_error`, `timeout`, `auth`, or `stream` for an answer that began and broke off.
 `upstream` on the event is the last provider that was called, and empty when the gateway ended the request before it called one.
 The filter knows `side`, `error_code` and `tried`, so `side == "provider" && "bedrock" in tried` finds the requests behind a number.
 
 A request the gateway refuses before it starts leaves no usage event: no sign-in, an unknown model, a used-up budget, too many requests at once.
-Those are counted in `aigw_requests_refused_total` by status and reason.
+Anybody can send such a request, and an event for each would let strangers fill the database.
+They are counted instead, per minute and [error code](../guides/troubleshooting.md#error-codes), and never per person.
+`aigw_requests_refused_total` has the same counts by status and reason.
 
 `GET /api/v1/health?from=&to=&stepSeconds=` adds the events up, for every step and provider:
 
@@ -115,7 +161,14 @@ Those are counted in `aigw_requests_refused_total` by status and reason.
 - `attempts`, `failedAttempts` by kind, and `rescued`: failed calls whose request was answered after all,
 - `firstByteP50Millis` and `firstByteP95Millis` of the calls that were answered.
 
+The bucket with an empty `upstream` holds the requests that never reached a provider.
+Its `refused` counts the ones that were refused before they started, by side: `rule` for a budget, a limit or a missing permission, `request` for no sign-in, an unknown model or a body nobody can read, and `gateway` when the gateway couldn't decide.
+`refusals` at the top of the report has the same requests for the whole span by error code.
+Both are counts only. They aren't part of `requests`, and no search finds them, so a page that links its numbers to the request list leaves the link out for these.
+Every other number of the report has usage events behind it.
+
 It also returns `failovers`, which counts by model the requests that went from one provider to another with the time they lost, and `breaks`: every time the circuit breaker took a model out at a provider, with the failure that did it, what the provider said and a request ID to look up.
+A break has `until`, the end of the pause, and gets `closedAt` when a request was answered there again. [Nothing probes an upstream that is out](../understanding/failover.md#when-a-request-moves), so a break without `closedAt` after `until` is one that no request has ended yet.
 Without a time it covers the last 24 hours.
 A span is at most 31 days, `stepSeconds` is in whole minutes up to a day, and a span has at most 1,500 steps.
 The numbers start with the version that records them and leave with the events after `store.keepEvents`.

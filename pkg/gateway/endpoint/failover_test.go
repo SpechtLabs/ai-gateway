@@ -24,6 +24,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/endpoint"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/refused"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	identitymocks "github.com/spechtlabs/ai-gateway/pkg/identity/mocks"
@@ -44,6 +45,18 @@ type fleet struct {
 	handler http.Handler
 	store   *statemocks.Store
 	a, b    *providermocks.Provider
+
+	// refusals counts what was refused before it started, and counted is
+	// where a flush sends it.
+	refusals *refused.Tally
+	counted  *statemocks.Jobs
+
+	// verifier knows the people. `eva` is in no group.
+	verifier *identitymocks.Verifier
+}
+
+func principalOf(id string, groups ...string) identity.Principal {
+	return identity.Principal{ID: id, Groups: groups}
 }
 
 func newFleet(a, b answerFunc, change func(settings *config.Config), options ...execute.Option) *fleet {
@@ -67,16 +80,20 @@ func newFleet(a, b answerFunc, change func(settings *config.Config), options ...
 	}
 
 	fleet := &fleet{store: &statemocks.Store{}, a: &providermocks.Provider{CallFunc: a}, b: &providermocks.Provider{CallFunc: b}}
+	fleet.counted = &statemocks.Jobs{}
+	fleet.refusals = refused.New(fleet.counted, "replica")
 	gate := retention.NewGate(nil)
 	tracer := noop.NewTracerProvider().Tracer("test")
 	logger := otelzap.New(zap.NewNop())
 
 	converter := convert.New(seal.New(keyring.New("k1", []keyring.Key{{ID: "k1", Secret: []byte(strings.Repeat("k", keyring.KeySize))}})))
 	executor := execute.New(fleet.store, map[string]provider.Provider{"a": provider.NewGuarded("a", fleet.a, gate), "b": provider.NewGuarded("b", fleet.b, gate)}, "replica",
-		append([]execute.Option{execute.WithSealing(converter, false), execute.WithFailover(settings.Failover), execute.WithBudgets(budget.New(settings.Budgets, settings.ModelGroups))}, options...)...)
+		append([]execute.Option{execute.WithRefusals(fleet.refusals), execute.WithSealing(converter, false), execute.WithFailover(settings.Failover), execute.WithBudgets(budget.New(settings.Budgets, settings.ModelGroups))}, options...)...)
 
 	mux := http.NewServeMux()
-	endpoint.New(&identitymocks.Verifier{Principals: map[string]identity.Principal{"eva": {ID: "test:eva"}}}, decide.New(settings, gate, nil), executor, logger, tracer).Register(mux)
+	fleet.verifier = &identitymocks.Verifier{Principals: map[string]identity.Principal{"eva": {ID: "test:eva"}}}
+	endpoint.New(fleet.verifier, decide.New(settings, gate, nil), executor, logger, tracer,
+		endpoint.WithRefusals(fleet.refusals)).Register(mux)
 	fleet.handler = mux
 
 	return fleet

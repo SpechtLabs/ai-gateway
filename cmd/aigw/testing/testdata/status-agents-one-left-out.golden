@@ -1,0 +1,11 @@
+Sign-in      signed in as eva@example.com
+Gateway      http://gateway.test answers, with 2 models for you
+Claude Code  not on this machine
+Codex        not on this machine
+OpenCode     connected: /home/eva/.config/opencode/opencode.json
+Kilo Code    not connected
+Pi           connected: /home/eva/.pi/agent/models.json
+Zed          not connected
+Note: OpenCode runs `aigw token` for its token from version 2.6 on. `opencode --version` shows yours; update an older one, or take the entries out again with `aigw setup opencode --remove`.
+Note: Kilo Code is on this machine and not connected. `aigw setup kilo` connects it.
+Note: Zed is on this machine and not connected. `aigw setup zed` connects it.

@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
+	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/convert"
@@ -71,7 +74,7 @@ func (executor *Executor) prepare(run *run, candidate decide.Candidate) (prepare
 			Model: candidate.Target.ModelID, DefaultMaxOutput: executor.defaultOutput(run, candidate), Cache: true,
 		})
 		if translateErr != nil {
-			return prepared{}, &outcome{failure: &protocol.Failure{Status: http.StatusBadRequest, Final: true, Problem: translateErr}}
+			return prepared{}, &outcome{failure: &protocol.Failure{Status: http.StatusBadRequest, Final: true, Code: protocol.CodeUnsupportedRequest, Problem: translateErr}}
 		}
 
 		result.body, result.translated, result.response = translated.Body, true, translated.Response
@@ -80,7 +83,7 @@ func (executor *Executor) prepare(run *run, candidate decide.Candidate) (prepare
 
 	edited, editErr := edit(run, candidate, &result)
 	if editErr != nil {
-		return prepared{}, &outcome{failure: &protocol.Failure{Status: http.StatusBadRequest, Final: true, Problem: editErr}}
+		return prepared{}, &outcome{failure: &protocol.Failure{Status: http.StatusBadRequest, Final: true, Code: protocol.CodeUnsupportedRequest, Problem: editErr}}
 	}
 
 	result.body = edited
@@ -106,7 +109,7 @@ func (executor *Executor) defaultOutput(run *run, candidate decide.Candidate) in
 // unsuitable explains encrypted content that can't go to this upstream.
 // Another one may be able to read it, but nobody may read another person's.
 func unsuitable(convertErr humane.Error) *outcome {
-	failed := &outcome{failure: &protocol.Failure{Status: http.StatusBadRequest, Final: true, Problem: convertErr}}
+	failed := &outcome{failure: &protocol.Failure{Status: http.StatusBadRequest, Final: true, Code: protocol.CodeUnsupportedRequest, Problem: convertErr}}
 	_, failed.final = errors.AsType[*seal.UserError](convertErr)
 
 	return failed
@@ -122,12 +125,7 @@ func edit(run *run, candidate decide.Candidate, result *prepared) ([]byte, human
 
 	changes := []scan.Change{scan.Text("model", candidate.Target.ModelID)}
 
-	for _, name := range candidate.Target.Drops(run.job.Client.Name) {
-		if change, found := object.Removal(name); found {
-			changes = append(changes, change)
-			run.event.Dropped = append(run.event.Dropped, name)
-		}
-	}
+	changes = append(changes, drop(run, candidate, object)...)
 
 	run.dropsBound = false
 
@@ -138,7 +136,13 @@ func edit(run *run, candidate decide.Candidate, result *prepared) ([]byte, human
 		}
 	}
 
+	changes = append(changes, betas(run, candidate, object, result.translated)...)
+
 	generate := run.job.Operation == protocol.OperationGenerate || run.job.Operation == ""
+
+	if generate && candidate.Target.CachePoints && !result.translated && candidate.Format == protocol.FormatMessages {
+		changes = append(changes, cachePoints(object)...)
+	}
 
 	if generate && (candidate.Format == protocol.FormatResponses || (candidate.Format == protocol.FormatChat && object.Get("store").Bool())) {
 		changes = append(changes, scan.Change{Name: "store", Raw: "false"})
@@ -150,6 +154,59 @@ func edit(run *run, candidate decide.Candidate, result *prepared) ([]byte, human
 	}
 
 	return object.Edit(changes...), nil
+}
+
+// encryptedReasoning is what a request in the Responses format lists in
+// `include` to get the reasoning back.
+const encryptedReasoning = "reasoning.encrypted_content"
+
+// drop removes what the upstream rejects: the parameters the configuration
+// lists, and the reasoning effort for a model that doesn't reason. The
+// event says what went, since the client isn't told.
+func drop(run *run, candidate decide.Candidate, object scan.Object) []scan.Change {
+	var changes []scan.Change
+
+	for _, name := range candidate.Target.Drops(run.job.Client.Name, candidate.Format) {
+		change, found := object.Removal(name)
+		// Two paths into the same field would undo each other.
+		if !found || slices.ContainsFunc(changes, func(other scan.Change) bool { return other.Name == change.Name }) {
+			continue
+		}
+
+		changes = append(changes, change)
+		run.event.Dropped = append(run.event.Dropped, name)
+	}
+
+	if candidate.Target.NoReasoning && candidate.Format == protocol.FormatResponses {
+		if change, found := withoutReasoning(object.Get("include")); found {
+			changes = append(changes, change)
+			run.event.Dropped = append(run.event.Dropped, "include."+encryptedReasoning)
+		}
+	}
+
+	return changes
+}
+
+// withoutReasoning takes the request for encrypted reasoning out of
+// `include`. A model that doesn't reason refuses a request that has it.
+func withoutReasoning(include gjson.Result) (scan.Change, bool) {
+	if !include.IsArray() {
+		return scan.Change{}, false
+	}
+
+	kept, found := make([]string, 0, len(include.Array())), false
+
+	for _, entry := range include.Array() {
+		if entry.String() == encryptedReasoning {
+			found = true
+
+			continue
+		}
+
+		kept = append(kept, entry.Raw)
+	}
+
+	return scan.Change{Name: "include", Raw: "[" + strings.Join(kept, ",") + "]"}, found
 }
 
 // parsed returns the fields of the body for the upstream. Most requests go
@@ -190,16 +247,4 @@ func dropBound(object scan.Object) (scan.Change, bool) {
 	changed, setErr := sjson.Set(raw, "block_binding.prefix_mismatch_behavior", "drop_block")
 
 	return scan.Change{Name: "thinking", Raw: changed}, setErr == nil
-}
-
-// header returns the client's headers for the provider.
-func (run *run) header() http.Header {
-	if !run.dropsBound {
-		return run.job.Header
-	}
-
-	header := run.job.Header.Clone()
-	header.Add("Anthropic-Beta", bindingBeta)
-
-	return header
 }

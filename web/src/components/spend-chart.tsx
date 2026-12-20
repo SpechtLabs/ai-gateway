@@ -23,6 +23,9 @@ interface Day {
 }
 
 /** Rows grouped by day and model, as one stack per day. */
+/** The room a label such as "20 Dec" takes, in pixels. */
+const labelWidth = 46;
+
 export function toDays(rows: UsageSummaryRow[], days: string[]): Day[] {
   const byDay = new Map(days.map((day): [string, Day] => [day, { day, total: 0, costs: new Map() }]));
   for (const row of rows) {
@@ -138,16 +141,23 @@ function Columns({ days, lines }: { days: Day[]; lines: ModelLine[] }) {
                   <rect x={axisWidth + band * index} y={top} width={band} height={plotHeight} className="fill-muted" />
                 )}
                 <Stack day={day} x={x} width={barWidth} y={y} />
-                {(days.length - 1 - index) % labelEvery === 0 && (
-                  <text
-                    x={axisWidth + band * (index + 0.5)}
-                    y={height - 5}
-                    textAnchor="middle"
-                    className="fill-muted-foreground text-xs"
-                  >
-                    {dayLabel(day.day)}
-                  </text>
-                )}
+                {(days.length - 1 - index) % labelEvery === 0 &&
+                  // A label that would run into the last one, which ends at the edge, is left out.
+                  !(
+                    band < labelWidth &&
+                    index < days.length - 1 &&
+                    axisWidth + band * (index + 0.5) + labelWidth / 2 > width - labelWidth - 6
+                  ) && (
+                    <text
+                      // The last label would stick out of a narrow chart, so it ends where the chart ends.
+                      x={index === days.length - 1 && band < labelWidth ? width : axisWidth + band * (index + 0.5)}
+                      y={height - 5}
+                      textAnchor={index === days.length - 1 && band < labelWidth ? "end" : "middle"}
+                      className="fill-muted-foreground text-xs"
+                    >
+                      {dayLabel(day.day)}
+                    </text>
+                  )}
               </g>
             );
           })}

@@ -211,6 +211,14 @@ func FunctionTool(tool Tool) Tool {
 	case ToolLocalShell:
 		tool.Description = "Runs a command in a shell on the user's computer and returns its output."
 		tool.Schema = `{"type":"object","properties":{"command":{"type":"array","items":{"type":"string"},"description":"The program and its arguments."},"timeout_ms":{"type":"integer","description":"The time limit in milliseconds."},"working_directory":{"type":"string","description":"The directory to run in."},"env":{"type":"object","additionalProperties":{"type":"string"},"description":"Additional environment variables."}},"required":["command"]}`
+	case ToolSearch:
+		if tool.Description == "" {
+			tool.Description = "Searches for more tools by what they do. The tools it finds can be called afterwards."
+		}
+
+		if !gjson.Parse(tool.Schema).IsObject() {
+			tool.Schema = `{"type":"object","properties":{"query":{"type":"string","description":"What the tool should do."}},"required":["query"]}`
+		}
 	case ToolFunction, ToolWebSearch:
 	}
 

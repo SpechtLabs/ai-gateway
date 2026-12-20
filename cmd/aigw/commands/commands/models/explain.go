@@ -48,8 +48,8 @@ func runExplain(cmd *cobra.Command, opts *options, model, upstream string) error
 		return readErr
 	}
 
-	if target, isAlias := effective.Aliases[model]; isAlias {
-		model = target
+	if alias, isAlias := effective.Aliases[model]; isAlias {
+		model = alias.Model
 	}
 
 	described := explain.Explain(written, locked, effective, model, upstream)

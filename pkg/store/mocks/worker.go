@@ -2,6 +2,7 @@ package mocks
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -19,10 +20,33 @@ type Worker struct {
 	// Restored is the answer to Restore.
 	Restored state.Restored
 
-	mutex  sync.Mutex
-	events []state.Charged
-	prices []store.Price
-	breaks []state.Break
+	mutex    sync.Mutex
+	events   []state.Charged
+	prices   []store.Price
+	breaks   []state.Break
+	refusals []state.Refusal
+}
+
+// SaveRefusals implements store.Worker.
+func (worker *Worker) SaveRefusals(_ context.Context, refusals []state.Refusal) humane.Error {
+	if worker.Problem != nil {
+		return worker.Problem
+	}
+
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	worker.refusals = append(worker.refusals, refusals...)
+
+	return nil
+}
+
+// Refusals returns what SaveRefusals got.
+func (worker *Worker) Refusals() []state.Refusal {
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	return slices.Clone(worker.refusals)
 }
 
 // SaveBreaks implements store.Worker.

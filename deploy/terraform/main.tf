@@ -138,6 +138,8 @@ module "loadbalancer" {
   domains                    = var.domains
   services                   = { api = module.cloudrun[0].serve_name, admin = module.cloudrun[0].admin_name }
   admin_allowed_cidrs        = var.admin_allowed_cidrs
+  api_allowed_cidrs          = var.api_allowed_cidrs
+  extra_paths                = var.extra_paths
   requests_per_minute_per_ip = var.requests_per_minute_per_ip
 
   depends_on = [google_project_service.this]
@@ -152,6 +154,7 @@ module "monitoring" {
   notification_channels = var.notification_channels
   valkey_instance       = module.valkey.instance_id
   database_instance     = module.database.instance_name
+  secret_readers        = values(module.identity.emails)
 
   depends_on = [google_project_service.this]
 }

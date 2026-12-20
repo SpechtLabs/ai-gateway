@@ -6,6 +6,7 @@ import type {
   Failover,
   HealthBucket,
   HealthReport,
+  Refusal,
   UsageEvent,
   User,
 } from "../src/lib/api/types.gen.ts";
@@ -217,6 +218,7 @@ export function stageFailures(events: UsageEvent[], users: User[], now: number, 
         model,
         openedAt: at(start + (2.4 + index * 0.4) * minute),
         closedAt: at(start + length + index * 20_000),
+        until: at(start + length - minute),
         kind: "timeout",
         failures: 5,
         lastMessage: "No first byte within 10 seconds.",
@@ -232,9 +234,52 @@ function percentile(sorted: number[], share: number): number {
 }
 
 /** The health report as the gateway should serve it one day. */
+/** Requests the gateway refused before they started, in one minute and with one code. */
+export interface MockRefusal extends Refusal {
+  /** The start of the minute in milliseconds. */
+  minute: number;
+}
+
+/**
+ * The gateway keeps no event for a request it refuses before it starts. It
+ * counts them, by minute, side and code. This invents a week of such counts:
+ * a steady trickle in working hours, one afternoon in which somebody's agent
+ * kept asking against a used-up budget, and a few minutes in which the
+ * gateway couldn't check budgets at all.
+ */
+export function stageRefusals(now: number, random: () => number): MockRefusal[] {
+  const refusals: MockRefusal[] = [];
+  const some = (most: number) => 1 + Math.floor(random() * most);
+  const kinds: [string, Refusal["side"], number, number][] = [
+    ["budget_exhausted", "rule", 0.02, 3],
+    ["too_many_requests", "rule", 0.006, 4],
+    ["model_not_allowed", "rule", 0.004, 1],
+    ["sign_in_required", "request", 0.008, 2],
+    ["unknown_model", "request", 0.003, 1],
+  ];
+  const last = Math.floor(now / minute) * minute;
+  const loop = last - 26 * 60 * minute;
+  const outage = last - 31 * 60 * minute;
+  for (let time = last - 7 * 24 * 60 * minute; time <= last; time += minute) {
+    const hour = new Date(time).getUTCHours();
+    const busy = hour >= 7 && hour < 18 ? 1 : 0.15;
+    for (const [code, side, chance, most] of kinds) {
+      if (random() < chance * busy) refusals.push({ minute: time, code, side, count: some(most) });
+    }
+    if (time >= loop && time < loop + 40 * minute) {
+      refusals.push({ minute: time, code: "budget_exhausted", side: "rule", count: 3 + some(6) });
+    }
+    if (time >= outage && time < outage + 3 * minute) {
+      refusals.push({ minute: time, code: "state_unavailable", side: "gateway", count: 4 + some(8) });
+    }
+  }
+  return refusals;
+}
+
 export function healthReport(
   events: UsageEvent[],
   breaks: Break[],
+  refusals: MockRefusal[],
   from: string,
   to: string,
   stepSeconds: number,
@@ -252,6 +297,7 @@ export function healthReport(
         upstream,
         requests: 0,
         failed: emptySides(),
+        refused: emptySides(),
         attempts: 0,
         failedAttempts: {},
         rescued: 0,
@@ -299,10 +345,21 @@ export function healthReport(
     }
   }
 
+  // Refusals have no provider and no request, so they go into the bucket without an upstream.
+  const byCode = new Map<string, Refusal>();
+  for (const { minute: time, code, side, count } of refusals) {
+    if (time < first || time >= last) continue;
+    bucketOf(time, "").refused[side as keyof HealthBucket["refused"]] += count;
+    const sum = byCode.get(code) ?? { code, side, count: 0 };
+    sum.count += count;
+    byCode.set(code, sum);
+  }
+
   return {
     from,
     to,
     stepSeconds,
+    refusals: [...byCode.values()].sort((left, right) => right.count - left.count),
     buckets: [...buckets.values()]
       .map(({ waits, ...bucket }) => {
         waits.sort((left, right) => left - right);

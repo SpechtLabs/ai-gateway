@@ -128,6 +128,11 @@ func read(t *testing.T, database *postgres.Database) books {
 		found.session += session.CostMicros
 	}
 
+	// The total of the list is the sum of its sessions.
+	if total := sessions.Total; total == nil || total.CostMicros != found.session || total.Sessions != int64(len(sessions.Items)) || total.Requests != found.requests {
+		t.Errorf("the total of the sessions is %+v, the sessions cost %d in %d requests", total, found.session, found.requests)
+	}
+
 	restored, restoreErr := database.Restore(t.Context(), noon)
 	if restoreErr != nil {
 		t.Fatal(restoreErr.Display())

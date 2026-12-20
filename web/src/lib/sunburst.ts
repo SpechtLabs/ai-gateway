@@ -32,10 +32,23 @@ export interface Slice {
   children: Slice[];
   /** Set for a group of small slices: the slices it stands for. */
   members?: Slice[];
+  /**
+   * Set for what the gateway added up instead of listing it: everyone beyond
+   * the people it named. Its parts are known, its members are not.
+   */
+  rest?: boolean;
+  /** How many the rest stands for, where the gateway said so. */
+  stands?: number;
+}
+
+/** What the gateway left unnamed: the values of `property` beyond the largest, and how many they are. */
+export interface Rest {
+  property: string;
+  count?: number;
 }
 
 /** Builds the tree: one ring per level, most expensive first. */
-export function buildTree(rows: UsageSummaryRow[], levels: Level[], label: string): Slice {
+export function buildTree(rows: UsageSummaryRow[], levels: Level[], label: string, unnamed?: Rest): Slice {
   const root: Slice = {
     id: "",
     key: "",
@@ -57,10 +70,14 @@ export function buildTree(rows: UsageSummaryRow[], levels: Level[], label: strin
       const id = `${parent.id}/${key}`;
       let slice = index.get(id);
       if (!slice) {
+        const rest = key === "" && unnamed !== undefined && level.property === unnamed.property;
         slice = {
           id,
           key,
-          label: level.label?.(row) || key || "unknown",
+          label: rest ? `other ${level.plural}` : level.label?.(row) || key || "unknown",
+          rest: rest || undefined,
+          // Only the innermost ring counts everyone. Further out, nobody knows how many of them belong here.
+          stands: rest && parent === root ? unnamed.count : undefined,
           kind: level.kind,
           plural: level.plural,
           property: level.property,
@@ -79,7 +96,10 @@ export function buildTree(rows: UsageSummaryRow[], levels: Level[], label: strin
     }
   }
   const sort = (slice: Slice) => {
-    slice.children.sort((left, right) => right.value - left.value);
+    // The rest comes last however large it is: it is no one in particular.
+    slice.children.sort(
+      (left, right) => Number(left.rest ?? false) - Number(right.rest ?? false) || right.value - left.value,
+    );
     slice.children.forEach(sort);
   };
   sort(root);
@@ -116,7 +136,8 @@ export function inside(slice: Slice): Slice[] {
  * rest. A single small slice stays as it is: a group of one explains nothing.
  */
 export function fold(parent: Slice, slices: Slice[], share: (slice: Slice) => number, least: number): Slice[] {
-  const small = slices.filter((slice) => share(slice) < least);
+  // The rest stays what it is. In a group it would look as if it could be opened into names.
+  const small = slices.filter((slice) => !slice.rest && share(slice) < least);
   if (small.length < 2) return slices;
   const group: Slice = {
     id: `${parent.id}/+`,
@@ -130,7 +151,11 @@ export function fold(parent: Slice, slices: Slice[], share: (slice: Slice) => nu
     children: [],
     members: small,
   };
-  return [...slices.filter((slice) => share(slice) >= least), group];
+  return [
+    ...slices.filter((slice) => !slice.rest && share(slice) >= least),
+    group,
+    ...slices.filter((slice) => slice.rest),
+  ];
 }
 
 export interface Arc {

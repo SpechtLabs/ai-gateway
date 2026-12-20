@@ -1,8 +1,11 @@
 // Package login signs a person in on the command line and hands out fresh
 // tokens for tools such as Codex.
 //
-//	login.go    the browser sign-in
-//	session.go  keeps the sign-in in the OS keychain and refreshes it
+//	login.go        the browser sign-in
+//	device.go       the sign-in with a code, for a machine without a browser
+//	session.go      keeps the sign-in in the OS keychain and refreshes it
+//	sessionfile.go  keeps it in a file where there is no keychain
+//	probe_*.go      finds out whether there is a keychain
 package login
 
 import (

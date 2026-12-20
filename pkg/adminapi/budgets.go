@@ -69,6 +69,15 @@ func (handler *Handler) budgetsOf(ctx context.Context, principal identity.Princi
 		if spent.End > 0 {
 			resets := time.Unix(spent.End, 0).UTC()
 			item.ResetsAt = &resets
+
+			// A fixed window has its start, and a session window is as
+			// long as configured.
+			started := applied[index].Period.Start.UTC()
+			if applied[index].Duration > 0 {
+				started = resets.Add(-applied[index].Duration)
+			}
+
+			item.StartedAt = &started
 		}
 
 		list.Items = append(list.Items, item)

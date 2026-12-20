@@ -18,6 +18,10 @@ type errorBody struct {
 type errorDetail struct {
 	Type    string `json:"type"`
 	Message string `json:"message"`
+
+	// Code is the gateway's own code. Anthropic's clients look at the type
+	// and the status and pass a field they don't know on.
+	Code protocol.Code `json:"aigw_code"`
 }
 
 // errorTypes are Anthropic's names for status codes.
@@ -54,7 +58,7 @@ func encode(failure protocol.Failure) []byte {
 	}
 
 	encoded, _ := json.Marshal(errorBody{ //nolint:errchkjson // Strings only.
-		Type: "error", Error: errorDetail{Type: kind, Message: protocol.Message(failure.Problem)}, RequestID: failure.RequestID,
+		Type: "error", Error: errorDetail{Type: kind, Message: protocol.Message(failure.Problem), Code: failure.ErrorCode()}, RequestID: failure.RequestID,
 	})
 
 	return encoded

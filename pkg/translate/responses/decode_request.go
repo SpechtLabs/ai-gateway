@@ -21,6 +21,10 @@ type decoder struct {
 	// searches counts Claude's searches whose web_search_call comes next.
 	// The call only repeats the query for the client's display.
 	searches int
+
+	// found collects the names of the tools in the output of a tool search
+	// while it is read.
+	found []string
 }
 
 // DecodeRequest reads a request of a Responses client.

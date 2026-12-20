@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FilterBar, filterProblem } from "@/components/filter-bar";
 import { More } from "@/components/more";
 import { RequestTable } from "@/components/request-table";
@@ -85,7 +86,10 @@ export function SearchView() {
                 With && every part has to be true for the same request. Try fewer parts.
               </Empty>
             ) : (
-              <Empty title="No requests yet">A request appears here a few seconds after it finishes.</Empty>
+              <Empty title="No requests yet">
+                A request appears here a few seconds after it finishes.{" "}
+                <Link href="/connect">Set up Claude Code or Codex</Link> to send the first one.
+              </Empty>
             )
           }
         </Result>

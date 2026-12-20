@@ -134,8 +134,8 @@ func (encoder *StreamEncoder) open(block ir.Block) {
 		encoder.endMessage(statusCompleted)
 	}
 
-	if block.Kind == ir.KindSearch || isLocalShell(block) {
-		// Both are only known at the end.
+	if block.Kind == ir.KindSearch || atOnce(block) {
+		// These are only known at the end.
 		return
 	}
 
@@ -149,8 +149,10 @@ func (encoder *StreamEncoder) open(block ir.Block) {
 	encoder.part("response.content_part.added")
 }
 
-func isLocalShell(block ir.Block) bool {
-	return block.Call != nil && block.Call.Kind == ir.ToolLocalShell
+// atOnce reports whether a call is an item that has no events for its
+// parts: the local shell, and a search for tools.
+func atOnce(block ir.Block) bool {
+	return block.Call != nil && (block.Call.Kind == ir.ToolLocalShell || block.Call.Kind == ir.ToolSearch)
 }
 
 // part writes an event with the content part of a message as it is now.
@@ -253,7 +255,7 @@ func (encoder *StreamEncoder) endReasoning(block ir.Block) {
 }
 
 func (encoder *StreamEncoder) endCall(block ir.Block) {
-	if isLocalShell(block) {
+	if atOnce(block) {
 		encoder.single(block)
 
 		return

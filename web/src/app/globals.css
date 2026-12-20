@@ -43,18 +43,22 @@
   --warning: #8a5300;
   --critical: #b4231f;
   --good-fill: #1f9d48;
-  --warning-fill: #e8930c;
+  --warning-fill: #c77400;
   --critical-fill: #d1302b;
   --good-wash: #e6f5ea;
   --warning-wash: #fdf1d6;
   --critical-wash: #fbe7e5;
 
-  /* Checked with the palette validator against white and black. */
+  /*
+   * Checked with the palette validator against white and black. Every color
+   * here, and every fill of a state, stands out from the page by 3 to 1 or
+   * more, so that a bar or a slice shows without its label.
+   */
   --series-1: #257de0;
-  --series-2: #f47230;
-  --series-3: #00b894;
-  --series-4: #f2a600;
-  --series-5: #ee7fac;
+  --series-2: #ee6d2a;
+  --series-3: #00a784;
+  --series-4: #cd8300;
+  --series-5: #dd709d;
   --series-6: #008a17;
   --series-7: #6a4ce2;
   --series-8: #ec4647;

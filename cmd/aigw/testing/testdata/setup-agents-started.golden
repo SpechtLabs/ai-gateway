@@ -1,0 +1,9 @@
+Kilo Code now uses http://gateway.test.
+  changed  /home/eva/.config/kilo/kilo.jsonc
+  before   /home/eva/.config/kilo/kilo.jsonc.bak
+Zed now uses http://gateway.test.
+  changed  /home/eva/.config/zed/settings.json
+  before   /home/eva/.config/zed/settings.json.bak
+  note     The gateway doesn't say how large the context window of gpt-6.2-sol is, and Zed needs a number, so the file says 128000. Correct `max_tokens` in the file if you know better; `aigw setup` keeps your number.
+
+Start the programs again, then pick a model with `/model`. `aigw status` checks the connection.

@@ -271,10 +271,20 @@ func saveHealth(ctx context.Context, transaction pgx.Tx, changes []change) error
 func (database *Database) SaveBreaks(ctx context.Context, breaks []state.Break) humane.Error {
 	batch := &pgx.Batch{}
 	for _, taken := range breaks {
+		if !taken.ClosedAt.IsZero() {
+			batch.Queue(`UPDATE breaks SET closed_at = $1 WHERE upstream = $2 AND model_id = $3 AND opened_at = $4 AND closed_at IS NULL`,
+				taken.ClosedAt, cleanText(taken.Upstream), cleanText(taken.ModelID), taken.OpenedAt)
+
+			continue
+		}
+
 		batch.Queue(`
 			INSERT INTO breaks (opened_at, until, failures, status, upstream, model_id, model, kind, message, request_id)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-			ON CONFLICT (upstream, model_id, opened_at) DO NOTHING`,
+			ON CONFLICT (upstream, model_id, opened_at) DO UPDATE SET
+				until = EXCLUDED.until, failures = EXCLUDED.failures, status = EXCLUDED.status, kind = EXCLUDED.kind,
+				message = EXCLUDED.message, request_id = EXCLUDED.request_id
+			WHERE EXCLUDED.until > breaks.until`,
 			taken.OpenedAt, taken.Until, taken.Failures, taken.Status, cleanText(taken.Upstream), cleanText(taken.ModelID), cleanText(taken.Model),
 			cleanText(string(taken.Kind)), cleanText(taken.Message), cleanText(taken.RequestID))
 	}
@@ -305,7 +315,13 @@ func (database *Database) Health(ctx context.Context, filter store.HealthFilter)
 		return report, humane.Wrap(breaksErr, "The history of the upstreams could not be read.", advice)
 	}
 
-	report.Buckets, report.Failovers, report.Breaks = buckets, failovers, breaks
+	refusals, refusalsErr := database.refusals(ctx, filter)
+	if refusalsErr != nil {
+		return report, humane.Wrap(refusalsErr, "The refused requests could not be read.", advice)
+	}
+
+	report.Buckets, report.Failovers, report.Breaks = refusals.into(buckets, int64(filter.Step/time.Second)), failovers, breaks
+	report.Refusals = refusals.byCode()
 
 	return report, nil
 }
@@ -430,28 +446,22 @@ func (database *Database) failovers(ctx context.Context, filter store.HealthFilt
 
 func (database *Database) breaks(ctx context.Context, filter store.HealthFilter) ([]v1alpha1.Break, error) {
 	rows, queryErr := database.pool.Query(ctx, `
-		SELECT upstream, model, opened_at, until, kind, failures, status, message, request_id
-		FROM breaks WHERE until > $1 AND opened_at < $2
+		SELECT upstream, model, opened_at, until, closed_at, kind, failures, status, message, request_id
+		FROM breaks WHERE COALESCE(closed_at, 'infinity') > $1 AND opened_at < $2
 		ORDER BY opened_at DESC, upstream, model_id LIMIT $3`, filter.From, filter.To, maxBreaks)
 	if queryErr != nil {
 		return nil, queryErr
 	}
 
 	breaks, collectErr := pgx.CollectRows(rows, func(found pgx.CollectableRow) (v1alpha1.Break, error) {
-		var (
-			taken v1alpha1.Break
-			until time.Time
-		)
+		var taken v1alpha1.Break
 
-		scanErr := found.Scan(&taken.Upstream, &taken.Model, &taken.OpenedAt, &until, &taken.Kind, &taken.Failures, &taken.LastStatus, &taken.LastMessage, &taken.LastRequestID)
-		taken.OpenedAt, until = taken.OpenedAt.UTC(), until.UTC()
+		scanErr := found.Scan(&taken.Upstream, &taken.Model, &taken.OpenedAt, &taken.Until, &taken.ClosedAt, &taken.Kind, &taken.Failures,
+			&taken.LastStatus, &taken.LastMessage, &taken.LastRequestID)
+		taken.OpenedAt, taken.Until = taken.OpenedAt.UTC(), taken.Until.UTC()
 
-		// Nothing closes a break but its time, after which requests go
-		// there again.
-		if until.After(filter.Now) {
-			taken.Until = &until
-		} else {
-			taken.ClosedAt = &until
+		if taken.ClosedAt != nil {
+			*taken.ClosedAt = taken.ClosedAt.UTC()
 		}
 
 		return taken, scanErr

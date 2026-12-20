@@ -1,0 +1,2 @@
+Error: `aigw setup --env` prints lines for your shell and takes neither a program nor `--remove`.
+  - Run `aigw setup --env` alone, or with `--gateway`.

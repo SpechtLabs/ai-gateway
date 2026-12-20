@@ -235,22 +235,24 @@ function Bands({
                       fill="none"
                       strokeWidth={link.height}
                       strokeDasharray="7 4"
-                      className={cn(
-                        "transition-opacity",
-                        strokeClass[slot],
-                        trace ? (part > 0 ? "opacity-100" : "opacity-15") : "opacity-80",
-                      )}
+                      className={cn("transition-opacity", strokeClass[slot], trace && part === 0 && "opacity-15")}
                     />
                   ) : (
                     <>
                       <path
                         d={bandPath(x1, x2, top1, top2, link.height)}
-                        className={cn("transition-opacity", fillClass[slot], trace ? "opacity-15" : "opacity-50")}
+                        // See-through, so that crossing bands show each other. The outline keeps the edge clear of the page.
+                        className={cn(
+                          "stroke-1 transition-opacity [fill-opacity:0.5]",
+                          fillClass[slot],
+                          strokeClass[slot],
+                          trace && "opacity-15",
+                        )}
                       />
                       {part > 0 && (
                         <path
                           d={bandPath(x1, x2, top1, top2, Math.max(1.5, link.height * Math.min(1, part)))}
-                          className={cn(fillClass[slot], "opacity-90")}
+                          className={fillClass[slot]}
                         />
                       )}
                     </>

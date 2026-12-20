@@ -249,10 +249,18 @@ redis.call('EXPIRE', key, 600)
 if count < arg.openAfter then return 0 end
 redis.call('DEL', key)
 redis.call('SET', breaker(arg), arg.kind, 'EX', int(arg.openFor))
+-- A break lasts until a request is answered there again, which the settle
+-- script notes. Until then, being taken out again is the same break going
+-- on, with the same start.
+local broke = model_key('broke', arg)
+local opened = redis.call('HGET', broke, 'openedAt') or int(now)
+local failures = redis.call('HINCRBY', broke, 'failures', count)
+redis.call('HSET', broke, 'openedAt', opened)
+redis.call('EXPIRE', broke, 604800)
 -- The history, for a worker to store. It is capped, so that it can't grow
 -- without a worker. A replica of an older version sends less.
 redis.call('XADD', 'aigw:breaks', 'MAXLEN', '~', '10000', '*', 'upstream', arg.upstream, 'modelId', arg.modelId,
-  'model', arg.model or '', 'kind', arg.kind, 'failures', int(count), 'openedAt', int(now), 'until', int(now + arg.openFor),
+  'model', arg.model or '', 'kind', arg.kind, 'failures', int(failures), 'openedAt', opened, 'until', int(now + arg.openFor),
   'status', int(arg.status or 0), 'message', arg.message or '', 'requestId', arg.requestId or '')
 return 1`)
 }
@@ -278,7 +286,18 @@ if before and arg.kind == 'estimated' then return 0 end
 if held and held.reserved then
   give_back(held.reserved, arg.kind == 'estimated' and held.reserved.tokens or arg.quotaTokens)
 end
-if arg.healthy then redis.call('DEL', model_key('failures', arg)) end
+if arg.healthy then
+  redis.call('DEL', model_key('failures', arg))
+  -- The first answer after a break is what ends it. An answer to a request
+  -- that began before the model was taken out doesn't.
+  local broke = model_key('broke', arg)
+  local opened = redis.call('HGET', broke, 'openedAt')
+  if opened and redis.call('EXISTS', breaker(arg)) == 0 then
+    redis.call('DEL', broke)
+    redis.call('XADD', 'aigw:breaks', 'MAXLEN', '~', '10000', '*', 'upstream', arg.upstream, 'modelId', arg.modelId,
+      'openedAt', opened, 'closedAt', int(now))
+  end
+end
 
 local charges
 if held then charges = held.charges

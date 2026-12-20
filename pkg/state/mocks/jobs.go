@@ -28,6 +28,9 @@ type Jobs struct {
 	// Broken are the breaks Breaks returns until they are forgotten.
 	Broken []state.Break
 
+	// Counted are the refusals Refusals returns until they are forgotten.
+	Counted []state.Refusal
+
 	// Busy makes Lock fail, as if another worker had the job.
 	Busy bool
 
@@ -44,7 +47,47 @@ type Jobs struct {
 var (
 	_ state.Jobs    = (*Jobs)(nil)
 	_ state.Replica = (*Jobs)(nil)
+	_ state.Counts  = (*Jobs)(nil)
 )
+
+// Refused implements state.Counts.
+func (jobs *Jobs) Refused(_ context.Context, source string, counts []state.Refusal) humane.Error {
+	jobs.mutex.Lock()
+	defer jobs.mutex.Unlock()
+
+	for _, count := range counts {
+		count.Source = source
+
+		known := slices.IndexFunc(jobs.Counted, func(other state.Refusal) bool {
+			return other.Source == source && other.Minute == count.Minute && other.Side == count.Side && other.Code == count.Code
+		})
+		if known >= 0 {
+			jobs.Counted[known] = count
+		} else {
+			jobs.Counted = append(jobs.Counted, count)
+		}
+	}
+
+	return nil
+}
+
+// Refusals implements state.Jobs.
+func (jobs *Jobs) Refusals(context.Context) ([]state.Refusal, humane.Error) {
+	jobs.mutex.Lock()
+	defer jobs.mutex.Unlock()
+
+	return slices.Clone(jobs.Counted), nil
+}
+
+// ForgetRefusals implements state.Jobs.
+func (jobs *Jobs) ForgetRefusals(_ context.Context, before time.Time) humane.Error {
+	jobs.mutex.Lock()
+	defer jobs.mutex.Unlock()
+
+	jobs.Counted = slices.DeleteFunc(jobs.Counted, func(count state.Refusal) bool { return count.Minute < before.Unix() })
+
+	return nil
+}
 
 // Breaks implements state.Jobs.
 func (jobs *Jobs) Breaks(_ context.Context, count int64) ([]state.Break, humane.Error) {

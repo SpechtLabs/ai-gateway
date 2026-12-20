@@ -34,6 +34,9 @@ type issuer struct {
 	mutex sync.Mutex
 	// grants maps codes and refresh tokens to the sign-in.
 	grants map[string]grant
+
+	// devices maps the codes of sign-ins on another device to their state.
+	devices map[string]*device
 }
 
 type person struct {
@@ -59,7 +62,7 @@ func newIssuer(address string) (*issuer, error) {
 
 	return &issuer{
 		address: strings.TrimSuffix(address, "/"), signer: signer,
-		keys: jose.JSONWebKeySet{Keys: []jose.JSONWebKey{public}}, grants: map[string]grant{},
+		keys: jose.JSONWebKeySet{Keys: []jose.JSONWebKey{public}}, grants: map[string]grant{}, devices: map[string]*device{},
 	}, nil
 }
 
@@ -69,6 +72,8 @@ func (issuer *issuer) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /authorize", issuer.authorize)
 	mux.HandleFunc("POST /token", issuer.exchange)
 	mux.HandleFunc("GET /token", issuer.direct)
+	mux.HandleFunc("POST /device/code", issuer.deviceCode)
+	mux.HandleFunc("GET /device", issuer.deviceApprove)
 	mux.HandleFunc("GET /computeMetadata/v1/instance/service-accounts/default/identity", issuer.identity)
 }
 
@@ -77,9 +82,10 @@ func (issuer *issuer) discovery(writer http.ResponseWriter, _ *http.Request) {
 		"issuer":                                issuer.address,
 		"authorization_endpoint":                issuer.address + "/authorize",
 		"token_endpoint":                        issuer.address + "/token",
+		"device_authorization_endpoint":         issuer.address + "/device/code",
 		"jwks_uri":                              issuer.address + "/jwks",
 		"response_types_supported":              []string{"code"},
-		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
+		"grant_types_supported":                 []string{"authorization_code", "refresh_token", deviceGrant},
 		"code_challenge_methods_supported":      []string{"S256"},
 		"token_endpoint_auth_methods_supported": []string{"none", "client_secret_basic", "client_secret_post"},
 		"scopes_supported":                      []string{"openid", "profile", "email", "offline_access"},

@@ -58,7 +58,7 @@ it, and requests are answered in the meantime.`,
 		},
 	}
 
-	command.Flags().Bool(flagDryRun, false, "say what would change, and change nothing")
+	command.Flags().BoolP(flagDryRun, "n", false, "say what would change, and change nothing")
 	command.AddCommand(newStatus(cfg))
 
 	return command

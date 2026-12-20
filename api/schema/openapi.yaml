@@ -659,6 +659,11 @@ components:
         attempts:
           description: "Attempts counts the calls to providers."
           type: integer
+        tags:
+          description: "Tags are the tags the program put on the request, in the headers `X-Aigw-Tags` or `X-Litellm-Tags`."
+          type: array
+          items:
+            type: string
         tried:
           description: "Tried lists the calls to providers in order."
           type: array
@@ -832,9 +837,33 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Session'
+        total:
+          description: "Total adds up every session the question matches, not only this page. It comes with the first page."
+          $ref: '#/components/schemas/SessionTotal'
         nextPage:
           description: "NextPage is empty at the end."
           type: string
+    SessionTotal:
+      description: "SessionTotal adds up sessions."
+      type: object
+      required: [sessions, requests, errors, costMicros]
+      properties:
+        sessions:
+          description: "Sessions counts them."
+          type: integer
+          format: int64
+        requests:
+          description: "Requests counts their requests."
+          type: integer
+          format: int64
+        errors:
+          description: "Errors counts the failed ones."
+          type: integer
+          format: int64
+        costMicros:
+          description: "CostMicros is what they cost together."
+          type: integer
+          format: int64
     SessionDetail:
       description: "SessionDetail is a session with its requests."
       allOf:
@@ -866,6 +895,20 @@ components:
         role:
           description: "Role is `user`, `viewer` or `admin`."
           type: string
+        support:
+          description: "Support is whom to ask for help, if the configuration names somebody."
+          $ref: '#/components/schemas/Support'
+    Support:
+      description: "Support is whom people ask when the gateway refuses them."
+      type: object
+      required: [name, url]
+      properties:
+        name:
+          description: "Name is what the link says, such as a team or a channel."
+          type: string
+        url:
+          description: "URL is where it leads: a page, a chat channel or a `mailto:` address."
+          type: string
     Budget:
       description: "Budget is the state of one budget of a user."
       type: object
@@ -892,6 +935,10 @@ components:
           description: "GrantedMicros is the part that comes from temporary grants."
           type: integer
           format: int64
+        startedAt:
+          description: "StartedAt is when the window began. It is missing for a session window that isn't open."
+          type: string
+          format: date-time
         resetsAt:
           description: "ResetsAt is when the window ends. It is missing for a session window that isn't open."
           type: string
@@ -1122,7 +1169,7 @@ components:
     HealthReport:
       description: "HealthReport says how the providers did over a span of time."
       type: object
-      required: [from, to, stepSeconds, buckets, failovers, breaks]
+      required: [from, to, stepSeconds, buckets, failovers, breaks, refusals]
       properties:
         from:
           description: "From is the first moment, rounded down to a step."
@@ -1151,10 +1198,31 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Break'
+        refusals:
+          description: "Refusals counts the requests the gateway refused before they started, by error code, most frequent first. These are counts only: such a request leaves no usage event, so there is nothing to list."
+          type: array
+          items:
+            $ref: '#/components/schemas/Refusal'
+    Refusal:
+      description: "Refusal counts the requests that were refused with one error code before they started."
+      type: object
+      required: [code, side, count]
+      properties:
+        code:
+          description: "Code is the error code the clients got, as in the header `X-Aigw-Error`."
+          type: string
+        side:
+          description: "Side says whose the refusal is: `rule`, `request` or `gateway`."
+          type: string
+          enum: [rule, request, gateway]
+        count:
+          description: "Count is how many there were."
+          type: integer
+          format: int64
     HealthBucket:
       description: "HealthBucket is one step of one provider."
       type: object
-      required: [start, upstream, requests, failed, attempts, failedAttempts, rescued, firstByteP50Millis, firstByteP95Millis]
+      required: [start, upstream, requests, failed, refused, attempts, failedAttempts, rescued, firstByteP50Millis, firstByteP95Millis]
       properties:
         start:
           description: "Start is the beginning of the step."
@@ -1169,6 +1237,9 @@ components:
           format: int64
         failed:
           description: "Failed counts those of them with a status of 400 or more, by side."
+          $ref: '#/components/schemas/SideCounts'
+        refused:
+          description: "Refused counts the requests the gateway refused before they started, by side. It is only filled in the bucket without an upstream. Unlike every other number here, these have no usage events behind them and are not part of Requests: a search for them finds nothing."
           $ref: '#/components/schemas/SideCounts'
         attempts:
           description: "Attempts counts the calls to this provider, including the ones another provider made up for."
@@ -1262,7 +1333,7 @@ components:
     Break:
       description: "Break is one time the circuit breaker took a model out at a provider."
       type: object
-      required: [upstream, model, openedAt, kind, failures]
+      required: [upstream, model, openedAt, until, kind, failures]
       properties:
         upstream:
           description: "Upstream is the provider."
@@ -1271,22 +1342,22 @@ components:
           description: "Model is the configured name of the request that tripped it."
           type: string
         openedAt:
-          description: "OpenedAt is when the model was taken out."
+          description: "OpenedAt is when the model was taken out. A model that is taken out again before a request was answered there stays in the same break."
           type: string
           format: date-time
         closedAt:
-          description: "ClosedAt is when requests went there again. It is missing while the model is still out."
+          description: "ClosedAt is when a request was answered there again, which is what ends a break. It is missing until then: after Until the gateway sends requests there again, and the first of them shows whether the provider is back."
           type: string
           format: date-time
         until:
-          description: "Until is when the gateway tries again, while the model is out."
+          description: "Until is how long the gateway sends nothing there. It can be in the past while ClosedAt is missing: then nobody has asked for the model since, or the first request is still running."
           type: string
           format: date-time
         kind:
           description: "Kind is the kind of failure that opened it."
           type: string
         failures:
-          description: "Failures is how many came in a row before it opened."
+          description: "Failures is how many calls failed in a row before the model was taken out, added up over the times that happened in this break."
           type: integer
           format: int64
         lastStatus:
@@ -1310,11 +1381,17 @@ components:
         actor:
           description: "Actor is the admin's ID."
           type: string
+        actorName:
+          description: "ActorName is the admin's name as they last signed in. It is missing for somebody the gateway hasn't seen sending a request."
+          type: string
         action:
           description: "Action is such as `user.block`."
           type: string
         target:
           description: "Target is what it was done to."
+          type: string
+        targetName:
+          description: "TargetName is the name of the person, if the target is one."
           type: string
         details:
           description: "Details depend on the action."
@@ -1356,6 +1433,9 @@ components:
           type: array
           items:
             type: string
+        aliasOf:
+          description: "AliasOf is set for an alias that is listed as an entry of its own, and names the model behind it. Access, limits, price and route are those of that model."
+          type: string
         groups:
           description: "Groups are the model groups it is in. Budgets and access name them."
           type: array

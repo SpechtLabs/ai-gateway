@@ -211,7 +211,7 @@ func (executor *Executor) ask(ctx context.Context, run *run, candidate decide.Ca
 		return executor.checkStart(run, prepared, response)
 	}
 
-	failure := refused(response)
+	failure := rejected(response)
 	if failure.unreadable && !run.everything && executor.converter != nil {
 		executor.metrics.Rejected(ctx, candidate.Target.Upstream)
 		executor.logger.Ctx(ctx).Error("upstream refused encrypted content that should have been readable, converting all of it",

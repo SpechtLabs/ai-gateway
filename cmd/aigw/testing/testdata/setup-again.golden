@@ -2,6 +2,8 @@ Claude Code already uses http://gateway.test.
   file     /home/eva/.claude/settings.json
 Codex already uses http://gateway.test.
   file     /home/eva/.codex/config.toml
-  warning  Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.
+  note     Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.
+Not on this machine: OpenCode (opencode), Kilo Code (kilo), Pi (pi), Zed (zed).
+  `aigw setup <name>` connects one anyway, before its first start.
 
 Nothing had to change. `aigw status` checks the connection.

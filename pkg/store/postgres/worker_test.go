@@ -323,9 +323,16 @@ func TestRevokeGrant(t *testing.T) {
 		t.Errorf("applied %d times, %d missed", applied, missed)
 	}
 
+	// The person the grant was for has sent a request, so the log knows a name.
+	ingest(t, database, charged(1, "named", state.KindFinal, 1, 1))
+
 	list, auditErr := database.Audit(t.Context(), "")
 	if auditErr != nil || len(list.Items) != 2 || list.Items[0].Target != "entra:11" || list.Items[0].Details["budget"] != "weekly" {
 		t.Errorf("audit = %+v, %v", list, auditErr)
+	}
+
+	if entry := list.Items[0]; entry.TargetName != "Eva Example" || entry.ActorName != "" {
+		t.Errorf("the entry names %q as target and %q as actor, want Eva Example and nobody", entry.TargetName, entry.ActorName)
 	}
 }
 

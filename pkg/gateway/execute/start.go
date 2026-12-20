@@ -135,16 +135,16 @@ func (executor *Executor) begin(ctx context.Context, writer http.ResponseWriter,
 	case state.VerdictOK:
 		return started, nil
 	case state.VerdictBlocked:
-		return started, &protocol.Failure{Status: http.StatusForbidden, Final: true, Problem: humane.New("Your account is blocked.", "Contact an administrator.")}
+		return started, &protocol.Failure{Status: http.StatusForbidden, Final: true, Code: protocol.CodeBlocked, Problem: humane.New("Your account is blocked.", "Contact an administrator.")}
 	case state.VerdictBudget:
 		return started, budgetFailure(run, started, executor.clock(), executor.budgets)
 	case state.VerdictBusy:
-		return started, &protocol.Failure{Status: http.StatusTooManyRequests, RetryAfter: 2 * time.Second,
+		return started, &protocol.Failure{Status: http.StatusTooManyRequests, RetryAfter: 2 * time.Second, Code: protocol.CodeConcurrency,
 			Problem: humane.New("You have too many requests running at once.", "Wait until one of them has finished.")}
 	case state.VerdictFull:
 		return started, fullFailure(run, started)
 	default:
-		return started, &protocol.Failure{Status: http.StatusServiceUnavailable, RetryAfter: 5 * time.Second,
+		return started, &protocol.Failure{Status: http.StatusServiceUnavailable, RetryAfter: 5 * time.Second, Code: protocol.CodeStateUnavailable,
 			Problem: humane.New("The gateway can't check your budget right now.", "Try again in a few seconds.")}
 	}
 }
@@ -152,7 +152,7 @@ func (executor *Executor) begin(ctx context.Context, writer http.ResponseWriter,
 func fullFailure(run *run, started state.Started) *protocol.Failure {
 	wait := time.Duration(started.RetryAfter) * time.Second
 
-	return &protocol.Failure{Status: http.StatusTooManyRequests, RetryAfter: wait, Problem: humane.New(
+	return &protocol.Failure{Status: http.StatusTooManyRequests, RetryAfter: wait, Code: protocol.CodeQuotaFull, Problem: humane.New(
 		fmt.Sprintf("Everyone together has used up the quota of %q for the moment.", run.job.Request.Model), fmt.Sprintf("Try again in %s.", wait))}
 }
 
@@ -165,12 +165,13 @@ func budgetFailure(run *run, started state.Started, now time.Time, budgets *budg
 		advice = fmt.Sprintf("It starts over in %s, on %s.", wait(time.Unix(used.End, 0).Sub(now)), time.Unix(used.End, 0).In(budgets.Location(used.Name)).Format("Monday at 15:04 MST"))
 	}
 
-	problem := humane.New(fmt.Sprintf("Your budget %q is used up (%s of %s).", used.Name, money(used.Spent), money(used.Limit)), advice)
+	problem, code := humane.New(fmt.Sprintf("Your budget %q is used up (%s of %s).", used.Name, money(used.Spent), money(used.Limit)), advice), protocol.CodeBudget
 	if run.start.Budgets[started.Exhausted].Limit == 0 && used.Granted == 0 {
+		code = protocol.CodeBudgetModel
 		problem = humane.New(fmt.Sprintf("Your budget %q doesn't allow %q.", used.Name, run.job.Request.Model), "Use another model or ask an administrator.")
 	}
 
-	return &protocol.Failure{Status: http.StatusTooManyRequests, Final: true, Budget: true, Problem: problem}
+	return &protocol.Failure{Status: http.StatusTooManyRequests, Final: true, Budget: true, Code: code, Problem: problem}
 }
 
 // money writes an amount for people. Below a cent it shows more digits,

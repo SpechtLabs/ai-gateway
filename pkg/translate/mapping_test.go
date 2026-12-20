@@ -77,6 +77,8 @@ func TestMapping(t *testing.T) {
 
 		{"stored answers", responses, messages, "", `"input":"Hi.","store":true`, "store", "", "store"},
 		{"penalty", chat, responses, "", `"frequency_penalty":0.5,` + hello, "frequency_penalty", "", "frequency_penalty"},
+		{"betas of an SDK", messages, responses, "", `"betas":["context-1m-2025-08-07"],` + hello, "betas", "", "betas"},
+		{"betas for Bedrock", messages, chat, "", `"anthropic_beta":["context-1m-2025-08-07"],` + hello, "anthropic_beta", "", "anthropic_beta"},
 		{"file", responses, messages, "", `"input":[{"role":"user","content":[{"type":"input_file","filename":"a.pdf","file_data":"data:application/pdf;base64,JVBERi0="}]}]`, "messages.0.content.0.source.media_type", "application/pdf", ""},
 		{"text file", responses, messages, "", `"input":[{"role":"user","content":[{"type":"input_file","filename":"a.txt","file_data":"data:text/plain;base64,SGkh"}]}]`, "messages.0.content.0.source.data", "Hi!", ""},
 		{"file by URL", messages, responses, "", `"messages":[{"role":"user","content":[{"type":"document","source":{"type":"url","url":"https://example.com/a.pdf"}}]}]`, "input.0.content.0.file_url", "https://example.com/a.pdf", ""},

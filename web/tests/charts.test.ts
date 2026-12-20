@@ -1,9 +1,30 @@
 import { expect, test } from "vitest";
 import { createMock } from "../mock/api";
-import type { HealthReport, UsageEvent, UsageEventList, UsageSummary, UsageSummaryRow } from "../src/lib/api/types.gen";
+import type {
+  AuditList,
+  BudgetList,
+  HealthReport,
+  Me,
+  SessionList,
+  UsageEvent,
+  UsageEventList,
+  UsageSummary,
+  UsageSummaryRow,
+} from "../src/lib/api/types.gen";
 import { during } from "../src/lib/filter/language";
 import { crossingsOf, layoutFlow, traceFlow } from "../src/lib/flow";
-import { failedOf, kindOf, sideOf, sides, stepsOf, sumSteps, typicalWait, verdictOf } from "../src/lib/health";
+import {
+  failedOf,
+  kindOf,
+  refusalReason,
+  refusedOf,
+  sideOf,
+  sides,
+  stepsOf,
+  sumSteps,
+  typicalWait,
+  verdictOf,
+} from "../src/lib/health";
 import { arcPath, arcsOf, buildTree, fold, inside, outward, pathOf, ringRadii } from "../src/lib/sunburst";
 import { emptyUsage } from "../src/lib/usage";
 
@@ -196,6 +217,68 @@ test("the rings hold every dollar once per ring, and fold slices too narrow to p
   expect(fold(tree, tree.children.slice(0, 3), (slice) => slice.value / 1_000, 0.05)).toHaveLength(3);
 });
 
+test("what the gateway added up is one striped slice that keeps its place and its parts", () => {
+  const rows = [
+    row({ user: "u1", userName: "Eva", model: "claude-opus-5-5" }, 300),
+    row({ user: "u2", userName: "Max", model: "claude-opus-5-5" }, 100),
+    row({ user: "", model: "claude-opus-5-5" }, 400),
+    row({ user: "", model: "gpt-6.2-sol" }, 200),
+  ];
+  const tree = buildTree(rows, levels, "Everyone", { property: "user", count: 2_975 });
+  expect(tree.value).toBe(1_000);
+  // The rest is the largest and still comes last.
+  expect(tree.children.map(({ key, value, rest, stands }) => [key, value, rest, stands])).toEqual([
+    ["u1", 300, undefined, undefined],
+    ["u2", 100, undefined, undefined],
+    ["", 600, true, 2_975],
+  ]);
+  const others = tree.children[2];
+  expect(others.label).toBe("other people");
+  expect(others.children.map(({ key, value }) => [key, value])).toEqual([
+    ["claude-opus-5-5", 400],
+    ["gpt-6.2-sol", 200],
+  ]);
+
+  // It never joins the group of small slices, and the arcs still fill the turn.
+  const small = [
+    ...rows,
+    ...Array.from({ length: 4 }, (_, index) => row({ user: `s${index}`, model: "gpt-6.2-sol" }, 5)),
+  ];
+  const arcs = arcsOf(buildTree(small, levels, "Everyone", { property: "user", count: 9 }), 2, 0.05);
+  const first = arcs.filter(({ ring }) => ring === 1);
+  expect(first.map(({ slice }) => [slice.label, Boolean(slice.members), Boolean(slice.rest)])).toEqual([
+    ["u1", false, false],
+    ["u2", false, false],
+    ["4 smaller", true, false],
+    ["other people", false, true],
+  ]);
+  expect(first.at(-1)?.end).toBeCloseTo(1, 9);
+  const outer = arcs.filter((arc) => arc.parent === first[3]);
+  expect(sum(outer.map(({ slice }) => slice.value))).toBe(600);
+
+  // With models inside, the people outside: the rest lies under each model, and nobody knows how many it is there.
+  const reversed = buildTree(rows, [levels[1], levels[0]], "Everyone", { property: "user", count: 2_975 });
+  const opus = reversed.children.find(({ key }) => key === "claude-opus-5-5");
+  expect(opus?.children.map(({ key, rest, stands }) => [key, rest, stands])).toEqual([
+    ["u1", undefined, undefined],
+    ["u2", undefined, undefined],
+    ["", true, undefined],
+  ]);
+  // Without a rest, an empty key is just an unknown name.
+  expect(buildTree(rows, levels, "Everyone").children.some(({ rest }) => rest)).toBe(false);
+});
+
+test("the summary names the largest and adds up the others", () => {
+  const all = get<UsageSummary>("/api/v1/usage/summary?groupBy=user,model");
+  const cut = get<UsageSummary>("/api/v1/usage/summary?groupBy=user,model&top=5");
+  const people = new Set(all.items.map(({ key }) => key.user));
+  expect(new Set(cut.items.map(({ key }) => key.user)).size).toBe(6);
+  expect(cut.others).toBe(people.size - 5);
+  expect(sum(cut.items.map(({ costMicros }) => costMicros))).toBe(sum(all.items.map(({ costMicros }) => costMicros)));
+  const tree = buildTree(cut.items, levels, "Everyone", { property: "user", count: cut.others });
+  expect(tree.children.at(-1)).toMatchObject({ rest: true, stands: people.size - 5 });
+});
+
 test("rings have equal areas, and a whole turn can be drawn", () => {
   const radii = ringRadii(30, 150, 3);
   expect(radii[0]).toBe(30);
@@ -211,7 +294,7 @@ test("a failure is put on the side that has to act", () => {
   expect(sideOf(200)).toBeUndefined();
   expect(sideOf(429, "budget")).toBe("rule");
   expect(sideOf(403, "refused_403")).toBe("rule");
-  expect(sideOf(401, "refused_401")).toBe("rule");
+  expect(sideOf(401, "refused_401")).toBe("request");
   expect(sideOf(404, "refused_404")).toBe("request");
   expect(sideOf(400, "refused_400")).toBe("request");
   expect(sideOf(500, "refused_500")).toBe("gateway");
@@ -293,6 +376,46 @@ test("the health report of the mock adds up with its requests", () => {
   for (const event of onSide as UsageEvent[]) expect(sideOf(event.status, event.error)).toBe("rule");
 });
 
+test("a refused request leaves a count and no event", () => {
+  const from = new Date(now - 7 * 86_400_000).toISOString();
+  const to = new Date(now).toISOString();
+  const report = get<HealthReport>(`/api/v1/health?from=${from}&to=${to}&stepSeconds=10800`);
+  const all = sumSteps(stepsOf(report));
+  const verdict = verdictOf(report);
+
+  // The codes add up to the buckets, and the buckets are the ones without a provider.
+  expect(verdict.refused).toBeGreaterThan(0);
+  expect(verdict.refused).toBe(refusedOf(all));
+  expect(sum(report.refusals.map(({ count }) => count))).toBe(verdict.refused);
+  expect(report.refusals[0].code).toBe("budget_exhausted");
+  for (const side of sides) {
+    expect(all.refused[side]).toBe(
+      sum(report.refusals.filter((entry) => entry.side === side).map(({ count }) => count)),
+    );
+  }
+  expect(all.refused.provider).toBe(0);
+  expect(report.buckets.filter(({ upstream }) => upstream).every(({ refused }) => refusedOf({ refused }) === 0)).toBe(
+    true,
+  );
+  expect(sumSteps(stepsOf(report, "bedrock")).refused).toEqual({ gateway: 0, provider: 0, rule: 0, request: 0 });
+
+  // They are no part of the requests, and a search finds none of them.
+  const summary = get<UsageSummary>(`/api/v1/usage/summary?groupBy=day&from=${from}&to=${to}`);
+  expect(all.requests).toBe(sum(summary.items.map(({ requests }) => requests)));
+  const events = get<UsageEventList>(
+    `/api/v1/usage/events?limit=1000&q=${encodeURIComponent(`error && ${during(from, to)}`)}`,
+  );
+  const codes = new Set(events.items.map(({ error }) => error));
+  for (const code of ["budget", "refused_404", "budget_exhausted", "unknown_model"])
+    expect(codes.has(code)).toBe(false);
+
+  expect(refusalReason("budget_exhausted")).toBe("a budget was used up");
+  expect(refusalReason("something_new")).toBe("of “something_new”");
+  // A gateway from before refusals were counted reports none, and nothing breaks.
+  const older = { ...report, refusals: undefined, buckets: report.buckets.map(({ refused: _, ...bucket }) => bucket) };
+  expect(verdictOf(older as unknown as HealthReport)).toMatchObject({ refused: 0, refusals: [] });
+});
+
 test("the summary says which failures a provider caused, and IDs are UUIDs of version 7", () => {
   const rows = get<UsageSummary>("/api/v1/usage/summary?groupBy=upstream").items;
   const events = get<UsageEventList>("/api/v1/usage/events?limit=1000&q=error").items;
@@ -323,4 +446,29 @@ test("one tool carries nearly all of the mock's spend, so that the hard cases sh
   const tools = flow.columns[0];
   expect(Math.max(...tools.map(({ value }) => value)) / flow.total).toBeGreaterThan(0.9);
   expect(flow.links.some(({ floored }) => floored)).toBe(true);
+});
+
+test("the mock serves what the gateway added: totals, names, a contact and the start of a window", () => {
+  const first = get<SessionList>("/api/v1/sessions");
+  expect(first.nextPage).toBeDefined();
+  expect(first.total?.sessions).toBeGreaterThan(first.items.length);
+  expect(first.total?.requests).toBeGreaterThan(sum(first.items.map(({ requests }) => requests)));
+  // Later pages come without it, so the page keeps the one of the first.
+  expect(get<SessionList>(`/api/v1/sessions?page=${first.nextPage}`).total).toBeUndefined();
+
+  const audit = get<AuditList>("/api/v1/audit");
+  expect(audit.items.some(({ actorName }) => actorName)).toBe(true);
+  expect(audit.items.some(({ action, targetName }) => action === "grant.create" && targetName)).toBe(true);
+  // A shadow run has no person as its target.
+  expect(audit.items.find(({ action }) => action === "shadow.start")?.targetName).toBeUndefined();
+
+  expect(get<Me>("/api/v1/me").support).toEqual({
+    name: "the platform team",
+    url: "https://chat.example.com/ai-gateway",
+  });
+  expect(get<Me>("/api/v1/me?mock_support=0").support).toBeUndefined();
+
+  const weekly = get<BudgetList>("/api/v1/budgets/me").items.find(({ name }) => name === "weekly");
+  expect(Date.parse(weekly?.startedAt ?? "")).toBeLessThan(now);
+  expect(Date.parse(weekly?.resetsAt ?? "") - Date.parse(weekly?.startedAt ?? "")).toBe(7 * 86_400_000);
 });

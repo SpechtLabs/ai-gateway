@@ -1,0 +1,347 @@
+dropped: service_tier, client_metadata, tools[].description, tools[].parameters.encrypted, input[].phase, input[].content[].encrypted_content, reasoning.summary, prompt_cache_key, input[].encrypted_content
+{
+  "model": "example-model",
+  "stream": true,
+  "stream_options": {
+    "include_usage": true
+  },
+  "reasoning_effort": "high",
+  "verbosity": "low",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "exec_command",
+        "description": "Runs a command.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "cmd": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "apply_patch",
+        "description": "Edits files.\n\nThe value of `input` must follow this lark grammar:\nstart: begin_patch hunk+ end_patch",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "input": {
+              "type": "string",
+              "description": "The complete input of the tool as plain text."
+            }
+          },
+          "required": [
+            "input"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "local_shell",
+        "description": "Runs a command in a shell on the user's computer and returns its output.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The program and its arguments."
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "description": "The time limit in milliseconds."
+            },
+            "working_directory": {
+              "type": "string",
+              "description": "The directory to run in."
+            },
+            "env": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Additional environment variables."
+            }
+          },
+          "required": [
+            "command"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "collaboration__send_message",
+        "description": "Sends a message.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "target": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "target",
+            "message"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "tool_search",
+        "description": "Search the tools of connected apps by what they do. Found tools can be called in the next step.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "calendar__list_events",
+        "description": "Lists the events of a day.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "day": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "day"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "calendar__create_event",
+        "description": "Creates an event.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "day": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "day"
+          ]
+        }
+      }
+    }
+  ],
+  "tool_choice": "auto",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are Codex."
+    },
+    {
+      "role": "system",
+      "content": "Sandbox: workspace-write."
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Rename the function in a.go."
+        },
+        {
+          "type": "image_url",
+          "image_url": {
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+            "detail": "high"
+          }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": "I'll look at the file.",
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "type": "function",
+          "function": {
+            "name": "exec_command",
+            "arguments": "{\"cmd\":\"cat a.go\"}"
+          }
+        },
+        {
+          "id": "call_2",
+          "type": "function",
+          "function": {
+            "name": "apply_patch",
+            "arguments": "{\"input\":\"*** Begin Patch\\n*** Update File: a.go\\n-func a() {}\\n+func b() {}\\n*** End Patch\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_1",
+      "content": "func a() {}"
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_2",
+      "content": "Done.\nThe files of this result are in the next user message."
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Files from the result of the tool call call_2:"
+        },
+        {
+          "type": "image_url",
+          "image_url": {
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+          }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_3",
+          "type": "function",
+          "function": {
+            "name": "collaboration__send_message",
+            "arguments": "{\"target\":\"reviewer\",\"message\":\"Please review.\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_3",
+      "content": "sent"
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Message from agent /root/reviewer to agent /root:"
+        },
+        {
+          "type": "text",
+          "text": "Looks good."
+        },
+        {
+          "type": "text",
+          "text": "[This part was encrypted by another provider and could not be read. Ask for it again if you need it.]"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_search_1",
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "arguments": "{\n        \"query\": \"calendar events\",\n        \"limit\": 5\n      }"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_search_1",
+      "content": "These tools were found and can be called now: calendar__list_events, calendar__create_event."
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_cal_1",
+          "type": "function",
+          "function": {
+            "name": "calendar__list_events",
+            "arguments": "{\"day\":\"2026-12-21\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_cal_1",
+      "content": "No events."
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_search_2",
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "arguments": "{\n        \"query\": \"send mail\"\n      }"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_search_2",
+      "content": "No tool was found."
+    },
+    {
+      "role": "system",
+      "content": "The user switched to read-only."
+    },
+    {
+      "role": "user",
+      "content": "Thanks, what's next?"
+    }
+  ]
+}

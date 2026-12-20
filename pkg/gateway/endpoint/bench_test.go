@@ -10,6 +10,7 @@ import (
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
+	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/provider"
 )
 
@@ -48,10 +49,19 @@ func BenchmarkRequestPath(b *testing.B) {
 		name  string
 		body  string
 		moved bool
+
+		// marked turns on cache markers for requests that set none.
+		marked bool
+
+		// betas are what the client asks for in its header, and make the
+		// upstream one that reads them from the body.
+		betas string
 	}{
 		{name: "short", body: prompt("opus", `,"stream":true,"max_tokens":100`)},
 		{name: "long", body: conversation("opus")},
 		{name: "moved", body: prompt("opus", `,"stream":true,"max_tokens":100`), moved: true},
+		{name: "long with cache markers", body: conversation("opus"), marked: true},
+		{name: "long with betas for Bedrock", body: conversation("opus"), betas: "context-1m-2025-08-07,interleaved-thinking-2025-05-14"},
 	}
 
 	stream := answerStream()
@@ -66,7 +76,16 @@ func BenchmarkRequestPath(b *testing.B) {
 				first = respond(529, "application/json", `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`)
 			}
 
-			fleet := newFleet(first, answer, nil)
+			fleet := newFleet(first, answer, func(settings *config.Config) {
+				upstream := settings.Upstreams["a"]
+				upstream.PromptCache.Inject = &tc.marked
+
+				if tc.betas != "" {
+					upstream.Type = config.UpstreamBedrock
+				}
+
+				settings.Upstreams["a"] = upstream
+			})
 
 			b.SetBytes(int64(len(tc.body) + len(stream)))
 			b.ReportAllocs()
@@ -74,6 +93,11 @@ func BenchmarkRequestPath(b *testing.B) {
 			for b.Loop() {
 				request := httptest.NewRequestWithContext(b.Context(), http.MethodPost, "/v1/messages", strings.NewReader(tc.body))
 				request.Header.Set("Authorization", "Bearer eva")
+
+				if tc.betas != "" {
+					request.Header.Set("Anthropic-Beta", tc.betas)
+				}
+
 				fleet.handler.ServeHTTP(&discard{header: http.Header{}}, request)
 			}
 

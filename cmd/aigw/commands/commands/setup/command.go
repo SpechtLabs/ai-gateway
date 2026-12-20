@@ -4,7 +4,6 @@ package setup
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -21,6 +20,7 @@ type flags struct {
 	dryRun  bool
 	others  bool
 	remove  bool
+	env     bool
 }
 
 // outcome is what happened for one program.
@@ -39,52 +39,77 @@ type outcome struct {
 func NewCommand(options ...Option) *cobra.Command {
 	cfg := newConfig(options...)
 	chosen := &flags{}
-	programs := strings.Join(setup.Titles(), " and ")
 
 	cmd := &cobra.Command{
 		Use:   "setup [" + strings.Join(setup.Names(), "|") + "]...",
-		Short: "Connect " + programs + " to the gateway",
-		Long: "Write the gateway into the settings of " + programs + ".\n\n" +
-			"Each file gets the gateway's address and `aigw token` as the way to sign in.\n" +
-			"The programs then ask the gateway which models you may use, so nothing here\n" +
-			"needs to change when the models do.\n\n" +
+		Short: "Connect your coding agents to the gateway",
+		Long: "Write the gateway into the settings of your coding agents:\n" + setup.Listed() + ".\n\n" +
+			"Each file gets the gateway's address and a way to sign in that renews itself:\n" +
+			"`aigw token` as the command the program runs for its token. " + starters() + "\n" +
+			"can't run a command, so they read the token from the environment, and you\n" +
+			"start them with `aigw run`. No token is ever written into a file.\n\n" +
+			"Claude Code and Codex ask the gateway which models you may use. The others\n" +
+			"get the list written into their file, so run the command again when your\n" +
+			"models change; `aigw status` says when a file is behind.\n\n" +
 			"Only the gateway's entries change. Everything else in a file stays as you\n" +
-			"wrote it, and the file as it was is kept beside it with the ending `.bak`.\n" +
-			"`--dry-run` shows the lines that would change and writes nothing. With\n" +
-			"`--gateway` it works before you have signed in.\n\n" +
+			"wrote it, comments included, and the file as it was is kept beside it with\n" +
+			"the ending `.bak`. `--dry-run` shows the lines that would change and writes\n" +
+			"nothing. With `--gateway` it works before you have signed in.\n\n" +
 			"Without a name, every program found on this machine is connected. Name one to\n" +
 			"connect it alone, or before you start it for the first time. `--remove` takes\n" +
-			"the gateway out again and puts back what it replaced.",
+			"the gateway out again and puts back what it replaced.\n\n" +
+			"For any other program, `--env` prints the variables that the SDKs for the\n" +
+			"OpenAI and the Anthropic API read, and writes nothing.",
 		Example: "  aigw login https://ai.example.com && aigw setup\n" +
 			"  aigw setup --dry-run\n" +
 			"  aigw setup codex\n" +
-			"  aigw setup --remove",
+			"  aigw setup --remove\n" +
+			"  eval \"$(aigw setup --env)\"",
 		ValidArgs: setup.Names(),
 		Args: func(_ *cobra.Command, arguments []string) error {
 			for _, name := range arguments {
 				if _, known := setup.Find(name); !known {
 					return support.Usage(fmt.Sprintf("`aigw setup` doesn't know the program %q.", name),
-						"Use one of: "+strings.Join(setup.Names(), ", ")+".", "For another program, see \"Other programs\" in the documentation: any tool for the Anthropic or OpenAI API works with `aigw token`.")
+						"Use one of: "+strings.Join(setup.Names(), ", ")+".", "For another program, `aigw setup --env` prints what the SDKs for the Anthropic and the OpenAI API read.")
 				}
 			}
 
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, arguments []string) error {
+			if chosen.env {
+				return printEnv(cmd, cfg, chosen, arguments)
+			}
+
 			return run(cmd, cfg, chosen, arguments)
 		},
 	}
 
 	cmd.Flags().StringVar(&chosen.gateway, "gateway", "", "address of the gateway, if not the one you signed in for ("+support.EnvGateway+")")
 	cmd.Flags().BoolVarP(&chosen.dryRun, "dry-run", "n", false, "show the lines that would change and write nothing")
-	cmd.Flags().BoolVar(&chosen.others, "other-models", true, "add models a program doesn't find by itself to its model picker by name")
+	cmd.Flags().BoolVar(&chosen.others, "other-models", true, "write the models a program doesn't find by itself into its file")
 	cmd.Flags().BoolVar(&chosen.remove, "remove", false, "take the gateway out of the files and put back what it replaced")
+
+	cmd.Flags().BoolVar(&chosen.env, "env", false, "print the variables for any other program, as lines for your shell, and write nothing")
 
 	// The first releases called the dry run `--print`.
 	cmd.Flags().BoolVar(&chosen.dryRun, "print", false, "show the lines that would change and write nothing")
 	_ = cmd.Flags().MarkDeprecated("print", "use --dry-run")
 
 	return cmd
+}
+
+// starters names the programs that are started with `aigw run`.
+func starters() string {
+	var names []string
+
+	for _, client := range setup.Clients() {
+		if _, starts := client.(setup.Starter); starts {
+			names = append(names, client.Title())
+		}
+	}
+
+	return strings.Join(names, " and ")
 }
 
 func run(cmd *cobra.Command, cfg *config, chosen *flags, names []string) error {
@@ -122,7 +147,8 @@ func run(cmd *cobra.Command, cfg *config, chosen *flags, names []string) error {
 	if !slices.ContainsFunc(outcomes, func(result outcome) bool { return !result.Skipped }) {
 		return humane.New("None of "+strings.Join(setup.Titles(), ", ")+" was found on this machine.",
 			"Install one and start it once, then run the command again.",
-			"Or name the one to connect before its first start, such as `aigw setup "+setup.Names()[0]+"`.")
+			"Or name the one to connect before its first start, such as `aigw setup "+setup.Names()[0]+"`.",
+			"For another program, `aigw setup --env` prints what the SDKs for the Anthropic and the OpenAI API read.")
 	}
 
 	if emitErr := support.Emit(cmd, outcomes, describe(outcomes, plan, chosen)); emitErr != nil {
@@ -184,7 +210,7 @@ func planFor(cmd *cobra.Command, cfg *config, chosen *flags) (setup.Plan, humane
 			token = fresh
 		case chosen.dryRun && !chosen.remove:
 			// A preview is for people who have no account yet, too.
-			support.Note(cmd, "You are not signed in, so the rows for the model picker are left out of this preview.")
+			support.Note(cmd, "You are not signed in, so the models are left out of this preview.")
 		default:
 			return setup.Plan{}, freshErr
 		}
@@ -200,12 +226,14 @@ func describe(outcomes []outcome, plan setup.Plan, chosen *flags) string {
 
 	changed := false
 
+	var absent []string
+
 	for _, result := range outcomes {
 		changed = changed || result.Changed
 
 		switch {
 		case result.Skipped:
-			fmt.Fprintf(&text, "%s isn't on this machine: there is no %s.\n  `aigw setup %s` connects it anyway, before its first start.\n", result.Title, filepath.Dir(result.Path), result.Client)
+			absent = append(absent, result.Title+" ("+result.Client+")")
 		case chosen.dryRun:
 			text.WriteString(preview(result))
 		case chosen.remove:
@@ -214,9 +242,18 @@ func describe(outcomes []outcome, plan setup.Plan, chosen *flags) string {
 			text.WriteString(connected(result, plan))
 		}
 
-		for _, warning := range result.Warnings {
-			fmt.Fprintf(&text, "  warning  %s\n", warning)
+		for _, finding := range result.Findings {
+			label := "note   "
+			if finding.Severity == setup.Problem {
+				label = "problem"
+			}
+
+			fmt.Fprintf(&text, "  %s  %s\n", label, finding.Text)
 		}
+	}
+
+	if len(absent) > 0 {
+		text.WriteString("Not on this machine: " + strings.Join(absent, ", ") + ".\n  `aigw setup <name>` connects one anyway, before its first start.\n")
 	}
 
 	switch {

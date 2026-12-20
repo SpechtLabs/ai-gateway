@@ -161,6 +161,37 @@ echo "gs://$BUCKET/config.yaml#$GENERATION"
 Terraform ignores later changes to the image and the config.
 [Roll out a new version](rollout.md) describes how to change them.
 
+## Limit who can reach it
+
+Without further settings, everyone on the internet can reach both host names, and the gateway refuses whoever has no valid token.
+Two variables add a network boundary in front of that:
+
+```hcl
+api_allowed_cidrs   = ["192.0.2.0/24", "198.51.100.0/24"] # the company's proxy, the runners of its pipelines
+admin_allowed_cidrs = ["192.0.2.0/24"]
+```
+
+A request from another network gets status 403 from the load balancer and never reaches the gateway.
+Set `api_allowed_cidrs` when pipelines sign in with tokens of a public issuer such as GitHub: the token proves which repository runs, and the network proves that it runs on your runners.
+
+Allowed networks have no limit per address.
+A company proxy sends thousands of people from a few addresses, so a limit per address would stop all of them at once, and the gateway limits each person itself.
+Without an allowlist, `requests_per_minute_per_ip` stops floods from one address.
+
+## Share the address with other services
+
+A collector or a download page that used to live under the same host name can keep its path.
+Create its backend service yourself, and name it:
+
+```hcl
+extra_paths = [
+  { paths = ["/static/*"], backend_service = google_compute_backend_service.downloads.id },
+]
+```
+
+Every other path of the API host goes to the gateway.
+The backend service brings its own security policy, because the gateway's rules don't apply to it.
+
 ## Check that it works
 
 A request without a token has to be refused by the gateway itself:

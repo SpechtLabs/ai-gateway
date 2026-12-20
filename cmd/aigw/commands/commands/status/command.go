@@ -6,6 +6,7 @@ package status
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -43,14 +44,22 @@ type report struct {
 	// User is who the session belongs to.
 	User string `json:"user,omitempty"`
 
+	// SessionFile is the file that keeps the session, on a machine without
+	// a keychain.
+	SessionFile string `json:"sessionFile,omitempty"`
+
 	// Gateway is the gateway of the session.
 	Gateway gatewayReport `json:"gateway"`
 
 	// Clients are the programs `aigw setup` knows.
 	Clients []clientReport `json:"clients"`
 
-	// Problems are the steps that are left, one sentence each.
+	// Problems are the steps that are left, one sentence each. The command
+	// fails while there is one.
 	Problems []string `json:"problems"`
+
+	// Notes are worth knowing and keep nothing from working.
+	Notes []string `json:"notes"`
 
 	signIn string
 }
@@ -83,9 +92,9 @@ type clientReport struct {
 	// State is connected, outdated, unconnected or absent.
 	State connection `json:"state"`
 
-	// Warnings name what keeps the program from using the gateway although
-	// its file is right.
-	Warnings []string `json:"warnings,omitempty"`
+	// Findings are what the program's own checks noticed beside its file,
+	// each a problem or a note.
+	Findings []setup.Finding `json:"findings,omitempty"`
 }
 
 // NewCommand returns the `aigw status` command.
@@ -96,10 +105,12 @@ func NewCommand(options ...Option) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Check the sign-in, the gateway and the connected programs",
-		Long: "Show whether you are signed in, whether your gateway answers, and whether\n" +
-			strings.Join(setup.Titles(), " and ") + " are connected to it.\n\n" +
+		Long: "Show whether you are signed in, whether your gateway answers, and which of\n" +
+			"your coding agents are connected to it: " + setup.Listed() + ".\n\n" +
 			"Each line that isn't as it should be comes with the command that fixes it.\n" +
-			"The command fails when a step is left, so a script can test it.",
+			"The command fails while a step is left, so a script can test it. A note\n" +
+			"doesn't make it fail: a program that needs its model named, or one that is\n" +
+			"on this machine and not connected while another is.",
 		Example: "  aigw status\n  aigw status --output json\n  aigw status || aigw login",
 		Args:    support.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -123,7 +134,7 @@ func run(cmd *cobra.Command, cfg *config, named string) error {
 		return machineErr
 	}
 
-	found := &report{Problems: []string{}}
+	found := &report{Problems: []string{}, Notes: []string{}}
 
 	token, freshErr := store.Fresh(cmd.Context())
 	if freshErr != nil {
@@ -131,6 +142,7 @@ func run(cmd *cobra.Command, cfg *config, named string) error {
 		found.Problems = append(found.Problems, "Sign in: `aigw login https://ai.example.com`, with the address of your gateway.")
 	} else {
 		found.SignedIn, found.User = true, support.Identify(token).Name
+		found.SessionFile, _ = store.File()
 	}
 
 	client, clientErr := support.Gateway(named, cfg.application.Lookup, store)
@@ -142,6 +154,10 @@ func run(cmd *cobra.Command, cfg *config, named string) error {
 
 	for _, program := range setup.Clients() {
 		found.Clients = append(found.Clients, found.look(cmd.Context(), machine, program, plan))
+	}
+
+	if plan != nil {
+		found.invite()
 	}
 
 	if emitErr := support.Emit(cmd, found, found.describe()); emitErr != nil {
@@ -220,16 +236,44 @@ func (found *report) look(ctx context.Context, machine setup.Machine, program se
 	case updateErr != nil:
 		found.Problems = append(found.Problems, updateErr.Error()+" "+strings.Join(updateErr.Advice(), " "))
 	case !result.Changed:
-		state.State, state.Warnings = connected, result.Warnings
-		found.Problems = append(found.Problems, result.Warnings...)
+		state.State, state.Findings = connected, result.Findings
+		found.sort(result.Findings)
 	case machine.Known(program):
 		state.State = outdated
 		found.Problems = append(found.Problems, fmt.Sprintf("Bring %s up to date: `aigw setup %s`. `aigw setup --dry-run` shows what changes.", program.Title(), program.Name()))
-	default:
-		found.Problems = append(found.Problems, fmt.Sprintf("Connect %s: `aigw setup %s`.", program.Title(), program.Name()))
 	}
 
 	return state
+}
+
+// invite names the programs that are on the machine and not connected.
+// While none is connected that is the step that is left. Next to one that
+// is, it is a choice: not everyone wants the gateway in their editor.
+func (found *report) invite() {
+	chosen := slices.ContainsFunc(found.Clients, func(program clientReport) bool { return program.State == connected || program.State == outdated })
+
+	for _, program := range found.Clients {
+		switch {
+		case program.State != unconnected:
+		case chosen:
+			found.Notes = append(found.Notes, fmt.Sprintf("%s is on this machine and not connected. `aigw setup %s` connects it.", program.Title, program.Client))
+		default:
+			found.Problems = append(found.Problems, fmt.Sprintf("Connect %s: `aigw setup %s`.", program.Title, program.Client))
+		}
+	}
+}
+
+// sort files what a program noticed under problems or notes.
+func (found *report) sort(findings []setup.Finding) {
+	for _, finding := range findings {
+		if finding.Severity == setup.Problem {
+			found.Problems = append(found.Problems, finding.Text)
+
+			continue
+		}
+
+		found.Notes = append(found.Notes, finding.Text)
+	}
 }
 
 // describe writes the report for a person.
@@ -246,6 +290,10 @@ func (found *report) describe() string {
 		}
 	}
 
+	if found.SessionFile != "" {
+		signIn += ", kept in " + found.SessionFile + " for lack of a keychain"
+	}
+
 	_, _ = fmt.Fprintf(table, "Sign-in\t%s\n", signIn)
 	_, _ = fmt.Fprintf(table, "Gateway\t%s\n", found.Gateway.describe(found.SignedIn))
 
@@ -254,6 +302,10 @@ func (found *report) describe() string {
 	}
 
 	_ = table.Flush()
+
+	for _, note := range found.Notes {
+		text.WriteString("Note: " + note + "\n")
+	}
 
 	return strings.TrimRight(text.String(), "\n")
 }
@@ -283,7 +335,7 @@ func (asked gatewayReport) describe(signedIn bool) string {
 func (program clientReport) describe() string {
 	switch program.State {
 	case connected:
-		if len(program.Warnings) > 0 {
+		if slices.ContainsFunc(program.Findings, func(finding setup.Finding) bool { return finding.Severity == setup.Problem }) {
 			return "connected, but something is in the way (see below): " + program.Path
 		}
 

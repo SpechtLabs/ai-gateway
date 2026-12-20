@@ -27,6 +27,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/convert"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/refused"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/budget"
@@ -66,6 +67,9 @@ type Job struct {
 
 	// Client is the program.
 	Client client.Info
+
+	// Tags are the tags the client put on the request.
+	Tags []string
 
 	// Header holds the client's headers.
 	Header http.Header
@@ -161,6 +165,7 @@ type Executor struct {
 	mirror        Mirror
 	search        *Search
 	metrics       *metric.Request
+	refusals      *refused.Tally
 	logger        *otelzap.Logger
 	clock         func() time.Time
 	linger        time.Duration
@@ -214,6 +219,12 @@ func WithMirror(mirror Mirror) Option {
 // WithSearch serves web searches.
 func WithSearch(search Search) Option {
 	return func(executor *Executor) { executor.search = &search }
+}
+
+// WithRefusals counts the requests that are refused before they start,
+// which leave no usage event. A nil tally counts nothing.
+func WithRefusals(tally *refused.Tally) Option {
+	return func(executor *Executor) { executor.refusals = tally }
 }
 
 // WithMetrics counts what happens.
@@ -275,6 +286,11 @@ type run struct {
 	// dropsBound when reasoning that depends on it may be left out.
 	redacted, dropsBound bool
 
+	// setsBetas is set when the header with the client's betas doesn't go
+	// to the provider as it came, and betas is what goes instead.
+	setsBetas bool
+	betas     []string
+
 	// called is set once a provider was asked.
 	called bool
 }
@@ -296,6 +312,9 @@ func (executor *Executor) Execute(ctx context.Context, writer http.ResponseWrite
 	if failure != nil {
 		executor.refuse(ctx, writer, run, *failure)
 		run.event.Side = sideOf(run.event.Status, run.event.Error)
+
+		// Nothing settles this request, so no usage event will count it.
+		executor.refusals.Count(refused.SideOf(failure.Status), string(failure.ErrorCode()))
 
 		return run.event
 	}
@@ -336,6 +355,7 @@ func newEvent(job *Job) state.Event {
 		ClientVersion:  job.Client.Version,
 		Session:        sessionOf(job),
 		Agent:          job.Client.Agent,
+		Tags:           job.Tags,
 		Endpoint:       job.Path,
 		RequestedModel: job.Request.Model,
 		Model:          job.Decision.Model,
@@ -357,7 +377,7 @@ func (executor *Executor) inspect(ctx context.Context, run *run) *protocol.Failu
 	run.event.Findings = append(run.event.Findings, inspection.Findings...)
 
 	if inspection.Blocked != nil {
-		return &protocol.Failure{Status: http.StatusForbidden, Final: true, Problem: inspection.Blocked}
+		return &protocol.Failure{Status: http.StatusForbidden, Final: true, Code: protocol.CodeSecret, Problem: inspection.Blocked}
 	}
 
 	if inspection.Body != nil {

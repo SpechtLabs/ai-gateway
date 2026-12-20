@@ -122,17 +122,30 @@ func TestNotReady(t *testing.T) {
 	var ready atomic.Bool
 
 	mux := http.NewServeMux()
-	lifecycle.NewServer("", mux, newLogger(), lifecycle.WithReadiness(ready.Load))
+	lifecycle.NewServer("", mux, newLogger(), lifecycle.WithReadiness(ready.Load), lifecycle.WithProbePaths("/health/liveliness", "/health/readiness"))
+
+	ask := func(path string) int {
+		recorder := &statusWriter{}
+		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody)
+		mux.ServeHTTP(recorder, request)
+
+		return recorder.status
+	}
 
 	for _, want := range []int{http.StatusServiceUnavailable, http.StatusOK} {
 		ready.Store(want == http.StatusOK)
 
-		recorder := &statusWriter{}
-		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", http.NoBody)
-		mux.ServeHTTP(recorder, request)
+		// The paths of another server's probes get the same answers.
+		for _, path := range []string{"/readyz", "/health/readiness"} {
+			if got := ask(path); got != want {
+				t.Errorf("%s = %d, want %d", path, got, want)
+			}
+		}
 
-		if recorder.status != want {
-			t.Errorf("/readyz = %d, want %d", recorder.status, want)
+		for _, path := range []string{"/healthz", "/health/liveliness"} {
+			if got := ask(path); got != http.StatusOK {
+				t.Errorf("%s = %d, want 200 whether ready or not", path, got)
+			}
 		}
 	}
 }
@@ -178,6 +191,15 @@ func TestLease(t *testing.T) {
 	if lease.Held() {
 		t.Error("a lease is held before the first renewal")
 	}
+
+	// Redis isn't there when the replica starts. The replica isn't ready,
+	// and asks again instead of giving up after one look.
+	problem = humane.New("Redis is away.")
+	if renewErr := lease.Renew(t.Context()); renewErr == nil || lease.Held() {
+		t.Errorf("at a start without Redis: %v, held = %t", renewErr, lease.Held())
+	}
+
+	problem = nil
 
 	if renewErr := lease.Renew(t.Context()); renewErr != nil || !lease.Held() {
 		t.Errorf("after a renewal: %v, held = %t", renewErr, lease.Held())

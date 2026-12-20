@@ -1,10 +1,10 @@
 ---
-title: Connect Claude Code and Codex
+title: Connect your coding agents
 order: 10
 icon: mdi:connection
 ---
 
-This tutorial connects Claude Code and Codex on your machine to a gateway that someone runs for you.
+This tutorial connects the coding agents on your machine to a gateway that someone runs for you: Claude Code, Codex, OpenCode, Kilo Code, Pi and Zed.
 You need the address of that gateway, here `https://ai.example.com`, and the `aigw` binary.
 Two commands do the rest, and you never see an API key.
 
@@ -33,13 +33,16 @@ aigw setup
 `aigw login` asks the gateway where to sign in, opens your browser, and keeps the session in the keychain of your operating system.
 `aigw token` renews it when needed, so you sign in again only when your company ends the session.
 
-`aigw setup` writes the gateway into `~/.claude/settings.json` and `~/.codex/config.toml`.
-It changes only its own entries and keeps each file as it was beside it, with the ending `.bak`.
+`aigw setup` writes the gateway into the settings file of each of the six programs it finds, such as `~/.claude/settings.json` and `~/.codex/config.toml`.
+It changes only its own entries, leaves your comments where they are, and keeps each file as it was beside it, with the ending `.bak`.
+No file ever gets a token: each program either runs `aigw token` when it needs one, or you start it with `aigw run`, which hands it a fresh one.
 `aigw setup --dry-run` shows the lines it would change and writes nothing.
 `aigw setup` connects the programs it finds on the machine. To connect one before its first start, name it: `aigw setup codex`.
 `aigw setup --remove` takes the gateway out of the files again, puts back what it replaced, such as your earlier `model_provider`, and leaves everything else in them.
 
 `aigw status` shows whether you are signed in, whether the gateway answers and which programs are connected, each with the command that fixes it.
+It fails while a step is left, and a note, such as Codex needing its model named over plain HTTP, doesn't make it fail.
+A program that is on your machine and that you left out is a note too, once another one is connected.
 
 If the gateway doesn't say where to sign in, pass it yourself:
 
@@ -47,6 +50,59 @@ If the gateway doesn't say where to sign in, pass it yourself:
 aigw login --issuer https://login.example.com --client-id <client-id>
 aigw setup --gateway https://ai.example.com
 ```
+
+## On a machine without a browser
+
+Over SSH, in a container or on a build server, no browser can come back to `aigw`.
+Sign in with a code instead:
+
+```console
+$ aigw login https://ai.example.com --device
+To sign in, open this address on your phone or another computer:
+
+  https://login.example.com/device
+
+and type this code there:
+
+  ABCD-EFGH
+
+The code works for 15 minutes. Waiting for you to finish there. Ctrl-C stops.
+You are signed in as eva@example.com.
+```
+
+This needs an identity provider that offers the device code flow, and an app there that allows it.
+If yours doesn't, `aigw login` says so, and `aigw login --no-browser` is the other way: it prints an address to open on another machine, and you paste the address that browser ends on back into the terminal.
+
+## On a machine without a keychain
+
+macOS, Windows and a Linux desktop keep the session in their keychain, which encrypts it and unlocks with your login.
+A server, a container and a runner of a pipeline have no keychain.
+There, and only there, `aigw login` keeps the session in a file and tells you so:
+
+```text
+This machine has no keychain, so your session is kept in /home/eva/.local/state/aigw/session.json, which only you can read.
+Whoever gets that file can use the gateway as you. `aigw logout` deletes it.
+```
+
+The trade is this.
+The file has the mode `0600` in a directory with `0700`, so other users of the machine can't read it, but nothing encrypts it: root, a backup of your home directory, and anyone who copies the disk can.
+The session in it is a refresh token, which works until your company ends the session or you run `aigw logout`.
+So sign out when you are done on a shared machine, and for a pipeline prefer a token of its own in `AIGW_TOKEN` to a person's session.
+
+`aigw` never uses the file where a keychain answers, and refuses a file that others can read.
+`XDG_STATE_HOME` moves it, and `aigw status` names it while it is in use.
+
+## If you used another gateway before
+
+`aigw setup` replaces what a setup for LiteLLM or another gateway left in the two files, and remembers it, so that `aigw setup --remove` puts it back:
+
+- In Claude Code's settings, `ANTHROPIC_BASE_URL` under `env` becomes this gateway, and an `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY` beside it is taken out, because Claude Code would send that key in place of your sign-in.
+- In Codex's configuration, `model_provider` becomes `aigw`, and the table of the old provider stays where it is.
+
+`aigw setup --dry-run` shows these lines before anything changes, with the value of a key hidden.
+
+What `aigw` can't change is your shell.
+If `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` or `CLAUDE_CODE_USE_BEDROCK` is set in your shell's profile, or a Codex profile names another provider, `aigw setup` and `aigw status` say which line to remove.
 
 ## Check that it works
 
@@ -59,7 +115,8 @@ $ curl -s https://ai.example.com/v1/models -H "Authorization: Bearer $(aigw toke
 
 A token that starts with `eyJ` and a list of models mean that the sign-in and the gateway both work.
 Now start Claude Code or Codex again and type `/model`.
-The list comes from the gateway each time, so nothing on your machine changes when your admin adds a model or your groups change.
+For these two the list comes from the gateway each time, so nothing on your machine changes when your admin adds a model or your groups change.
+OpenCode, Kilo Code, Pi and Zed keep the list in their file: run `aigw setup` again when your models change, and `aigw status` tells you when a file is behind.
 
 The web UI has the same steps with your gateway's address filled in, on its **Connect** page.
 Its **Models** page shows every model, what it costs, where it runs, and whether you may use it.
@@ -111,11 +168,183 @@ refresh_interval_ms = 50000
 Codex reads every model from the gateway and starts with the one your admin made its default, so the file names no model.
 It only asks a gateway whose address starts with `https`.
 
+### OpenCode
+
+`~/.config/opencode/opencode.jsonc`, or `opencode.json` if that is the file you have, below `XDG_CONFIG_HOME` if you set that.
+The entries are in the format of OpenCode 2, from its pages on [providers](https://opencode.ai/docs/providers/) and on [identities](https://opencode.ai/docs/enterprise/):
+
+```json
+{
+  "identities": {
+    "aigw": {
+      "type": "command",
+      "name": "AI gateway",
+      "command": ["/path/to/aigw", "token", "--helper", "opencode"]
+    }
+  },
+  "providers": {
+    "aigw": {
+      "name": "AI gateway",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "identity": "aigw",
+      "settings": { "baseURL": "https://ai.example.com/v1" },
+      "models": {
+        "claude-opus-5-5": { "name": "Claude Opus 5.5", "limit": { "context": 1000000, "output": 128000 } }
+      }
+    }
+  }
+}
+```
+
+OpenCode runs the command of the identity and sends what it prints as the bearer token.
+`--helper opencode` makes `aigw token` say when the token ends, so OpenCode asks again in time and you never see a 401 from a token it kept too long.
+This needs OpenCode 2.6 or later; an older one doesn't know `identities`.
+Pick a model with `/models`; they are listed as `aigw/<name>`.
+
+### Kilo Code
+
+`~/.config/kilo/kilo.jsonc`, or `kilo.json` if that is the file you have.
+The terminal program and the extensions for VS Code and JetBrains read the same file from version 1.0 on.
+The format is the one of Kilo's page on [OpenAI-compatible providers](https://kilo.ai/docs/ai-providers/openai-compatible):
+
+```json
+{
+  "provider": {
+    "aigw": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "AI gateway",
+      "options": {
+        "baseURL": "https://ai.example.com/v1",
+        "apiKey": "{env:AIGW_API_KEY}"
+      },
+      "models": {
+        "claude-opus-5-5": { "name": "Claude Opus 5.5", "limit": { "context": 1000000, "output": 128000 } }
+      }
+    }
+  }
+}
+```
+
+Kilo has no setting that runs a command for the key.
+It can read a variable of its environment, which is what `{env:AIGW_API_KEY}` says, so start it with `aigw run`:
+
+```bash
+aigw run -- kilo
+aigw run -- code    # for the extension in VS Code
+```
+
+`aigw run` puts a fresh token into `AIGW_API_KEY` for that one program and changes nothing else.
+Kilo keeps the token it started with, and the token lasts as long as your identity provider says, often an hour.
+When the gateway answers 401, close Kilo and start it the same way again.
+
+### Pi
+
+`~/.pi/agent/models.json`, or `models.json` in `PI_CODING_AGENT_DIR` if you set that.
+The format is in Pi's documentation on [models](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/models.md):
+
+```json
+{
+  "providers": {
+    "aigw": {
+      "name": "AI gateway",
+      "baseUrl": "https://ai.example.com/v1",
+      "api": "openai-completions",
+      "apiKey": "!/path/to/aigw token",
+      "compat": {
+        "sendSessionAffinityHeaders": true,
+        "sessionAffinityFormat": "openai"
+      },
+      "models": [
+        { "id": "claude-opus-5-5", "name": "Claude Opus 5.5", "contextWindow": 1000000, "maxTokens": 128000 }
+      ]
+    }
+  }
+}
+```
+
+A key that starts with `!` is a command, and Pi runs it for every request, so the token is always fresh.
+The two lines under `compat` make Pi send the ID of its session, by which the gateway groups the requests of one conversation in your usage.
+Pi prefers a key it saved itself to the one in this file: if you ever ran `/login` for a provider named `aigw`, run `/logout` for it.
+
+### Zed
+
+`~/.config/zed/settings.json`; on Linux below `XDG_CONFIG_HOME` if you set that.
+The format is in Zed's documentation on [API access](https://zed.dev/docs/ai/use-api-access):
+
+```json
+{
+  "language_models": {
+    "openai_compatible": {
+      "aigw": {
+        "api_url": "https://ai.example.com/v1",
+        "available_models": [
+          { "name": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "max_tokens": 1000000, "max_output_tokens": 128000 }
+        ]
+      }
+    }
+  }
+}
+```
+
+Zed takes the key from its keychain or from a variable it names after the provider, here `AIGW_API_KEY`, and tells you not to put one into the file.
+It can't run a command for it, so quit Zed and start it with `aigw run`:
+
+```bash
+aigw run -- zed
+```
+
+Zed reads the variable once.
+When the token has run out, which the gateway answers with 401, quit Zed and start it the same way again.
+Don't paste a token into Zed's settings window: that one goes into the keychain and is never renewed.
+
+Zed wants the size of the context window for every model, in `max_tokens`.
+Where the gateway names none, `aigw setup` writes 128000 and says so; correct the number in the file if you know better, and later runs keep yours.
+
 ## Other programs
 
-Any SDK for the Anthropic or OpenAI API works.
-Set its base URL to the gateway, and pass the output of `aigw token` as the key.
+Any program or SDK for the Anthropic or the OpenAI API works.
+`aigw setup --env` prints the variables their SDKs read, as lines for your shell, and writes nothing:
+
+```console
+$ aigw setup --env
+export OPENAI_BASE_URL=https://ai.example.com/v1
+export OPENAI_API_KEY="$(/path/to/aigw token)"
+export ANTHROPIC_BASE_URL=https://ai.example.com
+export ANTHROPIC_AUTH_TOKEN="$(/path/to/aigw token)"
+```
+
+The command prints a few lines of comment above these, left out here, which say what the next paragraph says.
+In fish the lines are `set -gx` lines, and `--output json` gives the same as data.
+The token in these variables is the one of your sign-in at that moment and ends when your identity provider says, often after an hour.
+So set them where you start the program, for example in a small script, and not in your shell's profile: Claude Code would send a token from `ANTHROPIC_AUTH_TOKEN` in place of your sign-in, and `aigw status` calls that a problem.
+A program that can run a command for its key should run `aigw token` itself.
 `GET /v1/models` lists what you may use.
+
+## Your budget in the status line
+
+`aigw usage get --output statusline` prints one line for the status line of a coding agent: what you spent of the budget that is closest to its limit, and when it starts over.
+
+```console
+$ aigw usage get --output statusline
+$42.15 of $100.00 weekly, resets in 2d 1h
+```
+
+For Claude Code, add this to `~/.claude/settings.json`, as its page on the [status line](https://code.claude.com/docs/en/statusline) describes:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "/path/to/aigw usage get --output statusline",
+    "refreshInterval": 60
+  }
+}
+```
+
+Claude Code runs the command after every answer, and with `refreshInterval` every 60 seconds as well, so the time to the reset keeps moving while you read.
+The command asks the gateway at most once in three minutes and keeps the answer in `aigw/statusline.json` below your cache directory, so running it often costs nothing.
+While you are signed out or the gateway doesn't answer, it prints nothing and still exits with 0, so the status line is empty and nothing else breaks.
+To put it next to something else, call it from your own script: `echo "$(git branch --show-current) | $(aigw usage get --output statusline)"`.
 
 ## If a request is refused
 

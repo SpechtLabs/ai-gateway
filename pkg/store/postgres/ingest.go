@@ -429,13 +429,13 @@ const insertEvent = `
 		session, agent, endpoint, requested_model, model, upstream, model_id, upstream_request_id,
 		retention, proof, status, error, attempts, searches, first_byte_ms, duration_ms,
 		input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens,
-		web_searches, cost_micros, kind, findings, side, tried, tried_upstreams)
+		web_searches, cost_micros, kind, findings, side, tried, tried_upstreams, tags)
 	VALUES (
 		@started_at, @request_id, @cursor, @stream_ms, @stream_seq, @user_id, @user_name, @groups, @client, @client_version,
 		@session, @agent, @endpoint, @requested_model, @model, @upstream, @model_id, @upstream_request_id,
 		@retention, @proof, @status, @error, @attempts, @searches, @first_byte_ms, @duration_ms,
 		@input_tokens, @output_tokens, @cache_read_tokens, @cache_write_tokens, @cache_write_1h_tokens,
-		@web_searches, @cost_micros, @kind, @findings, @side, @tried, @tried_upstreams)
+		@web_searches, @cost_micros, @kind, @findings, @side, @tried, @tried_upstreams, @tags)
 	ON CONFLICT (request_id, started_at) DO NOTHING`
 
 // updateEvent gives the event a new cursor, so that pollers get it again.
@@ -450,7 +450,7 @@ const updateEvent = `
 		output_tokens = @output_tokens, cache_read_tokens = @cache_read_tokens,
 		cache_write_tokens = @cache_write_tokens, cache_write_1h_tokens = @cache_write_1h_tokens,
 		web_searches = @web_searches, cost_micros = @cost_micros, kind = @kind, findings = @findings,
-		side = @side, tried = @tried, tried_upstreams = @tried_upstreams
+		side = @side, tried = @tried, tried_upstreams = @tried_upstreams, tags = @tags
 	WHERE request_id = @request_id AND started_at = @started_at`
 
 func eventArguments(event row) (pgx.NamedArgs, error) {
@@ -465,7 +465,7 @@ func eventArguments(event row) (pgx.NamedArgs, error) {
 	}
 
 	return pgx.NamedArgs{
-		"side": string(event.Side), "tried": string(tried), "tried_upstreams": triedUpstreams(event.Tried),
+		"side": string(event.Side), "tried": string(tried), "tried_upstreams": triedUpstreams(event.Tried), "tags": event.Tags,
 		"started_at": event.StartedAt, "request_id": event.RequestID, "cursor": event.cursor,
 		"stream_ms": event.streamMillis, "stream_seq": event.streamSeq,
 		userColumn: event.User, "user_name": event.UserName, "groups": event.Groups,
@@ -539,6 +539,15 @@ func clean(charged state.Charged) state.Charged {
 	}
 
 	event.Tried = tried
+
+	// Never nil either. The replicas check the tags; this bounds what a
+	// stream that somebody else wrote to can put into the table.
+	tags := make([]string, 0, min(len(event.Tags), state.MaxTags))
+	for _, tag := range event.Tags[:cap(tags)] {
+		tags = append(tags, cleanText(tag))
+	}
+
+	event.Tags = tags
 
 	return charged
 }

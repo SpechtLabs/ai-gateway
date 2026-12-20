@@ -66,6 +66,27 @@ func (worker *Worker) StoreBreaks(ctx context.Context) humane.Error {
 	return nil
 }
 
+// refusalKeep is how long the count of a minute stays in Redis. A replica
+// that couldn't reach Redis sends a minute again for a few minutes after
+// it ended, and its last word has to be copied before the minute goes.
+const refusalKeep = 15 * time.Minute
+
+// StoreRefusals copies the counts of refused requests from Redis to
+// Postgres. Every count is a total, so two workers that copy the same ones
+// change nothing.
+func (worker *Worker) StoreRefusals(ctx context.Context) humane.Error {
+	refusals, readErr := worker.jobs.Refusals(ctx)
+	if readErr != nil || len(refusals) == 0 {
+		return readErr
+	}
+
+	if saveErr := worker.database.SaveRefusals(ctx, refusals); saveErr != nil {
+		return humane.Wrap(saveErr, "The counts of refused requests can't be stored.", "They wait in Redis. Check the connection to Postgres.")
+	}
+
+	return worker.jobs.ForgetRefusals(ctx, worker.clock().Add(-refusalKeep))
+}
+
 // ingestAll goes on until there is nothing left or something fails.
 func (worker *Worker) ingestAll(ctx context.Context) humane.Error {
 	for ctx.Err() == nil {

@@ -136,3 +136,38 @@ func TestBedrockCard(t *testing.T) {
 		t.Error("an unknown model has a card")
 	}
 }
+
+func TestReasons(t *testing.T) {
+	t.Parallel()
+
+	yes, no := true, false
+
+	cases := []struct {
+		name  string
+		model string
+		says  *bool
+		want  bool
+	}{
+		{name: "a current GPT", model: "gpt-6.1-sol", want: true},
+		{name: "a current Claude", model: "claude-opus-5-5", want: true},
+		{name: "GPT-4.1", model: "gpt-4.1-mini", want: false},
+		{name: "GPT-4o", model: "gpt-4o", want: false},
+		{name: "GPT-4", model: "gpt-4", want: false},
+		{name: "an old Claude", model: "claude-3-5-haiku", want: false},
+		{name: "the first Claude that thinks", model: "claude-3-7-sonnet", want: true},
+		{name: "a model nobody wrote down", model: "llama-4", want: true},
+		{name: "the configuration says no", model: "llama-4", says: &no, want: false},
+		{name: "the configuration says yes", model: "gpt-4o", says: &yes, want: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			entry := config.UpstreamModel{Model: tc.model, Capabilities: config.Capabilities{Reasoning: tc.says}}
+			if got := known.Reasons(entry); got != tc.want {
+				t.Errorf("reasons = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

@@ -27,3 +27,8 @@ variable "database_instance" {
   description = "Name of the Cloud SQL instance."
   type        = string
 }
+
+variable "secret_readers" {
+  description = "Emails of the service accounts that read secrets as part of their work."
+  type        = list(string)
+}

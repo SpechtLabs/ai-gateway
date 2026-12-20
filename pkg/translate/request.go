@@ -24,6 +24,10 @@ func NewRequest(direction Direction, body []byte, options Options) (Request, hum
 		return Request{}, decodeErr
 	}
 
+	if schemaErr := ir.CheckSchemas(decoded.Tools); schemaErr != nil {
+		return Request{}, schemaErr
+	}
+
 	encoded, origins, encodeErr := encodeRequest(direction.Upstream, decoded, options)
 	if encodeErr != nil {
 		return Request{}, encodeErr

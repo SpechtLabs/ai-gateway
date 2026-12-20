@@ -97,6 +97,9 @@ type Refusal struct {
 	// Problem is safe to show to the caller.
 	Problem humane.Error
 
+	// Code names the problem for programs.
+	Code protocol.Code
+
 	// Dropped lists the upstreams that were ruled out.
 	Dropped []Drop
 }
@@ -162,7 +165,7 @@ func (decider *Decider) Decide(request Request) (Decision, *Refusal) {
 	strict := requirement.Retention == retention.LevelNone
 
 	if unknown := requirement.Unknown(request.Stores); strict && len(unknown) > 0 {
-		return Decision{}, &Refusal{Status: http.StatusBadRequest, Problem: humane.New(
+		return Decision{}, &Refusal{Status: http.StatusBadRequest, Code: protocol.CodeRetentionFeature, Problem: humane.New(
 			fmt.Sprintf("Zero data retention is required here, and the request uses features that aren't known to work with it: %s. Your prompt was not sent.",
 				strings.Join(unknown, ", ")), "Turn these features off or use another model. An administrator can allow a feature in `dataPolicies`.")}
 	}
@@ -174,7 +177,7 @@ func (decider *Decider) Decide(request Request) (Decision, *Refusal) {
 	case len(decision.Candidates) > 0:
 		return decision, nil
 	case ruled.unsuited > 0 && ruled.unsuited == len(decision.Dropped):
-		return Decision{}, &Refusal{Status: http.StatusBadRequest, Dropped: decision.Dropped, Problem: humane.New(
+		return Decision{}, &Refusal{Status: http.StatusBadRequest, Code: protocol.CodeUnsupportedByModel, Dropped: decision.Dropped, Problem: humane.New(
 			fmt.Sprintf("%q can't do this: no provider offers it in the format %q.", request.Model, request.Format), "Use another model for it.")}
 	default:
 		return Decision{}, decider.nowhere(request, named, strict && ruled.unproven, decision.Dropped)
@@ -261,7 +264,7 @@ func formatFor(target route.Target, request Request) (protocol.Format, bool) {
 // nowhere explains why no upstream is left.
 func (decider *Decider) nowhere(request Request, named []string, unproven bool, dropped []Drop) *Refusal {
 	if !unproven {
-		return &Refusal{Status: http.StatusServiceUnavailable, Dropped: dropped, Problem: humane.New(
+		return &Refusal{Status: http.StatusServiceUnavailable, Code: protocol.CodeNoProvider, Dropped: dropped, Problem: humane.New(
 			fmt.Sprintf("No provider is available for %q right now.", request.Model), "Try again in a few minutes or use another model.")}
 	}
 
@@ -279,7 +282,7 @@ func (decider *Decider) nowhere(request Request, named []string, unproven bool, 
 	}
 
 	// A 403, because clients don't try that again.
-	return &Refusal{Status: http.StatusForbidden, Dropped: dropped, Problem: humane.New(
+	return &Refusal{Status: http.StatusForbidden, Code: protocol.CodeRetentionUnproven, Dropped: dropped, Problem: humane.New(
 		fmt.Sprintf("%q requires zero data retention, and no provider confirms it right now. Your prompt was not sent.", strict),
 		decider.alternative(request.Principal))}
 }
@@ -334,32 +337,98 @@ type Offer struct {
 	// Groups are the model groups it is in.
 	Groups []string
 
-	// Target is the first upstream that serves it. For an auto model it is
-	// the one of its default. It is empty if no route leads anywhere.
+	// Target is the first upstream that serves it. It is empty if no route
+	// leads anywhere. For an auto model it is the one of its default, with
+	// what holds for every model the name can stand for: the smallest
+	// limits, and an ability only if all of them have it.
 	Target route.Target
+
+	// AliasOf is the model behind an alias that is listed, and empty for a
+	// model.
+	AliasOf string
 }
 
 // Offers returns the models the person may use with their details, in the
-// configured order.
+// configured order. The aliases with a display name or metadata follow in
+// the order of their names, each with the access and the numbers of the
+// model behind it.
 func (decider *Decider) Offers(principal identity.Principal) []Offer {
 	allowed := decider.Models(principal)
 	offers := make([]Offer, 0, len(allowed))
+	byName := make(map[string]Offer, len(allowed))
 
 	for _, model := range allowed {
-		served := model.Name
-		if model.Auto != nil {
-			served = model.Auto.Default
+		offer := Offer{Model: model, Groups: decider.Groups(model.Name), Target: decider.shown(principal, model)}
+		offers, byName[model.Name] = append(offers, offer), offer
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(decider.settings.Aliases)) {
+		alias := decider.settings.Aliases[name]
+
+		behind, offered := byName[alias.Model]
+		if !offered || !alias.Listed() {
+			continue
 		}
 
-		offer := Offer{Model: model, Groups: decider.Groups(model.Name)}
-		if candidates := decider.routes.Load().Candidates(principal, served); len(candidates) > 0 {
-			offer.Target = candidates[0]
+		behind.AliasOf = alias.Model
+		behind.Model.Name, behind.Model.Metadata = name, alias.Metadata
+
+		if alias.DisplayName != "" {
+			behind.Model.DisplayName = alias.DisplayName
 		}
 
-		offers = append(offers, offer)
+		offers = append(offers, behind)
 	}
 
 	return offers
+}
+
+// shown returns what the lists say about a model's upstream.
+func (decider *Decider) shown(principal identity.Principal, model config.Model) route.Target {
+	routes := decider.routes.Load()
+	first := func(name string) (route.Target, bool) {
+		candidates := routes.Candidates(principal, name)
+		if len(candidates) == 0 {
+			return route.Target{}, false
+		}
+
+		return candidates[0], true
+	}
+
+	if model.Auto == nil {
+		target, _ := first(model.Name)
+
+		return target
+	}
+
+	shown, routed := first(model.Auto.Default)
+	if !routed {
+		return route.Target{}
+	}
+
+	for _, rule := range model.Auto.Rules {
+		// A rule for a model the person may not use never picks it.
+		other, reachable := first(rule.Model)
+		if !reachable || !decider.access.Allows(principal, rule.Model) {
+			continue
+		}
+
+		shown.ContextWindow, shown.MaxOutput = Smaller(shown.ContextWindow, other.ContextWindow), Smaller(shown.MaxOutput, other.MaxOutput)
+		shown.WebSearch = shown.WebSearch && other.WebSearch
+		shown.Abilities = shown.Abilities.With(other.Abilities)
+	}
+
+	return shown
+}
+
+// Smaller returns the smaller of two limits. 0 means unknown and is
+// ignored, so that one model without a number doesn't hide the others'.
+func Smaller(left, right int64) int64 {
+	if left == 0 || right == 0 {
+		return max(left, right)
+	}
+
+	return min(left, right)
 }
 
 // Groups returns the model groups a model is in, for policies.
@@ -394,8 +463,8 @@ func (decider *Decider) Models(principal identity.Principal) []config.Model {
 }
 
 func (decider *Decider) resolve(name string) string {
-	if target, isAlias := decider.settings.Aliases[name]; isAlias {
-		return target
+	if alias, isAlias := decider.settings.Aliases[name]; isAlias {
+		return alias.Model
 	}
 
 	return name
@@ -404,12 +473,12 @@ func (decider *Decider) resolve(name string) string {
 // checkModel refuses a model that doesn't exist or isn't granted.
 func (decider *Decider) checkModel(principal identity.Principal, asked, model string) *Refusal {
 	if _, exists := decider.models[model]; !exists {
-		return &Refusal{Status: http.StatusNotFound, Problem: humane.New(
+		return &Refusal{Status: http.StatusNotFound, Code: protocol.CodeUnknownModel, Problem: humane.New(
 			fmt.Sprintf("The model %q doesn't exist here.", asked), decider.suggestion(principal))}
 	}
 
 	if !decider.access.Allows(principal, model) {
-		return &Refusal{Status: http.StatusForbidden, Problem: humane.New(
+		return &Refusal{Status: http.StatusForbidden, Code: protocol.CodeModelNotAllowed, Problem: humane.New(
 			fmt.Sprintf("Your account doesn't have access to %q.", asked), decider.suggestion(principal))}
 	}
 

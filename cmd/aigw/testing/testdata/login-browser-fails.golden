@@ -5,4 +5,4 @@ Opening your browser to sign in. If it doesn't open, go to this address yourself
 Waiting for you to finish in the browser. Ctrl-C stops.
 The browser didn't open. Go to the address above yourself, or run `aigw login --no-browser` on a machine without a browser.
 You are signed in as local@example.com.
-Run `aigw setup` to connect Claude Code and Codex to http://gateway.test.
+Run `aigw setup` to connect your coding agents to http://gateway.test.

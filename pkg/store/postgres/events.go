@@ -16,7 +16,7 @@ const selectEvent = `
 	SELECT cursor, request_id::text, started_at, user_id, user_name, groups, client, client_version,
 	       session, agent, endpoint, requested_model, model, upstream, retention, status, error,
 	       first_byte_ms, duration_ms, attempts, input_tokens, output_tokens, cache_read_tokens,
-	       cache_write_tokens, cache_write_1h_tokens, cost_micros, kind, findings, side, tried
+	       cache_write_tokens, cache_write_1h_tokens, cost_micros, kind, findings, side, tried, tags
 	FROM usage_events `
 
 func scanEvent(found pgx.CollectableRow) (v1alpha1.UsageEvent, error) {
@@ -29,7 +29,7 @@ func scanEvent(found pgx.CollectableRow) (v1alpha1.UsageEvent, error) {
 	scanErr := found.Scan(&event.Cursor, &event.RequestID, &event.StartedAt, &event.User, &event.UserName, &event.Groups, &event.Client, &event.ClientVersion,
 		&event.Session, &event.Agent, &event.Endpoint, &event.RequestedModel, &event.Model, &event.Upstream, &event.Retention, &event.Status, &event.Error,
 		&event.FirstByteMillis, &event.DurationMillis, &event.Attempts, &event.Usage.Input, &event.Usage.Output, &event.Usage.CacheRead,
-		&event.Usage.CacheWrite, &event.Usage.CacheWrite1h, &event.CostMicros, &event.Kind, &findings, &event.Side, &tried)
+		&event.Usage.CacheWrite, &event.Usage.CacheWrite1h, &event.CostMicros, &event.Kind, &findings, &event.Side, &tried, &event.Tags)
 	if scanErr != nil {
 		return event, scanErr
 	}

@@ -1,6 +1,7 @@
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { Meter } from "@/components/meter";
+import { Support } from "@/components/support";
 import { Badge } from "@/components/ui/badge";
 import { Moment, Money } from "@/components/values";
 import type { Budget } from "@/lib/api/types.gen";
@@ -58,8 +59,8 @@ export function budgetAnswer(budgets: Budget[], now: number, pace?: number): Bud
       title: `Your ${usedUp.name} budget is used up`,
       lead: (
         <>
-          Until it starts again, the gateway refuses your requests to {covers(usedUp)}.{rest} {back(usedUp)} An admin
-          can give you a grant if you can't wait.
+          Until it starts again, the gateway refuses your requests to {covers(usedUp)}.{rest} {back(usedUp)} If you
+          can't wait, ask <Support otherwise="an admin" /> for a grant.
         </>
       ),
     };
@@ -165,6 +166,11 @@ function BudgetRow({ budget, now, pace }: { budget: Budget; now: number; pace?: 
             <span className="text-muted-foreground">
               {budget.resetsAt ? (
                 <>
+                  {budget.startedAt && (
+                    <>
+                      Counts since <Moment time={budget.startedAt} now={now} />.{" "}
+                    </>
+                  )}
                   Resets <Moment time={budget.resetsAt} now={now} />, in {duration(untilReset)}
                 </>
               ) : (

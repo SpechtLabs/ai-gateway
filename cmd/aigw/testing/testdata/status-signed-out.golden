@@ -2,5 +2,9 @@ Sign-in      you are not signed in
 Gateway      not known
 Claude Code  not connected
 Codex        not connected
+OpenCode     not on this machine
+Kilo Code    not on this machine
+Pi           not on this machine
+Zed          not on this machine
 Error: aigw isn't ready to use yet.
   - Sign in: `aigw login https://ai.example.com`, with the address of your gateway.

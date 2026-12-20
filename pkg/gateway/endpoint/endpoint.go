@@ -27,6 +27,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/clients/codex"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/refused"
 	"github.com/spechtlabs/ai-gateway/pkg/id"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
@@ -100,11 +101,12 @@ type Handler struct {
 	discovery *v1alpha1.Discovery
 	codex     *codex.Catalog
 
-	metrics *metric.Request
-	content *content.Recorder
-	logger  *otelzap.Logger
-	tracer  trace.Tracer
-	clock   func() time.Time
+	metrics  *metric.Request
+	refusals *refused.Tally
+	content  *content.Recorder
+	logger   *otelzap.Logger
+	tracer   trace.Tracer
+	clock    func() time.Time
 }
 
 // Option configures a Handler.
@@ -138,6 +140,12 @@ func WithPublicURL(address string) Option {
 			handler.host = parsed.Hostname()
 		}
 	}
+}
+
+// WithRefusals counts the refused requests for the provider page. A nil
+// tally counts nothing.
+func WithRefusals(tally *refused.Tally) Option {
+	return func(handler *Handler) { handler.refusals = tally }
 }
 
 // WithMetrics counts refusals.
@@ -231,7 +239,7 @@ func (handler *Handler) serve(format protocol.Format, operation protocol.Operati
 
 // unknown answers every other path.
 func (handler *Handler) unknown(writer http.ResponseWriter, request *http.Request) {
-	handler.refuse(writer, request, codecs.For(codecOf(request)), protocol.Failure{Status: http.StatusNotFound,
+	handler.refuse(writer, request, codecs.For(codecOf(request)), protocol.Failure{Status: http.StatusNotFound, Code: protocol.CodeUnknownEndpoint,
 		Problem: humane.New("This gateway has no such endpoint.",
 			"It serves `/v1/messages`, `/v1/responses`, `/v1/chat/completions`, `/v1/systemone` and `/v1/models`.")}, newRequestID(writer))
 }
@@ -240,7 +248,7 @@ func (handler *Handler) unknown(writer http.ResponseWriter, request *http.Reques
 // of two headers.
 func (handler *Handler) authenticate(request *http.Request) (identity.Principal, *protocol.Failure) {
 	if handler.host != "" && !strings.EqualFold(hostOf(request), handler.host) {
-		return identity.Principal{}, &protocol.Failure{Status: http.StatusMisdirectedRequest, Final: true,
+		return identity.Principal{}, &protocol.Failure{Status: http.StatusMisdirectedRequest, Final: true, Code: protocol.CodeWrongAddress,
 			Problem: humane.New("This address doesn't take requests.", "Use https://"+handler.host+".")}
 	}
 
@@ -250,7 +258,7 @@ func (handler *Handler) authenticate(request *http.Request) (identity.Principal,
 	}
 
 	if token == "" {
-		return identity.Principal{}, &protocol.Failure{Status: http.StatusUnauthorized,
+		return identity.Principal{}, &protocol.Failure{Status: http.StatusUnauthorized, Code: protocol.CodeSignIn,
 			Problem: humane.New("You are not signed in.", "Send the token from `aigw token` as `Authorization: Bearer <token>`.")}
 	}
 
@@ -263,10 +271,10 @@ func (handler *Handler) authenticate(request *http.Request) (identity.Principal,
 	handler.logger.Ctx(request.Context()).Warn("token refused", zap.String("problem", verifyErr.Error()), zap.NamedError("cause", errors.Unwrap(verifyErr)))
 
 	if errors.Is(verifyErr, identity.ErrIssuerUnreachable) {
-		return identity.Principal{}, &protocol.Failure{Status: http.StatusServiceUnavailable, Problem: verifyErr}
+		return identity.Principal{}, &protocol.Failure{Status: http.StatusServiceUnavailable, Code: protocol.CodeSignInUnavailable, Problem: verifyErr}
 	}
 
-	return identity.Principal{}, &protocol.Failure{Status: http.StatusUnauthorized, Problem: verifyErr}
+	return identity.Principal{}, &protocol.Failure{Status: http.StatusUnauthorized, Code: protocol.CodeSignIn, Problem: verifyErr}
 }
 
 func hostOf(request *http.Request) string {
@@ -281,6 +289,7 @@ func (handler *Handler) refuse(writer http.ResponseWriter, request *http.Request
 	failure.RequestID = requestID
 	trace.SpanFromContext(request.Context()).SetAttributes(attribute.Int("http.response.status_code", failure.Status))
 	handler.metrics.Refuse(request.Context(), failure.Status, failure.Reason())
+	handler.refusals.Count(refused.SideOf(failure.Status), string(failure.ErrorCode()))
 	handler.logger.Ctx(request.Context()).Info("request not served", zap.String("request_id", requestID), zap.Int("status", failure.Status), zap.Error(failure.Problem))
 	codec.WriteError(writer, failure)
 }

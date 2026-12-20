@@ -17,6 +17,7 @@ type Meter struct {
 	// model is the model that wrote the answer, and attempts are the calls
 	// behind it when the provider lists them.
 	model    string
+	served   string
 	attempts []protocol.Share
 
 	reported   bool
@@ -91,6 +92,12 @@ func (meter *Meter) Shares() []protocol.Share {
 	return shares
 }
 
+// Model implements protocol.Meter. After a fallback, the entry
+// `fallback_message` in `usage.iterations` names the model that took over.
+// The model at the top of a stream is the one that began it, and a turn
+// that stays with the fallback of the turn before has no other sign.
+func (meter *Meter) Model() string { return cmp.Or(meter.served, meter.model) }
+
 // Failed implements protocol.Meter.
 func (meter *Meter) Failed() string { return meter.failed }
 
@@ -137,13 +144,17 @@ func (meter *Meter) take(usage gjson.Result) {
 	set(&meter.usage.WebSearches, usage.Get("server_tool_use.web_search_requests"))
 
 	if listed := usage.Get("iterations"); listed.IsArray() {
-		meter.attempts = meter.attempts[:0]
+		meter.attempts, meter.served = meter.attempts[:0], ""
 
 		for _, entry := range listed.Array() {
 			attempt := protocol.Share{Model: entry.Get("model").String()}
 			count(&attempt.Usage, entry)
 
 			meter.attempts = append(meter.attempts, attempt)
+
+			if entry.Get("type").String() == "fallback_message" {
+				meter.served = attempt.Model
+			}
 		}
 	}
 }

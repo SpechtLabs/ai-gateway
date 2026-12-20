@@ -1,0 +1,23 @@
+Print a JSON Schema of the configuration file. Every key has its description,
+its default if it has one, and its allowed values if they are fixed, all taken
+from the code of this version.
+
+An editor with the YAML language server completes keys, shows the descriptions
+and marks mistakes once the first line of the file names the schema:
+
+  # yaml-language-server: $schema=./aigw.schema.json
+
+Usage:
+  aigw config schema [flags]
+
+Examples:
+  aigw config schema > aigw.schema.json
+
+Flags:
+  -h, --help   help for schema
+
+Global Flags:
+      --config string   configuration file, or
+                        gs://bucket/object#generation (AIGW_CONFIG, or
+                        aigw.yaml)
+  -o, --output string   output format: text or json (default "text")

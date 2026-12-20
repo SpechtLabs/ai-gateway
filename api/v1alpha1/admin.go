@@ -15,6 +15,18 @@ type Me struct {
 
 	// Role is `user`, `viewer` or `admin`.
 	Role string `json:"role"`
+
+	// Support is whom to ask for help, if the configuration names somebody.
+	Support *Support `json:"support,omitempty"`
+}
+
+// Support is whom people ask when the gateway refuses them.
+type Support struct {
+	// Name is what the link says, such as a team or a channel.
+	Name string `json:"name"`
+
+	// URL is where it leads: a page, a chat channel or a `mailto:` address.
+	URL string `json:"url"`
 }
 
 // Budget is the state of one budget of a user.
@@ -36,6 +48,10 @@ type Budget struct {
 
 	// GrantedMicros is the part that comes from temporary grants.
 	GrantedMicros int64 `json:"grantedMicros,omitempty"`
+
+	// StartedAt is when the window began. It is missing for a session
+	// window that isn't open.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
 
 	// ResetsAt is when the window ends. It is missing for a session window
 	// that isn't open.
@@ -209,11 +225,18 @@ type AuditEntry struct {
 	// Actor is the admin's ID.
 	Actor string `json:"actor"`
 
+	// ActorName is the admin's name as they last signed in. It is missing
+	// for somebody the gateway hasn't seen sending a request.
+	ActorName string `json:"actorName,omitempty"`
+
 	// Action is such as `user.block`.
 	Action string `json:"action"`
 
 	// Target is what it was done to.
 	Target string `json:"target"`
+
+	// TargetName is the name of the person, if the target is one.
+	TargetName string `json:"targetName,omitempty"`
 
 	// Details depend on the action.
 	Details map[string]string `json:"details,omitempty"`
@@ -245,6 +268,11 @@ type Model struct {
 
 	// Aliases are other names that reach this model.
 	Aliases []string `json:"aliases,omitempty"`
+
+	// AliasOf is set for an alias that is listed as an entry of its own,
+	// and names the model behind it. Access, limits, price and route are
+	// those of that model.
+	AliasOf string `json:"aliasOf,omitempty"`
 
 	// Groups are the model groups it is in. Budgets and access name them.
 	Groups []string `json:"groups,omitempty"`

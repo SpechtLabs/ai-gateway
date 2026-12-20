@@ -2,6 +2,10 @@ Sign-in      signed in as eva@example.com
 Gateway      http://gateway.test answers, with 2 models for you
 Claude Code  not connected
 Codex        not connected
+OpenCode     not on this machine
+Kilo Code    not on this machine
+Pi           not on this machine
+Zed          not on this machine
 Error: aigw isn't ready to use yet.
   - Connect Claude Code: `aigw setup claude-code`.
   - Connect Codex: `aigw setup codex`.

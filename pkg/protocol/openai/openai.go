@@ -27,13 +27,16 @@ type ErrorDetail struct {
 	// Type is a broad class.
 	Type string `json:"type"`
 
-	// Code is what programs look at.
+	// Code is what OpenAI's clients look at, in OpenAI's words.
 	Code string `json:"code"`
+
+	// GatewayCode is the gateway's own code, which says more.
+	GatewayCode protocol.Code `json:"aigw_code"`
 }
 
 // Detail returns the error in OpenAI's words.
 func Detail(failure protocol.Failure) ErrorDetail {
-	detail := ErrorDetail{Message: protocol.Message(failure.Problem), Type: "invalid_request_error", Code: "invalid_request"}
+	detail := ErrorDetail{Message: protocol.Message(failure.Problem), Type: "invalid_request_error", Code: "invalid_request", GatewayCode: failure.ErrorCode()}
 
 	switch {
 	case failure.Budget:
@@ -83,6 +86,9 @@ type ListedModel struct {
 
 	// Pricing is what a million tokens cost in US dollars. Nil leaves it out.
 	Pricing *ListedPrice
+
+	// AliasOf is the model behind an alias. Empty leaves it out.
+	AliasOf string
 }
 
 // ListedPrice is what a million tokens of a listed model cost in US dollars.
@@ -100,8 +106,8 @@ type ListedPrice struct {
 	CacheWrite float64 `json:"cache_write"`
 }
 
-// WriteModels sends the model list. `display_name`, `metadata`, the limits
-// and `pricing` are additions for client tools, which `aigw setup` reads. Codex reads a list of its own from `models`
+// WriteModels sends the model list. `display_name`, `metadata`, `alias_of`,
+// the limits and `pricing` are additions for client tools, which `aigw setup` reads. Codex reads a list of its own from `models`
 // and logs an error without one. It stays empty, so that Codex uses the model
 // data it ships with.
 func WriteModels(writer http.ResponseWriter, models []ListedModel) {
@@ -116,13 +122,14 @@ func WriteModels(writer http.ResponseWriter, models []ListedModel) {
 		Context     int64           `json:"context_window,omitempty"`
 		MaxOutput   int64           `json:"max_output_tokens,omitempty"`
 		Pricing     *ListedPrice    `json:"pricing,omitempty"`
+		AliasOf     string          `json:"alias_of,omitempty"`
 	}
 
 	entries := make([]entry, 0, len(models))
 	for _, model := range models {
 		entries = append(entries, entry{
 			ID: model.ID, Object: "model", Created: modelCreated, OwnedBy: "aigw", DisplayName: model.DisplayName, Description: model.Description, Metadata: model.Metadata,
-			Context: model.ContextWindow, MaxOutput: model.MaxOutput, Pricing: model.Pricing,
+			Context: model.ContextWindow, MaxOutput: model.MaxOutput, Pricing: model.Pricing, AliasOf: model.AliasOf,
 		})
 	}
 

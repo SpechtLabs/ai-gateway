@@ -21,6 +21,10 @@ func NewCommand(optionFunctions ...Option) *cobra.Command {
 	cmd := support.Structural(&cobra.Command{
 		Use:   "config",
 		Short: "Work with the configuration file",
+		Long: "Check, complete and compare the configuration file of a gateway. None of\n" +
+			"these commands needs a running gateway.\n\n" +
+			"The file is the one `--config` names, or AIGW_CONFIG, or aigw.yaml in the\n" +
+			"directory you are in.",
 	})
 
 	cmd.AddCommand(newValidateCommand(opts), newResolveCommand(opts), newDiffCommand(opts), newSchemaCommand())

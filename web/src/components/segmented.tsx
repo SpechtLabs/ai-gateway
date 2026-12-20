@@ -15,7 +15,7 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <fieldset className="inline-flex h-9 rounded-sm border border-foreground">
+    <fieldset className="inline-flex h-9 max-w-full overflow-x-auto rounded-sm border border-foreground">
       <legend className="sr-only">{label}</legend>
       {options.map((option) => (
         <button
@@ -24,7 +24,7 @@ export function Segmented<T extends string>({
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
           className={cn(
-            "h-full border-l border-foreground px-3 text-sm font-semibold whitespace-nowrap first:rounded-l-[2px] first:border-l-0 last:rounded-r-[2px] focus-visible:relative focus-visible:z-10",
+            "h-full border-l border-foreground px-3 text-sm max-sm:px-2 font-semibold whitespace-nowrap first:rounded-l-[2px] first:border-l-0 last:rounded-r-[2px] focus-visible:relative focus-visible:z-10",
             option.value === value ? "bg-foreground text-background" : "hover:bg-muted",
           )}
         >

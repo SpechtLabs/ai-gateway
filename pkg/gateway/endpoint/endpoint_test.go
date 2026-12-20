@@ -82,7 +82,7 @@ func newGateway(t *testing.T, answer func(ctx context.Context, call provider.Cal
 		ModelAccess: config.ModelAccess{Default: []string{"all"}, Restricted: []string{"fable"}, Grants: []config.Grant{
 			{Group: "engineering", Models: []string{"all", "fable"}}, {Group: "sales", Models: []string{"haiku"}},
 		}},
-		Aliases: map[string]string{"best": "fable"},
+		Aliases: map[string]config.Alias{"best": {Model: "fable"}},
 		Models: []config.Model{
 			{Name: "fable"},
 			{Name: "opus", DisplayName: "Opus", Description: "For hard problems.", Metadata: map[string]any{"setup": map[string]any{"priority": 5}, "priority": 300, "codex": map[string]any{"responses_lite": true}}},
@@ -93,7 +93,7 @@ func newGateway(t *testing.T, answer func(ctx context.Context, call provider.Cal
 	gateway := &gateway{store: &statemocks.Store{}, upstream: &providermocks.Provider{CallFunc: answer}, logs: &bytes.Buffer{}, spans: tracetest.NewInMemoryExporter()}
 	gateway.gate = retention.NewGate(map[string]string{"main": "global"})
 
-	logger := otelzap.New(zap.New(zapcore.NewCore(zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()), zapcore.AddSync(gateway.logs), zap.DebugLevel)))
+	logger := otelzap.New(zap.New(zapcore.NewCore(zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()), zapcore.Lock(zapcore.AddSync(gateway.logs)), zap.DebugLevel)))
 	tracer := sdktrace.NewTracerProvider(sdktrace.WithSyncer(gateway.spans)).Tracer("test")
 
 	gateway.verifier = &identitymocks.Verifier{Principals: map[string]identity.Principal{

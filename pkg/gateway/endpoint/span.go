@@ -37,6 +37,7 @@ func annotate(span trace.Span, event state.Event) {
 		attribute.Int("aigw.attempts", event.Attempts),
 		attribute.Int("aigw.converted", event.Converted),
 		attribute.StringSlice("aigw.dropped", event.Dropped),
+		attribute.StringSlice("aigw.tags", event.Tags),
 		attribute.StringSlice("aigw.findings", findings),
 		attribute.String("aigw.error", event.Error),
 		attribute.Int64("aigw.cost_micros", int64(event.Cost)),

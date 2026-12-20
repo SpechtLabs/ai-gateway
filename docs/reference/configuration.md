@@ -62,6 +62,8 @@ The role `serve`, which answers inference requests.
 |---|---|---|---|
 | `listen` | string | `:8082` | Address to listen on |
 | `publicURL` | string | empty | The address people open, which the sign-in redirects to. Empty uses the gateway's address, for one address behind a proxy |
+| `support.name` | string | `Support` | What the web UI calls the people to ask for help, such as a team or a chat channel |
+| `support.url` | string | empty | Where that link leads: an `https://` page or a `mailto:` address. The web UI shows it where it tells somebody that a budget is used up or a model isn't theirs. Empty shows no link |
 
 ## `state`
 
@@ -166,6 +168,8 @@ A map from a name of your choice to a place where models run.
 | `residency` | string | all | Where the upstream processes data, such as `global`, `us` or `eu`. Data policies compare against it |
 | `discount` | share | all | A negotiated rate for every model here. It lowers the rates from the lock file, and never a `price` written in this file |
 | `failover` | string | all | `off` sends this upstream's errors straight to the client. Default: `on` |
+| `betas` | string | all | Where the provider reads Anthropic's betas: `header` or `body`. Default: `body` for Bedrock's `runtime` endpoint, `header` otherwise. [What happens to them](api.md#betas) |
+| `promptCache.inject` | boolean | all | Adds cache points to Messages requests that set none. Default: `false`. It changes the bytes of those requests, so [roll it out in two steps](api.md#cache-points) |
 | `proofExpires` | date | all | When the provider's approval ends, such as `2027-06-30`. The gateway warns 90 days before |
 | `firstByteTimeout` | duration | all | Longest wait for the response headers. Default: `failover.timeout`, and `10m` if that isn't set either |
 | `idleTimeout` | duration | all | Longest silence within a response. Default: `2m` |
@@ -209,6 +213,9 @@ Most entries are one line, because `aigw config resolve` writes the rest to the 
 | `quota.outputWeight` | number | How many tokens of quota one token of output uses |
 | `limits.contextWindow`, `limits.maxOutput` | number | Override the provider's values |
 | `capabilities.webSearch` | boolean | Whether the provider runs the web search tool itself |
+| `capabilities.vision`, `capabilities.pdf`, `capabilities.tools` | boolean | Whether the model takes images, PDF files and tools. They only change what the model lists say. Default: what the gateway knows about the model's family, and nothing for a model it doesn't know |
+| `promptCache.inject` | boolean | The same as on the upstream, for this model. It wins over the upstream's |
+| `capabilities.reasoning` | boolean | Whether the model takes a reasoning effort. With `false` the gateway leaves `reasoning`, `reasoning_effort`, `thinking` and `output_config.effort` out of requests to it and lists them in the usage event as `dropped`. Empty uses what is known about the model: GPT before 5 and Claude before 3.7 don't reason, and every other model gets the effort as the client sent it |
 
 ## `routes`
 
@@ -316,6 +323,19 @@ They raise the metric `aigw_spend_alert` and refuse nobody.
 
 `aliases` maps a name clients may send to the name of a model, such as `claude-opus-5: claude-opus-5-5`.
 Access, budgets and data policies see the model behind it.
+
+An alias can also be an object with `model`, `displayName` and `metadata`.
+With a `displayName` or `metadata` it appears in `/v1/models`, `/model/info` and the model hub, marked as an alias of its model, for the people who may use that model.
+An alias in the short form works and isn't listed.
+
+```yaml
+aliases:
+  claude-opus-5: claude-opus-5-5
+  opus:
+    model: claude-opus-5-5
+    displayName: Opus (latest)
+    metadata: { tier: large }
+```
 
 Only models under `models` exist.
 

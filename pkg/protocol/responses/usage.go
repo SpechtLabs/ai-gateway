@@ -58,6 +58,10 @@ func (*Meter) Shares() []protocol.Share { return nil }
 // Failed implements protocol.Meter.
 func (meter *Meter) Failed() string { return meter.failed }
 
+// Model implements protocol.Meter. OpenAI answers with the model that was
+// asked.
+func (*Meter) Model() string { return "" }
+
 func (meter *Meter) event(data []byte) {
 	event := gjson.ParseBytes(data)
 	kind := event.Get("type").String()

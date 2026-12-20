@@ -1,0 +1,114 @@
+package setup
+
+import (
+	"strings"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+)
+
+// OpenCode is the terminal agent from opencode.ai. Its file lists the
+// gateway as a provider of its own with the models the person may use, and
+// an identity that runs `aigw token`, so the token renews by itself.
+//
+// The format is the one of OpenCode 2, as its documentation describes it:
+// the file and its place in https://opencode.ai/docs/config/, `providers`
+// with `package`, `settings` and `models` in
+// https://opencode.ai/docs/providers/ and https://opencode.ai/docs/models/,
+// and `identities` of the type `command` in
+// https://opencode.ai/docs/enterprise/. OpenCode runs the command without
+// a shell and keeps the token until 30 seconds before the `expires_at` it
+// prints, which is what `aigw token --helper opencode` is for.
+type OpenCode struct{}
+
+var _ Client = OpenCode{}
+
+const (
+	openCodeTitle = "OpenCode's configuration file"
+
+	// openCodePackage speaks the chat completions API.
+	openCodePackage = "@opencode/ai/providers/openai-compatible"
+
+	// OpenCodeHelper is the value of `aigw token --helper` that prints what
+	// OpenCode's identity reads.
+	OpenCodeHelper = "opencode"
+)
+
+// Name implements Client.
+func (OpenCode) Name() string { return "opencode" }
+
+// Title implements Client.
+func (OpenCode) Title() string { return "OpenCode" }
+
+// Path implements Client. OPENCODE_CONFIG_DIR moves the directory; that
+// variable is in OpenCode's source (`packages/util/src/global.ts`) and not
+// in its documentation.
+func (OpenCode) Path(home string, lookup Lookup) string {
+	directory := settingsDirectory(home, lookup, "opencode")
+	if moved, set := lookup("OPENCODE_CONFIG_DIR"); set && moved != "" {
+		directory = moved
+	}
+
+	return present(directory, "opencode.jsonc", "opencode.json")
+}
+
+// Apply implements Client.
+func (OpenCode) Apply(existing []byte, plan Plan, before Record) ([]byte, Record, humane.Error) {
+	file, openErr := OpenJSONC(existing, openCodeTitle)
+	if openErr != nil {
+		return nil, before, openErr
+	}
+
+	identity := []string{"identities", provider}
+	entry := []string{"providers", provider}
+
+	file.Set("command", append(identity, "type")...)
+	file.Set(gatewayTitle, append(identity, "name")...)
+	setStrings(file, []string{plan.Program, "token", "--helper", OpenCodeHelper}, append(identity, "command")...)
+
+	file.Set(gatewayTitle, append(entry, "name")...)
+	file.Set(openCodePackage, append(entry, "package")...)
+	file.Set(provider, append(entry, "identity")...)
+	file.Set(strings.TrimSuffix(plan.Gateway, "/")+openAIPath, append(entry, "settings", "baseURL")...)
+
+	// A key next to the identity is never sent, and one that was written
+	// for another gateway shouldn't lie around.
+	file.Remove(append(entry, "settings", "apiKey")...)
+
+	after := Record{Values: map[string]string{recorded: provider}}
+	after.Models = modelMembers(file, append(entry, "models"), plan.Models, before.Models, limits("context", "output"))
+
+	return file.Bytes(), after, nil
+}
+
+// Remove implements Client. The entries are the gateway's by their name, so
+// they leave with or without a Record.
+func (OpenCode) Remove(existing []byte, _ Record) ([]byte, humane.Error) {
+	file, openErr := OpenJSONC(existing, openCodeTitle)
+	if openErr != nil {
+		return nil, openErr
+	}
+
+	takeOut(file, 0, "providers", provider)
+	takeOut(file, 0, "identities", provider)
+
+	return file.Bytes(), nil
+}
+
+// Check implements Client. An OpenCode before 2.6 doesn't know identities,
+// and this package can't ask the program for its version.
+func (OpenCode) Check([]byte, Plan, Lookup) []Finding {
+	return []Finding{{Severity: Note, Text: "OpenCode runs `aigw token` for its token from version 2.6 on. `opencode --version` shows yours; update an older one, or take the entries out again with `aigw setup opencode --remove`."}}
+}
+
+// limits returns the fields of a model for the programs that take the
+// limits as an object named `limit`. They want both numbers or none.
+func limits(context, output string) func(Model) []field {
+	return func(model Model) []field {
+		fields := []field{{name: []string{"name"}, value: label(model)}}
+		if model.Context > 0 && model.Output > 0 {
+			fields = append(fields, field{name: []string{"limit", context}, value: model.Context}, field{name: []string{"limit", output}, value: model.Output})
+		}
+
+		return fields
+	}
+}

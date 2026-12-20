@@ -1,4 +1,4 @@
-You are not signed in, so the rows for the model picker are left out of this preview.
+You are not signed in, so the models are left out of this preview.
 Claude Code: /home/eva/.claude/settings.json would change:
   {
     "theme": "dark",

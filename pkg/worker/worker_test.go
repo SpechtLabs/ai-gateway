@@ -122,6 +122,37 @@ func TestStoreBreaks(t *testing.T) {
 	}
 }
 
+// The counts of refused requests stay in Redis until Postgres has them, and
+// for a while after: a replica may still correct a minute that just ended.
+func TestStoreRefusals(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+	fresh, old := now.Add(-time.Minute).Truncate(time.Minute).Unix(), now.Add(-time.Hour).Truncate(time.Minute).Unix()
+	jobs := &statemocks.Jobs{Counted: []state.Refusal{
+		{Source: "r1@1", Minute: fresh, Side: state.SideRule, Code: "budget_exhausted", Count: 3},
+		{Source: "r1@1", Minute: old, Side: state.SideRequest, Code: "unknown_model", Count: 1},
+	}}
+	stored := newDatabase()
+	jobbed := newWorker(jobs, worker.WithDatabase(stored))
+
+	stored.Worker.Problem = humane.New("Postgres is away.")
+
+	if storeErr := jobbed.StoreRefusals(t.Context()); storeErr == nil || len(jobs.Counted) != 2 {
+		t.Fatalf("error = %v with %d counts waiting, want an error and both", storeErr, len(jobs.Counted))
+	}
+
+	stored.Worker.Problem = nil
+
+	if storeErr := jobbed.StoreRefusals(t.Context()); storeErr != nil || len(stored.Refusals()) != 2 {
+		t.Fatalf("stored %d, error %v", len(stored.Refusals()), storeErr)
+	}
+
+	if len(jobs.Counted) != 1 || jobs.Counted[0].Minute != fresh {
+		t.Errorf("left in Redis: %+v, want the minute that can still change", jobs.Counted)
+	}
+}
+
 func TestPublishDocuments(t *testing.T) {
 	t.Parallel()
 

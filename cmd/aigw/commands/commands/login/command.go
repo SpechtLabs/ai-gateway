@@ -1,11 +1,10 @@
 // Package login implements `aigw login`, which signs a person in through the
-// browser.
+// browser, or with a code on a machine that has none.
 package login
 
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -14,7 +13,6 @@ import (
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
 	"github.com/spechtlabs/ai-gateway/pkg/client/gateway"
-	"github.com/spechtlabs/ai-gateway/pkg/clients/setup"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/login"
 )
 
@@ -31,6 +29,7 @@ const (
 type flags struct {
 	settings  login.Settings
 	noBrowser bool
+	device    bool
 }
 
 // signedIn is the machine-readable result.
@@ -47,20 +46,28 @@ func NewCommand(options ...Option) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "login [gateway]",
-		Short: "Sign in through the browser",
+		Short: "Sign in with your company account",
 		Long: "Sign in with your company account and keep the session in the keychain of\n" +
 			"your operating system.\n\n" +
 			"Give the address of the gateway the first time, such as https://ai.example.com.\n" +
 			"The gateway says where to sign in, and aigw remembers it: later, `aigw login`\n" +
 			"alone signs you in again.\n\n" +
-			"Your browser opens for the sign-in and comes back to " + login.CallbackURL + ".\n" +
-			"If this machine has no browser, as over SSH or in a container, use `--no-browser`:\n" +
-			"aigw prints the address to open elsewhere and says how to hand back the result.\n\n" +
-			"For a gateway that doesn't say where to sign in, pass `--issuer` and `--client-id`.\n" +
-			"The app at the issuer needs " + login.CallbackURL + " as a redirect address.\n" +
-			"If the issuer needs a client secret, set " + envClientSecret + ".",
+			"Your browser opens for the sign-in and comes back to " + login.CallbackURL + ".\n\n" +
+			"On a machine without a browser, as over SSH or in a container, use `--device`:\n" +
+			"aigw prints a short code and an address, and you finish the sign-in on your\n" +
+			"phone or another computer. If your identity provider has no sign-in with a\n" +
+			"code, `--no-browser` prints the address to open elsewhere and takes back the\n" +
+			"address that browser ends on.\n\n" +
+			"Where the machine has no keychain either, the session is kept in a file that\n" +
+			"only you can read, and aigw says so.\n\n" +
+			"For a gateway that doesn't say where to sign in, pass `--issuer`, the address\n" +
+			"of your identity provider, and `--client-id`, the ID of the app registered\n" +
+			"there for aigw. That app needs " + login.CallbackURL + " as a redirect\n" +
+			"address. If the identity provider needs a client secret, set\n" +
+			envClientSecret + ".",
 		Example: "  aigw login https://ai.example.com\n" +
 			"  aigw login\n" +
+			"  aigw login https://ai.example.com --device\n" +
 			"  aigw login https://ai.example.com --no-browser\n" +
 			"  aigw login --issuer https://login.example.com --client-id 1234",
 		Args: support.Args(0, 1, "the address of a gateway"),
@@ -74,11 +81,12 @@ func NewCommand(options ...Option) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&chosen.settings.Issuer, "issuer", "", "address of the issuer ("+envIssuer+")")
-	cmd.Flags().StringVar(&chosen.settings.ClientID, "client-id", "", "ID of the app at the issuer ("+envClientID+")")
-	cmd.Flags().StringVar((*string)(&chosen.settings.Token), "token", "", "token to use: access, or id for tsidp ("+envToken+")")
+	cmd.Flags().StringVar(&chosen.settings.Issuer, "issuer", "", "address of your identity provider, the issuer of the tokens ("+envIssuer+")")
+	cmd.Flags().StringVar(&chosen.settings.ClientID, "client-id", "", "ID of the app registered for aigw at the identity provider ("+envClientID+")")
+	cmd.Flags().StringVar((*string)(&chosen.settings.Token), "token", "", "which of the identity provider's tokens the gateway gets: access, or id ("+envToken+")")
 	cmd.Flags().StringSliceVar(&chosen.settings.Scopes, "scope", nil, "scopes to request (default openid, email, profile, offline_access)")
-	cmd.Flags().BoolVar(&chosen.noBrowser, "no-browser", false, "print the address and open no browser, for a machine without one")
+	cmd.Flags().BoolVar(&chosen.device, "device", false, "sign in with a code on another device, for a machine without a browser")
+	cmd.Flags().BoolVar(&chosen.noBrowser, "no-browser", false, "print the address and open no browser, where --device isn't offered")
 
 	_ = cmd.RegisterFlagCompletionFunc("token", cobra.FixedCompletions([]string{string(login.TokenAccess), string(login.TokenID)}, cobra.ShellCompDirectiveNoFileComp))
 
@@ -86,6 +94,11 @@ func NewCommand(options ...Option) *cobra.Command {
 }
 
 func run(cmd *cobra.Command, cfg *config, chosen *flags, address string) error {
+	if chosen.device && chosen.noBrowser {
+		return support.Usage("`--device` and `--no-browser` are two ways to sign in without a browser on this machine.",
+			"Pass `--device` alone. If your identity provider has no sign-in with a code, pass `--no-browser` alone.")
+	}
+
 	store, storeErr := cfg.sessions()
 	if storeErr != nil {
 		return storeErr
@@ -113,9 +126,7 @@ func run(cmd *cobra.Command, cfg *config, chosen *flags, address string) error {
 		return completeErr
 	}
 
-	browser := support.Browser{Open: cfg.browser, Skip: chosen.noBrowser, Callback: login.CallbackURL}
-
-	session, signInErr := login.SignIn(cmd.Context(), settings, browser.Show(cmd), time.Now)
+	session, signInErr := signIn(cmd, cfg, chosen, settings)
 	if signInErr != nil {
 		return signInErr
 	}
@@ -126,6 +137,11 @@ func run(cmd *cobra.Command, cfg *config, chosen *flags, address string) error {
 		return saveErr
 	}
 
+	if path, inFile := store.File(); inFile {
+		support.Note(cmd, "This machine has no keychain, so your session is kept in "+path+", which only you can read.\n"+
+			"Whoever gets that file can use the gateway as you. `aigw logout` deletes it.")
+	}
+
 	result := signedIn{User: support.Identify(session.Token).Name, Issuer: settings.Issuer, Gateway: found.Gateway}
 
 	if emitErr := support.Emit(cmd, result, describe(result)); emitErr != nil {
@@ -133,6 +149,18 @@ func run(cmd *cobra.Command, cfg *config, chosen *flags, address string) error {
 	}
 
 	return nil
+}
+
+// signIn runs the sign-in the person chose: with a code on another device,
+// or through the browser.
+func signIn(cmd *cobra.Command, cfg *config, chosen *flags, settings login.Settings) (*login.Session, humane.Error) {
+	if chosen.device {
+		return login.SignInDevice(cmd.Context(), settings, support.ShowDeviceCode(cmd, time.Now), time.Now)
+	}
+
+	browser := support.Browser{Open: cfg.browser, Skip: chosen.noBrowser, Callback: login.CallbackURL}
+
+	return login.SignIn(cmd.Context(), settings, browser.Show(cmd), time.Now)
 }
 
 // describe says who signed in and what to do next.
@@ -151,7 +179,7 @@ func describe(result signedIn) string {
 
 // programs names what `aigw setup` connects.
 func programs() string {
-	return strings.Join(setup.Titles(), " and ")
+	return "your coding agents"
 }
 
 // find asks the gateway where to sign in. Without an address it asks the

@@ -201,10 +201,10 @@ func (handler *Handler) unknown(writer http.ResponseWriter, request *http.Reques
 	handler.refuse(writer, request, refusal(http.StatusNotFound, humane.New("There is no such endpoint.", "Check the method and the path.")))
 }
 
-func (*Handler) me(_ context.Context, request call) (reply, humane.Error) { //nolint:golint-sl,nolintlint // Everything is known already.
+func (handler *Handler) me(_ context.Context, request call) (reply, humane.Error) { //nolint:golint-sl,nolintlint // Everything is known already.
 	return v1alpha1.Me{
 		User: request.principal.ID, Name: request.principal.Name,
-		Groups: append([]string{}, request.principal.Groups...), Role: string(request.role),
+		Groups: append([]string{}, request.principal.Groups...), Role: string(request.role), Support: handler.support,
 	}, nil
 }
 

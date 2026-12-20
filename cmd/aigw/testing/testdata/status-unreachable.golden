@@ -2,5 +2,9 @@ Sign-in      signed in as eva@example.com
 Gateway      http://127.0.0.1:1 doesn't answer
 Claude Code  connected: /home/eva/.claude/settings.json
 Codex        connected: /home/eva/.codex/config.toml
+OpenCode     not on this machine
+Kilo Code    not on this machine
+Pi           not on this machine
+Zed          not on this machine
 Error: aigw isn't ready to use yet.
   - The gateway at http://127.0.0.1:1 didn't answer. Check the address and your network, such as the VPN.

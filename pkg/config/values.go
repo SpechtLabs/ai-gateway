@@ -23,6 +23,10 @@ func DecodeValue(_, target reflect.Type, value any) (any, error) {
 		return decodePercent(value)
 	case reflect.TypeFor[Limit]():
 		return decodeLimit(value)
+	case reflect.TypeFor[Alias]():
+		if model, isName := value.(string); isName {
+			return Alias{Model: model}, nil
+		}
 	case reflect.TypeFor[Price]():
 		if value == wordFree {
 			return Price{Free: true}, nil

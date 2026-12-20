@@ -46,6 +46,10 @@ type Worker interface {
 	// one twice changes nothing.
 	SaveBreaks(ctx context.Context, breaks []state.Break) humane.Error
 
+	// SaveRefusals stores how many requests replicas refused before they
+	// started. A count is a total, so storing one twice changes nothing.
+	SaveRefusals(ctx context.Context, refusals []state.Refusal) humane.Error
+
 	// SavePrices stores the current prices. One that changed ends the
 	// validity of the previous one. Models that are missing keep theirs.
 	SavePrices(ctx context.Context, prices []Price, now time.Time) humane.Error

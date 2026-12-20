@@ -64,6 +64,8 @@ func (run *run) charge(candidate decide.Candidate, meter protocol.Meter, bodyByt
 		shares = []protocol.Share{{Model: last(shares), Usage: usage}}
 	}
 
+	run.name(candidate, meter.Model())
+
 	for _, share := range shares {
 		run.quotaTokens += candidate.Target.Quota.Tokens(share.Usage)
 
@@ -71,6 +73,42 @@ func (run *run) charge(candidate decide.Candidate, meter protocol.Meter, bodyByt
 			run.bill.add(run.prices.of(share), share.Usage)
 		}
 	}
+}
+
+// name puts the model that really answered into the usage record. A
+// provider that falls back by itself answers with one of the further models
+// of the request, and a record that named the model that was asked would
+// say that this one wrote an answer it declined. What the client sent stays
+// in RequestedModel, and ModelID stays what the provider received.
+func (run *run) name(candidate decide.Candidate, answered string) {
+	if answered == "" {
+		return
+	}
+
+	// The first price is the model that was asked. A model nobody named
+	// can't be told from it by name.
+	index := run.prices.find(answered)
+	if index < 1 || index > len(run.job.Decision.Others) || index > len(candidate.Others) {
+		return
+	}
+
+	run.event.Model = run.job.Decision.Others[index-1]
+}
+
+// find returns the place of the model a provider reported, by the longest
+// of its names that fits, or -1.
+func (prices prices) find(reported string) int {
+	best, length := -1, 0
+
+	for index, known := range prices {
+		for _, name := range known.names {
+			if name != "" && len(name) > length && isNamed(reported, name) {
+				best, length = index, len(name)
+			}
+		}
+	}
+
+	return best
 }
 
 func last(shares []protocol.Share) string {
@@ -124,17 +162,7 @@ func (prices prices) of(share protocol.Share) cost.Price {
 		return prices[0].price
 	}
 
-	best, length := -1, 0
-
-	for index, known := range prices {
-		for _, name := range known.names {
-			if name != "" && len(name) > length && isNamed(share.Model, name) {
-				best, length = index, len(name)
-			}
-		}
-	}
-
-	if best >= 0 {
+	if best := prices.find(share.Model); best >= 0 {
 		return prices[best].price
 	}
 

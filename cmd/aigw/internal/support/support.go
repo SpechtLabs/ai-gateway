@@ -78,6 +78,12 @@ func HasConfig(cmd *cobra.Command) bool {
 	return statErr == nil
 }
 
+// Output returns the chosen output format, for a command that has one more
+// than text and JSON.
+func Output(cmd *cobra.Command) string {
+	return cmd.Flag(flagOutput).Value.String()
+}
+
 // IsText reports whether the output is for a person.
 func IsText(cmd *cobra.Command) bool {
 	return cmd.Flag(flagOutput).Value.String() == outputText

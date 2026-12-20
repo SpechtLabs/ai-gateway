@@ -272,6 +272,10 @@ func TestRemove(t *testing.T) {
 			own: "{\n  \"env\": {\n    \"EDITOR\": \"hx\"\n  },\n  \"modelPicker\": {\n    \"options\": [\n      {\n        \"model\": \"mine\"\n      }\n    ]\n  },\n  \"theme\": \"dark\"\n}\n"},
 		{name: "claude: what the gateway replaced comes back", client: setup.ClaudeCode{},
 			own: "{\n  \"apiKeyHelper\": \"~/bin/other-helper\",\n  \"env\": {\n    \"ANTHROPIC_BASE_URL\": \"https://other.example.com\"\n  }\n}\n"},
+		// The key comes back as the last of `env`: its old place is not kept.
+		{name: "claude: the key of another gateway comes back", client: setup.ClaudeCode{},
+			own:   "{\n  \"env\": {\n    \"ANTHROPIC_AUTH_TOKEN\": \"sk-old\",\n    \"ANTHROPIC_BASE_URL\": \"https://litellm.example.com\"\n  }\n}\n",
+			exact: "{\n  \"env\": {\n    \"ANTHROPIC_BASE_URL\": \"https://litellm.example.com\",\n    \"ANTHROPIC_AUTH_TOKEN\": \"sk-old\"\n  }\n}\n"},
 		{name: "claude: nothing of the person's, nothing left", client: setup.ClaudeCode{}, own: "", exact: "{}\n"},
 		{name: "claude: a value the person changed afterwards stays", client: setup.ClaudeCode{}, own: "",
 			edit: func(file string) string {
@@ -353,7 +357,18 @@ func TestEveryClient(t *testing.T) {
 				t.Fatalf("Apply(nothing) = %q, %v", first, applyErr)
 			}
 
-			if !strings.Contains(string(first), "ai.example.com") || !strings.Contains(string(first), plan.Program) {
+			// A program either runs `aigw token`, or reads the token from
+			// the variable `aigw run` sets. Nothing else renews a token.
+			names := plan.Program
+			if starter, starts := client.(setup.Starter); starts {
+				names = ""
+
+				if starter.Variable() != setup.TokenVariable || starter.Binary() == "" {
+					t.Errorf("Variable() = %q, Binary() = %q", starter.Variable(), starter.Binary())
+				}
+			}
+
+			if !strings.Contains(string(first), "ai.example.com") || !strings.Contains(string(first), names) {
 				t.Errorf("the file names neither the gateway nor the program:\n%s", first)
 			}
 
@@ -388,9 +403,13 @@ func TestEveryClient(t *testing.T) {
 				t.Errorf("Apply(a broken file) = %q, %v, want an error with advice", written, brokenErr)
 			}
 
-			for _, warning := range client.Check(first, plan, nothing) {
-				if !strings.HasSuffix(warning, ".") || !strings.Contains(warning, ". ") {
-					t.Errorf("the warning %q doesn't say what to do", warning)
+			for _, finding := range client.Check(first, plan, nothing) {
+				if finding.Severity != setup.Problem && finding.Severity != setup.Note {
+					t.Errorf("the finding %q has the unknown severity %q", finding.Text, finding.Severity)
+				}
+
+				if !strings.HasSuffix(finding.Text, ".") || !strings.Contains(finding.Text, ". ") {
+					t.Errorf("the finding %q doesn't say what to do", finding.Text)
 				}
 			}
 		})
@@ -417,27 +436,37 @@ func TestCheck(t *testing.T) {
 		plan    setup.Plan
 		lookup  setup.Lookup
 		want    []string
+		// severity is what every finding of the case has.
+		severity setup.Severity
 	}{
 		{name: "claude: nothing in the way", client: setup.ClaudeCode{}, written: claudeNew, plan: plan, lookup: nothing},
-		{name: "claude: a key in the shell", client: setup.ClaudeCode{}, written: claudeNew, plan: plan, lookup: shell("ANTHROPIC_API_KEY"), want: []string{"ANTHROPIC_API_KEY is set in this shell"}},
-		{name: "claude: a token in the settings and a cloud in the shell", client: setup.ClaudeCode{}, plan: plan, lookup: shell("CLAUDE_CODE_USE_BEDROCK"),
-			written: `{"env": {"ANTHROPIC_AUTH_TOKEN": "sk-old"}}`, want: []string{"ANTHROPIC_AUTH_TOKEN is set under `env`", "CLAUDE_CODE_USE_BEDROCK is set in this shell"}},
+		{name: "claude: a key in the shell", client: setup.ClaudeCode{}, written: claudeNew, plan: plan, lookup: shell("ANTHROPIC_API_KEY"), want: []string{"ANTHROPIC_API_KEY is set in this shell"}, severity: setup.Problem},
+		{name: "claude: a token and a cloud in the shell", client: setup.ClaudeCode{}, plan: plan, lookup: shell("ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK"),
+			written: claudeNew, want: []string{"ANTHROPIC_AUTH_TOKEN is set in this shell", "CLAUDE_CODE_USE_BEDROCK is set in this shell"}, severity: setup.Problem},
 		{name: "codex: HTTPS", client: setup.Codex{}, plan: plan, lookup: nothing},
-		{name: "codex: no HTTPS", client: setup.Codex{}, plan: setup.Plan{Gateway: "http://localhost:8080"}, lookup: nothing, want: []string{"only over HTTPS"}},
+		{name: "codex: a profile of another gateway", client: setup.Codex{}, plan: plan, lookup: nothing, severity: setup.Problem,
+			written: "profile = \"old\"\nmodel_provider = \"aigw\"\n\n[profiles.old]\nmodel_provider = \"litellm\"\n", want: []string{`the profile "old", which names the provider "litellm"`}},
+		{name: "codex: a profile that names no provider", client: setup.Codex{}, plan: plan, lookup: nothing,
+			written: "profile = \"fast\"\n\n[profiles.fast]\nmodel = \"gpt-6-luna\"\n"},
+		{name: "claude: the address of another gateway in the shell", client: setup.ClaudeCode{}, written: claudeNew, plan: plan, severity: setup.Note,
+			lookup: func(name string) (string, bool) { return "https://litellm.example.com", name == "ANTHROPIC_BASE_URL" }, want: []string{"ANTHROPIC_BASE_URL is set in this shell to https://litellm.example.com"}},
+		{name: "claude: the address of this gateway in the shell", client: setup.ClaudeCode{}, written: claudeNew, plan: plan,
+			lookup: func(name string) (string, bool) { return plan.Gateway + "/", name == "ANTHROPIC_BASE_URL" }},
+		{name: "codex: no HTTPS", client: setup.Codex{}, plan: setup.Plan{Gateway: "http://localhost:8080"}, lookup: nothing, want: []string{"only over HTTPS"}, severity: setup.Note},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			warnings := tc.client.Check([]byte(tc.written), tc.plan, tc.lookup)
-			if len(warnings) != len(tc.want) {
-				t.Fatalf("Check() = %q, want %d warnings", warnings, len(tc.want))
+			findings := tc.client.Check([]byte(tc.written), tc.plan, tc.lookup)
+			if len(findings) != len(tc.want) {
+				t.Fatalf("Check() = %q, want %d findings", findings, len(tc.want))
 			}
 
 			for position, want := range tc.want {
-				if !strings.Contains(warnings[position], want) {
-					t.Errorf("warning %d = %q, want it to contain %q", position, warnings[position], want)
+				if !strings.Contains(findings[position].Text, want) || findings[position].Severity != tc.severity {
+					t.Errorf("finding %d = %+v, want a %s that contains %q", position, findings[position], tc.severity, want)
 				}
 			}
 		})

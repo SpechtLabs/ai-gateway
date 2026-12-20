@@ -1,0 +1,3 @@
+Error: Your identity provider, https://plain.example.com, has no sign-in with a code.
+  - Use `aigw login --no-browser`: it prints an address to open on another machine, and takes the address that browser ends on.
+  - Or sign in on a machine with a browser.

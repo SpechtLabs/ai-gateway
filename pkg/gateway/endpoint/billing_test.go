@@ -19,7 +19,7 @@ func dear(settings *config.Config) {
 	}
 
 	settings.Models = append(settings.Models, config.Model{Name: "fable"})
-	settings.Aliases = map[string]string{"cheap": "opus"}
+	settings.Aliases = map[string]config.Alias{"cheap": {Model: "opus"}}
 }
 
 // Anthropic can answer with another model than the one asked for: a fallback
@@ -42,33 +42,37 @@ func TestAnswerOfAnotherModel(t *testing.T) {
 		wantCost int64
 		wantIn   int64
 		wantOut  int64
+
+		// wantModel is the model the record names: the one that wrote
+		// the answer, under its configured name.
+		wantModel string
 	}{
 		{
 			name: "the model that was asked answers", model: "fable", more: fallbacks,
 			answer:   `{"type":"message","model":"a-fable","usage":{"input_tokens":100,"output_tokens":50}}`,
-			wantCost: 100*8 + 50*40, wantIn: 100, wantOut: 50,
+			wantCost: 100*8 + 50*40, wantIn: 100, wantOut: 50, wantModel: "fable",
 		},
 		{
 			name: "the fallback takes over after some output", model: "fable", more: fallbacks,
 			answer: `{"type":"message","model":"cheap","usage":{"input_tokens":100,"output_tokens":50,"iterations":[` +
 				`{"type":"message","model":"a-fable","input_tokens":100,"output_tokens":10},` +
 				`{"type":"fallback_message","model":"cheap","input_tokens":100,"output_tokens":50}]}}`,
-			wantCost: 100*8 + 10*40 + 100 + 50, wantIn: 200, wantOut: 60,
+			wantCost: 100*8 + 10*40 + 100 + 50, wantIn: 200, wantOut: 60, wantModel: "opus",
 		},
 		{
 			name: "the fallback answers alone, as for a conversation that fell back before", model: "fable", more: fallbacks,
 			answer:   `{"type":"message","model":"opus","usage":{"input_tokens":100,"output_tokens":50}}`,
-			wantCost: 150, wantIn: 100, wantOut: 50,
+			wantCost: 150, wantIn: 100, wantOut: 50, wantModel: "opus",
 		},
 		{
 			name: "a dated name of the fallback", model: "fable", more: fallbacks,
 			answer:   `{"type":"message","model":"opus-20260101","usage":{"input_tokens":100,"output_tokens":50}}`,
-			wantCost: 150, wantIn: 100, wantOut: 50,
+			wantCost: 150, wantIn: 100, wantOut: 50, wantModel: "opus",
 		},
 		{
 			name: "a longer name is another model, not a date", model: "fable", more: fallbacks,
 			answer:   `{"type":"message","model":"opus-5","usage":{"input_tokens":100,"output_tokens":50}}`,
-			wantCost: 100*8 + 50*40, wantIn: 100, wantOut: 50,
+			wantCost: 100*8 + 50*40, wantIn: 100, wantOut: 50, wantModel: "fable",
 		},
 		{
 			name: "an advisor that costs more than the model", model: "opus", more: advisor,
@@ -76,12 +80,12 @@ func TestAnswerOfAnotherModel(t *testing.T) {
 				`{"type":"message","input_tokens":100,"output_tokens":20},` +
 				`{"type":"advisor_message","model":"fable","input_tokens":300,"output_tokens":30,"cache_read_input_tokens":7},` +
 				`{"type":"message","input_tokens":40,"output_tokens":30}]}}`,
-			wantCost: 120 + (300*8 + 30*40 + 7*8) + 70, wantIn: 440, wantOut: 80,
+			wantCost: 120 + (300*8 + 30*40 + 7*8) + 70, wantIn: 440, wantOut: 80, wantModel: "opus",
 		},
 		{
 			name: "a model nobody named costs what the dearest one would", model: "opus", more: advisor,
 			answer:   `{"type":"message","model":"surprise","usage":{"input_tokens":100,"output_tokens":50}}`,
-			wantCost: 100*8 + 50*40, wantIn: 100, wantOut: 50,
+			wantCost: 100*8 + 50*40, wantIn: 100, wantOut: 50, wantModel: "opus",
 		},
 	}
 
@@ -98,6 +102,11 @@ func TestAnswerOfAnotherModel(t *testing.T) {
 			charged := fleet.store.Settlements()[0].Event
 			if int64(charged.Cost) != tc.wantCost || charged.Usage.Input != tc.wantIn || charged.Usage.Output != tc.wantOut {
 				t.Errorf("charged %d for %+v, want %d for %d in and %d out", charged.Cost, charged.Usage, tc.wantCost, tc.wantIn, tc.wantOut)
+			}
+
+			if charged.Model != tc.wantModel || charged.RequestedModel != tc.model || charged.ModelID != "a-"+tc.model {
+				t.Errorf("the record names %q, asked %q at the provider as %q; want %q, with what the client sent (%q) and what the provider received kept",
+					charged.Model, charged.RequestedModel, charged.ModelID, tc.wantModel, tc.model)
 			}
 		})
 	}
@@ -116,7 +125,13 @@ func TestStreamOfAnotherModel(t *testing.T) {
 	fleet := newFleet(respond(200, "text/event-stream", stream), nil, dear)
 	fleet.post(t.Context(), "/v1/messages", prompt("fable", `,"stream":true,"fallbacks":[{"model":"opus"}]`))
 
-	if charged := fleet.store.Settlements()[0].Event; charged.Cost != 100*8+10*40+150 {
+	charged := fleet.store.Settlements()[0].Event
+	if charged.Cost != 100*8+10*40+150 {
 		t.Errorf("charged %d for %+v, want %d", charged.Cost, charged.Usage, 100*8+10*40+150)
+	}
+
+	// The stream began under the name of the model that was asked.
+	if charged.Model != "opus" || charged.RequestedModel != "fable" {
+		t.Errorf("the record names %q for a request for %q, want opus for fable", charged.Model, charged.RequestedModel)
 	}
 }

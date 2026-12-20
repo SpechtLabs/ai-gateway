@@ -56,7 +56,7 @@ func itemID(base string, block ir.Block, index int) string {
 	case ir.KindSearch:
 		prefix = "ws_"
 	case ir.KindCall:
-		prefixes := map[ir.ToolKind]string{ir.ToolFunction: "fc_", ir.ToolCustom: "ctc_", ir.ToolLocalShell: "lsh_"}
+		prefixes := map[ir.ToolKind]string{ir.ToolFunction: "fc_", ir.ToolCustom: "ctc_", ir.ToolLocalShell: "lsh_", ir.ToolSearch: "tsc_"}
 		prefix = prefixes[block.Call.Kind]
 	case ir.KindText, ir.KindRefusal, ir.KindImage, ir.KindDocument, ir.KindResult:
 	}
@@ -174,6 +174,16 @@ func (item item) writeCall(writer *wire.Writer, call ir.Call) {
 		writer.Text("call_id", call.ID)
 		writer.Text("status", item.status)
 		writeAction(writer, call.Input)
+
+		return
+	case ir.ToolSearch:
+		// The client runs the search, as it would for an OpenAI model.
+		writer.Text("type", typeToolSearchCall)
+		writer.Text("id", item.id)
+		writer.Text("call_id", call.ID)
+		writer.Text("execution", "client")
+		writer.Text("status", item.status)
+		writer.RawField("arguments", ir.FunctionInput(call))
 
 		return
 	case ir.ToolCustom:

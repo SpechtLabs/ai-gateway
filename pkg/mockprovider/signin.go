@@ -83,6 +83,12 @@ func (issuer *issuer) authorize(writer http.ResponseWriter, request *http.Reques
 // exchange takes a code or a refresh token. Like tsidp, it accepts each only
 // once, even if the rest of the request is wrong.
 func (issuer *issuer) exchange(writer http.ResponseWriter, request *http.Request) {
+	if request.FormValue("grant_type") == deviceGrant {
+		issuer.deviceExchange(writer, request)
+
+		return
+	}
+
 	renews := request.FormValue("refresh_token") != ""
 	given := cmp.Or(request.FormValue("refresh_token"), request.FormValue("code"))
 
@@ -97,6 +103,11 @@ func (issuer *issuer) exchange(writer http.ResponseWriter, request *http.Request
 		return
 	}
 
+	issuer.hand(writer, granted)
+}
+
+// hand writes the tokens of a sign-in.
+func (issuer *issuer) hand(writer http.ResponseWriter, granted grant) {
 	extra := map[string]any{}
 	if granted.nonce != "" {
 		extra["nonce"] = granted.nonce

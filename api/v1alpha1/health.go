@@ -59,6 +59,25 @@ type HealthReport struct {
 	// Breaks lists the times a model was taken out at a provider, newest
 	// first, including the ones still open.
 	Breaks []Break `json:"breaks"`
+
+	// Refusals counts the requests the gateway refused before they
+	// started, by error code, most frequent first. These are counts only:
+	// such a request leaves no usage event, so there is nothing to list.
+	Refusals []Refusal `json:"refusals"`
+}
+
+// Refusal counts the requests that were refused with one error code before
+// they started.
+type Refusal struct {
+	// Code is the error code the clients got, as in the header
+	// `X-Aigw-Error`.
+	Code string `json:"code"`
+
+	// Side says whose the refusal is: `rule`, `request` or `gateway`.
+	Side string `json:"side"`
+
+	// Count is how many there were.
+	Count int64 `json:"count"`
 }
 
 // HealthBucket is one step of one provider.
@@ -76,6 +95,12 @@ type HealthBucket struct {
 
 	// Failed counts those of them with a status of 400 or more, by side.
 	Failed SideCounts `json:"failed"`
+
+	// Refused counts the requests the gateway refused before they started,
+	// by side. It is only filled in the bucket without an upstream. Unlike
+	// every other number here, these have no usage events behind them and
+	// are not part of Requests: a search for them finds nothing.
+	Refused SideCounts `json:"refused"`
 
 	// Attempts counts the calls to this provider, including the ones
 	// another provider made up for.
@@ -163,20 +188,26 @@ type Break struct {
 	// Model is the configured name of the request that tripped it.
 	Model string `json:"model"`
 
-	// OpenedAt is when the model was taken out.
+	// OpenedAt is when the model was taken out. A model that is taken out
+	// again before a request was answered there stays in the same break.
 	OpenedAt time.Time `json:"openedAt"`
 
-	// ClosedAt is when requests went there again. It is missing while the
-	// model is still out.
+	// ClosedAt is when a request was answered there again, which is what
+	// ends a break. It is missing until then: after Until the gateway
+	// sends requests there again, and the first of them shows whether the
+	// provider is back.
 	ClosedAt *time.Time `json:"closedAt,omitempty"`
 
-	// Until is when the gateway tries again, while the model is out.
-	Until *time.Time `json:"until,omitempty"`
+	// Until is how long the gateway sends nothing there. It can be in the
+	// past while ClosedAt is missing: then nobody has asked for the model
+	// since, or the first request is still running.
+	Until time.Time `json:"until"`
 
 	// Kind is the kind of failure that opened it.
 	Kind string `json:"kind"`
 
-	// Failures is how many came in a row before it opened.
+	// Failures is how many calls failed in a row before the model was
+	// taken out, added up over the times that happened in this break.
 	Failures int64 `json:"failures"`
 
 	// LastStatus is the HTTP status of the last failed call, when there was

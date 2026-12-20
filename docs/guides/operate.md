@@ -22,6 +22,8 @@ Start with the metric, and then read the logs of the role it belongs to.
 | A policy fails to evaluate | Requests are refused | Upload the last good policy file again |
 | The file with user limits or policies is invalid | Nothing, the previous version stays active | The label `document` says which one. Fix what the log of the worker names, and upload the file |
 | Total spend passed its warning or alert level | Nothing | Compare the spend by user and by model. Many users and a wrong price look the same in the total |
+| Requests are decided without Valkey | Nothing for 5 minutes, then every request is refused | Restore Valkey within those 5 minutes. [When Redis is away](../understanding/budgets.md#when-redis-is-away) describes what the replicas do meanwhile |
+| Somebody else read a secret | Nothing | The audit log of Secret Manager names who read it. If you don't know them, replace the secret at its provider |
 | More than 5% of requests fail | Errors | Look at `aigw_upstream_errors_total` by `upstream` and `kind` |
 | The gateway adds more than 15 ms at p99 | Slower first answers | Check the CPU of `serve` and the latency of Valkey |
 | Valkey is more than 70% full | Nothing until it's full, then the gateway stops | If events pile up, fix the workers. Otherwise choose a larger node |

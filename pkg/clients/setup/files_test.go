@@ -3,6 +3,7 @@ package setup_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -324,5 +325,118 @@ func TestConcurrentRuns(t *testing.T) {
 
 	if leftover, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".*aigw-*")); len(leftover) > 0 {
 		t.Errorf("temporary files stayed: %v", leftover)
+	}
+}
+
+// A key for another gateway in Claude Code's settings would be sent in
+// place of the sign-in. The run that takes it out says so once, the next
+// run finds nothing to say, and Remove puts the key back.
+func TestLeftoverCredential(t *testing.T) {
+	t.Parallel()
+
+	home := t.TempDir()
+	machine := machineIn(home)
+	client := setup.ClaudeCode{}
+	path := client.Path(home, machine.Lookup)
+	own := "{\n  \"env\": {\n    \"ANTHROPIC_BASE_URL\": \"https://litellm.example.com\",\n    \"ANTHROPIC_AUTH_TOKEN\": \"sk-old\"\n  },\n  \"theme\": \"dark\"\n}\n"
+
+	if mkdirErr := os.MkdirAll(filepath.Dir(path), 0o700); mkdirErr != nil {
+		t.Fatal(mkdirErr)
+	}
+
+	if writeErr := os.WriteFile(path, []byte(own), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+
+	said := func(result setup.Result) int {
+		return len(slices.DeleteFunc(slices.Clone(result.Findings), func(finding setup.Finding) bool {
+			return finding.Severity != setup.Note || !strings.Contains(finding.Text, "ANTHROPIC_AUTH_TOKEN was in the file")
+		}))
+	}
+
+	for run, want := range []int{1, 0} {
+		result, updateErr := machine.Update(t.Context(), client, plan, false)
+		if updateErr != nil {
+			t.Fatal(updateErr.Display())
+		}
+
+		if strings.Contains(result.Content, "sk-old") || strings.Contains(result.Content, "litellm") {
+			t.Errorf("run %d left the old gateway in the file:\n%s", run, result.Content)
+		}
+
+		if said(result) != want {
+			t.Errorf("run %d said it %d times, want %d: %+v", run, said(result), want, result.Findings)
+		}
+	}
+
+	if _, removeErr := machine.Remove(t.Context(), client, false); removeErr != nil {
+		t.Fatal(removeErr.Display())
+	}
+
+	if content, _ := os.ReadFile(path); string(content) != own {
+		t.Errorf("after Remove:\n%s\nwant\n%s", content, own)
+	}
+}
+
+// A dry run shows which line with a credential goes, and not the credential.
+func TestDiffHidesCredentials(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name   string
+		client setup.Client
+		own    string
+		secret string
+		want   string
+		// shows is what stays readable although its key is named like a
+		// credential's. Empty means the helper of Claude Code or Codex.
+		shows string
+	}{
+		{name: "a key in Claude Code's settings", client: setup.ClaudeCode{}, secret: "sk-old-1234",
+			own: "{\n  \"env\": {\n    \"ANTHROPIC_AUTH_TOKEN\": \"sk-old-1234\"\n  }\n}\n", want: `-     "ANTHROPIC_AUTH_TOKEN": "<hidden>"`},
+		{name: "a token next to Codex's provider", client: setup.Codex{}, secret: "sk-old-1234",
+			own: "model_provider = \"old\"\n\n[model_providers.old]\nexperimental_bearer_token = \"sk-old-1234\"\n", want: `experimental_bearer_token = "<hidden>"`},
+		{name: "a key next to OpenCode's provider, and the helper", client: setup.OpenCode{}, secret: "sk-old-1234", shows: `"/opt/tools/aigw"`,
+			own: "{\n  \"providers\": {\n    \"aigw\": {\n      \"settings\": {\n        \"apiKey\": \"sk-old-1234\"\n      }\n    }\n  }\n}\n", want: `-         "apiKey": "<hidden>"`},
+		{name: "a key of another provider in Kilo's file, and the variable", client: setup.KiloCode{}, secret: "sk-old-1234", shows: `"apiKey": "{env:AIGW_API_KEY}"`,
+			own: "{\n  \"provider\": {\n    \"aigw\": {\n      \"options\": {\n        \"apiKey\": \"sk-old-1234\"\n      }\n    }\n  }\n}\n", want: `-         "apiKey": "<hidden>"`},
+		{name: "a key in Pi's file, and the command", client: setup.Pi{}, secret: "sk-old-1234", shows: `"apiKey": "!/opt/tools/aigw token"`,
+			own: "{\n  \"providers\": {\n    \"aigw\": {\n      \"apiKey\": \"sk-old-1234\"\n    }\n  }\n}\n", want: `-       "apiKey": "<hidden>"`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			home := t.TempDir()
+			machine := machineIn(home)
+			path := tc.client.Path(home, machine.Lookup)
+
+			if mkdirErr := os.MkdirAll(filepath.Dir(path), 0o700); mkdirErr != nil {
+				t.Fatal(mkdirErr)
+			}
+
+			if writeErr := os.WriteFile(path, []byte(tc.own), 0o600); writeErr != nil {
+				t.Fatal(writeErr)
+			}
+
+			result, updateErr := machine.Update(t.Context(), tc.client, plan, true)
+			if updateErr != nil {
+				t.Fatal(updateErr.Display())
+			}
+
+			shown := result.Diff()
+			if strings.Contains(shown, tc.secret) || !strings.Contains(shown, tc.want) {
+				t.Errorf("the diff shows the credential, or not its line:\n%s", shown)
+			}
+
+			if tc.shows != "" && !strings.Contains(shown, tc.shows) {
+				t.Errorf("the diff hides %s:\n%s", tc.shows, shown)
+			}
+
+			if tc.shows == "" && !strings.Contains(shown, `"/opt/tools/aigw token"`) && !strings.Contains(shown, `args = ["token"]`) {
+				t.Errorf("the diff hides what is no credential:\n%s", shown)
+			}
+		})
 	}
 }

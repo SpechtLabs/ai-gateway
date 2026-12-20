@@ -1,0 +1,4 @@
+Error: The keychain of this machine didn't hand out your session.
+  - Unlock the keychain and allow `aigw` to read its entry, then try again.
+  - If the keychain stays closed, as it can over SSH, sign in again with `aigw login`.
+  because: the keychain is locked

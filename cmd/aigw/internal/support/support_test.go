@@ -260,3 +260,36 @@ func TestBrowser(t *testing.T) {
 		})
 	}
 }
+
+// The default of a flag shows in its help, written as a person would.
+func TestSpanString(t *testing.T) {
+	t.Parallel()
+
+	cases := map[time.Duration]string{
+		0:                             "",
+		time.Hour:                     "1h",
+		90 * time.Minute:              "1h30m",
+		45 * time.Second:              "45s",
+		30 * time.Minute:              "30m",
+		7 * 24 * time.Hour:            "7d",
+		36 * time.Hour:                "36h",
+		time.Hour + 30*time.Second:    "1h0m30s",
+		500 * time.Millisecond:        "500ms",
+		2*time.Minute + 5*time.Second: "2m5s",
+	}
+
+	for length, want := range cases {
+		span := support.Span(length)
+		if got := span.String(); got != want {
+			t.Errorf("Span(%v).String() = %q, want %q", length, got, want)
+		}
+
+		if want == "" {
+			continue
+		}
+
+		if back, parseErr := support.ParseSpan(want); parseErr != nil || back != length {
+			t.Errorf("ParseSpan(%q) = %v, %v, want %v", want, back, parseErr, length)
+		}
+	}
+}

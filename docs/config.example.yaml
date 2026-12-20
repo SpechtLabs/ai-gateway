@@ -22,6 +22,8 @@ store:                                   # usage, only for the admin and worker 
   keepEvents: 9600h                      # 400 days
 
 # admin: { publicURL: "https://ai-admin.example.com" }   # only if the web UI has its own address
+admin:
+  support: { name: "#ai-gateway", url: "https://chat.example.com/channels/ai-gateway" }   # whom the web UI sends people to
 
 sealing:                                 # protects encrypted reasoning, see plan.md
   active: "2026-12"
@@ -187,17 +189,30 @@ modelAccess:
     - { group: engineering, models: [general, fable] }
     - { group: security, models: [general, daybreak] }
     - { group: sales, models: [sonnet, haiku] }
+    # Pipelines and applications: every token of the organisation is in the
+    # group `ci`, which gets nothing. Only the ones named here get models.
+    - { group: ci, models: [] }
+    - { user: example-org/code-review, models: [sonnet] }
+    - { user: example-org/release-notes, models: [haiku] }
 
 budgets:                                 # US dollars per user
   - name: session
     window: { type: session, duration: 5h }
     default: 25
+    limits:
+      - { group: ci, limit: unlimited }  # pipelines have the monthly budget below
   - name: weekly
     window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
     default: 150
     limits:
       - { group: engineering, limit: 600 }
       - { user: user-a@example.com, limit: 5000 }
+      - { group: ci, limit: unlimited }
+  - name: pipelines                      # no default: only for the ones listed
+    window: { type: fixed, every: month, timezone: Europe/Berlin }
+    limits:
+      - { user: example-org/code-review, limit: 2000 }
+      - { user: example-org/release-notes, limit: 100 }
   - name: fable-weekly
     models: fable
     window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
@@ -216,6 +231,13 @@ policies: ./policies
 
 aliases:
   claude-opus-5: claude-opus-5-5
+  # An alias with a name for people or metadata of its own is listed like a
+  # model, marked as an alias of its target:
+  #
+  #   opus:
+  #     model: claude-opus-5-5
+  #     displayName: Opus (latest)
+  #     metadata: { tier: large }
   deepseek-v4.1-flash: deepseek-v4.1-flash-1017
 
 # What the gateway tells Claude Code, Codex and `aigw setup` about itself.

@@ -184,6 +184,11 @@ const (
 	// ToolLocalShell is the shell that OpenAI models know without a schema.
 	ToolLocalShell ToolKind = "local_shell"
 
+	// ToolSearch is the tool with which a model asks the client for more
+	// tools. The client runs the search, and what it finds are tools of the
+	// conversation from then on.
+	ToolSearch ToolKind = "tool_search"
+
 	// ToolWebSearch runs at the provider.
 	ToolWebSearch ToolKind = "web_search"
 )

@@ -1,0 +1,16 @@
+OpenCode already uses http://gateway.test.
+  file     /home/eva/.config/opencode/opencode.json
+  note     OpenCode runs `aigw token` for its token from version 2.6 on. `opencode --version` shows yours; update an older one, or take the entries out again with `aigw setup opencode --remove`.
+Kilo Code already uses http://gateway.test.
+  file     /home/eva/.config/kilo/kilo.jsonc
+  note     Kilo Code can't run a command for its token, so it reads the token from AIGW_API_KEY when it starts. Start it with `aigw run -- kilo`, which sets the variable, and again when the token has run out, which the gateway answers with 401. In VS Code, start the editor the same way: `aigw run -- code`.
+Pi already uses http://gateway.test.
+  file     /home/eva/.pi/agent/models.json
+Zed already uses http://gateway.test.
+  file     /home/eva/.config/zed/settings.json
+  note     Zed can't run a command for its token, so it reads the token from AIGW_API_KEY when it starts. Start it with `aigw run -- zed`, which sets the variable, and again when the token has run out, which the gateway answers with 401. Quit Zed first: a window that is open keeps the environment it started with.
+  note     The gateway doesn't say how large the context window of gpt-6.2-sol is, and Zed needs a number, so the file says 128000. Correct `max_tokens` in the file if you know better; `aigw setup` keeps your number.
+Not on this machine: Claude Code (claude-code), Codex (codex).
+  `aigw setup <name>` connects one anyway, before its first start.
+
+Nothing had to change. `aigw status` checks the connection.

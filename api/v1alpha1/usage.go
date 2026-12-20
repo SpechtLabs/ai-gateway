@@ -90,6 +90,10 @@ type UsageEvent struct {
 	// Attempts counts the calls to providers.
 	Attempts int `json:"attempts"`
 
+	// Tags are the tags the program put on the request, in the headers
+	// `X-Aigw-Tags` or `X-Litellm-Tags`.
+	Tags []string `json:"tags,omitempty"`
+
 	// Tried lists the calls to providers in order.
 	Tried []Attempt `json:"tried,omitempty"`
 
@@ -224,8 +228,27 @@ type SessionList struct {
 	// Items are the newest first, unless sorted by cost.
 	Items []Session `json:"items"`
 
+	// Total adds up every session the question matches, not only this
+	// page. It comes with the first page.
+	Total *SessionTotal `json:"total,omitempty"`
+
 	// NextPage is empty at the end.
 	NextPage string `json:"nextPage,omitempty"`
+}
+
+// SessionTotal adds up sessions.
+type SessionTotal struct {
+	// Sessions counts them.
+	Sessions int64 `json:"sessions"`
+
+	// Requests counts their requests.
+	Requests int64 `json:"requests"`
+
+	// Errors counts the failed ones.
+	Errors int64 `json:"errors"`
+
+	// CostMicros is what they cost together.
+	CostMicros int64 `json:"costMicros"`
 }
 
 // SessionDetail is a session with its requests.

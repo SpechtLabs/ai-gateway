@@ -1,0 +1,25 @@
+Start a program with a token for the gateway in the variable AIGW_API_KEY,
+and with nothing else changed. It is for the programs that read their key from
+the environment and can't run a command to get one: Kilo Code and Zed.
+`aigw setup` makes them read that variable.
+
+The program keeps the token it started with. The token lasts as long as your
+identity provider says, often an hour; when the gateway answers 401, close
+the program and start it the same way again. Programs that run `aigw token`
+themselves need none of this.
+
+The variable is set for this one program and what it starts, and never
+written to a file. Only programs you trust with your sign-in belong here.
+
+Usage:
+  aigw run [--] program [argument]... [flags]
+
+Examples:
+  aigw run -- zed
+  aigw run -- kilo --model aigw/claude-opus-5-5
+
+Flags:
+  -h, --help   help for run
+
+Global Flags:
+  -o, --output string   output format: text or json (default "text")

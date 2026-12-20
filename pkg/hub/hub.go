@@ -65,7 +65,34 @@ func (catalog *Catalog) Models(principal identity.Principal, everything bool) []
 		entries = append(entries, catalog.entry(principal, model, served, allowed))
 	}
 
-	return entries
+	return append(entries, catalog.listedAliases(entries)...)
+}
+
+// listedAliases returns an entry for each alias that has a display name or
+// metadata and whose model is among the entries. It is that model's entry
+// under the alias's name.
+func (catalog *Catalog) listedAliases(entries []Entry) []Entry {
+	var listed []Entry
+
+	for _, name := range slices.Sorted(maps.Keys(catalog.settings.Aliases)) {
+		alias := catalog.settings.Aliases[name]
+
+		at := slices.IndexFunc(entries, func(entry Entry) bool { return entry.Model.Name == alias.Model })
+		if at < 0 || !alias.Listed() {
+			continue
+		}
+
+		entry := entries[at]
+		entry.Model.Name, entry.Model.AliasOf, entry.Model.Aliases, entry.Model.Metadata = name, alias.Model, nil, alias.Metadata
+
+		if alias.DisplayName != "" {
+			entry.Model.DisplayName = alias.DisplayName
+		}
+
+		listed = append(listed, entry)
+	}
+
+	return listed
 }
 
 func (catalog *Catalog) entry(principal identity.Principal, model config.Model, served string, allowed bool) Entry {
@@ -113,7 +140,32 @@ func (catalog *Catalog) entry(principal identity.Principal, model config.Model, 
 		}
 	}
 
+	if model.Auto != nil {
+		catalog.narrow(principal, &entry, model.Auto)
+	}
+
 	return entry
+}
+
+// narrow makes the entry of an auto model say what holds for every model
+// the name can stand for: the smallest limits, and web search only if all
+// of them have it. A rule for a model the person may not use never picks
+// it, so it doesn't count.
+func (catalog *Catalog) narrow(principal identity.Principal, entry *Entry, auto *config.AutoModel) {
+	for _, rule := range auto.Rules {
+		if !catalog.access.Allows(principal, rule.Model) {
+			continue
+		}
+
+		for index, target := range catalog.routes.Candidates(principal, rule.Model) {
+			entry.Model.ContextWindow = smaller(entry.Model.ContextWindow, target.ContextWindow)
+			entry.Model.MaxOutput = smaller(entry.Model.MaxOutput, target.MaxOutput)
+
+			if index == 0 {
+				entry.Model.WebSearch = entry.Model.WebSearch && target.WebSearch
+			}
+		}
+	}
 }
 
 func (catalog *Catalog) configured(upstream, model string) config.UpstreamModel {
@@ -130,7 +182,7 @@ func (catalog *Catalog) aliases(model string) []string {
 	var names []string
 
 	for alias, target := range catalog.settings.Aliases {
-		if target == model {
+		if target.Model == model {
 			names = append(names, alias)
 		}
 	}
@@ -228,8 +280,14 @@ func smaller(left, right int64) int64 {
 }
 
 // Find returns the entry of one model, by name or alias, without regard to
-// case.
+// case. An alias that is listed is found as its own entry.
 func Find(entries []Entry, name string) (Entry, bool) {
+	for _, entry := range entries {
+		if strings.EqualFold(entry.Model.Name, name) {
+			return entry, true
+		}
+	}
+
 	for _, entry := range entries {
 		if strings.EqualFold(entry.Model.Name, name) || slices.ContainsFunc(entry.Model.Aliases, func(alias string) bool { return strings.EqualFold(alias, name) }) {
 			return entry, true

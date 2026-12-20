@@ -108,7 +108,7 @@ type Config struct {
 	Shadow Shadow `mapstructure:"shadow"`
 
 	// Aliases map a name clients may use to a model's name.
-	Aliases map[string]string `mapstructure:"aliases"`
+	Aliases map[string]Alias `mapstructure:"aliases"`
 
 	// Models lists every model on offer. Others don't exist.
 	Models []Model `mapstructure:"models"`
@@ -365,6 +365,12 @@ type Upstream struct {
 	// the client.
 	Failover string `mapstructure:"failover"`
 
+	// Betas says where the upstream reads the betas of Anthropic's API that
+	// a client asks for: `header` for the header `Anthropic-Beta`, `body`
+	// for the field `anthropic_beta`. Empty follows the type: `body` for
+	// Bedrock's runtime endpoint, `header` everywhere else.
+	Betas string `mapstructure:"betas"`
+
 	// Discount is a negotiated rate, for every model.
 	Discount Percent `mapstructure:"discount"`
 
@@ -374,6 +380,10 @@ type Upstream struct {
 
 	// Residency is where the upstream processes data, such as `global`.
 	Residency string `mapstructure:"residency"`
+
+	// PromptCache says what the gateway does for the provider's prompt
+	// cache at this upstream.
+	PromptCache PromptCache `mapstructure:"promptCache"`
 
 	// FirstByteTimeout bounds the wait for the response headers.
 	FirstByteTimeout time.Duration `mapstructure:"firstByteTimeout"`
@@ -417,6 +427,9 @@ type UpstreamModel struct {
 	// Capabilities override what is known about the provider.
 	Capabilities Capabilities `mapstructure:"capabilities"`
 
+	// PromptCache overrides the upstream's setting for this model.
+	PromptCache PromptCache `mapstructure:"promptCache"`
+
 	// Retires is the date the provider announced. It comes from the lock
 	// file only.
 	Retires string `mapstructure:"-"`
@@ -431,10 +444,49 @@ type Limits struct {
 	MaxOutput int64 `mapstructure:"maxOutput" yaml:"maxOutput,omitempty"`
 }
 
+// Where an upstream reads the betas of Anthropic's API.
+const (
+	// BetasHeader is the header `Anthropic-Beta`.
+	BetasHeader = "header"
+
+	// BetasBody is the field `anthropic_beta` in the body.
+	BetasBody = "body"
+)
+
+// PromptCache says what the gateway does for the provider's prompt cache.
+type PromptCache struct {
+	// Inject adds cache markers to requests in Anthropic's Messages format
+	// that set none: on the last tool, on the system prompt and on the
+	// last two user turns. It is off unless it is `true`. A client that
+	// sets its own markers is left alone.
+	//
+	// Turning it on or off changes the bytes the provider sees, so the
+	// first requests after the change find nothing in the cache.
+	Inject *bool `mapstructure:"inject" yaml:"inject,omitempty"`
+}
+
 // Capabilities are features a model has at an upstream.
 type Capabilities struct {
 	// WebSearch is set when the provider runs the web search tool itself.
 	WebSearch *bool `mapstructure:"webSearch" yaml:"webSearch,omitempty"`
+
+	// Vision, PDF and Tools say whether the model reads images, reads PDF
+	// files and calls tools. The gateway doesn't act on them: they are for
+	// the model lists that client tools read. Empty uses what is known
+	// about the model, and says nothing in the lists when nothing is.
+	Vision *bool `mapstructure:"vision" yaml:"vision,omitempty"`
+
+	// PDF says whether the model reads PDF files, for the model lists.
+	PDF *bool `mapstructure:"pdf" yaml:"pdf,omitempty"`
+
+	// Tools says whether the model calls tools, for the model lists.
+	Tools *bool `mapstructure:"tools" yaml:"tools,omitempty"`
+
+	// Reasoning says whether the model takes a reasoning effort. With
+	// `false` the gateway leaves the effort out of requests to it instead
+	// of letting the provider refuse them. Empty uses what is known about
+	// the model, and sends the effort on when nothing is.
+	Reasoning *bool `mapstructure:"reasoning" yaml:"reasoning,omitempty"`
 }
 
 // Quota turns on routing by quota for an upstream.
@@ -601,6 +653,28 @@ type Model struct {
 	Metadata map[string]any `mapstructure:"metadata"`
 }
 
+// Alias is another name for a model. In the file it is the model's name,
+// as in `opus: claude-opus-5-5`, or a block with `model` and what the model
+// lists show for the alias.
+//
+// An alias with a display name or metadata is listed like a model, marked
+// as an alias. One without is only a name that works.
+type Alias struct {
+	// Model is the name of the model it stands for.
+	Model string `mapstructure:"model"`
+
+	// DisplayName is what people see in a list.
+	DisplayName string `mapstructure:"displayName"`
+
+	// Metadata is for tools that read the model list. The gateway ignores it.
+	Metadata map[string]any `mapstructure:"metadata"`
+}
+
+// Listed says whether the model lists show the alias as an entry of its own.
+func (alias Alias) Listed() bool {
+	return alias.DisplayName != "" || len(alias.Metadata) > 0
+}
+
 // AutoModel picks a real model once per session. The first rule that matches
 // wins.
 type AutoModel struct {
@@ -635,6 +709,19 @@ type Admin struct {
 	// PublicURL is the address people open, needed for the sign-in. Empty
 	// uses the address of the gateway, for one address behind a proxy.
 	PublicURL string `mapstructure:"publicURL"`
+
+	// Support is whom people ask for help. The web UI links to it where it
+	// tells somebody that a budget is used up or a model isn't theirs.
+	Support Support `mapstructure:"support"`
+}
+
+// Support is whom people ask for help.
+type Support struct {
+	// Name is what the link says, such as a team or a chat channel.
+	Name string `mapstructure:"name"`
+
+	// URL is where it leads: an `https://` page or a `mailto:` address.
+	URL string `mapstructure:"url"`
 }
 
 // Store configures the database.

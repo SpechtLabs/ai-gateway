@@ -96,7 +96,7 @@ func (app *App) Admin(ctx context.Context, path string) humane.Error {
 	mux.Handle("GET /metrics", private(settings.DashboardURL(), signals.meters.Handler()))
 	mux.Handle("/", adminapi.New(database, shared, manager, budgets, newCatalog(settings),
 		adminapi.WithAdminGroups(settings.Auth.AdminGroups), adminapi.WithViewerGroups(settings.Auth.ViewerGroups),
-		adminapi.WithConfig(view), adminapi.WithDiscovery(discoveryOf(settings, app.build.Version)), adminapi.WithLogger(signals.Logger), adminapi.WithSignIn(signIn), adminapi.WithWebUI(web.NewHandler()),
+		adminapi.WithConfig(view), adminapi.WithSupport(settings.Admin.Support.Name, settings.Admin.Support.URL), adminapi.WithDiscovery(discoveryOf(settings, app.build.Version)), adminapi.WithLogger(signals.Logger), adminapi.WithSignIn(signIn), adminapi.WithWebUI(web.NewHandler()),
 		adminapi.WithShadowCandidates(slices.Sorted(maps.Keys(settings.Shadow.Candidates))), adminapi.WithShadowNumbers(&numbers{counters: shared}),
 	))
 

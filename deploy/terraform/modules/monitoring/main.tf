@@ -53,6 +53,13 @@ locals {
       query    = "max by (window) (aigw_spend_alert{level=\"alert\"}) > 0"
       text     = "All users together. Budgets still apply to each user, so this means many users or a wrong price. Compare with the spend by model in the admin page."
     }
+    "without-valkey" = {
+      title    = "Requests are decided without Valkey"
+      severity = "CRITICAL"
+      for      = "60s"
+      query    = "sum(rate(aigw_requests_degraded_total[1m])) > 0"
+      text     = "Valkey doesn't answer. Each replica keeps deciding with what it last knew for 5 minutes, then it refuses every request. Restore Valkey within that time."
+    }
     "errors" = {
       title    = "More than 5% of requests fail"
       severity = "ERROR"
@@ -139,6 +146,67 @@ resource "google_monitoring_alert_policy" "resources" {
 
   documentation {
     content   = each.value.text
+    mime_type = "text/markdown"
+  }
+}
+
+# --- Secrets ------------------------------------------------------------------
+
+# Reads of secrets are logged, and somebody who is not one of the gateway's own
+# service accounts reading one is an alert. A stolen provider key would
+# otherwise go unnoticed.
+resource "google_project_iam_audit_config" "secrets" {
+  project = var.project_id
+  service = "secretmanager.googleapis.com"
+
+  audit_log_config {
+    log_type = "DATA_READ"
+  }
+}
+
+resource "google_logging_metric" "secret_reads" {
+  name        = "${var.name}-unexpected-secret-reads"
+  description = "Reads of a secret by somebody other than the gateway's service accounts."
+
+  filter = join(" AND ", concat(
+    [
+      "protoPayload.serviceName=\"secretmanager.googleapis.com\"",
+      "protoPayload.methodName:\"AccessSecretVersion\"",
+    ],
+    [for email in var.secret_readers : "protoPayload.authenticationInfo.principalEmail!=\"${email}\""],
+  ))
+
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+  }
+}
+
+resource "google_monitoring_alert_policy" "secret_reads" {
+  display_name          = "${var.name}: Somebody else read a secret"
+  combiner              = "OR"
+  severity              = "CRITICAL"
+  notification_channels = var.notification_channels
+  user_labels           = var.labels
+
+  conditions {
+    display_name = "Somebody else read a secret"
+
+    condition_threshold {
+      filter          = "resource.type = \"audited_resource\" AND metric.type = \"logging.googleapis.com/user/${google_logging_metric.secret_reads.name}\""
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+      duration        = "0s"
+
+      aggregations {
+        alignment_period   = "60s"
+        per_series_aligner = "ALIGN_SUM"
+      }
+    }
+  }
+
+  documentation {
+    content   = "The audit log of Secret Manager names who it was. If it wasn't a person you know of, replace the secret at its provider."
     mime_type = "text/markdown"
   }
 }

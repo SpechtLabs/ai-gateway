@@ -83,6 +83,8 @@ func (decode *decoder) block(block gjson.Result, path string) ([]ir.Block, human
 	case "tool_reference":
 		// The client's tool search found this tool. All tools are offered from
 		// the start here, so the model only has to know that it can go on.
+		decode.report.DropUnknown(path, block, "type", "tool_name")
+
 		return []ir.Block{{Kind: ir.KindText, Text: "The tool " + block.Get("tool_name").String() + " is available."}}, nil
 	case typeToolUse:
 		decode.report.DropUnknown(path, block, "type", "id", "name", "input")
@@ -167,6 +169,8 @@ func (decode *decoder) searchResult(block gjson.Result, path string) ([]ir.Block
 	if block.Get("citations.enabled").Bool() {
 		return nil, ir.Unsupported("citations of search results")
 	}
+
+	decode.report.DropUnknown(path, block, "type", "title", "source", "content", "citations")
 
 	inner, problem := decode.content(block.Get("content"), path+".content[]")
 	heading := titled(block.Get("title").String(), "Source: "+block.Get("source").String())

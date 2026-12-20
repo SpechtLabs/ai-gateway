@@ -39,6 +39,11 @@ func newIssuer(settings config.Issuer, clock Clock) *issuer {
 	return &issuer{settings: settings, clock: clock, client: &http.Client{Timeout: keyTimeout}}
 }
 
+// signingAlgorithms are the signatures a public key can check.
+func signingAlgorithms() []string {
+	return []string{oidc.RS256, oidc.RS384, oidc.RS512, oidc.ES256, oidc.ES384, oidc.ES512, oidc.PS256, oidc.PS384, oidc.PS512, oidc.EdDSA}
+}
+
 // unreachable describes an issuer that doesn't hand out its keys.
 func unreachable(cause error) humane.Error {
 	return humane.Wrap(errors.Join(identity.ErrIssuerUnreachable, cause), "The sign-in service that issued your token can't be reached.",
@@ -66,6 +71,10 @@ func (issuer *issuer) checker(ctx context.Context) (*oidc.IDTokenVerifier, human
 	settings := &oidc.Config{SkipClientIDCheck: true, Now: issuer.clock}
 
 	if issuer.settings.JWKSURL != "" {
+		// Without the issuer's own list, the library takes RS256 alone,
+		// and an issuer that signs with another kind of key would be
+		// refused. None of these is a shared secret.
+		settings.SupportedSigningAlgs = signingAlgorithms()
 		issuer.ready = oidc.NewVerifier(issuer.settings.Issuer, oidc.NewRemoteKeySet(keyCtx, issuer.settings.JWKSURL), settings)
 
 		return issuer.ready, nil

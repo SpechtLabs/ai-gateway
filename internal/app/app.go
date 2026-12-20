@@ -97,6 +97,10 @@ func (app *App) ReadConfig(ctx context.Context, path string) (*config.Config, *l
 	reader := newReader(newAccount())
 
 	content, readErr := reader.Read(ctx, path)
+	if errors.Is(readErr, remote.ErrMissing) {
+		return nil, nil, file.Missing(path)
+	}
+
 	if readErr != nil {
 		return nil, nil, humane.Wrap(readErr, fmt.Sprintf("The configuration %q can't be read.", path), "Pass the right file with `--config`.")
 	}

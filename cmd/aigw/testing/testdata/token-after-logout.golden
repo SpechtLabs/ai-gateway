@@ -1,3 +1,2 @@
 Error: You are not signed in.
-  - Run `aigw login`.
-  because: secret not found in keyring
+  - Run `aigw login https://ai.example.com`, with the address of your gateway.

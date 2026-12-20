@@ -4,6 +4,8 @@ Claude Code now uses http://gateway.test.
 Codex now uses http://gateway.test.
   changed  /home/eva/.codex/config.toml
   before   /home/eva/.codex/config.toml.bak
-  warning  Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.
+  note     Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.
+Not on this machine: OpenCode (opencode), Kilo Code (kilo), Pi (pi), Zed (zed).
+  `aigw setup <name>` connects one anyway, before its first start.
 
 Start the programs again, then pick a model with `/model`. `aigw status` checks the connection.

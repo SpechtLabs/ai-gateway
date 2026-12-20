@@ -79,8 +79,8 @@ func unanswered(ctx context.Context, callErr humane.Error) outcome {
 	return outcome{kind: kind, err: callErr}
 }
 
-// refused classifies an answer with an error status, and reads it.
-func refused(response *provider.Response) outcome {
+// rejected classifies an answer with an error status, and reads it.
+func rejected(response *provider.Response) outcome {
 	body, _ := io.ReadAll(io.LimitReader(response.Body, maxErrorBody))
 	_ = response.Body.Close()
 
@@ -127,26 +127,26 @@ func upstreamRequestID(header http.Header) string {
 	return ""
 }
 
-// checkStart looks at the first bytes of a stream. A provider that is
-// overloaded can say so there, after a status of 200, and then it isn't too
-// late for another upstream.
+// checkStart looks at the first bytes of an answer. A provider that is
+// overloaded can say so at the start of a stream, after a status of 200,
+// and then it isn't too late for another upstream. An answer without any
+// byte is no answer either, as a stream or whole: passing it on would give
+// the client a 200 with nothing in it, and charge a guess for it.
 func (*Executor) checkStart(run *run, prepared prepared, response *provider.Response) outcome {
 	if hidden(response.Status) {
-		return refused(response)
-	}
-
-	if !run.job.Request.Stream {
-		return outcome{response: response, prepared: prepared}
+		return rejected(response)
 	}
 
 	first := make([]byte, streamBuffer)
 	count, readErr := response.Body.Read(first)
 	first = first[:count]
 
-	if bytes.HasPrefix(bytes.TrimSpace(first), []byte("event: error")) || (readErr != nil && count == 0) {
+	refused := run.job.Request.Stream && bytes.HasPrefix(bytes.TrimSpace(first), []byte("event: error"))
+
+	if refused || (readErr != nil && count == 0) {
 		_ = response.Body.Close()
 
-		return outcome{kind: state.FailureServer, status: response.Status, requestID: upstreamRequestID(response.Header), err: humane.New("The stream began with an error.", "Try again later.")}
+		return outcome{kind: state.FailureServer, status: response.Status, requestID: upstreamRequestID(response.Header), err: humane.New("The answer began with an error or was empty.", "Try again later.")}
 	}
 
 	response.Body = &resumed{Reader: io.MultiReader(bytes.NewReader(first), response.Body), Closer: response.Body}
@@ -179,13 +179,14 @@ func (executor *Executor) giveUp(ctx context.Context, writer http.ResponseWriter
 		return
 	}
 
-	failure := protocol.Failure{RequestID: run.job.RequestID, Status: http.StatusBadGateway, Problem: humane.New(
+	failure := protocol.Failure{RequestID: run.job.RequestID, Status: http.StatusBadGateway, Code: protocol.CodeUpstreamFailed, Problem: humane.New(
 		fmt.Sprintf("%q didn't answer.", run.job.Request.Model), "Try again in a few seconds.")}
 	if failed.kind == state.FailureTimeout {
-		failure.Status = http.StatusGatewayTimeout
+		failure.Status, failure.Code = http.StatusGatewayTimeout, protocol.CodeUpstreamTimeout
 	}
 
 	if failed.kind == state.FailureAuth {
+		failure.Code = protocol.CodeUpstreamAuth
 		failure.Problem = humane.New(fmt.Sprintf("The gateway could not use %q.", run.job.Request.Model), "Tell an administrator and give them the request ID.")
 	}
 
@@ -205,9 +206,7 @@ func (executor *Executor) giveUp(ctx context.Context, writer http.ResponseWriter
 
 // passError sends the provider's error in the client's format.
 func (*Executor) passError(writer http.ResponseWriter, failed outcome) {
-	if failed.retryAfter > 0 {
-		protocol.SetRetry(writer.Header(), protocol.Failure{RetryAfter: failed.retryAfter})
-	}
+	protocol.SetRetry(writer.Header(), protocol.Failure{RetryAfter: failed.retryAfter, Code: protocol.CodeUpstreamError})
 
 	body, contentType := failed.body, failed.contentType
 	if failed.prepared.translated {

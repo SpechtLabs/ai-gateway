@@ -26,7 +26,7 @@ export const properties: FilterProperty[] = [
     description: "The name the client sent, such as an alias",
     example: 'requested_model == "auto"',
   },
-  { name: "upstream", kind: "text", description: "Where the request ran", example: 'upstream == "bedrock"' },
+  { name: "upstream", kind: "text", description: "The provider that ran it", example: 'upstream == "bedrock"' },
   {
     name: "client",
     kind: "text",
@@ -52,9 +52,14 @@ export const properties: FilterProperty[] = [
     name: "request",
     kind: "text",
     description: "The ID of the request",
-    example: 'request == "019b76da-a800-7a1a-8000-0000000000a1"',
+    example: 'request == "019b76da-a800-79dd-84e4-61268c8034f5"',
   },
-  { name: "endpoint", kind: "text", description: "The API the client used", example: 'endpoint == "responses"' },
+  {
+    name: "endpoint",
+    kind: "text",
+    description: "The path the program called, such as /v1/messages",
+    example: 'endpoint == "/v1/responses"',
+  },
   { name: "status", kind: "number", description: "The HTTP status of the answer", example: "status == 429" },
   { name: "error", kind: "bool", description: "Whether the request failed", example: 'error && upstream == "foundry"' },
   {
@@ -73,9 +78,19 @@ export const properties: FilterProperty[] = [
   { name: "tried", kind: "list", description: "The providers that were called", example: '"bedrock" in tried' },
   { name: "cost", kind: "number", description: "The cost of the request in US dollars", example: "cost > 0.5" },
   { name: "duration", kind: "duration", description: "How long the request took", example: "duration > 2m" },
-  { name: "first_byte", kind: "duration", description: "The wait for the first byte", example: "first_byte > 10s" },
+  {
+    name: "first_byte",
+    kind: "duration",
+    description: "How long the provider took to start answering",
+    example: "first_byte > 10s",
+  },
   { name: "started", kind: "time", description: "When the request started", example: "started > ago(1h)" },
-  { name: "input", kind: "number", description: "New input tokens", example: "input > 100000" },
+  {
+    name: "input",
+    kind: "number",
+    description: "Input tokens that were not read from the cache",
+    example: "input > 100000",
+  },
   { name: "output", kind: "number", description: "Output tokens", example: "output > 8000" },
   { name: "cache_read", kind: "number", description: "Input tokens read from the cache", example: "cache_read == 0" },
   {

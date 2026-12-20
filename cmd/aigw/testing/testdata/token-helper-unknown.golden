@@ -1,0 +1,2 @@
+Error: `aigw token` knows no helper form for "emacs".
+  - Use `--helper opencode`, or leave the flag away for the bare token.

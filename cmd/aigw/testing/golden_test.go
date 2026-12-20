@@ -8,7 +8,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"flag"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -46,9 +48,16 @@ func adminRole(t *testing.T) string {
 	started := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 	answers := map[string]any{
 		"GET /.well-known/ai-gateway": v1alpha1.Discovery{},
-		"GET /v1/models": map[string]any{"data": []map[string]string{
-			{"id": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "description": "For long and hard tasks."},
+		"GET /v1/models": map[string]any{"data": []map[string]any{
+			{"id": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "description": "For long and hard tasks.", "context_window": 1_000_000, "max_output_tokens": 128_000},
 			{"id": "gpt-6.2-sol", "display_name": "GPT-6.2 Sol", "description": "OpenAI's flagship for coding."},
+		}},
+		// The windows end a fixed time after the test runs, so the line
+		// that counts down is the same on every run.
+		"GET /api/v1/budgets/me": v1alpha1.BudgetList{User: person, Items: []v1alpha1.Budget{
+			{Name: "weekly", SpentMicros: 42_150_000, LimitMicros: 100_000_000, ResetsAt: new(time.Now().Add(49*time.Hour + 30*time.Minute))},
+			{Name: "session", SpentMicros: 1_000_000, LimitMicros: 10_000_000},
+			{Name: "monthly", Unlimited: true},
 		}},
 		"GET /api/v1/usage/summary": v1alpha1.UsageSummary{GroupBy: []string{"model"}, Items: []v1alpha1.UsageSummaryRow{
 			{Key: map[string]string{"model": "claude-opus-5-5"}, Requests: 120, Errors: 2, CostMicros: 4_211_900},
@@ -142,6 +151,32 @@ type world struct {
 	home     string
 	store    *login.Store
 	variable map[string]string
+
+	// watch sees everything the command prints, while it prints.
+	watch func(printed string)
+}
+
+// noKeychain turns the machine into one without a keychain, which keeps
+// the session in a file.
+func (world *world) noKeychain() {
+	world.store = login.NewStore(filepath.Join(world.home, ".cache"),
+		login.WithKeychainProbe(func() bool { return true }),
+		login.WithSessionFile(filepath.Join(world.home, ".local", "state", "aigw", "session.json")))
+}
+
+// watched hands what is printed to a watcher as well.
+type watched struct {
+	printed *bytes.Buffer
+	watch   func(printed string)
+}
+
+func (watched watched) Write(content []byte) (int, error) {
+	written, writeErr := watched.printed.Write(content)
+	if watched.watch != nil {
+		watched.watch(string(content))
+	}
+
+	return written, writeErr
 }
 
 // newWorld returns a machine whose person is signed in at the gateway, or
@@ -158,7 +193,7 @@ func newWorld(t *testing.T, gateway string, signedIn bool) *world {
 	made := &world{
 		home:     home,
 		store:    login.NewStore(filepath.Join(home, ".cache"), login.WithKeychain(&memory{secrets: map[string]string{}})),
-		variable: map[string]string{"XDG_CONFIG_HOME": filepath.Join(home, ".config")},
+		variable: map[string]string{"XDG_CONFIG_HOME": filepath.Join(home, ".config"), "XDG_CACHE_HOME": filepath.Join(home, ".cache")},
 	}
 
 	if signedIn {
@@ -191,6 +226,29 @@ func (world *world) install(t *testing.T) {
 	}
 }
 
+// installAgents makes the directories of the programs that get the gateway
+// as a provider, with files as people keep them: comments, and a comma
+// after the last member.
+func (world *world) installAgents(t *testing.T) {
+	t.Helper()
+
+	for path, content := range map[string]string{
+		".config/opencode/opencode.json": "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"model\": \"anthropic/claude-opus-5-5\"\n}\n",
+		".config/kilo/kilo.jsonc":        "{\n  // my own server\n  \"provider\": {\n    \"vllm\": {\n      \"options\": { \"baseURL\": \"http://127.0.0.1:8000/v1\", \"apiKey\": \"none\" },\n    },\n  },\n}\n",
+		".pi/agent/settings.json":        "{}\n",
+		".config/zed/settings.json":      "// Zed settings\n{\n  \"theme\": \"One Dark\", // the dark one\n  \"buffer_font_size\": 15,\n}\n",
+	} {
+		file := filepath.Join(world.home, path)
+		if mkdirErr := os.MkdirAll(filepath.Dir(file), 0o700); mkdirErr != nil {
+			t.Fatal(mkdirErr)
+		}
+
+		if writeErr := os.WriteFile(file, []byte(content), 0o600); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+	}
+}
+
 // run executes aigw in the world and returns what it printed and its exit
 // code.
 func (world *world) run(t *testing.T, browser func(ctx context.Context, address string) error, args ...string) (string, int) {
@@ -210,11 +268,23 @@ func (world *world) run(t *testing.T, browser func(ctx context.Context, address 
 		)),
 		commands.WithSessions(func() (*login.Store, humane.Error) { return world.store, nil }),
 		commands.WithBrowser(browser),
+		// A program that `aigw run` starts would take the place of the
+		// test. This one says what it was started with.
+		commands.WithStart(func(_ context.Context, _ string, arguments, environment []string) error {
+			given := "without a token"
+			if slices.Contains(environment, "AIGW_API_KEY="+sessionToken()) {
+				given = "with a fresh token in AIGW_API_KEY"
+			}
+
+			_, _ = fmt.Fprintf(printed, "[the test starts %q %s]\n", arguments, given)
+
+			return nil
+		}),
 	)
 	root.SetArgs(args)
 	root.SetIn(strings.NewReader(""))
-	root.SetOut(printed)
-	root.SetErr(printed)
+	root.SetOut(watched{printed: printed, watch: world.watch})
+	root.SetErr(watched{printed: printed, watch: world.watch})
 
 	exit := support.ExitOK
 	if failed, executeErr := root.ExecuteContextC(t.Context()); executeErr != nil {
@@ -223,6 +293,14 @@ func (world *world) run(t *testing.T, browser func(ctx context.Context, address 
 
 	return printed.String(), exit
 }
+
+// closed is a keychain that is there and doesn't open, as a locked one over
+// SSH.
+type closed struct{}
+
+func (closed) Get(string, string) (string, error) { return "", errors.New("the keychain is locked") }
+func (closed) Set(string, string, string) error   { return errors.New("the keychain is locked") }
+func (closed) Delete(string, string) error        { return errors.New("the keychain is locked") }
 
 // noBrowser stands for a machine on which nothing opens.
 func noBrowser(context.Context, string) error {
@@ -263,8 +341,17 @@ func TestGolden(t *testing.T) {
 		signedOut bool
 		// programs puts Claude Code and Codex on the machine.
 		programs bool
+		// leftover puts the address and the key of another gateway into
+		// Claude Code's settings.
+		leftover bool
+		// agents puts OpenCode, Kilo Code, Pi and Zed on the machine.
+		agents bool
 		// noCodex leaves Codex away.
 		noCodex bool
+		// noKeychain keeps the session in a file.
+		noKeychain bool
+		// closed is a keychain that doesn't open.
+		closed bool
 		// variables are set in the environment.
 		variables map[string]string
 		// before are commands that ran earlier on the machine.
@@ -335,6 +422,11 @@ func TestGolden(t *testing.T) {
 		{name: "setup-no-programs", args: []string{"setup"}, wantExit: 1},
 		{name: "setup-dry-run", programs: true, args: []string{"setup", "--dry-run"}},
 		{name: "setup-dry-run-signed-out", signedOut: true, programs: true, args: []string{"setup", "--dry-run", "--gateway", "https://ai.example.com", "claude-code"}},
+		{name: "config-help", args: []string{"config", "--help"}},
+		{name: "config-schema-help", args: []string{"config", "schema", "--help"}},
+		{name: "shadow-help", args: []string{"shadow", "--help"}},
+		{name: "shadow-start-help", args: []string{"shadow", "start", "--help"}},
+		{name: "shadow-start-for-unknown", args: []string{"shadow", "start", "--tag", "v2", "--for", "soon"}, wantExit: 2},
 		{name: "policy-eval-help", args: []string{"policy", "eval", "--help"}},
 		{name: "policy-test-help", args: []string{"policy", "test", "--help"}},
 		{name: "setup-print-is-dry-run", programs: true, args: []string{"setup", "codex", "--print"}},
@@ -342,18 +434,51 @@ func TestGolden(t *testing.T) {
 		{name: "setup-json", programs: true, args: []string{"setup", "claude-code", "-o", "json"}},
 		{name: "setup-again", programs: true, before: [][]string{{"setup"}}, args: []string{"setup"}},
 		{name: "setup-named-before-first-start", args: []string{"setup", "codex"}},
+		{name: "setup-after-another-gateway", programs: true, noCodex: true, leftover: true, variables: map[string]string{"ANTHROPIC_BASE_URL": "https://litellm.example.com"}, args: []string{"setup"}},
+		{name: "setup-after-another-gateway-dry-run", programs: true, noCodex: true, leftover: true, args: []string{"setup", "--dry-run"}},
 		{name: "setup-key-in-the-way", programs: true, variables: map[string]string{"ANTHROPIC_API_KEY": "sk-old"}, args: []string{"setup", "claude-code"}},
 		{name: "setup-remove", programs: true, before: [][]string{{"setup"}}, args: []string{"setup", "--remove"}},
 		{name: "setup-remove-created", before: [][]string{{"setup", "codex"}}, args: []string{"setup", "codex", "--remove"}},
 		{name: "setup-remove-nothing", programs: true, args: []string{"setup", "--remove"}},
 		{name: "setup-remove-dry-run", programs: true, before: [][]string{{"setup"}}, args: []string{"setup", "--remove", "--dry-run"}},
 
+		{name: "setup-agents", agents: true, args: []string{"setup"}},
+		{name: "setup-agents-dry-run", agents: true, args: []string{"setup", "--dry-run"}},
+		{name: "setup-agents-again", agents: true, before: [][]string{{"setup"}}, args: []string{"setup"}},
+		{name: "setup-agents-remove", agents: true, before: [][]string{{"setup"}}, args: []string{"setup", "--remove", "--dry-run"}},
+		{name: "setup-agents-started", agents: true, variables: map[string]string{"AIGW_API_KEY": "set-by-aigw-run"}, args: []string{"setup", "kilo", "zed"}},
+		{name: "setup-env", args: []string{"setup", "--env"}},
+		{name: "setup-env-fish", variables: map[string]string{"SHELL": "/usr/bin/fish"}, args: []string{"setup", "--env", "--gateway", "https://ai.example.com"}},
+		{name: "setup-env-json", args: []string{"setup", "--env", "-o", "json"}},
+		{name: "setup-env-signed-out", signedOut: true, args: []string{"setup", "--env"}, wantExit: 1},
+		{name: "setup-env-with-program", args: []string{"setup", "--env", "codex"}, wantExit: 2},
+
+		{name: "run-help", args: []string{"run", "--help"}},
+		{name: "run", args: []string{"run", "--", "sh", "-c", "true", "--output", "json"}},
+		{name: "run-without-dashes", args: []string{"run", "sh", "--version"}},
+		{name: "run-nothing", args: []string{"run"}, wantExit: 2},
+		{name: "run-unknown-program", args: []string{"run", "--", "no-such-program-here"}, wantExit: 1},
+		{name: "run-signed-out", signedOut: true, args: []string{"run", "--", "sh"}, wantExit: 1},
+		{name: "token-helper-opencode", args: []string{"token", "--helper", "opencode"}},
+		{name: "token-helper-unknown", args: []string{"token", "--helper", "emacs"}, wantExit: 2},
+
+		{name: "usage-get-statusline", args: []string{"usage", "get", "-o", "statusline"}},
+		{name: "usage-get-statusline-again", before: [][]string{{"usage", "get", "-o", "statusline"}}, args: []string{"usage", "get", "-o", "statusline", "--address", "127.0.0.1:1"}},
+		{name: "usage-get-statusline-signed-out", signedOut: true, args: []string{"usage", "get", "-o", "statusline"}},
+		{name: "usage-get-statusline-unreachable", args: []string{"usage", "get", "-o", "statusline", "--address", "127.0.0.1:1"}},
+
+		{name: "status-agents", agents: true, before: [][]string{{"setup"}}, args: []string{"status"}},
+		{name: "status-agents-one-left-out", agents: true, before: [][]string{{"setup", "pi", "opencode"}}, args: []string{"status"}},
 		{name: "status-help", args: []string{"status", "--help"}},
 		{name: "status-signed-out", signedOut: true, programs: true, args: []string{"status"}, wantExit: 1},
 		{name: "status-not-connected", programs: true, args: []string{"status"}, wantExit: 1},
 		{name: "status-connected", programs: true, noCodex: true, before: [][]string{{"setup"}}, args: []string{"status"}},
-		{name: "status-connected-with-warning", programs: true, before: [][]string{{"setup"}}, args: []string{"status"}, wantExit: 1},
-		{name: "status-connected-json", programs: true, before: [][]string{{"setup", "claude-code"}}, args: []string{"status", "-o", "json"}, wantExit: 1},
+		{name: "status-no-keychain", programs: true, noCodex: true, noKeychain: true, before: [][]string{{"setup"}}, args: []string{"status"}},
+		{name: "token-keychain-closed", closed: true, args: []string{"token"}, wantExit: 1},
+		{name: "status-connected-with-note", programs: true, before: [][]string{{"setup"}}, args: []string{"status"}},
+		{name: "status-connected-with-note-json", programs: true, before: [][]string{{"setup"}}, args: []string{"status", "-o", "json"}},
+		{name: "status-connected-with-problem", programs: true, noCodex: true, before: [][]string{{"setup"}}, variables: map[string]string{"ANTHROPIC_API_KEY": "sk-old"}, args: []string{"status"}, wantExit: 1},
+		{name: "status-connected-json", programs: true, before: [][]string{{"setup", "claude-code"}}, args: []string{"status", "-o", "json"}},
 		{name: "status-outdated", programs: true, before: [][]string{{"setup", "--other-models=false"}}, args: []string{"status"}, wantExit: 1},
 		{name: "status-unreachable", programs: true, before: [][]string{{"setup"}}, args: []string{"status", "--gateway", "http://127.0.0.1:1"}, wantExit: 1},
 	}
@@ -361,12 +486,36 @@ func TestGolden(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			machine := newWorld(t, address, !tc.signedOut)
+
+			switch {
+			case tc.noKeychain:
+				machine.noKeychain()
+
+				session := &login.Session{Token: sessionToken(), Expiry: time.Unix(4102444800, 0), Gateway: address, Dashboard: address}
+				if saveErr := machine.store.Save(session); saveErr != nil {
+					t.Fatal(saveErr)
+				}
+			case tc.closed:
+				machine.store = login.NewStore(filepath.Join(machine.home, ".cache"), login.WithKeychain(closed{}))
+			}
+
 			if tc.programs {
 				machine.install(t)
 			}
 
+			if tc.agents {
+				machine.installAgents(t)
+			}
+
 			if tc.noCodex {
 				_ = os.RemoveAll(filepath.Join(machine.home, ".codex"))
+			}
+
+			if tc.leftover {
+				other := "{\n  \"env\": {\n    \"ANTHROPIC_BASE_URL\": \"https://litellm.example.com\",\n    \"ANTHROPIC_AUTH_TOKEN\": \"sk-old\"\n  }\n}\n"
+				if writeErr := os.WriteFile(filepath.Join(machine.home, ".claude", "settings.json"), []byte(other), 0o600); writeErr != nil {
+					t.Fatal(writeErr)
+				}
 			}
 
 			maps.Copy(machine.variable, tc.variables)
@@ -435,12 +584,31 @@ func TestGoldenLogin(t *testing.T) {
 		return humane.New("There is no browser.", "Open the address yourself.")
 	}
 
+	// plain is an issuer that has no sign-in with a code.
+	plain := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		address := "http://" + request.Host
+		_ = json.NewEncoder(writer).Encode(map[string]any{
+			"issuer": address, "authorization_endpoint": address + "/authorize", "token_endpoint": address + "/token",
+			"jwks_uri": address + "/jwks", "id_token_signing_alg_values_supported": []string{"RS256"},
+		})
+	}))
+	t.Cleanup(plain.Close)
+
 	cases := []struct {
 		name    string
 		browser func(ctx context.Context, address string) error
 		before  [][]string
 		args    []string
+		// noKeychain is a machine that keeps the session in a file.
+		noKeychain bool
+		wantExit   int
 	}{
+		{name: "login-device", browser: noBrowser, args: []string{"login", gateway.URL, "--device"}},
+		{name: "login-device-no-keychain", browser: noBrowser, noKeychain: true, args: []string{"login", gateway.URL, "--device"}},
+		{name: "login-device-then-token", browser: noBrowser, noKeychain: true, before: [][]string{{"login", gateway.URL, "--device"}}, args: []string{"token", "-o", "json"}},
+		{name: "login-device-then-logout", browser: noBrowser, noKeychain: true, before: [][]string{{"login", gateway.URL, "--device"}}, args: []string{"logout"}},
+		{name: "login-device-not-offered", browser: noBrowser, args: []string{"login", "--issuer", plain.URL, "--client-id", "1234", "--device"}, wantExit: support.ExitError},
+		{name: "login-device-and-no-browser", browser: noBrowser, args: []string{"login", gateway.URL, "--device", "--no-browser"}, wantExit: support.ExitUsage},
 		{name: "login", browser: visit, args: []string{"login", gateway.URL}},
 		{name: "login-json", browser: visit, args: []string{"login", gateway.URL, "-o", "json"}},
 		{name: "login-browser-fails", browser: stuck, args: []string{"login", gateway.URL}},
@@ -452,10 +620,24 @@ func TestGoldenLogin(t *testing.T) {
 	random := regexp.MustCompile(`(state|code_challenge|nonce)=[^&\s]+`)
 	expiry := regexp.MustCompile(`"expiresAt": "[^"]+"`)
 	secret := regexp.MustCompile(`"token": "[^"]+"`)
+	code := regexp.MustCompile(`[A-Z2-7]{4}-[A-Z2-7]{4}`)
+	withCode := regexp.MustCompile(`user_code=[A-Z2-7]{4}-[A-Z2-7]{4}`)
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			machine := newWorld(t, "", false)
+			if tc.noKeychain {
+				machine.noKeychain()
+			}
+
+			// The person types the code on another device as soon as it shows.
+			var typed sync.Once
+
+			machine.watch = func(printed string) {
+				if found := withCode.FindString(printed); found != "" {
+					typed.Do(func() { go func() { _ = visit(t.Context(), issuerAddress+"/device?user=local&"+found) }() })
+				}
+			}
 
 			for _, earlier := range tc.before {
 				if output, exit := machine.run(t, tc.browser, earlier...); exit != support.ExitOK {
@@ -472,11 +654,13 @@ func TestGoldenLogin(t *testing.T) {
 				t.Skip("the port of the sign-in is taken on this machine")
 			}
 
-			if exit != support.ExitOK {
-				t.Errorf("exit code = %d:\n%s", exit, output)
+			if exit != tc.wantExit {
+				t.Errorf("exit code = %d, want %d:\n%s", exit, tc.wantExit, output)
 			}
 
 			output = scrub(t, output, machine, issuerAddress, "https://login.example.com", gateway.URL, "http://gateway.test")
+			output = strings.ReplaceAll(output, plain.URL, "https://plain.example.com")
+			output = code.ReplaceAllString(output, "ABCD-EFGH")
 			output = random.ReplaceAllString(output, "$1=<random>")
 			output = expiry.ReplaceAllString(output, `"expiresAt": "<time>"`)
 			output = secret.ReplaceAllString(output, `"token": "<token>"`)

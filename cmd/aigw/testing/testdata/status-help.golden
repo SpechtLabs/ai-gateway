@@ -1,8 +1,10 @@
-Show whether you are signed in, whether your gateway answers, and whether
-Claude Code and Codex are connected to it.
+Show whether you are signed in, whether your gateway answers, and which of
+your coding agents are connected to it: Claude Code, Codex, OpenCode, Kilo Code, Pi and Zed.
 
 Each line that isn't as it should be comes with the command that fixes it.
-The command fails when a step is left, so a script can test it.
+The command fails while a step is left, so a script can test it. A note
+doesn't make it fail: a program that needs its model named, or one that is
+on this machine and not connected while another is.
 
 Usage:
   aigw status [flags]

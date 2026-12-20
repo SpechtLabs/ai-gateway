@@ -1,0 +1,9 @@
+# For a program that speaks the OpenAI or the Anthropic API and that `aigw setup`
+# writes no file for. The token is the one of your sign-in and lasts as long as
+# your identity provider says, often an hour, so set the variables where you
+# start the program and not in your shell's profile. A program that can run a
+# command for its key should run `/usr/local/bin/aigw token`.
+export OPENAI_BASE_URL=http://gateway.test/v1
+export OPENAI_API_KEY="$(/usr/local/bin/aigw token)"
+export ANTHROPIC_BASE_URL=http://gateway.test
+export ANTHROPIC_AUTH_TOKEN="$(/usr/local/bin/aigw token)"

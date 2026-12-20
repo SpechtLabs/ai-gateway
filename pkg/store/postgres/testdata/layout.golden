@@ -23,6 +23,7 @@ table breaks
   kind text not null
   message text not null
   request_id text not null
+  closed_at timestamp with time zone
   CREATE INDEX breaks_by_time ON breaks USING btree (opened_at)
   CREATE UNIQUE INDEX breaks_pkey ON breaks USING btree (upstream, model_id, opened_at)
 table budget_charges
@@ -94,6 +95,13 @@ table prices
   price jsonb not null
   CREATE UNIQUE INDEX prices_current ON prices USING btree (upstream, model) WHERE (valid_to IS NULL)
   CREATE UNIQUE INDEX prices_pkey ON prices USING btree (upstream, model, valid_from)
+table refusal_minutes
+  minute timestamp with time zone not null
+  count bigint not null
+  side text not null
+  code text not null
+  source text not null
+  CREATE UNIQUE INDEX refusal_minutes_pkey ON refusal_minutes USING btree (minute, side, code, source)
 table schema_migrations
   version integer not null
   name text not null
@@ -190,6 +198,7 @@ table usage_events partitioned by RANGE (started_at)
   side text not null default ''::text
   tried jsonb not null default '[]'::jsonb
   tried_upstreams text[] not null default '{}'::text[]
+  tags text[] not null default '{}'::text[]
   CREATE INDEX usage_events_by_cursor ON usage_events USING btree (cursor)
   CREATE INDEX usage_events_by_session ON usage_events USING btree (session, user_id, started_at) WHERE (session <> ''::text)
   CREATE INDEX usage_events_by_time ON usage_events USING brin (started_at)

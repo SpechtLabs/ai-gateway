@@ -220,6 +220,9 @@ const (
 // firstErrorStatus is the first HTTP status that means an error.
 const firstErrorStatus = 400
 
+// MaxTags is how many tags an event keeps.
+const MaxTags = 8
+
 // MaxTried is how many calls to providers an event lists. Retries are
 // bounded by the configuration, so more than this is a mistake there.
 const MaxTried = 16
@@ -280,6 +283,25 @@ type Failure struct {
 	LowerQuota bool
 }
 
+// Refusal counts requests that were refused before they started, in one
+// minute, for one reason.
+type Refusal struct {
+	// Source is the process that counted, set when read back.
+	Source string
+
+	// Minute is the start of the minute in Unix seconds.
+	Minute int64
+
+	// Side says whose the refusal is.
+	Side Side
+
+	// Code is the error code the clients got.
+	Code string
+
+	// Count is how many the source refused in that minute so far.
+	Count int64
+}
+
 // Break is one time a model was taken out at an upstream.
 type Break struct {
 	// ID orders the breaks and names one for Forget.
@@ -294,16 +316,23 @@ type Break struct {
 	// Model is the configured name of the request that tripped it.
 	Model string `json:"model"`
 
-	// OpenedAt is when the model was taken out.
+	// OpenedAt is when the model was taken out. Being taken out again
+	// before a request was answered there goes on with the same break.
 	OpenedAt time.Time `json:"openedAt"`
 
-	// Until is when it is tried again.
+	// Until is when requests go there again.
 	Until time.Time `json:"until"`
+
+	// ClosedAt is when a request was answered there again, which ended the
+	// break. An entry with it says nothing else: it closes the break with
+	// the same upstream, model and OpenedAt.
+	ClosedAt time.Time `json:"closedAt"`
 
 	// Kind is the kind of failure that did it.
 	Kind FailureKind `json:"kind"`
 
-	// Failures is how many of that kind came in a row.
+	// Failures is how many calls failed in a row until the model was taken
+	// out, added up over the times it was taken out in this break.
 	Failures int64 `json:"failures"`
 
 	// Status is what the provider last answered with, 0 without an answer.
@@ -437,6 +466,10 @@ type Event struct {
 
 	// Attempts counts the calls to providers.
 	Attempts int `json:"attempts,omitempty"`
+
+	// Tags are the tags the client put on the request, at most MaxTags.
+	// They are claims of the client and never become a metric label.
+	Tags []string `json:"tags,omitempty"`
 
 	// Tried lists the calls to providers in order, at most MaxTried.
 	Tried []Attempt `json:"tried,omitempty"`

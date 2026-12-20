@@ -37,6 +37,7 @@ const (
 	keyProofs    = "aigw:proofs"
 	keyEvents    = "aigw:events"
 	keyBreaks    = "aigw:breaks"
+	keyRefusals  = "aigw:refusals"
 	keyBlocked   = "aigw:blocked"
 	keyTotals    = "aigw:totals"
 	keyDocuments = "aigw:documents"
@@ -74,6 +75,7 @@ var (
 	_ state.Store    = (*Store)(nil)
 	_ state.Replica  = (*Store)(nil)
 	_ state.Jobs     = (*Store)(nil)
+	_ state.Counts   = (*Store)(nil)
 	_ state.Admin    = (*Store)(nil)
 	_ state.Counters = (*Store)(nil)
 )

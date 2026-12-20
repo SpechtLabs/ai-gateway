@@ -27,7 +27,7 @@ Each of these runs one role until it is stopped, and reads the configuration.
 | `aigw serve` | Answers inference requests | 8080 |
 | `aigw worker` | Stores usage, fetches proofs of zero data retention, reloads limits and policies, settles the requests of dead replicas | 8081 |
 | `aigw admin` | Serves the web UI and the usage API | 8082 |
-| `aigw migrate` | Brings the database up to date, and ends. Run it before a new version starts. `--dry-run` only says what it would do | none |
+| `aigw migrate` | Brings the database up to date, and ends. Run it before a new version starts. `-n`, `--dry-run` only says what it would do | none |
 | `aigw migrate status` | Shows which changes the database has, which it needs, and which indexes are still being built | none |
 
 ## Sign in
@@ -37,7 +37,9 @@ Each of these runs one role until it is stopped, and reads the configuration.
 Asks the gateway where to sign in, opens the browser, and keeps the session in the keychain of the operating system.
 The app at the issuer needs `http://localhost:8765/callback` as a redirect address.
 Without an address, it signs in again at the gateway of the last sign-in.
-`--no-browser` prints the address to open on another machine and asks you to paste the address the browser ends on.
+`--device` signs in on a machine without a browser: it prints a short code and an address, and you finish on your phone or another computer. It needs an identity provider with the device code flow (`device_authorization_endpoint` in its discovery document).
+`--no-browser` is for an identity provider without that flow: it prints the address to open on another machine and asks you to paste the address the browser ends on.
+On a machine without a keychain the session is kept in `$XDG_STATE_HOME/aigw/session.json`, by default `~/.local/state/aigw/session.json`, with the mode `0600`, and the command says so. [Connect your coding agents](../getting-started/connect-a-client.md#on-a-machine-without-a-keychain) explains the trade.
 
 | Flag | Environment variable | Meaning |
 |---|---|---|
@@ -50,6 +52,7 @@ Without an address, it signs in again at the gateway of the last sign-in.
 
 ```bash
 aigw login https://ai.example.com
+aigw login https://ai.example.com --device
 aigw login --issuer https://login.example.com --client-id 1234
 ```
 
@@ -58,37 +61,61 @@ aigw login --issuer https://login.example.com --client-id 1234
 Prints a token for the gateway on stdout, and renews it first if it is about to expire.
 Coding agents run this command whenever they need a token; `aigw setup` writes it into their settings.
 With `-o json` the answer also has `expiresAt`.
+`--helper opencode` prints what the command of an OpenCode identity reads: one line of JSON with `token` and `expires_at`.
 The token is a secret: until it ends, it lets anyone act as you at the gateway.
 
 ### `aigw logout`
 
-Removes the session from the keychain.
-Claude Code and Codex stay connected to the gateway; `aigw setup --remove` disconnects them.
+Removes the session from the keychain, or deletes the session file on a machine without a keychain.
+Your coding agents stay connected to the gateway; `aigw setup --remove` disconnects them.
 
 ### `aigw status`
 
 Shows the sign-in, the gateway and the connected programs, each with the command that fixes what is missing.
-It exits with 1 while a step is left.
+It exits with 1 while a step is left, and with 0 when there are only notes: things worth knowing that keep nothing from working, such as Codex needing its model named when the gateway has no HTTPS.
+With `-o json`, `problems` and `notes` list the two kinds, and each program carries its `findings` with a `severity` of `problem` or `note`.
 `--gateway <address>` checks another gateway.
+A program that is on the machine and not connected is a problem while none is connected, and a note once another one is.
+A program whose model list is behind the gateway's is `connected, but not up to date`, which `aigw setup` fixes.
 
-### `aigw setup [claude-code|codex]...`
+### `aigw setup [program]...`
 
-Writes the gateway into the settings of Claude Code and Codex: its address, and `aigw token` as the way to sign in.
+Writes the gateway into the settings of your coding agents: `claude-code`, `codex`, `opencode`, `kilo`, `pi` and `zed`.
+Each file gets the gateway's address and a way to sign in that renews itself, and never a token.
+Claude Code, Codex, OpenCode and Pi run `aigw token`; Kilo Code and Zed can't run a command, read the token from `AIGW_API_KEY`, and are started with `aigw run`.
+OpenCode, Kilo Code, Pi and Zed also get the list of the models you may use, with the context window and the output limit where the gateway names them.
 Without a name it sets up the ones it finds on the machine.
 It remembers what it wrote in `aigw/setup.json` below your settings directory: `~/Library/Application Support` on macOS, `~/.config` on Linux, or `$XDG_CONFIG_HOME` if that is set.
-It changes only its own entries and keeps each file as it was beside it, with the ending `.bak`.
-[Connect Claude Code and Codex](../getting-started/connect-a-client.md#what-setup-writes) shows the entries.
+It changes only its own entries, keeps comments and commas after a last member where a program allows them, and keeps each file as it was beside it, with the ending `.bak`.
+[Connect your coding agents](../getting-started/connect-a-client.md#what-setup-writes) shows the entries.
 
 | Flag | Meaning |
 |---|---|
 | `-n`, `--dry-run` | Shows the lines that would change and writes nothing |
 | `--remove` | Takes the gateway out of the files again and puts back what it replaced, such as an earlier `model_provider` |
 | `--gateway <address>` | The gateway's address, if not the one you signed in for. Also `AIGW_GATEWAY` |
-| `--other-models=false` | Doesn't add models that a program can't find by itself to its model picker |
+| `--other-models=false` | Doesn't write the models that a program can't find by itself into its file |
+| `--env` | Prints the variables for any other program as lines for your shell, `export` or, in fish, `set -gx`, and writes nothing |
 
 The command asks the gateway for your models, so sign in first.
-Only `--dry-run` together with `--gateway` works without a sign-in, and then leaves the rows for the model picker out of the preview.
+Only `--dry-run` together with `--gateway` works without a sign-in, and then leaves the models out of the preview.
 A program that isn't on the machine is skipped unless you name it.
+
+Under each program the command lists what it noticed beside the file: a `problem` keeps the program from using the gateway, such as `ANTHROPIC_API_KEY` in your shell, and a `note` doesn't.
+A key for another gateway in Claude Code's settings is taken out, said once, and put back by `--remove`.
+The diff of `--dry-run` hides the value of every line that holds a credential. With `-o json`, `content` is the whole file, so treat that output like the file.
+
+### `aigw run [--] program [argument]...`
+
+Starts a program with a fresh token in `AIGW_API_KEY` and with nothing else changed, for the programs that read their key from the environment and can't run a command: Kilo Code and Zed.
+What follows the program's name belongs to the program, flags included.
+On Linux and macOS the program takes the place of `aigw`, so the terminal, the signals and the exit code are its own.
+The program keeps the token it started with; when the gateway answers 401, close it and start it the same way again.
+
+```bash
+aigw run -- zed
+aigw run -- kilo --model aigw/claude-opus-5-5
+```
 
 ## Check the configuration
 
@@ -99,9 +126,20 @@ These read the file and need no running gateway.
 | `aigw config validate` | Reports every problem in the file, and lists the groups its rules use. `--online` also asks the providers whether each model exists and where it runs |
 | `aigw config resolve` | Asks the providers for model strings, prices and sizes, and writes the lock file next to the configuration. `--public` uses public price lists only, without a login. `--force` writes the file although something is missing |
 | `aigw config diff <old configuration>` | Shows who gains or loses models, whose budget changes, and what runs elsewhere, compared with the configuration `--config` names |
-| `aigw config schema` | Prints a JSON Schema of the file, for editors |
+| `aigw config schema` | Prints a JSON Schema of the file, for editors. Every key has its description, its default if it has one, and its allowed values if they are fixed, all taken from the code |
 | `aigw models get [model]` | Without a configuration file, lists the models the gateway offers you; `--gateway` picks another gateway. With `--config`, lists the models of the file, where they run and who may use them. Also `aigw models list` |
 | `aigw models explain <model>` | Shows where every value of a model comes from. `--upstream <name>` narrows it to one upstream |
+
+An editor with the YAML language server shows the descriptions and marks unknown keys once the file names the schema in its first line:
+
+```bash
+aigw config schema > aigw.schema.json
+```
+
+```yaml
+# yaml-language-server: $schema=./aigw.schema.json
+development: false
+```
 
 ## Work with policies
 
@@ -140,6 +178,10 @@ aigw usage get 'side == "provider" && "bedrock" in tried' --everyone --since 1d 
 
 `AIGW_TOKEN` replaces the session of `aigw login`, for pipelines.
 
+`-o statusline` prints one line for the status line of a coding agent, from your budgets and not from the usage: what you spent of the budget that is closest to its limit, and when it starts over.
+It asks the gateway at most once in three minutes, keeps the answer in `aigw/statusline.json` below your cache directory (`$XDG_CACHE_HOME` if set), and prints nothing with exit code 0 while you are signed out or the gateway doesn't answer.
+[Connect your coding agents](../getting-started/connect-a-client.md#your-budget-in-the-status-line) shows how to put it into Claude Code.
+
 ### `aigw usage import`
 
 Reads log lines from stdin and charges the requests in them that the shared state never saw.
@@ -163,7 +205,7 @@ Prints the gateway's Grafana dashboard, to import or to provision from a file.
 
 | Command | Does |
 |---|---|
-| `aigw shadow start --tag <name>` | Copies a share of real requests to the candidate that `shadow.candidates` lists under this tag. `--sample` sets the share, 10% by default, and `--for` how long, an hour by default |
+| `aigw shadow start --tag <name>` | Copies a share of real requests to the candidate that `shadow.candidates` lists under this tag. `--sample` sets the share, 10% by default, and `--for` how long, such as `30m` or `2h`, an hour by default |
 | `aigw shadow start --policies <directory>` | Compares a directory of policies with the live ones, on every request. A run takes either `--tag` or `--policies`, never both |
 | `aigw shadow report` | Shows how the candidate of the latest run differed. `--fail-on-diff` fails if there are differences or nothing was compared, and `--accept <types>` names the kinds you expect, such as `cost` |
 | `aigw shadow stop` | Stops the current run early |

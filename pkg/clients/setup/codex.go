@@ -118,14 +118,33 @@ func (Codex) Remove(existing []byte, before Record) ([]byte, humane.Error) {
 	return file.Bytes(), nil
 }
 
-// Check implements Client. Codex asks only a gateway with HTTPS for its
-// models.
-func (Codex) Check(_ []byte, plan Plan, _ Lookup) []string {
-	if strings.HasPrefix(plan.Gateway, "https://") {
-		return nil
+// Check implements Client. A profile that Codex starts with and that names
+// its own provider wins over the provider this package selects, which is
+// how a file left from another gateway looks. Codex asks only a gateway
+// with HTTPS for its models; it works without the list, so that is a Note.
+func (Codex) Check(written []byte, plan Plan, _ Lookup) []Finding {
+	var findings []Finding
+
+	var settings struct {
+		Profile  string `toml:"profile"`
+		Profiles map[string]struct {
+			Provider string `toml:"model_provider"`
+		} `toml:"profiles"`
 	}
 
-	return []string{"Codex asks a gateway for its models only over HTTPS, and " + plan.Gateway + " has none. Name the model yourself: `codex --model <name>`."}
+	if file, openErr := OpenTOML(written, codexTitle); openErr == nil && file.Decode(&settings) == nil {
+		if other := settings.Profiles[settings.Profile].Provider; other != "" && other != provider {
+			findings = append(findings, Finding{Severity: Problem, Text: fmt.Sprintf(
+				"Codex starts with the profile %q, which names the provider %q, so it doesn't use the gateway. Delete `model_provider` from `[profiles.%s]` in Codex's config.toml, or the line `profile = %q`.",
+				settings.Profile, other, settings.Profile, settings.Profile)})
+		}
+	}
+
+	if !strings.HasPrefix(plan.Gateway, "https://") {
+		findings = append(findings, Finding{Severity: Note, Text: "Codex asks a gateway for its models only over HTTPS, and " + plan.Gateway + " has none. Name the model yourself: `codex --model <name>`."})
+	}
+
+	return findings
 }
 
 // codexChecked reads the edited file the way Codex will, and refuses a

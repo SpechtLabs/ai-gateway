@@ -7,6 +7,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { useApi } from "@/lib/api/hooks";
 import type { GrantList } from "@/lib/api/types.gen";
 import { useNow } from "@/lib/use-now";
+import { cn } from "@/lib/utils";
 
 export function GrantsView() {
   const now = useNow();
@@ -25,7 +26,10 @@ export function GrantsView() {
             <Empty
               title="Nobody has a grant right now"
               action={
-                <Link href="/admin/users" className={buttonVariants({ variant: "outline" })}>
+                <Link
+                  href="/admin/users" // Merged, so that the outline wins over the frame every button starts without.
+                  className={cn(buttonVariants({ variant: "outline" }))}
+                >
                   Choose a person
                 </Link>
               }

@@ -33,6 +33,14 @@ type Model struct {
 
 	// Description is one sentence about the model.
 	Description string `json:"description"`
+
+	// ContextWindow is how many tokens a conversation may hold. Zero means
+	// the gateway doesn't say.
+	ContextWindow int64 `json:"context_window,omitempty"`
+
+	// MaxOutput is how many tokens one answer may have. Zero means the
+	// gateway doesn't say.
+	MaxOutput int64 `json:"max_output_tokens,omitempty"`
 }
 
 // Client talks to one gateway.
