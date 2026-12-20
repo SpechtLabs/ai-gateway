@@ -208,15 +208,19 @@ description = "Check, lint and test deploy/terraform, without any account"
 run = [
   "tofu fmt -check -recursive deploy/terraform",
   "cd deploy/terraform && tflint --init && tflint --recursive --config \"$PWD/.tflint.hcl\"",
+  # A provider is a program that tofu starts and waits a few seconds for. On a
+  # machine busy with the other checks that wait can run out, so a step gets a
+  # second try before it counts as failed.
   """
   set -e
+  twice() { "$@" || { echo "once more: $*" >&2; sleep 5; "$@"; }; }
   for dir in deploy/terraform deploy/terraform/aws deploy/terraform/azure deploy/terraform/modules/small; do
     tofu -chdir="$dir" init -backend=false -input=false >/dev/null
-    tofu -chdir="$dir" validate
+    twice tofu -chdir="$dir" validate
   done
+  twice tofu -chdir=deploy/terraform test
+  twice tofu -chdir=deploy/terraform/modules/small test
   """,
-  "tofu -chdir=deploy/terraform test",
-  "tofu -chdir=deploy/terraform/modules/small test",
 ]
 
 [tasks."lint:kubernetes"]

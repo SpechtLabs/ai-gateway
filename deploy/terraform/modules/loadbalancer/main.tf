@@ -19,6 +19,9 @@ locals {
 
   # What the admin role answers. Everything else belongs to the gateway.
   admin_paths = ["/ui", "/ui/*", "/api/*", "/auth/*"]
+
+  # Provisioning is answered by the admin role too, behind a policy of its own.
+  scim_paths = ["/scim/v2", "/scim/v2/*"]
 }
 
 resource "google_certificate_manager_dns_authorization" "this" {
@@ -200,6 +203,34 @@ resource "google_compute_backend_service" "this" {
   }
 }
 
+# --- Provisioning ---------------------------------------------------------------
+
+module "scim_policy" {
+  source = "../scimpolicy"
+  count  = var.scim.enabled ? 1 : 0
+
+  name          = "${var.name}-scim"
+  allowed_cidrs = var.scim.allowed_cidrs
+}
+
+resource "google_compute_backend_service" "scim" {
+  count = var.scim.enabled ? 1 : 0
+
+  name                  = "${var.name}-scim"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  protocol              = "HTTPS"
+  security_policy       = module.scim_policy[0].id
+
+  backend {
+    group = google_compute_region_network_endpoint_group.this["admin"].id
+  }
+
+  log_config {
+    enable      = true
+    sample_rate = 1
+  }
+}
+
 resource "google_compute_url_map" "this" {
   name            = var.name
   default_service = google_compute_backend_service.this["api"].id # refuses other host names itself
@@ -208,7 +239,7 @@ resource "google_compute_url_map" "this" {
   # when other services share its address, such as a collector or a download
   # page. Those bring their own backend service and security policy.
   dynamic "host_rule" {
-    for_each = local.one_address || length(var.extra_paths) > 0 ? [1] : []
+    for_each = local.one_address || length(var.extra_paths) > 0 || var.scim.enabled ? [1] : []
 
     content {
       hosts        = [local.hosts["api"]]
@@ -217,11 +248,22 @@ resource "google_compute_url_map" "this" {
   }
 
   dynamic "path_matcher" {
-    for_each = local.one_address || length(var.extra_paths) > 0 ? [1] : []
+    for_each = local.one_address || length(var.extra_paths) > 0 || var.scim.enabled ? [1] : []
 
     content {
       name            = "api"
       default_service = google_compute_backend_service.this["api"].id
+
+      # Before the paths of the admin role: the longest match wins anyway, and
+      # this one has to keep its own policy.
+      dynamic "path_rule" {
+        for_each = var.scim.enabled ? [1] : []
+
+        content {
+          paths   = local.scim_paths
+          service = google_compute_backend_service.scim[0].id
+        }
+      }
 
       dynamic "path_rule" {
         for_each = local.one_address ? [1] : []
@@ -258,6 +300,15 @@ resource "google_compute_url_map" "this" {
     content {
       name            = "admin"
       default_service = google_compute_backend_service.this["admin"].id
+
+      dynamic "path_rule" {
+        for_each = var.scim.enabled ? [1] : []
+
+        content {
+          paths   = local.scim_paths
+          service = google_compute_backend_service.scim[0].id
+        }
+      }
     }
   }
 }

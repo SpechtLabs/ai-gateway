@@ -48,3 +48,12 @@ variable "requests_per_minute_per_ip" {
   description = "Requests one address may send per minute."
   type        = number
 }
+
+variable "scim" {
+  description = "Open `/scim/v2/` for the identity provider that provisions users and groups. It calls from its own networks, so the path gets a policy of its own instead of the allowlists."
+  type = object({
+    enabled       = optional(bool, false)
+    allowed_cidrs = optional(list(string), [])
+  })
+  default = {}
+}

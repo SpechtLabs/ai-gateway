@@ -234,3 +234,25 @@ resource "google_compute_backend_service" "this" {
     group = google_compute_region_network_endpoint_group.this.id
   }
 }
+
+# --- Provisioning ---------------------------------------------------------------
+
+module "scim_policy" {
+  source = "../scimpolicy"
+  count  = var.scim.enabled ? 1 : 0
+
+  name          = "${var.name}-scim"
+  allowed_cidrs = var.scim.allowed_cidrs
+}
+
+resource "google_compute_backend_service" "scim" {
+  count = var.scim.enabled ? 1 : 0
+
+  name                  = "${var.name}-scim"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  security_policy       = module.scim_policy[0].id
+
+  backend {
+    group = google_compute_region_network_endpoint_group.this.id
+  }
+}

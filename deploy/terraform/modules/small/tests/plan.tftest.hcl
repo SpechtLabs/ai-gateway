@@ -91,3 +91,16 @@ run "a_person_is_no_service_account" {
 
   expect_failures = [var.service_account]
 }
+
+run "scim_has_its_own_policy" {
+  command = plan
+
+  variables {
+    scim = { enabled = true, allowed_cidrs = ["198.51.100.0/24"] }
+  }
+
+  assert {
+    condition     = length(google_compute_backend_service.scim) == 1
+    error_message = "Provisioning gets a backend service of its own."
+  }
+}

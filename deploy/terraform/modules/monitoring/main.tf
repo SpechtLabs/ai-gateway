@@ -60,6 +60,13 @@ locals {
       query    = "sum(rate(aigw_requests_degraded_total[1m])) > 0"
       text     = "Valkey doesn't answer. Each replica keeps deciding with what it last knew for 5 minutes, then it refuses every request. Restore Valkey within that time."
     }
+    "valkey-evicts" = {
+      title    = "Valkey may throw keys away"
+      severity = "CRITICAL"
+      for      = "60s"
+      query    = "max by (policy) (aigw_redis_evicts) > 0"
+      text     = "Its `maxmemory-policy` isn't `noeviction`. Under memory pressure it would drop reservations against budgets and usage events that wait for Postgres, without an error. Set the policy to `noeviction`."
+    }
     "errors" = {
       title    = "More than 5% of requests fail"
       severity = "ERROR"

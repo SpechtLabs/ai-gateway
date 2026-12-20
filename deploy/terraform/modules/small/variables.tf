@@ -107,3 +107,12 @@ variable "deletion_protection" {
   type        = bool
   default     = true
 }
+
+variable "scim" {
+  description = "Make a second backend service for `/scim/v2/`, with a policy of its own, for the identity provider that provisions users and groups. It calls from its own networks, so it can't pass the policy of the rest."
+  type = object({
+    enabled       = optional(bool, false)
+    allowed_cidrs = optional(list(string), [])
+  })
+  default = {}
+}

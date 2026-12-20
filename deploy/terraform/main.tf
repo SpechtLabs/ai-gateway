@@ -142,6 +142,7 @@ module "loadbalancer" {
   admin_allowed_cidrs        = var.admin_allowed_cidrs
   api_allowed_cidrs          = var.api_allowed_cidrs
   extra_paths                = var.extra_paths
+  scim                       = var.scim
   requests_per_minute_per_ip = var.requests_per_minute_per_ip
 
   depends_on = [google_project_service.this]

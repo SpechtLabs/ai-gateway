@@ -223,3 +223,12 @@ variable "github" {
   })
   default = null
 }
+
+variable "scim" {
+  description = "Open `/scim/v2/` for the identity provider that provisions users and groups, see docs/guides. `allowed_cidrs` narrows it to the provider's networks; empty allows every address, and the gateway still checks the token of each call."
+  type = object({
+    enabled       = optional(bool, false)
+    allowed_cidrs = optional(list(string), [])
+  })
+  default = {}
+}

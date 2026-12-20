@@ -120,3 +120,17 @@ run "config_needs_a_generation" {
 
   expect_failures = [var.config_object]
 }
+
+run "scim" {
+  command = plan
+
+  variables {
+    api_allowed_cidrs = ["192.0.2.0/24"]
+    scim              = { enabled = true }
+  }
+
+  assert {
+    condition     = length(module.loadbalancer[0].scim_rules) == 2
+    error_message = "Both host names send /scim/v2 to the backend with its own policy."
+  }
+}

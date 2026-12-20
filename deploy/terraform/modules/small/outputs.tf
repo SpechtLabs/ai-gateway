@@ -33,3 +33,8 @@ output "config_values" {
     }
   }
 }
+
+output "scim_backend_service_id" {
+  description = "Give this to a rule for `/scim/v2` and `/scim/v2/*`. Null without `scim.enabled`."
+  value       = one(google_compute_backend_service.scim[*].id)
+}
