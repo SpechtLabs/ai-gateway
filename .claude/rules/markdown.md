@@ -17,6 +17,7 @@ the Diátaxis model: `getting-started` (tutorials), `guides` (how-to),
 - Use H2 for sections and H3 for subsections. Avoid H4 and never use H5/H6.
 - Keep headings stable because renaming one breaks inbound anchor links.
 - Do not number headings manually or add a generated table of contents.
+- A heading that is a link target has no apostrophe and no leading digit: GitHub and VuePress turn both into different anchors.
 
 ## Lists and tables
 

@@ -41,7 +41,7 @@ A counter appears with its first event.
 | `request` | other 4xx | The request can't be served as written |
 | `gateway` | 5xx | The gateway couldn't decide, for example without Redis |
 
-`client` is `claude-code`, `codex`, `other` for every other program, or `unknown` for a request that names none.
+`client` is `claude-code`, `codex`, `kilo`, `opencode`, `pi`, `zed`, `other` for every other program, or `unknown` for a request that names none.
 Programs name themselves, so the gateway keeps the label to the names it knows; a label must not have as many values as there are scripts.
 No label holds a user, because thousands of them would overload the metrics store.
 Use the usage API for that.

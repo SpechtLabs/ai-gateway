@@ -37,7 +37,7 @@ gcloud run jobs update aigw-migrate --region "$REGION" --image "$IMAGE"
 gcloud run jobs execute aigw-migrate --region "$REGION" --wait
 ```
 
-The job may run for 24 hours, which the Terraform variable `migrate_timeout` changes.
+The job may run for 24 hours, which the variable `migrate_timeout` of the module `deploy/terraform/modules/cloudrun` changes.
 
 On Kubernetes, the job is `deploy/kubernetes/base/migrate.yaml`:
 
@@ -92,10 +92,10 @@ Neither the Cloud Run job nor the Kubernetes job retries by itself, so that some
 
 | Message | Meaning | What to do |
 |---|---|---|
-| The migration could not get its table | A statement waited five seconds for a lock, twenty times | Look for a long query or an open transaction in `pg_stat_activity`, end it, and run the job again |
-| A migration that was released never changes | The database ran a file whose text differs from the one in this binary | You run a build that is not a release, or somebody edited the tables' history. Use the released image |
-| The database comes from a development build | The database was created before the first release | Start with an empty database |
-| The table that remembers the migrations could not be created | The job's login may not create tables | Give the job the login that owns the tables, or a member of `store.postgres.owner` |
+| `The migration "<name>" could not get its table.` | A statement waited five seconds for a lock, twenty times | Look for a long query or an open transaction in `pg_stat_activity`, end it, and run the job again |
+| `The migration "<name>" of the database is not the "<name>" of this binary.` | The database ran a file whose text differs from the one in this binary. A migration that was released never changes | You run a build that is not a release, or somebody edited the tables' history. Use the released image |
+| `The database comes from a development build from before the first release.` | The database was created before migrations were numbered | Start with an empty database |
+| `The table that remembers the migrations could not be created.` | The job's login may not create tables | Give the job the login that owns the tables, or a member of `store.postgres.owner` |
 
 A job that was killed in the middle of an index leaves a part of it behind, marked invalid.
 The next run removes that part and builds it again.

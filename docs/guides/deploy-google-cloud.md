@@ -127,7 +127,8 @@ echo "gs://$BUCKET/config.yaml#$GENERATION"
 
 ## Start the gateway
 
-1. Look up the digest of the image, and check who built it:
+1. Look up the digest of the image, and check who built it.
+   No version has been released yet, so `v0.1.0` stands for the tag of the release you want; until there is one, build the image from the repository's `Dockerfile` and push it to your own registry.
 
    ```bash
    IMAGE=ghcr.io/spechtlabs/ai-gateway
@@ -206,7 +207,7 @@ Don't test `/healthz` from outside, because Cloud Run reserves some paths that e
 Then sign in and send a request:
 
 ```bash
-aigw login
+aigw login https://ai.example.com
 curl https://ai.example.com/v1/messages -H "Authorization: Bearer $(aigw token)" \
   -d '{"model":"claude-haiku-5-5","max_tokens":50,"messages":[{"role":"user","content":"Hi"}]}'
 ```

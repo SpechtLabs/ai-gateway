@@ -103,7 +103,8 @@ A program that isn't on the machine is skipped unless you name it.
 
 Under each program the command lists what it noticed beside the file: a `problem` keeps the program from using the gateway, such as `ANTHROPIC_API_KEY` in your shell, and a `note` doesn't.
 A key for another gateway in Claude Code's settings is taken out, said once, and put back by `--remove`.
-The diff of `--dry-run` hides the value of every line that holds a credential. With `-o json`, `content` is the whole file, so treat that output like the file.
+The diff of `--dry-run` hides the value of every line that holds a credential, and so does `content` with `-o json`, which is the rest of the file word for word: a key another tool keeps there shows as `<hidden>`, so the output can go into a log.
+What is hidden is the value of a key whose name ends in `token`, `key`, `secret` or `password`; a value that only names a variable or a command, such as `{env:AIGW_API_KEY}`, stays readable.
 
 ### `aigw run [--] program [argument]...`
 

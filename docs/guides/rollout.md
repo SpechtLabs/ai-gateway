@@ -9,7 +9,7 @@ It first gets copies of real requests, then a growing share of the users, and th
 `deploy/cloudrun/rollout.sh` does this on Cloud Run.
 
 ::: warning Not tested on Google Cloud
-The script ran with a fake `gcloud` only.
+No test in the repository runs the script, and nobody has run it against Google Cloud; `shellcheck` is all that checks it.
 The commands behind it, `aigw migrate` and `aigw shadow`, are tested in the local stack.
 :::
 

@@ -19,7 +19,7 @@ export function ConnectView() {
     <>
       <PageHeader
         title="Connect"
-        description="Point your tools at the gateway. After two commands, Claude Code and Codex ask it which models you can use, and nothing on your computer holds a key."
+        description="Point your tools at the gateway. After two commands your coding agents use its models, and no file on your computer holds a key."
       />
       <Result from={connect} rows={8}>
         {(discovery) => {
@@ -61,9 +61,10 @@ export function ConnectView() {
                   <Step number={3} title="Connect your coding agents">
                     <Code text="aigw setup" what="the command" label="Terminal" />
                     <p className="text-muted-foreground">
-                      This writes the gateway into the settings of Claude Code and Codex and leaves everything else in
-                      them alone. It keeps a copy of each file as it was. Start the agent again, type /model, and the
-                      gateway's models are there.
+                      This writes the gateway into the settings of every program below that it finds on this computer,
+                      and leaves everything else in them alone. It keeps a copy of each file as it was. To connect one
+                      before its first start, name it, as in{" "}
+                      <code className="font-mono text-foreground">aigw setup codex</code>.
                     </p>
                   </Step>
                   <Step number={4} title="Check that it works">
@@ -77,29 +78,60 @@ export function ConnectView() {
               </Section>
 
               <Section
-                title="What setup writes"
-                description="For checking, or for doing it by hand. Only the address and the way to get a token are fixed. The models come from the gateway each time."
+                title="The programs setup connects"
+                description="After setup, start the program the way its line says. The last four keep the list of models in their file, so run setup again when your models change."
               >
-                <Tabs defaultValue="claude">
-                  <TabsList>
-                    <TabsTrigger value="claude">Claude Code</TabsTrigger>
-                    <TabsTrigger value="codex">Codex</TabsTrigger>
-                  </TabsList>
-                  <TabsContent value="claude" className="space-y-3">
-                    <Code text={claudeSettings(gateway)} what="the settings" label="~/.claude/settings.json" />
-                    <p className="text-muted-foreground">
-                      Claude Code finds the Claude models by itself. It ignores other names in the gateway's list, so
-                      setup adds those to its model picker one by one.
-                    </p>
-                  </TabsContent>
-                  <TabsContent value="codex" className="space-y-3">
-                    <Code text={codexConfig(gateway)} what="the configuration" label="~/.codex/config.toml" />
-                    <p className="text-muted-foreground">
-                      Codex reads every model from the gateway, with the one your operator made the default on top. It
-                      only does so over https.
-                    </p>
-                  </TabsContent>
-                </Tabs>
+                <dl className="max-w-4xl">
+                  {programs.map(({ name, start, note }) => (
+                    <div
+                      key={name}
+                      className="grid gap-x-6 gap-y-1 border-b py-3 first:pt-0 sm:grid-cols-[9rem_minmax(0,1fr)]"
+                    >
+                      <dt className="font-bold">{name}</dt>
+                      <dd className="text-pretty">
+                        {start} <span className="text-muted-foreground">{note}</span>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                <details className="mt-6 max-w-4xl">
+                  <summary className="link w-fit cursor-pointer">Why Kilo Code and Zed start with aigw run</summary>
+                  <p className="mt-2 max-w-prose text-muted-foreground">
+                    The other four run <code className="font-mono">aigw token</code> themselves whenever they need a
+                    token. Kilo Code and Zed can only read one from their environment when they start, so{" "}
+                    <code className="font-mono">aigw run</code> hands them a fresh one. That token ends when your
+                    sign-in service says, often after an hour. When the program then reports a 401, close it and start
+                    it the same way again.
+                  </p>
+                </details>
+                <details className="mt-3 max-w-4xl">
+                  <summary className="link w-fit cursor-pointer">What setup writes for Claude Code and Codex</summary>
+                  <p className="mt-2 mb-4 max-w-prose text-muted-foreground">
+                    For checking, or for doing it by hand. Only the address and the way to get a token are fixed. The
+                    models come from the gateway each time. <code className="font-mono">aigw setup --dry-run</code>{" "}
+                    shows the lines for every program without writing them.
+                  </p>
+                  <Tabs defaultValue="claude">
+                    <TabsList>
+                      <TabsTrigger value="claude">Claude Code</TabsTrigger>
+                      <TabsTrigger value="codex">Codex</TabsTrigger>
+                    </TabsList>
+                    <TabsContent value="claude" className="space-y-3">
+                      <Code text={claudeSettings(gateway)} what="the settings" label="~/.claude/settings.json" />
+                      <p className="text-muted-foreground">
+                        Claude Code finds the Claude models by itself. It ignores other names in the gateway's list, so
+                        setup adds those to its model picker one by one.
+                      </p>
+                    </TabsContent>
+                    <TabsContent value="codex" className="space-y-3">
+                      <Code text={codexConfig(gateway)} what="the configuration" label="~/.codex/config.toml" />
+                      <p className="text-muted-foreground">
+                        Codex reads every model from the gateway, with the one your operator made the default on top. It
+                        only does so over https.
+                      </p>
+                    </TabsContent>
+                  </Tabs>
+                </details>
               </Section>
 
               <Section
@@ -143,6 +175,14 @@ export function ConnectView() {
                   <p className="text-muted-foreground">
                     Every model answers in every format. The gateway translates when the provider speaks another one.
                   </p>
+                  <div className="max-w-3xl space-y-3">
+                    <Code text="aigw setup --env" what="the command" label="Terminal" />
+                    <p className="text-muted-foreground">
+                      This prints the address and a token as the variables that the SDKs of Anthropic and OpenAI read,
+                      for any other program. It writes nothing. The token in them ends after about an hour, so set them
+                      where you start the program and not in your shell's profile.
+                    </p>
+                  </div>
                   <Tabs defaultValue="curl">
                     <TabsList>
                       <TabsTrigger value="curl">curl</TabsTrigger>
@@ -155,6 +195,19 @@ export function ConnectView() {
                       <Code text={python(gateway, example)} what="the script" label="hello.py" />
                     </TabsContent>
                   </Tabs>
+                </div>
+              </Section>
+
+              <Section
+                title="Your budget in the status line"
+                description="One line for the status line of a coding agent: what you spent of the budget closest to its limit, and when it starts over."
+              >
+                <div className="max-w-3xl space-y-3">
+                  <Code text="aigw usage get --output statusline" what="the command" label="Terminal" />
+                  <p className="text-muted-foreground">
+                    Give this command to the status line setting of your agent. It asks the gateway at most once in
+                    three minutes, and prints nothing while you are signed out.
+                  </p>
                 </div>
               </Section>
 
@@ -186,6 +239,46 @@ export function ConnectView() {
     </>
   );
 }
+
+const run = (program: string) => (
+  <>
+    Start it with <code className="font-mono">aigw run -- {program}</code>.
+  </>
+);
+
+/** The programs of pkg/clients/setup, in its order, each with how to start it and the one thing to know. */
+const programs: { name: string; start: ReactNode; note: string }[] = [
+  {
+    name: "Claude Code",
+    start: "Start it again and type /model.",
+    note: "It asks the gateway for its models at every start.",
+  },
+  {
+    name: "Codex",
+    start: "Start it again and type /model.",
+    note: "It asks the gateway for its models, and only does so over https.",
+  },
+  {
+    name: "OpenCode",
+    start: "Start it again and type /models.",
+    note: "The models are listed as aigw/name. It needs OpenCode 2.6 or later.",
+  },
+  {
+    name: "Kilo Code",
+    start: run("kilo"),
+    note: "For its extension in VS Code, start code the same way.",
+  },
+  {
+    name: "Pi",
+    start: "Start it again and pick a model.",
+    note: "It gets a fresh token for every request.",
+  },
+  {
+    name: "Zed",
+    start: run("zed"),
+    note: "Quit it first. Don't paste a token into its settings window.",
+  },
+];
 
 function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {
   return (

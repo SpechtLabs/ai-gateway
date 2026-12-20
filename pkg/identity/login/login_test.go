@@ -2,8 +2,11 @@ package login_test
 
 import (
 	"context"
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -169,4 +172,102 @@ func TestSignInAndRefresh(t *testing.T) {
 	}
 
 	group.Wait()
+}
+
+// jwt returns a token that ends at the given time. Nobody verifies it here.
+func jwt(expiry time.Time) string {
+	claims := base64.RawURLEncoding.EncodeToString([]byte(`{"exp":` + strconv.FormatInt(expiry.Unix(), 10) + `}`))
+
+	return "e30." + claims + ".c2ln"
+}
+
+// OpenID Connect lets an issuer renew a session without a new ID token.
+// The session then has nothing to hand out, and says so. A refresh token
+// that came with the answer is kept, because the issuer ended the old one.
+func TestRefreshWithoutAnIDToken(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+
+	cases := []struct {
+		name      string
+		kind      login.TokenKind
+		answers   []string
+		wantToken string
+		wantError string
+		wantAsked []string
+	}{
+		{
+			name: "an ID token comes back", kind: login.TokenID,
+			answers:   []string{`{"access_token":"a","token_type":"Bearer","refresh_token":"r2","id_token":"` + jwt(now.Add(time.Hour)) + `"}`},
+			wantToken: jwt(now.Add(time.Hour)), wantAsked: []string{"r1"},
+		},
+		{
+			name: "none comes back, and the refresh token is a new one", kind: login.TokenID,
+			answers: []string{
+				`{"access_token":"` + jwt(now.Add(time.Hour)) + `","token_type":"Bearer","refresh_token":"r2"}`,
+				`{"access_token":"a","token_type":"Bearer","refresh_token":"r3","id_token":"` + jwt(now.Add(2*time.Hour)) + `"}`,
+			},
+			wantError: "without an ID token", wantToken: jwt(now.Add(2 * time.Hour)), wantAsked: []string{"r1", "r2"},
+		},
+		{
+			name: "a session with access tokens doesn't need one", kind: login.TokenAccess,
+			answers:   []string{`{"access_token":"` + jwt(now.Add(time.Hour)) + `","token_type":"Bearer"}`},
+			wantToken: jwt(now.Add(time.Hour)), wantAsked: []string{"r1"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				mutex sync.Mutex
+				asked []string
+			)
+
+			issuer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				mutex.Lock()
+				defer mutex.Unlock()
+
+				asked = append(asked, request.FormValue("refresh_token"))
+
+				writer.Header().Set("Content-Type", "application/json")
+				_, _ = writer.Write([]byte(tc.answers[min(len(asked), len(tc.answers))-1]))
+			}))
+			t.Cleanup(issuer.Close)
+
+			store := login.NewStore(t.TempDir(), login.WithKeychain(&keychain{}), login.WithStoreClock(func() time.Time { return now }))
+
+			saveErr := store.Save(&login.Session{
+				Settings: login.Settings{Issuer: issuer.URL, ClientID: "app", Token: tc.kind},
+				TokenURL: issuer.URL, Token: jwt(now.Add(-time.Minute)), Expiry: now.Add(-time.Minute), RefreshToken: "r1",
+			})
+			if saveErr != nil {
+				t.Fatal(saveErr.Display())
+			}
+
+			token, freshErr := store.Fresh(t.Context())
+
+			if tc.wantError != "" {
+				if freshErr == nil || !strings.Contains(freshErr.Error(), tc.wantError) || len(freshErr.Advice()) == 0 {
+					t.Fatalf("Fresh() = %q, %v", token, freshErr)
+				}
+
+				// The next attempt uses the refresh token of the failed one.
+				token, freshErr = store.Fresh(t.Context())
+			}
+
+			if freshErr != nil || token != tc.wantToken {
+				t.Fatalf("Fresh() = %q, %v", token, freshErr)
+			}
+
+			mutex.Lock()
+			defer mutex.Unlock()
+
+			if !slices.Equal(asked, tc.wantAsked) {
+				t.Errorf("the issuer was asked with %q, want %q", asked, tc.wantAsked)
+			}
+		})
+	}
 }

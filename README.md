@@ -31,7 +31,7 @@ curl localhost:8080/v1/messages -H "Authorization: Bearer $TOKEN" \
   -d '{"model":"claude-sonnet-5-5","max_tokens":100,"messages":[{"role":"user","content":"Hi"}]}'
 ```
 
-The answer comes from a mock provider, so this costs nothing.
+The answer comes from a mock provider, so this costs nothing, as long as no `deploy/.env` with provider keys exists.
 The web UI is at `http://localhost:8080/ui/`, on the same address as the API.
 To use Claude Code through it:
 
@@ -49,6 +49,7 @@ ANTHROPIC_BASE_URL=http://localhost:8080 ANTHROPIC_AUTH_TOKEN=$TOKEN claude
 | Connect a coding agent | [Connect your coding agents](docs/getting-started/connect-a-client.md) |
 | Write a configuration | [Write the configuration](docs/guides/configure.md) and the [configuration reference](docs/reference/configuration.md) |
 | Deploy and operate it | [Deploy on Google Cloud](docs/guides/deploy-google-cloud.md), [Roll out a new version](docs/guides/rollout.md), [Operate the gateway](docs/guides/operate.md), [Watch the gateway](docs/guides/observe.md) |
+| Take it to real users | [Go live](docs/guides/go-live.md), the steps in order, with the ones nobody has done yet |
 | Find out why a request failed | [Troubleshooting](docs/guides/troubleshooting.md) |
 | Replace LiteLLM | [Move over from LiteLLM](docs/guides/migrate-from-litellm.md) |
 | Understand how it works | [How a request travels](docs/understanding/request-path.md), [budgets](docs/understanding/budgets.md), [failover](docs/understanding/failover.md), [what is logged](docs/understanding/data.md) |

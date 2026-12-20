@@ -346,6 +346,9 @@ func TestGolden(t *testing.T) {
 		leftover bool
 		// agents puts OpenCode, Kilo Code, Pi and Zed on the machine.
 		agents bool
+		// keyed puts a key of another tool into Claude Code's settings,
+		// which setup leaves alone.
+		keyed bool
 		// noCodex leaves Codex away.
 		noCodex bool
 		// noKeychain keeps the session in a file.
@@ -435,6 +438,7 @@ func TestGolden(t *testing.T) {
 		{name: "setup-again", programs: true, before: [][]string{{"setup"}}, args: []string{"setup"}},
 		{name: "setup-named-before-first-start", args: []string{"setup", "codex"}},
 		{name: "setup-after-another-gateway", programs: true, noCodex: true, leftover: true, variables: map[string]string{"ANTHROPIC_BASE_URL": "https://litellm.example.com"}, args: []string{"setup"}},
+		{name: "setup-keeps-keys-out-of-json", programs: true, noCodex: true, keyed: true, args: []string{"setup", "-o", "json"}},
 		{name: "setup-after-another-gateway-dry-run", programs: true, noCodex: true, leftover: true, args: []string{"setup", "--dry-run"}},
 		{name: "setup-key-in-the-way", programs: true, variables: map[string]string{"ANTHROPIC_API_KEY": "sk-old"}, args: []string{"setup", "claude-code"}},
 		{name: "setup-remove", programs: true, before: [][]string{{"setup"}}, args: []string{"setup", "--remove"}},
@@ -514,6 +518,13 @@ func TestGolden(t *testing.T) {
 			if tc.leftover {
 				other := "{\n  \"env\": {\n    \"ANTHROPIC_BASE_URL\": \"https://litellm.example.com\",\n    \"ANTHROPIC_AUTH_TOKEN\": \"sk-old\"\n  }\n}\n"
 				if writeErr := os.WriteFile(filepath.Join(machine.home, ".claude", "settings.json"), []byte(other), 0o600); writeErr != nil {
+					t.Fatal(writeErr)
+				}
+			}
+
+			if tc.keyed {
+				own := "{\n  \"env\": {\n    \"GITHUB_TOKEN\": \"ghp-made-up-for-this-test\"\n  }\n}\n"
+				if writeErr := os.WriteFile(filepath.Join(machine.home, ".claude", "settings.json"), []byte(own), 0o600); writeErr != nil {
 					t.Fatal(writeErr)
 				}
 			}

@@ -80,7 +80,9 @@ func (app *App) Worker(ctx context.Context, path string) humane.Error {
 	}()
 
 	mux := http.NewServeMux()
-	mux.Handle("GET /metrics", signals.meters.Handler())
+	// The worker has no address for people. Should a proxy ever send one of
+	// theirs here, the metrics still don't answer on it.
+	mux.Handle("GET /metrics", private(settings.Server.PublicURL, private(settings.DashboardURL(), signals.meters.Handler())))
 
 	runErr := lifecycle.NewServer(settings.Worker.Listen, mux, signals.Logger, lifecycle.WithDrainTimeout(closeTimeout)).Run(ctx)
 

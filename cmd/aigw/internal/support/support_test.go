@@ -16,6 +16,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
+	"github.com/spechtlabs/ai-gateway/pkg/clients/setup"
+	"github.com/spechtlabs/ai-gateway/pkg/identity/login"
 )
 
 // tree returns a small command tree with the rules of aigw.
@@ -291,5 +293,21 @@ func TestSpanString(t *testing.T) {
 		if back, parseErr := support.ParseSpan(want); parseErr != nil || back != length {
 			t.Errorf("ParseSpan(%q) = %v, %v, want %v", want, back, parseErr, length)
 		}
+	}
+}
+
+// A program keeps the output of `aigw token` for a while. That while has to
+// be shorter than what is left of the token in the worst case, or the
+// program sends a token that has ended.
+func TestKeptTokenOutlivesItsCache(t *testing.T) {
+	t.Parallel()
+
+	if setup.TokenLifetime >= login.FreshFor {
+		t.Errorf("the programs keep a token for %s, and `aigw token` only promises %s", setup.TokenLifetime, login.FreshFor)
+	}
+
+	written, _, applyErr := setup.ClaudeCode{}.Apply(nil, setup.Plan{Gateway: "https://ai.example.com", Program: "/opt/aigw"}, setup.Record{})
+	if want := fmt.Sprintf(`"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "%d"`, setup.TokenLifetime.Milliseconds()); applyErr != nil || !strings.Contains(string(written), want) {
+		t.Errorf("Claude Code's settings lack %s:\n%s", want, written)
 	}
 }

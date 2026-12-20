@@ -146,6 +146,9 @@ export function modelsFor(role: string, everything: boolean, now: number): Model
     },
     formats: ["messages", "responses", "chat"],
   });
+  // An alias that the operator lists as an entry of its own. It carries what its model has.
+  const sonnet = list.find(({ name }) => name === "claude-sonnet-5-5");
+  if (sonnet) list.push({ ...sonnet, name: "sonnet", displayName: "sonnet", aliases: undefined, aliasOf: sonnet.name });
   return everything ? list : list.filter(({ allowed }) => allowed);
 }
 
@@ -317,6 +320,8 @@ export function generateData(now: number): MockData {
           session: id,
           agent,
           endpoint: client === "codex" ? "/v1/responses" : "/v1/messages",
+          // A build pipeline marks its requests.
+          tags: client === "python-sdk" ? ["ci"] : undefined,
           requestedModel: model.name === "claude-opus-5-5" && random() < 0.2 ? "claude-opus-5" : model.name,
           model: model.name,
           upstream:

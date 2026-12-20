@@ -76,6 +76,7 @@ export const properties: FilterProperty[] = [
   },
   { name: "attempts", kind: "number", description: "How many calls to providers it took", example: "attempts > 1" },
   { name: "tried", kind: "list", description: "The providers that were called", example: '"bedrock" in tried' },
+  { name: "tags", kind: "list", description: "The tags the program put on the request", example: '"ci" in tags' },
   { name: "cost", kind: "number", description: "The cost of the request in US dollars", example: "cost > 0.5" },
   { name: "duration", kind: "duration", description: "How long the request took", example: "duration > 2m" },
   {
@@ -183,6 +184,7 @@ function eventScope(event: UsageEvent): Scope {
     side: event.side ?? "",
     error_code: event.error ?? "",
     tried: event.tried?.map(({ upstream }) => upstream) ?? [],
+    tags: event.tags ?? [],
     cost: event.costMicros / 1_000_000,
     duration: { millis: event.durationMillis },
     first_byte: { millis: event.firstByteMillis ?? 0 },

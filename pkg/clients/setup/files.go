@@ -76,6 +76,7 @@ type Result struct {
 	Backup string `json:"backup,omitempty"`
 
 	// Content is what the file holds now, or would hold after a dry run.
+	// A command that prints it passes it through Hide first.
 	Content string `json:"content,omitempty"`
 
 	// Findings name what the program's own checks noticed beside the file:
@@ -90,11 +91,17 @@ type Result struct {
 // The value of a line that holds a credential is hidden: a diff ends up in
 // terminals, chats and tickets.
 func (result Result) Diff() string {
-	return secretValue.ReplaceAllStringFunc(Diff(string(result.before), result.Content), func(pair string) string {
+	return Hide(Diff(string(result.before), result.Content))
+}
+
+// Hide replaces the value of every line of a settings file that holds a
+// credential, for output that people paste and pipelines log. A value that
+// names a variable or a command holds no credential and stays: it is what a
+// person adds by hand.
+func Hide(text string) string {
+	return secretValue.ReplaceAllStringFunc(text, func(pair string) string {
 		parts := secretValue.FindStringSubmatch(pair)
 
-		// A value that names a variable or a command holds no credential,
-		// and it is what a person adds by hand.
 		value := pair[len(parts[1]) : len(pair)-len(parts[2])]
 		if strings.HasPrefix(value, "{env:") || strings.HasPrefix(value, "!") || strings.HasPrefix(value, "$") {
 			return pair

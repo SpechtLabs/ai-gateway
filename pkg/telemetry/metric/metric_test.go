@@ -58,3 +58,35 @@ func TestNames(t *testing.T) {
 		t.Log(recorder.Body.String())
 	}
 }
+
+// A user agent is whatever a script writes, so a label only takes the
+// names of the programs the gateway knows.
+func TestClientLabelsAreAFixedSet(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		want string
+	}{
+		{name: "claude-code", want: "claude-code"},
+		{name: "codex", want: "codex"},
+		{name: "opencode", want: "opencode"},
+		{name: "kilo", want: "kilo"},
+		{name: "pi", want: "pi"},
+		{name: "zed", want: "zed"},
+		{name: "", want: "unknown"},
+		{name: "curl", want: "other"},
+		{name: "python-requests", want: "other"},
+		{name: "zed-nightly-" + strings.Repeat("x", 40), want: "other"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := metric.Client(tc.name); got != tc.want {
+				t.Errorf("Client(%q) = %q, want %q", tc.name, got, tc.want)
+			}
+		})
+	}
+}

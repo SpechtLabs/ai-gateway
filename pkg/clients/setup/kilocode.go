@@ -1,6 +1,8 @@
 package setup
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -89,7 +91,17 @@ func (KiloCode) Remove(existing []byte, _ Record) ([]byte, humane.Error) {
 
 // Check implements Client.
 func (client KiloCode) Check(_ []byte, _ Plan, lookup Lookup) []Finding {
-	return started(client, lookup, "In VS Code, start the editor the same way: `aigw run -- code`.")
+	findings := started(client, lookup, "In VS Code, start the editor the same way: `aigw run -- code`.")
+
+	// Kilo before 1.0 kept its providers in another file and another
+	// format, which this package doesn't write.
+	if home, set := lookup("HOME"); set && home != "" {
+		if _, statErr := os.Stat(filepath.Join(home, ".kilocode", "cli", "config.json")); statErr == nil {
+			findings = append(findings, Finding{Severity: Note, Text: "This machine has the settings of a Kilo before version 1.0, in ~/.kilocode/cli/config.json, which that version alone reads. The gateway is written for Kilo 1.0 and later. Update Kilo: `kilo --version` shows yours."})
+		}
+	}
+
+	return findings
 }
 
 // started says how to start a program that reads its token from the

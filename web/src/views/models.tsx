@@ -114,9 +114,17 @@ export function ModelsView() {
                       {vendor}
                     </th>
                   </tr>
-                  {list.map((model) => (
-                    <ModelRow key={model.name} model={model} now={now} />
-                  ))}
+                  {list.map((model) =>
+                    model.aliasOf ? (
+                      <AliasRow
+                        key={model.name}
+                        model={model}
+                        behind={items.find(({ name }) => name === model.aliasOf)}
+                      />
+                    ) : (
+                      <ModelRow key={model.name} model={model} now={now} />
+                    ),
+                  )}
                 </TableBody>
               ))}
             </Table>
@@ -124,6 +132,32 @@ export function ModelsView() {
         }}
       </Result>
     </>
+  );
+}
+
+/**
+ * An alias that is listed on its own. Price, size and route are those of the
+ * model behind it, so the row only says which one that is.
+ */
+function AliasRow({ model, behind }: { model: Model; behind?: Model }) {
+  return (
+    <TableRow>
+      <TableCell colSpan={5} className="whitespace-normal">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3">
+          <LineDisc model={model.aliasOf ?? model.name} className="size-3 translate-y-px" />
+          <p className="flex flex-wrap items-center gap-x-2">
+            <code className="font-mono text-sm font-bold">{model.name}</code>
+            <CopyButton text={model.name} what="the model ID" />
+            <span className="text-muted-foreground">
+              another name for{" "}
+              <Link href={modelHref(model.aliasOf ?? model.name)} className="link text-foreground">
+                {behind?.displayName || model.aliasOf}
+              </Link>
+            </span>
+          </p>
+        </div>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -137,7 +171,7 @@ function ModelRow({ model, now }: { model: Model; now: number }) {
             <div className="flex items-center gap-2">
               <Link
                 href={modelHref(model.name)}
-                className="text-base font-bold after:absolute after:inset-0 focus-visible:underline sm:truncate"
+                className="text-base font-bold after:absolute after:inset-0 focus-visible:underline max-sm:whitespace-nowrap sm:truncate"
               >
                 {model.displayName || model.name}
               </Link>

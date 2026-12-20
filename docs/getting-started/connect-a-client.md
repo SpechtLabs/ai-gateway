@@ -234,8 +234,10 @@ aigw run -- code    # for the extension in VS Code
 ```
 
 `aigw run` puts a fresh token into `AIGW_API_KEY` for that one program and changes nothing else.
-Kilo keeps the token it started with, and the token lasts as long as your identity provider says, often an hour.
-When the gateway answers 401, close Kilo and start it the same way again.
+Kilo reads the variable when it loads its settings, so it keeps the token it started with, and the token lasts as long as your identity provider says, often an hour.
+A session that runs longer needs a restart: when the gateway answers 401, close Kilo and start it the same way again.
+The extension only gets the variable when VS Code itself was started through `aigw run`.
+A Kilo before version 1.0 keeps its settings elsewhere and isn't supported; `aigw setup` tells you when it finds one.
 
 ### Pi
 
@@ -293,9 +295,12 @@ It can't run a command for it, so quit Zed and start it with `aigw run`:
 aigw run -- zed
 ```
 
-Zed reads the variable once.
-When the token has run out, which the gateway answers with 401, quit Zed and start it the same way again.
+Zed reads the variable once, when it starts.
+So a session that runs longer than the token lasts, often an hour, needs a restart: when the gateway answers 401, quit Zed and start it the same way again.
 Don't paste a token into Zed's settings window: that one goes into the keychain and is never renewed.
+
+This is about Zed's own agent.
+Claude Code and Codex that you run inside Zed as external agents read their own settings files, so `aigw setup claude-code` and `aigw setup codex` cover them, and they renew their token themselves.
 
 Zed wants the size of the context window for every model, in `max_tokens`.
 Where the gateway names none, `aigw setup` writes 128000 and says so; correct the number in the file if you know better, and later runs keep yours.

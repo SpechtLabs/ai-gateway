@@ -1,6 +1,3 @@
-Error: The configuration "broken.yaml" has keys or values the gateway doesn't understand.
-  - Check the spelling of the keys named in the cause.
-  - Every key has to have an effect, so unknown ones are an error.
-  because: decoding failed due to the following error(s):
-
-'config.Config' has invalid keys: modelacces
+Error: The configuration "broken.yaml" has a key the gateway doesn't know: `modelAcces` in line 2.
+  - Did you mean `modelAccess`?
+  - Every key has to have an effect, so an unknown one is an error. `aigw config schema` prints all of them.

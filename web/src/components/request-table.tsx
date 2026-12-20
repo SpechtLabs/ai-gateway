@@ -185,6 +185,7 @@ function Details({ event, inSession }: { event: UsageEvent; inSession: boolean }
         <Fact name="Started">{fullTime(event.startedAt)}</Fact>
         <Fact name="With">{[event.client ?? "unknown", event.clientVersion].filter(Boolean).join(" ")}</Fact>
         <Fact name="Path called">{event.endpoint}</Fact>
+        {event.tags?.length ? <Fact name="Tags">{event.tags.join(", ")}</Fact> : null}
       </Facts>
       <Facts>
         {event.requestedModel !== event.model && <Fact name="Asked for">{event.requestedModel}</Fact>}

@@ -1,5 +1,5 @@
 # Example config for the AI gateway. See plan.md for the reasons behind it.
-# It serves the same models as the LiteLLM test config, with placeholders for accounts and names.
+# It serves the models a LiteLLM config for coding agents typically has, with placeholders for accounts and names.
 # Limits in dollars are examples.
 
 server:

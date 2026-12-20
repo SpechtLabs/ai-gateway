@@ -39,6 +39,26 @@ type Info struct {
 // codex is the name of all variants of Codex.
 const codex = "codex"
 
+// Names returns the programs the gateway knows by name. Every other name
+// is whatever a user agent says, so only these may become the value of a
+// metric's label.
+func Names() []string {
+	return []string{"claude-code", codex, "kilo", "opencode", "pi", "zed"}
+}
+
+// renamed maps how a program spells itself in its user agent, in lower
+// case, to its name here.
+func renamed(name string) string {
+	switch name {
+	case "claude-cli":
+		return "claude-code"
+	case "kilo-code":
+		return "kilo"
+	default:
+		return name
+	}
+}
+
 // Detect reads the client from the headers.
 func Detect(header http.Header) Info {
 	name, version := program(header.Get("User-Agent"))
@@ -50,9 +70,13 @@ func Detect(header http.Header) Info {
 		Name:    limit(name),
 		Version: limit(version),
 		// Codex doesn't document its headers. These names come from its
-		// source and may change (S5).
-		Session: limit(first(header, "X-Claude-Code-Session-Id", "Session-Id", "Session_id", "Thread-Id", "Conversation_id", "X-Litellm-Session-Id")),
-		Agent:   limit(first(header, "X-Claude-Code-Agent-Id", "X-Codex-Agent-Id")),
+		// source and may change (S5). OpenCode and Kilo send `X-Session-Id`,
+		// as seen on the wire.
+		Session: limit(first(header, "X-Claude-Code-Session-Id", "Session-Id", "Session_id", "Thread-Id", "Conversation_id",
+			"X-Opencode-Session-Id", "X-Session-Id", "X-Litellm-Session-Id")),
+		// Kilo's `X-Parent-Session-Id` is no agent: it names the session
+		// that started this one, which has a session ID of its own.
+		Agent: limit(first(header, "X-Claude-Code-Agent-Id", "X-Codex-Agent-Id")),
 	}
 }
 
@@ -71,11 +95,7 @@ func program(agent string) (string, string) {
 	product, _, _ := strings.Cut(agent, " ")
 	name, version, _ := strings.Cut(product, "/")
 
-	if name = strings.ToLower(name); name == "claude-cli" {
-		name = "claude-code"
-	}
-
-	return name, version
+	return renamed(strings.ToLower(name)), version
 }
 
 // released matches a tag such as `acme-2026.11.0`. A build that is no

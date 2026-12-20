@@ -47,8 +47,8 @@ The gateway keeps the first eight that are at most 64 characters of letters, dig
 They are stored with the usage event and are on the request's span as `aigw.tags`. A filter reads them as `"ci" in tags`.
 A tag is never a label of a metric, because anyone can send any number of them.
 
-A session is taken from `X-Claude-Code-Session-Id`, the session header of Codex or `X-Litellm-Session-Id`, and otherwise from how the conversation starts.
-The program is taken from the user agent. Every name that starts with `codex`, in any case, is the client `codex`, the desktop app included.
+A session is taken from `X-Claude-Code-Session-Id`, the session header of Codex, `X-Opencode-Session-Id`, `X-Session-Id` (OpenCode and Kilo) or `X-Litellm-Session-Id`, and otherwise from how the conversation starts.
+The program is taken from the user agent, in lower case. Every name that starts with `codex` is the client `codex`, the desktop app included, and `Kilo-Code` is `kilo`.
 
 ## What the gateway changes
 

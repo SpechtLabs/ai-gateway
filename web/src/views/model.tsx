@@ -41,7 +41,9 @@ export function ModelView() {
   if (models.error && !models.data) return <ErrorNote error={models.error} retry={models.reload} />;
   if (!models.data) return <Loading rows={8} />;
 
-  const model = models.data.items.find((item) => item.name === name || item.aliases?.includes(name));
+  const called = models.data.items.find((item) => item.name === name || item.aliases?.includes(name));
+  // An alias listed on its own leads to the model behind it, which has the price and the route.
+  const model = (called?.aliasOf && models.data.items.find((item) => item.name === called.aliasOf)) || called;
   if (!model) {
     return (
       <Empty title={`There is no model called ${name}`}>
@@ -50,7 +52,16 @@ export function ModelView() {
       </Empty>
     );
   }
-  return <Details model={model} all={models.data.items} now={now} />;
+  return (
+    <>
+      {model.name !== name && (
+        <p className="mb-4 text-muted-foreground">
+          <code className="font-mono text-foreground">{name}</code> is another name for this model.
+        </p>
+      )}
+      <Details model={model} all={models.data.items} now={now} />
+    </>
+  );
 }
 
 const statusLead: Record<Availability, string> = {

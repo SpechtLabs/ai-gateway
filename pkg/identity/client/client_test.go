@@ -73,6 +73,41 @@ func TestDetect(t *testing.T) {
 			want:   client.Info{Name: "curl", Version: "8.7.1"},
 		},
 		{
+			name:   "opencode",
+			header: map[string]string{"User-Agent": "opencode/2.6.4", "X-Session-Id": "s4", "X-Opencode-Session-Id": "s5"},
+			want:   client.Info{Name: "opencode", Version: "2.6.4", Session: "s5"},
+		},
+		{
+			name:   "kilo, started by another session",
+			header: map[string]string{"User-Agent": "Kilo-Code/7.10.0", "X-Session-Id": "s6", "X-Parent-Session-Id": "s0"},
+			want:   client.Info{Name: "kilo", Version: "7.10.0", Session: "s6"},
+		},
+		{
+			name:   "pi",
+			header: map[string]string{"User-Agent": "pi/1.10.0"},
+			want:   client.Info{Name: "pi", Version: "1.10.0"},
+		},
+		{
+			name:   "zed",
+			header: map[string]string{"User-Agent": "Zed/0.215.3 (macos; aarch64)"},
+			want:   client.Info{Name: "zed", Version: "0.215.3"},
+		},
+		{
+			name:   "set up by aigw",
+			header: map[string]string{"X-Aigw-Setup": "aigw/1.4.0"},
+			want:   client.Info{SetupTool: "aigw", SetupVersion: "1.4.0"},
+		},
+		{
+			name:   "set up by a development build of aigw",
+			header: map[string]string{"X-Aigw-Setup": "aigw/1.4.0-dev"},
+			want:   client.Info{SetupTool: "aigw", SetupVersion: "1.4.0-dev"},
+		},
+		{
+			name:   "set up by a build of aigw with its commit",
+			header: map[string]string{"X-Aigw-Setup": "aigw/1.4.0+a1b2c3"},
+			want:   client.Info{SetupTool: "aigw", SetupVersion: "1.4.0+a1b2c3"},
+		},
+		{
 			name:   "the gateway's own header wins",
 			header: map[string]string{"X-Aigw-Setup": "acme/2.0.0", "X-Litellm-Tags": "acme-1.0.0"},
 			want:   client.Info{SetupTool: "acme", SetupVersion: "2.0.0"},

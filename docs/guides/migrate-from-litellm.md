@@ -196,7 +196,7 @@ If your pipelines run on your own runners, set `api_allowed_cidrs` as in [Deploy
 - **Grok models without reasoning reject `reasoning_effort`.** Add `dropParams: [{ models: ["grok-*"], params: ["reasoning_effort"] }]` to the Oracle upstream, with the patterns of your non-reasoning models.
 - **Oracle still needs a user's signing key.** It is the one static credential in the example.
 - **Datadog's LLM view is unproven.** The gateway sends traces and metrics over OTLP without prompts. Whether Datadog shows them like LiteLLM's own integration is an open question in the plan (S14).
-- **No response cache.** The LiteLLM configuration this was written from had it switched on for no call types, so nothing changes in practice.
+- **No response cache.** If your LiteLLM has its cache switched on for no call types, which is common for coding agents, nothing changes in practice.
 
 ## Switch over
 
@@ -207,3 +207,4 @@ If your pipelines run on your own runners, set `api_allowed_cidrs` as in [Deploy
 1. Move users in groups. Where a setup tool writes the client configuration, check it against [what clients lose](#what-clients-lose) first: a tool that only lists models and writes addresses moves with a new address, and one that also reads spend or manages keys needs a release that uses the gateway's API, or `aigw setup` in its place. LiteLLM keeps running until the last group has moved.
 
 Budgets start at zero on the day of the switch, as [Budgets and groups](#budgets-and-groups) describes.
+[Go live](go-live.md) puts these steps in order with a check after each, and says which of them nobody has done yet.

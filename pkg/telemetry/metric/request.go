@@ -2,6 +2,7 @@ package metric
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -9,6 +10,7 @@ import (
 	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/metric/noop"
 
+	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
@@ -128,11 +130,11 @@ func (request *Request) Refuse(ctx context.Context, status int, reason string) {
 // themselves, so every name the gateway doesn't know counts as `other`: a
 // label must not have as many values as there are scripts.
 func Client(name string) string {
-	switch name {
-	case "claude-code", "codex":
-		return name
-	case "":
+	switch {
+	case name == "":
 		return "unknown"
+	case slices.Contains(client.Names(), name):
+		return name
 	default:
 		return "other"
 	}

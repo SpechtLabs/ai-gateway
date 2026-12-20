@@ -1,0 +1,45 @@
+[
+  {
+    "client": "claude-code",
+    "title": "Claude Code",
+    "path": "/home/eva/.claude/settings.json",
+    "changed": true,
+    "backup": "/home/eva/.claude/settings.json.bak",
+    "content": "{\n  \"env\": {\n    \"GITHUB_TOKEN\": \"<hidden>\",\n    \"ANTHROPIC_BASE_URL\": \"http://gateway.test\",\n    \"CLAUDE_CODE_API_KEY_HELPER_TTL_MS\": \"50000\",\n    \"CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY\": \"1\"\n  },\n  \"apiKeyHelper\": \"/usr/local/bin/aigw token\",\n  \"modelPicker\": {\n    \"options\": [\n      {\n        \"model\": \"gpt-6.2-sol\",\n        \"label\": \"GPT-6.2 Sol\",\n        \"description\": \"OpenAI's flagship for coding.\"\n      }\n    ]\n  }\n}\n"
+  },
+  {
+    "client": "codex",
+    "title": "Codex",
+    "path": "/home/eva/.codex/config.toml",
+    "changed": false,
+    "skipped": true
+  },
+  {
+    "client": "opencode",
+    "title": "OpenCode",
+    "path": "/home/eva/.config/opencode/opencode.jsonc",
+    "changed": false,
+    "skipped": true
+  },
+  {
+    "client": "kilo",
+    "title": "Kilo Code",
+    "path": "/home/eva/.config/kilo/kilo.jsonc",
+    "changed": false,
+    "skipped": true
+  },
+  {
+    "client": "pi",
+    "title": "Pi",
+    "path": "/home/eva/.pi/agent/models.json",
+    "changed": false,
+    "skipped": true
+  },
+  {
+    "client": "zed",
+    "title": "Zed",
+    "path": "/home/eva/.config/zed/settings.json",
+    "changed": false,
+    "skipped": true
+  }
+]

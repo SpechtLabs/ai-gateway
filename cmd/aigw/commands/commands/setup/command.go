@@ -171,20 +171,28 @@ func change(cmd *cobra.Command, machine setup.Machine, client setup.Client, plan
 	if chosen.remove {
 		result, removeErr := machine.Remove(cmd.Context(), client, chosen.dryRun)
 
-		return outcome{Result: result, Changes: changes(result, chosen)}, removeErr
+		return shown(result, chosen), removeErr
 	}
 
 	result, updateErr := machine.Update(cmd.Context(), client, plan, chosen.dryRun)
 
-	return outcome{Result: result, Changes: changes(result, chosen)}, updateErr
+	return shown(result, chosen), updateErr
 }
 
-func changes(result setup.Result, chosen *flags) string {
-	if !chosen.dryRun {
-		return ""
+// shown is a result as the command prints it. The files hold what other
+// tools put there, keys included, and the output of this command ends up
+// in terminals and logs, so the value of a credential is hidden in the
+// content as it is in the diff.
+func shown(result setup.Result, chosen *flags) outcome {
+	printed := outcome{Result: result}
+
+	if chosen.dryRun {
+		printed.Changes = result.Diff()
 	}
 
-	return result.Diff()
+	printed.Content = setup.Hide(result.Content)
+
+	return printed
 }
 
 // planFor collects what to write: the gateway, the path of this program,

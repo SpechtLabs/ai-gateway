@@ -472,3 +472,16 @@ test("the mock serves what the gateway added: totals, names, a contact and the s
   expect(Date.parse(weekly?.startedAt ?? "")).toBeLessThan(now);
   expect(Date.parse(weekly?.resetsAt ?? "") - Date.parse(weekly?.startedAt ?? "")).toBe(7 * 86_400_000);
 });
+
+test("a tag finds the requests that carry it and no others", () => {
+  const all = get<UsageEventList>("/api/v1/usage/events?limit=1000").items;
+  const page = (q: string) => get<UsageEventList>(`/api/v1/usage/events?limit=1000&q=${encodeURIComponent(q)}`).items;
+  const tagged = page('"ci" in tags');
+  expect(tagged.length).toBeGreaterThan(0);
+  expect(tagged.every(({ client, tags }) => client === "python-sdk" && tags?.includes("ci"))).toBe(true);
+  // Every request of that program in the same list is among them, and no other one.
+  const ids = new Set(tagged.map(({ requestId }) => requestId));
+  for (const event of all) expect(ids.has(event.requestId)).toBe(event.client === "python-sdk");
+  expect(page('"nightly" in tags')).toHaveLength(0);
+  expect(page('client == "python-sdk"').length).toBe(page('client == "python-sdk" && "ci" in tags').length);
+});

@@ -22,8 +22,12 @@ const (
 	keyringService = "aigw"
 	keyringUser    = "session"
 
-	// freshFor is how long a token has to last to be handed out.
-	freshFor = time.Minute
+	// FreshFor is how long a token has to last to be handed out. A program
+	// that keeps a token must ask again within this time, or it can send
+	// one that has ended.
+	FreshFor = time.Minute
+
+	freshFor = FreshFor
 
 	// lockRetry is the pause between attempts to get the lock.
 	lockRetry = 50 * time.Millisecond
@@ -309,7 +313,15 @@ func (store *Store) Fresh(ctx context.Context) (string, humane.Error) {
 		return session.Token, nil
 	}
 
+	before := session.RefreshToken
+
 	if refreshErr := session.refresh(ctx, store.clock()); refreshErr != nil {
+		if session.RefreshToken != before {
+			// The issuer already took the old refresh token. Without the
+			// new one the next attempt could only fail.
+			_ = store.Save(session)
+		}
+
 		return "", refreshErr
 	}
 
@@ -408,22 +420,33 @@ func (session *Session) refresh(ctx context.Context, now time.Time) humane.Error
 
 // take stores the issuer's answer.
 func (session *Session) take(token *oauth2.Token, now time.Time) humane.Error {
-	session.Token = token.AccessToken
-	if session.Settings.Token == TokenID {
-		identityToken, _ := token.Extra("id_token").(string)
-		session.Token = identityToken
+	// The refresh token comes first: an issuer that hands out a new one has
+	// ended the old one, whatever else is wrong with its answer.
+	if token.RefreshToken != "" {
+		session.RefreshToken = token.RefreshToken
 	}
 
-	expiry := expiryOf(session.Token)
+	next := token.AccessToken
+
+	if session.Settings.Token == TokenID {
+		identityToken, _ := token.Extra("id_token").(string)
+		if identityToken == "" {
+			// OpenID Connect lets an issuer renew a session without a new
+			// ID token. The old one stays in place until it ends.
+			return humane.New("The issuer renewed your session without an ID token.",
+				"Run `aigw login` again.",
+				"If this happens every time, ask whoever runs the gateway whether it takes access tokens, and sign in with `aigw login --token access`.")
+		}
+
+		next = identityToken
+	}
+
+	expiry := expiryOf(next)
 	if !expiry.After(now) {
 		return humane.New("The issuer's token is not a valid JWT.", "Try the other kind: `--token id` or `--token access`.")
 	}
 
-	session.Expiry = expiry
-
-	if token.RefreshToken != "" {
-		session.RefreshToken = token.RefreshToken
-	}
+	session.Token, session.Expiry = next, expiry
 
 	return nil
 }

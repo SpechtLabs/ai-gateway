@@ -348,9 +348,12 @@ func TestAgentsCheck(t *testing.T) {
 		client setup.Client
 		plan   setup.Plan
 		lookup setup.Lookup
-		want   []string
+		// written is the file after Apply, for the checks that read it.
+		written string
+		want    []string
 	}{
 		{name: "opencode says which version runs the helper", client: setup.OpenCode{}, plan: plan, lookup: nothing, want: []string{"version 2.6"}},
+		{name: "opencode says that providers of version 1 stay", client: setup.OpenCode{}, plan: plan, lookup: nothing, written: `{"provider":{"mine":{}}}`, want: []string{"version 2.6", "OpenCode 2 reads both"}},
 		{name: "pi has nothing to say", client: setup.Pi{}, plan: plan, lookup: nothing},
 		{name: "kilo is started with the token", client: setup.KiloCode{}, plan: plan, lookup: nothing, want: []string{"`aigw run -- kilo`"}},
 		{name: "kilo started by `aigw run` has nothing to say", client: setup.KiloCode{}, plan: plan, lookup: started},
@@ -363,7 +366,7 @@ func TestAgentsCheck(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			findings := tc.client.Check(nil, tc.plan, tc.lookup)
+			findings := tc.client.Check([]byte(tc.written), tc.plan, tc.lookup)
 			if len(findings) != len(tc.want) {
 				t.Fatalf("Check() = %+v, want %d findings", findings, len(tc.want))
 			}
@@ -435,5 +438,29 @@ func TestAgentsPreferTheFileThatIsThere(t *testing.T) {
 		if got := client.Path(home, lookup); got != fresh {
 			t.Errorf("%s: Path() = %s, want %s once both are there", client.Name(), got, fresh)
 		}
+	}
+}
+
+// A machine with the file of a Kilo before 1.0 gets a note to update.
+func TestKiloBeforeVersionOne(t *testing.T) {
+	t.Parallel()
+
+	home := t.TempDir()
+	mustWrite(t, home+"/.kilocode/cli/config.json", "{}\n", 0o600)
+
+	lookup := func(name string) (string, bool) {
+		switch name {
+		case "HOME":
+			return home, true
+		case setup.TokenVariable:
+			return "a-token", true
+		default:
+			return "", false
+		}
+	}
+
+	findings := setup.KiloCode{}.Check(nil, plan, lookup)
+	if len(findings) != 1 || findings[0].Severity != setup.Note || !strings.Contains(findings[0].Text, "before version 1.0") {
+		t.Errorf("Check() = %+v, want one note about the old Kilo", findings)
 	}
 }

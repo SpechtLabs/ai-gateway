@@ -216,14 +216,14 @@ The tooling comes from unifi-cli too: `.mise.toml` with exact pins and the same 
 
 Viper reads one YAML file, `AIGW_` environment variables override it, and everything unmarshals into typed structs. Unknown keys are an error. `aigw config validate` runs in CI. Secrets never appear as values, only as references such as `gcp-sm://project/name`.
 
-The full example is [config.example.yaml](config.example.yaml). It was written from a LiteLLM config that ran in production. A script compared the two for every model, for Codex and for other clients: same providers in the same order, same dropped parameters, same access for someone without a role. Two differences are deliberate. GPT-6.1 Sol prefers Bedrock and overflows to Azure. And the old name `claude-opus-5` gets the Codex fix that Opus 5.5 already has. [Move over from LiteLLM](guides/migrate-from-litellm.md) lists what isn't equal yet.
+The full example is [config.example.yaml](config.example.yaml). It was written from a LiteLLM config of the size a company ends up with. A script compared the two for every model, for Codex and for other clients: same providers in the same order, same dropped parameters, same access for someone without a role. Two differences are deliberate. GPT-6.1 Sol prefers Bedrock and overflows to Azure. And the old name `claude-opus-5` gets the Codex fix that Opus 5.5 already has. [Move over from LiteLLM](guides/migrate-from-litellm.md) lists what isn't equal yet.
 
 | | LiteLLM | Here |
 |---|---|---|
-| Lines | 2,288, generated | about 350, written by hand |
-| Deployments | 54 | 32 models, 8 upstreams, 10 routes |
+| Lines | Thousands, generated | about 350, written by hand |
+| Deployments | One per model, provider and client quirk | 32 models, 8 upstreams, 10 routes |
 | Add GPT failover to a model | A second deployment with all its details, and it breaks on encrypted content | One more upstream in a route |
-| Change a drop rule for Codex | 13 duplicate deployments | One line per upstream |
+| Change a drop rule for Codex | A duplicate deployment per model | One line per upstream |
 | A typo in a key | Ignored | The gateway doesn't start |
 
 The sections are `server`, `auth`, `upstreams`, `routes`, `failover`, `dataPolicies`, `modelGroups`, `modelAccess`, `budgets`, `spendAlerts`, `secrets`, `telemetry`, `policies`, `aliases` and `models`. Three rules protect against surprises:
@@ -372,9 +372,9 @@ The router prefers an upstream that speaks the client's format. Translation is t
 
 **Decisions (D6).** There are two wire formats in use. System One is `/v1/systemone`, with a `state` and named questions, and the gateway docs I read link it to TypeSafe. OpenAI's is `/v1/decisions`, with an `input` and a question list. Neither streams. Of your four providers, only Foundry showed documented support: `Microsoft-Decision-1` on System One and `gpt-6-luna` on OpenAI's format. I found no Bedrock Decisions page, and LiteLLM's docs contradict themselves on it. So v1 accepts `/v1/systemone` and routes to Foundry.
 
-**Automatic prompt caching.** OpenAI clients don't set Anthropic's cache markers, so a translated Claude request would pay full price every turn. The gateway adds markers when it translates, with a 5 minute lifetime, as your current setup does. It leaves requests from native Anthropic clients alone.
+**Automatic prompt caching.** OpenAI clients don't set Anthropic's cache markers, so a translated Claude request would pay full price every turn. The gateway adds markers when it translates, with a 5 minute lifetime, as LiteLLM can. It leaves requests from native Anthropic clients alone.
 
-**Auto models (D21).** Your current config offers two models that pick the real one by how hard the prompt looks. Here an auto model is a list of real models and a rule. The choice is made once per session, because switching models loses the cache and the reasoning. Access, budgets and retention apply to the chosen model. The first version uses simple rules such as prompt length and tools, with no extra model call.
+**Auto models (D21).** LiteLLM can offer models that pick the real one by how hard the prompt looks, and the example config has two. Here an auto model is a list of real models and a rule. The choice is made once per session, because switching models loses the cache and the reasoning. Access, budgets and retention apply to the chosen model. The first version uses simple rules such as prompt length and tools, with no extra model call.
 
 ## Providers
 
@@ -399,9 +399,9 @@ The router prefers an upstream that speaks the client's format. Translation is t
 
 **Bedrock needs both endpoints.** Fable 5.2 is listed on runtime only, GPT-5.5 on mantle only. Cross-region profiles exist only on runtime. AWS currently recommends runtime for new applications, so the adapter prefers runtime and uses mantle where needed. [Configuration](#configuration) shows how to choose the endpoint and profile per model.
 
-**Converse isn't needed (D1).** Your current config calls two open-weight models through Converse. AWS's model cards list Chat Completions on the runtime endpoint for all four open-weight models you use there, so the gateway uses that. Converse is out of the plan unless a model appears that offers nothing else.
+**Converse isn't needed (D1).** LiteLLM calls open-weight models on Bedrock through Converse. AWS's model cards list Chat Completions on the runtime endpoint for all four open-weight models of the example config, so the gateway uses that. Converse is out of the plan unless a model appears that offers nothing else.
 
-**Oracle Cloud (D20).** Your current config runs Grok there first, with Foundry as backup, and one Qwen model on a dedicated endpoint. It is there to use up existing credits, and the dedicated AI cluster is useful for hosting a model. It comes last. Until then, Foundry serves Grok, and Qwen stays on LiteLLM. Oracle signs requests with a static key today; S13 checks whether a Google service account can replace it. A dedicated endpoint has no token price, so it needs `price: free` or an hourly cost.
+**Oracle Cloud (D20).** The example config runs Grok there first, with Foundry as backup, and one Qwen model on a dedicated endpoint, which shows a second cloud for one model family and a dedicated AI cluster that hosts a model. It comes last. Until then, Foundry serves Grok. Oracle signs requests with a static key today; S13 checks whether a Google service account can replace it. A dedicated endpoint has no token price, so it needs `price: free` or an hourly cost.
 
 ### Zero data retention
 
@@ -416,7 +416,7 @@ The router prefers an upstream that speaks the client's format. Translation is t
 
 The bold cases are the silent failure you described. Nothing in the answer reveals it, so the gateway has to rule it out before it sends the prompt.
 
-You run Fable with retention mode `none` today, so that is the setup the gateway has to preserve and enforce.
+Fable runs with retention mode `none`, so that is the setup the gateway has to preserve and enforce.
 
 **EFS is not ZDR.** With Enterprise Frontier Safeguards, prompts and responses are kept for 30 days in a bucket you own. The gateway supports it as a separate level, and it never satisfies `none`:
 
@@ -484,7 +484,7 @@ Each usage event records the retention level and the proof behind it, so you can
 
 **Sub-agent messages can avoid encryption altogether (D22).** Codex marks the `message` parameter of its sub-agent tools with `encrypted: true`. The provider then returns that argument encrypted, and Codex passes it on to the other agent as an `agent_message`. The ciphertext therefore ends up in two places: the parent's tool call and the receiver's history. I propose that the gateway removes the marker from the tool definition and sets `encrypted_function_args: []` on the returned call. Codex's source treats exactly that value as a plaintext message, and its own tests use it. Two effects to accept: the messages are readable in Codex's local history, and our secret redaction can see them too.
 
-**GPT failover is a main reason to replace LiteLLM.** After a provider move in production, each sub-agent failed on its first request, and the parent chat failed for good once it received a sub-agent message ([#58081](https://github.com/BerriAI/litellm/issues/58081)). LiteLLM looks for encrypted content only at the top level of an item and strips only reasoning. Its open fix ([#58090](https://github.com/BerriAI/litellm/pull/58090)) covers nested content and compaction. It doesn't mention encrypted tool call arguments, and it drops compaction items with nothing in their place.
+**GPT failover is a main reason to replace LiteLLM.** After a move between providers, each sub-agent failed on its first request, and the parent chat failed for good once it received a sub-agent message ([#58081](https://github.com/BerriAI/litellm/issues/58081)). LiteLLM looks for encrypted content only at the top level of an item and strips only reasoning. Its open fix ([#58090](https://github.com/BerriAI/litellm/pull/58090)) covers nested content and compaction. It doesn't mention encrypted tool call arguments, and it drops compaction items with nothing in their place.
 
 The gateway guards against the whole class:
 
@@ -520,7 +520,7 @@ Some models have a large quota at one provider and a small one at the other. GPT
 | Cache reads | Free | To be tested (S16) |
 | Tells us what is left | No header documented. The quota value comes from AWS Service Quotas | `x-ratelimit-remaining-tokens` on every response |
 
-LiteLLM's optional limit check counts after the call and has no output weight. In the config this was written from it was not enabled, so the `tpm` values there only acted as routing weights.
+LiteLLM's optional limit check counts after the call and has no output weight. Where it is not enabled, the `tpm` values only act as routing weights.
 
 **How it works**
 
@@ -592,7 +592,7 @@ Codex accepts only the Responses format, so Claude models in Codex always go thr
 - **Admin access** uses roles too: `admin` can block users, change budget grants and start shadow runs, `viewer` only reads.
 - **What we give up:** the gateway doesn't know people who never signed in.
 
-**SCIM can come later.** Groups reach the rest of the code through one interface, so SCIM would be a second source behind it, with no change to the config. Because users are keyed by object ID, it would find the existing records. Two lessons from [#53853](https://github.com/BerriAI/litellm/issues/53853) for that day: return `userName` exactly as Entra sent it, and answer a filter we can't read with a 400 instead of all users.
+**SCIM can come later.** Groups reach the rest of the code through one interface, so SCIM would be a second source behind it, with no change to the config. Because users are keyed by object ID, it would find the existing records. Two lessons from LiteLLM's SCIM endpoint for that day: return `userName` exactly as Entra sent it, and answer a filter we can't read with a 400 instead of all users.
 
 ### Model access
 
@@ -877,25 +877,26 @@ The same tagged deploy and comparison work locally with two containers in Docker
 ## Open facts
 
 Each is a small throwaway test against real accounts. Most run first. Those that need Google Cloud or Oracle wait for their milestone.
+None has run yet: the code follows the providers' documentation where a test would decide.
 
-| | Question | Why it matters |
-|---|---|---|
-| S1 | Replay recorded Codex sessions from Bedrock on Foundry and the other way round. Which items and fields are refused, with which errors? Is a converted session accepted? Do sub-agents work with the `encrypted` marker removed? | GPT failover and D22, [Failover and encrypted content](#failover-and-encrypted-content). Runs first |
-| S2 | Does the portable summary keep a Codex session usable after failover? | D3 |
-| S3 | What happens to Claude thinking blocks from another account, dropped or rejected? Does `drop_block` work on Bedrock? | Claude failover, secret redaction |
-| S4 | Does the token from Claude Code's company sign-in contain the app roles, and how long does it last? Same for `aigw token` | Model access and budgets, [Identity](#identity) |
-| S5 | Which headers does Codex send, and does it use encrypted agent messages? | Session grouping, [Failover and encrypted content](#failover-and-encrypted-content) |
-| S6 | Does Cloud Run let long streams finish during a deploy? It allows 10 seconds after SIGTERM | Deploys |
-| S7 | Does AWS accept a Cloud Run identity token through its built-in Google provider? | No AWS keys |
-| S8 | Which signing name does Bedrock mantle expect? | Mantle without keys |
-| S9 | How much CPU and memory does mirroring cost the live version at 10%, 50% and 100%? | Default sample size |
-| S10 | In your AWS account with mode `none`, does Fable 5.2 answer through the global profile, and which error comes back without approval? The mode is set per region, and AWS doesn't say how it applies to a global profile | Fable with ZDR |
-| S11 | Can a federated service account read the workspace's retention setting? It is a beta field, shown only to enabled organisations | Proof for Anthropic |
-| S12 | Does AgentCore web search store queries? | Web search with ZDR |
-| S13 | Can a Google service account log in to Oracle Cloud without a stored key? | No static credentials |
-| S14 | Does Datadog's LLM view accept our OTLP traces? | Replacing the current integration |
-| S16 | What does Bedrock deduct at the start if Codex sends no output limit? Does Foundry count cached input? Do our counts match CloudWatch? | Routing by quota |
-| S15 | Which request fields name another model or change the price, per provider? | Budgets and ZDR can't be bypassed |
+| | Question | Why it matters | Needs |
+|---|---|---|---|
+| S1 | Replay recorded Codex sessions from Bedrock on Foundry and the other way round. Which items and fields are refused, with which errors? Is a converted session accepted? Do sub-agents work with the `encrypted` marker removed? | GPT failover and D22, [Failover and encrypted content](#failover-and-encrypted-content). Runs first | AWS, Azure |
+| S2 | Does the portable summary keep a Codex session usable after failover? | D3 | AWS, Azure |
+| S3 | What happens to Claude thinking blocks from another account, dropped or rejected? Does `drop_block` work on Bedrock? | Claude failover, secret redaction | AWS, Anthropic |
+| S4 | Does the token from Claude Code's company sign-in contain the app roles, and how long does it last? Same for `aigw token` | Model access and budgets, [Identity](#identity) | Entra |
+| S5 | Which headers does Codex send, and does it use encrypted agent messages? | Session grouping, [Failover and encrypted content](#failover-and-encrypted-content) | Codex, no account |
+| S6 | Does Cloud Run let long streams finish during a deploy? It allows 10 seconds after SIGTERM | Deploys | Google Cloud |
+| S7 | Does AWS accept a Cloud Run identity token through its built-in Google provider? | No AWS keys | Google Cloud, AWS |
+| S8 | Which signing name does Bedrock mantle expect? | Mantle without keys | AWS |
+| S9 | How much CPU and memory does mirroring cost the live version at 10%, 50% and 100%? | Default sample size | No account |
+| S10 | In an AWS account with mode `none`, does Fable 5.2 answer through the global profile, and which error comes back without approval? The mode is set per region, and AWS doesn't say how it applies to a global profile | Fable with ZDR | AWS |
+| S11 | Can a federated service account read the workspace's retention setting? It is a beta field, shown only to enabled organisations | Proof for Anthropic | Google Cloud, Anthropic |
+| S12 | Does AgentCore web search store queries? | Web search with ZDR | AWS |
+| S13 | Can a Google service account log in to Oracle Cloud without a stored key? | No static credentials | Google Cloud, Oracle |
+| S14 | Does Datadog's LLM view accept our OTLP traces? | Teams that watch LiteLLM in Datadog today | Datadog |
+| S16 | What does Bedrock deduct at the start if Codex sends no output limit? Does Foundry count cached input? Do our counts match CloudWatch? | Routing by quota | AWS, Azure |
+| S15 | Which request fields name another model or change the price, per provider? | Budgets and ZDR can't be bypassed | Every provider |
 
 ## Decisions
 
@@ -920,9 +921,9 @@ You settled D16, D20 and D23 yourself and accepted the rest of D1 to D25 as reco
 | D15 | Require a clean shadow report before a canary? | Yes in production, with a manual override for emergencies that is audited |
 | D16 | Does EFS count as ZDR? | No. It is supported as its own level, `retention: efs` |
 | D17 | Accept ZDR that exists only in a contract, with no API to check it? | No. This rules out Claude on Foundry for Fable |
-| D18 | Fable on Bedrock alone? | Yes, as in your current config, because AWS rejects the call itself. The price is no failover for Fable |
-| D19 | What may someone in no granted group use? | Everything except Fable and Daybreak, as today |
-| D20 | Support Oracle Cloud? | Yes, at low priority, in the last milestone. Its purpose is to use up existing credits |
+| D18 | Fable on Bedrock alone? | Yes, because AWS rejects the call itself. The price is no failover for Fable |
+| D19 | What may someone in no granted group use? | Everything except Fable and Daybreak |
+| D20 | Support Oracle Cloud? | Yes, at low priority, in the last milestone |
 | D21 | Keep the auto models? | Yes, with simple rules, after the core works |
 | D22 | Turn off encryption of Codex sub-agent messages? | Yes, if S1 confirms that both providers accept it. It removes the cause instead of repairing it |
 | D23 | Do we need SCIM? | Not now. Entra app roles in the token. SCIM can be added later |
@@ -951,38 +952,41 @@ Each one ends in something you can run.
 
 ### What is proven so far
 
-This is the state of 17 December 2026, with the mock provider only.
+This is the state of 20 December 2026.
+Every test in the repository runs against the mock provider, the mock issuer and fake cloud APIs, and imitates Claude Code and Codex with requests written by hand.
+"E2E" below is a case of `mise run e2e`, which runs against the local stack with three replicas, Valkey and Postgres.
 
-| | Proven locally | Open |
+| | Built, and what proves it | Still needs a real account |
 |---|---|---|
-| M0 | | All tests against real providers |
-| M1 | Claude Code works with a token. Killing and adding replicas under load, and Fable without a proof, pass in the end-to-end tests | Sign-in with a real identity provider, Anthropic and Bedrock themselves |
-| M2 | Groups, blocking and budgets after a lost Redis | App roles from Entra |
-| M3 | A Codex 0.178.0 session moved from one mock provider to the other during an outage. Tests cover tool calls and compaction | Real encrypted reasoning, and real quotas |
-| M4 | Policies and secret detection, with enforcement | Which detectors are quiet enough to enforce for everyone |
-| M5 | The planted price change shows up in the report | |
-| M6 | All six directions, System One and auto models, with streams written from the documentation | Streams recorded from real providers |
-| M7 | Search through a fake search service | A real search service |
-| M8 | Search finds the expensive session in the browser | |
-| M9 | Terraform, Kubernetes files and the rollout script pass checks without an account | Everything on Google Cloud, and the latency at twice the expected peak |
-| M10 | The Oracle client signs requests with a user's key and passes its unit tests. The example config serves Grok on Oracle before Foundry, and Qwen on a dedicated endpoint | Everything on Oracle Cloud, above all whether a dedicated endpoint answers through the Responses API |
+| M0 | Nothing | Every test in [Open facts](#open-facts) |
+| M1 | E2E: a request streams and is charged, a killed replica loses no charge and only its own streams, scaling out and in breaks no stream, 120 people at once, and no Fable request leaves once the proof is gone | Sign-in at a real identity provider (S4). Anthropic and Bedrock themselves (S8, S10, S11) |
+| M2 | E2E: models and budgets follow the group in the next token, a blocked user stops within seconds, the limits file and a grant work, and an emptied Redis gives nobody a fresh budget | App roles in a token from Entra (S4) |
+| M3 | E2E: a session kept the way Codex keeps it, with tool calls and a compaction, survives the outage of either mock provider, each of which refuses the other's encrypted content. The Bedrock quota fills first and the rest goes to Foundry | Real encrypted reasoning and real quotas (S1, S2, S3, S5, S16) |
+| M4 | E2E: an old Claude Code is told to update, and a planted secret never leaves | Real traffic in `flag` mode, to see which detectors are quiet enough to enforce |
+| M5 | E2E: the same version shows no difference and charges nobody, and a planted cost bug shows up in the report | What mirroring costs the live version (S9) |
+| M6 | Golden and fuzz tests for all six directions, on streams written from the providers' documentation. E2E: translation with tools, System One and auto models | Streams recorded from real providers, and the fields that name another model (S15) |
+| M7 | E2E: a search through the fake search service | AgentCore (S12) |
+| M8 | E2E: the usage API finds the expensive session, says whose failure a failed request was, and counts refusals by code. `mise run db:scale` measured the queries on 49 million events | Nothing |
+| M9 | `tofu validate` and `tofu test` with fake providers, `kubeconform` on the Kubernetes files, `shellcheck` on the rollout script | Everything on Google Cloud: the first `tofu apply`, the logins without keys (S7, S11), streams during a deploy (S6), the rollout script, which has never run there, and the latency at twice the expected peak |
+| M10 | Unit tests of the Oracle client's request signing. The example config serves Grok on Oracle before Foundry, and Qwen on a dedicated endpoint | Everything on Oracle Cloud (S13), above all whether a dedicated endpoint answers through the Responses API |
+| Command line | Golden tests of what `aigw setup` writes for Claude Code, Codex, OpenCode, Kilo Code, Pi and Zed, and of every command's output. Sign-in by browser and by device code against a fake issuer | Each of the six programs started against a gateway, and the device code flow at Entra |
 
 **Until M9 everything runs locally in compose.** The gateway uses the developer's own short-lived logins there (`aws sso login`, `az login`). The code asks for credentials through one interface, so M9 only adds the Google identity behind it.
 
 Migration runs next to LiteLLM. Move one team after M9, compare both systems' cost figures against provider invoices for two weeks, then move the rest.
 
-### What the current LiteLLM config taught us
+### What a grown LiteLLM config teaches
 
-It has 54 deployments for 34 model names. What changes when it moves over:
+The example config was written from one. What changes when such a config moves over:
 
-| Today | Here |
+| In LiteLLM | Here |
 |---|---|
-| 13 deployments exist only to drop one parameter for Codex | One `dropParams` line |
+| Deployments that exist only to drop one parameter for Codex | One `dropParams` line |
 | Display name, access groups and client hints repeated on every deployment | Once per model |
 | Deprecated model names as separate deployments | `aliases` |
-| Prices typed in for 12 models | Fetched. One of them shows why the host matters: Azure sells Kimi K3.1 Pro from two hosts at different prices, so the catalog matches on the host too |
-| Two EU addresses combined with `global.` profiles | `validate --online` reports that these can run outside the EU |
-| Every GPT model runs at one provider only, because failover breaks on encrypted content | Two upstreams per GPT model, see [Failover and encrypted content](#failover-and-encrypted-content). The missing deployments have to be created in Azure and AWS |
-| Groups named "restricted" whose models are also in the general group | Restricted models need a grant by name |
+| Prices typed in by hand | Fetched. The host matters: Azure sells Kimi K3.1 Pro from two hosts at different prices, so the catalog matches on the host too |
+| EU addresses combined with `global.` profiles | `validate --online` reports that these can run outside the EU |
+| Every GPT model at one provider only, because failover breaks on encrypted content | Two upstreams per GPT model, see [Failover and encrypted content](#failover-and-encrypted-content). The second deployment has to exist at the other provider |
+| A "restricted" group whose models are also in the general group | Restricted models need a grant by name |
 | Response cache off, prompt logging off | Same |
-| Content filter for harmful topics and check for unknown MCP servers, both not on by default | Left out until someone needs them |
+| A content filter and a check for unknown MCP servers that are not on by default | Left out until someone needs them |

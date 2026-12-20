@@ -6,6 +6,7 @@ icon: mdi:rocket-launch
 
 This tutorial starts the whole gateway on your laptop and sends a request through it.
 A mock provider answers, so you need no account anywhere and nothing costs money.
+That holds for a fresh clone: once a file `deploy/.env` with provider keys exists, the same requests go to those providers and are billed.
 At the end you have three gateway replicas behind a load balancer, a signed token, a refused request to compare with an accepted one, and the web UI in your browser.
 
 You need [Docker](https://docs.docker.com/get-started/get-docker/) with Compose, [mise](https://mise.jdx.dev/getting-started.html) and `git`.
@@ -34,7 +35,7 @@ A request without a token has to be refused by the gateway itself:
 
 ```console
 $ curl -s localhost:8080/v1/models
-{"error":{"message":"You are not signed in. Send the token from `aigw token` as `Authorization: Bearer <token>`.","type":"invalid_request_error","code":"invalid_api_key"}}
+{"error":{"message":"You are not signed in. Send the token from `aigw token` as `Authorization: Bearer <token>`.","type":"invalid_request_error","code":"invalid_api_key","aigw_code":"sign_in_required"}}
 ```
 
 That 401 is the right answer here.
@@ -88,10 +89,11 @@ Ask for Fable as someone from sales:
 $ SALES=$(curl -s 'localhost:9000/token?user=sam&groups=sales')
 $ curl -s localhost:8080/v1/messages -H "Authorization: Bearer $SALES" \
     -d '{"model":"claude-fable-5-2","max_tokens":100,"messages":[{"role":"user","content":"Hi"}]}'
-{"type":"error","error":{"type":"permission_error","message":"Your account doesn't have access to \"claude-fable-5-2\". You can use claude-sonnet-5-5, claude-haiku-5-5, auto."},"request_id":"019b76da-a800-79dd-84e4-61268c8034f5"}
+{"type":"error","error":{"type":"permission_error","message":"Your account doesn't have access to \"claude-fable-5-2\". You can use claude-sonnet-5-5, claude-haiku-5-5, auto.","aigw_code":"model_not_allowed"},"request_id":"019b76da-a800-79dd-84e4-61268c8034f5"}
 ```
 
 The error has the shape of Anthropic's API, because the request did; a client written for that API shows the message as it is.
+`aigw_code` is the gateway's own name for the refusal, which [Troubleshooting](../guides/troubleshooting.md) lists.
 Nothing reached a provider and nothing was charged.
 
 The list of models follows the same rule, so a model picker never offers what a person can't use:

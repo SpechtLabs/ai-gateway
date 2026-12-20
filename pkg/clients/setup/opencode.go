@@ -95,9 +95,17 @@ func (OpenCode) Remove(existing []byte, _ Record) ([]byte, humane.Error) {
 }
 
 // Check implements Client. An OpenCode before 2.6 doesn't know identities,
-// and this package can't ask the program for its version.
-func (OpenCode) Check([]byte, Plan, Lookup) []Finding {
-	return []Finding{{Severity: Note, Text: "OpenCode runs `aigw token` for its token from version 2.6 on. `opencode --version` shows yours; update an older one, or take the entries out again with `aigw setup opencode --remove`."}}
+// and this package can't ask the program for its version. A file in the
+// format of OpenCode 1 keeps working next to the entries: OpenCode 2 reads
+// both, each entry in its own format.
+func (OpenCode) Check(written []byte, _ Plan, _ Lookup) []Finding {
+	findings := []Finding{{Severity: Note, Text: "OpenCode runs `aigw token` for its token from version 2.6 on. `opencode --version` shows yours; update an older one, or take the entries out again with `aigw setup opencode --remove`."}}
+
+	if file, openErr := OpenJSONC(written, openCodeTitle); openErr == nil && file.Len("provider") > 0 {
+		findings = append(findings, Finding{Severity: Note, Text: "The file has providers in the format of OpenCode 1, under `provider`. They stay as they are, and the gateway is written in the format of OpenCode 2, under `providers`. OpenCode 2 reads both."})
+	}
+
+	return findings
 }
 
 // limits returns the fields of a model for the programs that take the

@@ -63,6 +63,7 @@ package setup
 import (
 	"slices"
 	"strings"
+	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 )
@@ -222,3 +223,8 @@ func Find(name string) (Client, bool) {
 // new one, in milliseconds. `aigw token` renews one that has less than a
 // minute left, so a kept token never expires in use.
 const tokenLifetime = 50_000
+
+// TokenLifetime is the same time for callers: how long Claude Code and
+// Codex keep what `aigw token` printed. It has to stay below the time a
+// token from `aigw token` is good for at least.
+const TokenLifetime = tokenLifetime * time.Millisecond
