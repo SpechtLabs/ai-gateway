@@ -164,6 +164,10 @@ Copy the two key lines from `deploy/.env.example` to `deploy/.env`, fill in what
 Claude models then go to Anthropic if its key is set, then to Vercel, then to the mock.
 If one fails, the next one takes over, so an answer with the mock's sentence means that the real ones didn't work.
 
+The stack looks the same with and without keys, so `mise run dev:up` ends with a line that says which it is: `REAL PROVIDERS: requests to anthropic are billed`, or `MOCK ONLY`.
+`GET /api/v1/upstreams` says the same for each upstream in its `mock` field.
+The end-to-end suite and load tests belong on the mock: start the stack with both key variables empty for them.
+
 Fable needs a proof that the provider stores nothing, and with these keys it still runs on the mock only.
 Anthropic's API gives a proof for a `workspace`, which the local config doesn't set, and no provider behind Vercel serves Fable without storing it, so the gateway skips both.
 The log line of each request names the `upstream` that served it.

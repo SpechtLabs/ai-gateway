@@ -504,56 +504,59 @@ export function generateData(now: number): MockData {
     }),
   ];
 
-  const upstreams: Upstream[] = [
-    {
-      name: "bedrock",
-      type: "bedrock",
-      residency: "global",
-      retention: "standard",
-      provenBy: "The account's retention mode, read from AWS",
-      provenAt: at(now - 2 * minute),
-      skipped: [
-        { model: "gpt-6-luna", until: at(now + 1.4 * minute) },
-        { model: "claude-opus-5-5", until: at(now + 4 * minute) },
-      ],
-      pools: [
-        { model: "gpt-6.1-sol", used: 1_210_000, limit: 2_000_000, configuredLimit: 2_000_000 },
-        { model: "claude-opus-5-5", used: 3_480_000, limit: 4_000_000, configuredLimit: 4_000_000 },
-        { model: "gpt-6.2-sol", used: 1_950_000, limit: 2_000_000, configuredLimit: 3_000_000 },
-      ],
-    },
-    {
-      name: "bedrock-zdr",
-      type: "bedrock",
-      residency: "global",
-      retention: "none",
-      provenBy: "The account's retention mode, read from AWS",
-      provenAt: at(now - 2 * minute),
-    },
-    {
-      name: "foundry-claude",
-      type: "foundry",
-      residency: "global",
-      retention: "standard",
-      provenAt: at(now - 40 * minute),
-    },
-    { name: "foundry-decision", type: "foundry", residency: "global", retention: "standard" },
-    {
-      name: "foundry-gpt",
-      type: "foundry",
-      residency: "global",
-      retention: "standard",
-      provenAt: at(now - 1 * minute),
-      pools: [{ model: "gpt-6.1-sol", used: 92_000, limit: 1_000_000, configuredLimit: 1_000_000 }],
-    },
-    {
-      name: "foundry-models",
-      type: "foundry",
-      residency: "global",
-      retention: "standard",
-      provenAt: at(now - 5 * minute),
-    },
-  ];
+  // Every provider here stands for a real one. `mock_fake=1` turns one into a development fake.
+  const upstreams: Upstream[] = (
+    [
+      {
+        name: "bedrock",
+        type: "bedrock",
+        residency: "global",
+        retention: "standard",
+        provenBy: "The account's retention mode, read from AWS",
+        provenAt: at(now - 2 * minute),
+        skipped: [
+          { model: "gpt-6-luna", until: at(now + 1.4 * minute) },
+          { model: "claude-opus-5-5", until: at(now + 4 * minute) },
+        ],
+        pools: [
+          { model: "gpt-6.1-sol", used: 1_210_000, limit: 2_000_000, configuredLimit: 2_000_000 },
+          { model: "claude-opus-5-5", used: 3_480_000, limit: 4_000_000, configuredLimit: 4_000_000 },
+          { model: "gpt-6.2-sol", used: 1_950_000, limit: 2_000_000, configuredLimit: 3_000_000 },
+        ],
+      },
+      {
+        name: "bedrock-zdr",
+        type: "bedrock",
+        residency: "global",
+        retention: "none",
+        provenBy: "The account's retention mode, read from AWS",
+        provenAt: at(now - 2 * minute),
+      },
+      {
+        name: "foundry-claude",
+        type: "foundry",
+        residency: "global",
+        retention: "standard",
+        provenAt: at(now - 40 * minute),
+      },
+      { name: "foundry-decision", type: "foundry", residency: "global", retention: "standard" },
+      {
+        name: "foundry-gpt",
+        type: "foundry",
+        residency: "global",
+        retention: "standard",
+        provenAt: at(now - 1 * minute),
+        pools: [{ model: "gpt-6.1-sol", used: 92_000, limit: 1_000_000, configuredLimit: 1_000_000 }],
+      },
+      {
+        name: "foundry-models",
+        type: "foundry",
+        residency: "global",
+        retention: "standard",
+        provenAt: at(now - 5 * minute),
+      },
+    ] satisfies Omit<Upstream, "mock">[]
+  ).map((upstream) => ({ ...upstream, mock: false }));
 
   const examples = () => Array.from({ length: 3 }, () => pick(events).requestId);
   const reports: ShadowReport[] = [

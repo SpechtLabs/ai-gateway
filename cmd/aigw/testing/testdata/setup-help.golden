@@ -7,8 +7,9 @@ can't run a command, so they read the token from the environment, and you
 start them with `aigw run`. No token is ever written into a file.
 
 Claude Code and Codex ask the gateway which models you may use. The others
-get the list written into their file, so run the command again when your
-models change; `aigw status` says when a file is behind.
+get the list written into their file, each model with the API the gateway
+says suits it best, so run the command again when your models change;
+`aigw status` says when a file is behind.
 
 Each program also sends the header `X-Aigw-Setup` with the version of this
 aigw, by which your admin can ask for a setup that is new enough. A file that

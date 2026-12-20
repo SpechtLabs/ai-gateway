@@ -49,8 +49,9 @@ func NewCommand(options ...Option) *cobra.Command {
 			"can't run a command, so they read the token from the environment, and you\n" +
 			"start them with `aigw run`. No token is ever written into a file.\n\n" +
 			"Claude Code and Codex ask the gateway which models you may use. The others\n" +
-			"get the list written into their file, so run the command again when your\n" +
-			"models change; `aigw status` says when a file is behind.\n\n" +
+			"get the list written into their file, each model with the API the gateway\n" +
+			"says suits it best, so run the command again when your models change;\n" +
+			"`aigw status` says when a file is behind.\n\n" +
 			"Each program also sends the header `" + setup.SetupHeader + "` with the version of this\n" +
 			"aigw, by which your admin can ask for a setup that is new enough. A file that\n" +
 			"differs in that version alone counts as up to date.\n\n" +

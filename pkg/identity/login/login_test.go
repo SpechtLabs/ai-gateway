@@ -196,6 +196,9 @@ func TestRefreshWithoutAnIDToken(t *testing.T) {
 		wantToken string
 		wantError string
 		wantAsked []string
+
+		// wantScopes is the scope of each request, where it matters.
+		wantScopes []string
 	}{
 		{
 			name: "an ID token comes back", kind: login.TokenID,
@@ -203,12 +206,26 @@ func TestRefreshWithoutAnIDToken(t *testing.T) {
 			wantToken: jwt(now.Add(time.Hour)), wantAsked: []string{"r1"},
 		},
 		{
-			name: "none comes back, and the refresh token is a new one", kind: login.TokenID,
+			// The second request names the scopes of the sign-in, and uses
+			// the refresh token the first one returned.
+			name: "none comes back until the scopes are named", kind: login.TokenID,
 			answers: []string{
 				`{"access_token":"` + jwt(now.Add(time.Hour)) + `","token_type":"Bearer","refresh_token":"r2"}`,
 				`{"access_token":"a","token_type":"Bearer","refresh_token":"r3","id_token":"` + jwt(now.Add(2*time.Hour)) + `"}`,
 			},
-			wantError: "without an ID token", wantToken: jwt(now.Add(2 * time.Hour)), wantAsked: []string{"r1", "r2"},
+			wantToken: jwt(now.Add(2 * time.Hour)), wantAsked: []string{"r1", "r2"}, wantScopes: []string{"", "openid profile"},
+		},
+		{
+			// One retry and no more. What the issuer handed out is kept for
+			// the next time someone asks.
+			name: "none comes back either way", kind: login.TokenID,
+			answers: []string{
+				`{"access_token":"` + jwt(now.Add(time.Hour)) + `","token_type":"Bearer","refresh_token":"r2"}`,
+				`{"access_token":"` + jwt(now.Add(time.Hour)) + `","token_type":"Bearer","refresh_token":"r3"}`,
+				`{"access_token":"a","token_type":"Bearer","refresh_token":"r4","id_token":"` + jwt(now.Add(2*time.Hour)) + `"}`,
+			},
+			wantError: "without an ID token", wantToken: jwt(now.Add(2 * time.Hour)), wantAsked: []string{"r1", "r2", "r3"},
+			wantScopes: []string{"", "openid profile", ""},
 		},
 		{
 			name: "a session with access tokens doesn't need one", kind: login.TokenAccess,
@@ -224,6 +241,7 @@ func TestRefreshWithoutAnIDToken(t *testing.T) {
 			var (
 				mutex sync.Mutex
 				asked []string
+				scope []string
 			)
 
 			issuer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -231,6 +249,7 @@ func TestRefreshWithoutAnIDToken(t *testing.T) {
 				defer mutex.Unlock()
 
 				asked = append(asked, request.FormValue("refresh_token"))
+				scope = append(scope, request.FormValue("scope"))
 
 				writer.Header().Set("Content-Type", "application/json")
 				_, _ = writer.Write([]byte(tc.answers[min(len(asked), len(tc.answers))-1]))
@@ -240,7 +259,7 @@ func TestRefreshWithoutAnIDToken(t *testing.T) {
 			store := login.NewStore(t.TempDir(), login.WithKeychain(&keychain{}), login.WithStoreClock(func() time.Time { return now }))
 
 			saveErr := store.Save(&login.Session{
-				Settings: login.Settings{Issuer: issuer.URL, ClientID: "app", Token: tc.kind},
+				Settings: login.Settings{Issuer: issuer.URL, ClientID: "app", Token: tc.kind, Scopes: []string{"openid", "profile"}},
 				TokenURL: issuer.URL, Token: jwt(now.Add(-time.Minute)), Expiry: now.Add(-time.Minute), RefreshToken: "r1",
 			})
 			if saveErr != nil {
@@ -267,6 +286,10 @@ func TestRefreshWithoutAnIDToken(t *testing.T) {
 
 			if !slices.Equal(asked, tc.wantAsked) {
 				t.Errorf("the issuer was asked with %q, want %q", asked, tc.wantAsked)
+			}
+
+			if tc.wantScopes != nil && !slices.Equal(scope, tc.wantScopes) {
+				t.Errorf("the scopes were %q, want %q", scope, tc.wantScopes)
 			}
 		})
 	}

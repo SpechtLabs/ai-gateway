@@ -26,6 +26,11 @@ const (
 	// piAPI is the chat completions API.
 	piAPI = "openai-completions"
 
+	// A model can name an API of its own: the Messages API, which Pi asks
+	// for below `/v1` itself, and the Responses API.
+	piMessages  = "anthropic-messages"
+	piResponses = "openai-responses"
+
 	// piLists is the member that holds the providers. Pi refuses a file
 	// without it.
 	piLists = "providers"
@@ -54,9 +59,10 @@ func (Pi) Apply(existing []byte, plan Plan, before Record) ([]byte, Record, huma
 	}
 
 	entry := []string{piLists, provider}
+	root := strings.TrimSuffix(plan.Gateway, "/")
 
 	file.Set(gatewayTitle, append(entry, "name")...)
-	file.Set(strings.TrimSuffix(plan.Gateway, "/")+openAIPath, append(entry, "baseUrl")...)
+	file.Set(root+openAIPath, append(entry, "baseUrl")...)
 	file.Set(piAPI, append(entry, "api")...)
 	file.Set("!"+quoteFor(plan.Program)+" token", append(entry, "apiKey")...)
 
@@ -68,7 +74,25 @@ func (Pi) Apply(existing []byte, plan Plan, before Record) ([]byte, Record, huma
 
 	after := Record{Values: map[string]string{recorded: provider}}
 	after.Models = modelRows(file, append(entry, "models"), "id", plan.Models, before.Models, func(model Model) []field {
-		fields := []field{{name: []string{"name"}, value: label(model)}}
+		fields := append([]field{{name: []string{"name"}, value: label(model)}}, native(model, piMessages, piResponses, "api")...)
+
+		// Pi adds `/v1/messages` to the address itself, so a model with
+		// the Messages API gets the address without `/v1`.
+		switch model.API {
+		case APIMessages:
+			fields = append(fields, field{name: []string{"baseUrl"}, value: root})
+		case APIResponses, APIChat:
+			fields = append(fields, field{name: []string{"baseUrl"}, unset: []string{root}})
+		}
+
+		if model.Vision != nil {
+			fields = append(fields, field{name: []string{"input"}, value: inputs(model, false, "text", "image"), guess: true})
+		}
+
+		if model.Reasoning != nil {
+			fields = append(fields, field{name: []string{"reasoning"}, value: *model.Reasoning, guess: true})
+		}
+
 		if model.Context > 0 {
 			fields = append(fields, field{name: []string{"contextWindow"}, value: model.Context})
 		}

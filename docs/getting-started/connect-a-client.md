@@ -189,13 +189,21 @@ The entries are in the format of OpenCode 2, from its pages on [providers](https
       "identity": "aigw",
       "settings": { "baseURL": "https://ai.example.com/v1" },
       "models": {
-        "claude-opus-5-5": { "name": "Claude Opus 5.5", "limit": { "context": 1000000, "output": 128000 } }
+        "claude-opus-5-5": {
+          "name": "Claude Opus 5.5",
+          "limit": { "context": 1000000, "output": 128000 },
+          "package": "@opencode/ai/providers/anthropic-compatible"
+        },
+        "gpt-6.2-sol": { "name": "GPT-6.2 Sol", "package": "@opencode/ai/providers/openai-compatible/responses" },
+        "glm-5.3": { "name": "GLM 5.3" }
       }
     }
   }
 }
 ```
 
+A model's own `package` is [the API each model is used through](#the-api-each-model-is-used-through).
+Where the gateway knows what a model can do, the model also gets `capabilities` with `tools`, `input` and `output`; see [what a model can do](#what-a-model-can-do).
 OpenCode runs the command of the identity and sends what it prints as the bearer token.
 `--helper opencode` makes `aigw token` say when the token ends, so OpenCode asks again in time and you never see a 401 from a token it kept too long.
 This needs OpenCode 2.6 or later; an older one doesn't know `identities`.
@@ -218,13 +226,21 @@ The format is the one of Kilo's page on [OpenAI-compatible providers](https://ki
         "apiKey": "{env:AIGW_API_KEY}"
       },
       "models": {
-        "claude-opus-5-5": { "name": "Claude Opus 5.5", "limit": { "context": 1000000, "output": 128000 } }
+        "claude-opus-5-5": {
+          "name": "Claude Opus 5.5",
+          "limit": { "context": 1000000, "output": 128000 },
+          "provider": { "npm": "@ai-sdk/anthropic" }
+        },
+        "gpt-6.2-sol": { "name": "GPT-6.2 Sol", "provider": { "npm": "@ai-sdk/openai" } },
+        "glm-5.3": { "name": "GLM 5.3" }
       }
     }
   }
 }
 ```
 
+A model's own `provider.npm` is [the API each model is used through](#the-api-each-model-is-used-through).
+Where the gateway knows what a model can do, the model also gets `tool_call`, `reasoning`, `attachment` and `modalities.input`; see [what a model can do](#what-a-model-can-do).
 Kilo has no setting that runs a command for the key.
 It can read a variable of its environment, which is what `{env:AIGW_API_KEY}` says, so start it with `aigw run`:
 
@@ -233,7 +249,7 @@ aigw run -- kilo
 aigw run -- code    # for the extension in VS Code
 ```
 
-`aigw run` puts a fresh token into `AIGW_API_KEY` for that one program and changes nothing else.
+`aigw run` puts a fresh token into `AIGW_API_KEY` for that one program and changes nothing else in its environment.
 Kilo reads the variable when it loads its settings, so it keeps the token it started with, and the token lasts as long as your identity provider says, often an hour.
 A session that runs longer needs a restart: when the gateway answers 401, close Kilo and start it the same way again.
 The extension only gets the variable when VS Code itself was started through `aigw run`.
@@ -257,13 +273,25 @@ The format is in Pi's documentation on [models](https://github.com/earendil-work
         "sessionAffinityFormat": "openai"
       },
       "models": [
-        { "id": "claude-opus-5-5", "name": "Claude Opus 5.5", "contextWindow": 1000000, "maxTokens": 128000 }
+        {
+          "id": "claude-opus-5-5",
+          "name": "Claude Opus 5.5",
+          "api": "anthropic-messages",
+          "baseUrl": "https://ai.example.com",
+          "contextWindow": 1000000,
+          "maxTokens": 128000
+        },
+        { "id": "gpt-6.2-sol", "name": "GPT-6.2 Sol", "api": "openai-responses" },
+        { "id": "glm-5.3", "name": "GLM 5.3" }
       ]
     }
   }
 }
 ```
 
+A model's own `api` is [the API each model is used through](#the-api-each-model-is-used-through).
+For the Messages API Pi adds `/v1/messages` to the address itself, so such a model gets the gateway's address without `/v1`.
+Where the gateway knows what a model can do, the model also gets `input` and `reasoning`; see [what a model can do](#what-a-model-can-do).
 A key that starts with `!` is a command, and Pi runs it for every request, so the token is always fresh.
 The two lines under `compat` make Pi send the ID of its session, by which the gateway groups the requests of one conversation in your usage.
 Pi prefers a key it saved itself to the one in this file: if you ever ran `/login` for a provider named `aigw`, run `/logout` for it.
@@ -280,7 +308,33 @@ The format is in Zed's documentation on [API access](https://zed.dev/docs/ai/use
       "aigw": {
         "api_url": "https://ai.example.com/v1",
         "available_models": [
-          { "name": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "max_tokens": 1000000, "max_output_tokens": 128000 }
+          {
+            "name": "gpt-6.2-sol",
+            "display_name": "GPT-6.2 Sol",
+            "max_tokens": 400000,
+            "capabilities": {
+              "tools": true,
+              "images": false,
+              "parallel_tool_calls": false,
+              "prompt_cache_key": false,
+              "chat_completions": false
+            }
+          },
+          { "name": "glm-5.3", "display_name": "GLM 5.3", "max_tokens": 200000 }
+        ]
+      }
+    },
+    "anthropic_compatible": {
+      "aigw-claude": {
+        "api_url": "https://ai.example.com",
+        "available_models": [
+          {
+            "name": "claude-opus-5-5",
+            "display_name": "Claude Opus 5.5",
+            "max_tokens": 1000000,
+            "max_output_tokens": 128000,
+            "capabilities": { "tools": true, "images": true, "prompt_caching": true }
+          }
         ]
       }
     }
@@ -288,14 +342,22 @@ The format is in Zed's documentation on [API access](https://zed.dev/docs/ai/use
 }
 ```
 
-Zed takes the key from its keychain or from a variable it names after the provider, here `AIGW_API_KEY`, and tells you not to put one into the file.
-It can't run a command for it, so quit Zed and start it with `aigw run`:
+Zed gets the gateway as two providers, because it has one kind for the OpenAI API and one for Anthropic's Messages API, and [each model is used through the API that suits it](#the-api-each-model-is-used-through).
+The models with the Messages API are under `aigw-claude`, whose address has no `/v1` because Zed adds `/v1/messages` itself; a second provider named `aigw` would be ignored.
+With `prompt_caching` Zed marks what the provider should cache, as it does for Anthropic itself.
+A model with the Responses API says `"chat_completions": false`, and Zed wants the other abilities next to it.
+`tools` and `images` are [what the gateway knows about the model](#what-a-model-can-do), and Zed's own defaults where it knows nothing.
+Zed needs version 1.8 or later for `anthropic_compatible`; `zed --version` shows yours.
+`aigw setup` doesn't turn on thinking for the models under `aigw-claude`: Zed wants a `mode` with a token budget for that, which the gateway doesn't know, so add it yourself where you want it.
+
+Zed takes the key of a provider from its keychain or from a variable it names after the provider, here `AIGW_API_KEY` and `AIGW_CLAUDE_API_KEY`, and tells you not to put one into the file.
+It can't run a command for it, so quit Zed and start it with `aigw run`, which sets both:
 
 ```bash
 aigw run -- zed
 ```
 
-Zed reads the variable once, when it starts.
+Zed reads the variables once, when it starts.
 So a session that runs longer than the token lasts, often an hour, needs a restart: when the gateway answers 401, quit Zed and start it the same way again.
 Don't paste a token into Zed's settings window: that one goes into the keychain and is never renewed.
 
@@ -304,6 +366,39 @@ Claude Code and Codex that you run inside Zed as external agents read their own 
 
 Zed wants the size of the context window for every model, in `max_tokens`.
 Where the gateway names none, `aigw setup` writes 128000 and says so; correct the number in the file if you know better, and later runs keep yours.
+
+### The API each model is used through
+
+The gateway takes every model through OpenAI's chat completions API and translates where the provider speaks another one.
+A translation can't carry everything: Claude's prompt caching and thinking belong to Anthropic's Messages API, and OpenAI's reasoning models keep their reasoning between turns only in the Responses API.
+So the gateway's model list says which API suits a model best, and `aigw setup` tells each program that can speak it:
+
+| Program | Messages API | Responses API |
+| --- | --- | --- |
+| OpenCode | `"package": "@opencode/ai/providers/anthropic-compatible"` on the model | `"package": "@opencode/ai/providers/openai-compatible/responses"` |
+| Kilo Code | `"provider": { "npm": "@ai-sdk/anthropic" }` on the model | `"provider": { "npm": "@ai-sdk/openai" }` |
+| Pi | `"api": "anthropic-messages"` and the address without `/v1` on the model | `"api": "openai-responses"` |
+| Zed | the model is listed under `anthropic_compatible.aigw-claude` | `"chat_completions": false` in the model's `capabilities` |
+
+A model without such a line is used through chat completions.
+Claude Code only speaks the Messages API and Codex only the Responses API, and the gateway translates for the models that have another one.
+When a model changes its API, the next `aigw setup` changes the line, and `aigw status` says that the file is behind until then.
+A gateway that is too old to name the APIs leaves every model on chat completions, and leaves a line of your own alone.
+
+### What a model can do
+
+The gateway's model list also says, where the gateway knows it, whether a model reads images and PDF files, calls tools and thinks before it answers.
+`aigw setup` writes that into the model's entry in each program's own words, when it first writes the model:
+
+| Program | Fields of the model |
+| --- | --- |
+| OpenCode | `capabilities.tools`, and `image` and `pdf` in `capabilities.input` |
+| Kilo Code | `tool_call`, `reasoning`, `attachment`, and `image` and `pdf` in `modalities.input` |
+| Pi | `image` in `input`, and `reasoning` |
+| Zed | `tools` and `images` in `capabilities` |
+
+Where the gateway says nothing, the program keeps its own assumption and the field stays out.
+These fields are yours once they are in the file: `aigw setup` never overwrites one, so a value you corrected stays, and a model that learns something new keeps its old line until you change it or remove the model's entry.
 
 ### The version of the setup
 
@@ -318,10 +413,11 @@ A build that is no release sends `aigw/0.0.0-dev`.
 | OpenCode | `providers.aigw.headers` |
 | Kilo Code | `provider.aigw.options.headers` |
 | Pi | `providers.aigw.headers` |
-| Zed | `language_models.openai_compatible.aigw.custom_headers` |
+| Zed | `custom_headers` of `language_models.openai_compatible.aigw` and of `anthropic_compatible.aigw-claude` |
 
 A new `aigw` doesn't make you run the setup again.
 `aigw status` calls a file connected when the version in this header is all that differs, and the next `aigw setup` writes the new version without listing the file as changed.
+A file from an `aigw` that wrote no header yet is connected too; `aigw status` adds a note that `aigw setup` will write the header.
 If your admin does ask for a newer setup, the gateway refuses the request and says so: update `aigw`, run `aigw setup` and start the program again.
 
 An admin asks for a version in the request policy.

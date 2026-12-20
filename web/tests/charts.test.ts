@@ -6,6 +6,7 @@ import type {
   HealthReport,
   Me,
   SessionList,
+  UpstreamList,
   UsageEvent,
   UsageEventList,
   UsageSummary,
@@ -484,4 +485,18 @@ test("a tag finds the requests that carry it and no others", () => {
   for (const event of all) expect(ids.has(event.requestId)).toBe(event.client === "python-sdk");
   expect(page('"nightly" in tags')).toHaveLength(0);
   expect(page('client == "python-sdk"').length).toBe(page('client == "python-sdk" && "ci" in tags').length);
+});
+
+test("every provider says whether it is a test provider", () => {
+  const real = get<UpstreamList>("/api/v1/upstreams").items;
+  expect(real.length).toBeGreaterThan(0);
+  expect(real.every(({ mock: fake }) => fake === false)).toBe(true);
+  const staged = mock({
+    method: "GET",
+    url: new URL("http://gateway.test/api/v1/upstreams"),
+    cookies: { mock_fake: "1" },
+    csrf: false,
+    body: {},
+  }).body as UpstreamList;
+  expect(staged.items.filter(({ mock: fake }) => fake).map(({ name }) => name)).toEqual(["foundry-decision"]);
 });

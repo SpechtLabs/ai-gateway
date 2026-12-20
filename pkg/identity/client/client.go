@@ -71,9 +71,10 @@ func Detect(header http.Header) Info {
 		Version: limit(version),
 		// Codex doesn't document its headers. These names come from its
 		// source and may change (S5). OpenCode and Kilo send `X-Session-Id`,
-		// as seen on the wire.
+		// as seen on the wire. Pi sends nothing but `X-Session-Affinity` with
+		// a Messages request, so that header is the last one asked.
 		Session: limit(first(header, "X-Claude-Code-Session-Id", "Session-Id", "Session_id", "Thread-Id", "Conversation_id",
-			"X-Opencode-Session-Id", "X-Session-Id", "X-Litellm-Session-Id")),
+			"X-Opencode-Session-Id", "X-Session-Id", "X-Litellm-Session-Id", "X-Session-Affinity")),
 		// Kilo's `X-Parent-Session-Id` is no agent: it names the session
 		// that started this one, which has a session ID of its own.
 		Agent: limit(first(header, "X-Claude-Code-Agent-Id", "X-Codex-Agent-Id")),

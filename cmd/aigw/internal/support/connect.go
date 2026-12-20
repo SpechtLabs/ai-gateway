@@ -123,8 +123,11 @@ func Plan(ctx context.Context, client *gateway.Client, token, version string) (s
 	}
 
 	for _, model := range models {
+		able := model.Capabilities
+
 		plan.Models = append(plan.Models, setup.Model{
-			Name: model.ID, Label: model.DisplayName, Description: model.Description, Context: model.ContextWindow, Output: model.MaxOutput,
+			Name: model.ID, Label: model.DisplayName, Description: model.Description, Context: model.ContextWindow, Output: model.MaxOutput, API: setup.Native(model.Formats),
+			Vision: setup.Able(able, "vision"), PDF: setup.Able(able, "pdf"), Tools: setup.Able(able, "tools"), Reasoning: setup.Able(able, "reasoning"),
 		})
 	}
 

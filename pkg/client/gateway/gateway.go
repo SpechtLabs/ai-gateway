@@ -41,6 +41,16 @@ type Model struct {
 	// MaxOutput is how many tokens one answer may have. Zero means the
 	// gateway doesn't say.
 	MaxOutput int64 `json:"max_output_tokens,omitempty"`
+
+	// Formats are the APIs that suit the model, the best first, such as
+	// `messages`, `responses` and `chat`. A gateway that doesn't say sends
+	// none.
+	Formats []string `json:"formats,omitempty"`
+
+	// Capabilities are what the model can do, by the names `vision`, `pdf`,
+	// `tools` and `reasoning`. A name is missing when the gateway doesn't
+	// know.
+	Capabilities map[string]bool `json:"capabilities,omitempty"`
 }
 
 // Client talks to one gateway.

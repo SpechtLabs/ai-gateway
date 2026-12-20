@@ -5,6 +5,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -415,7 +418,82 @@ func (session *Session) refresh(ctx context.Context, now time.Time) humane.Error
 		return humane.Wrap(refreshErr, "Your session could not be renewed.", "Run `aigw login` again.")
 	}
 
-	return session.take(token, now)
+	takeErr := session.take(token, now)
+	if takeErr == nil || !session.lacksIdentity(token) {
+		return takeErr
+	}
+
+	// OpenID Connect lets an issuer leave the ID token out of a renewal.
+	// Some hand it out when the renewal names the scopes of the sign-in,
+	// `openid` among them, so that is tried once before giving up.
+	again, renewed := session.renewWithScopes(ctx)
+	if !renewed {
+		return takeErr
+	}
+
+	return session.take(again, now)
+}
+
+// lacksIdentity reports whether the session needs an ID token that the
+// issuer's answer doesn't have.
+func (session *Session) lacksIdentity(token *oauth2.Token) bool {
+	identityToken, _ := token.Extra("id_token").(string)
+
+	return session.Settings.Token == TokenID && identityToken == ""
+}
+
+// maxTokenAnswer bounds what is read from the issuer.
+const maxTokenAnswer = 1 << 20
+
+// renewWithScopes asks for the next token and names the scopes of the
+// sign-in, which the oauth2 package doesn't do for a renewal. It uses the
+// session's refresh token, which is the new one if the issuer just handed
+// one out. It reports whether an ID token came back.
+func (session *Session) renewWithScopes(ctx context.Context) (*oauth2.Token, bool) {
+	form := url.Values{
+		"grant_type": {"refresh_token"}, "refresh_token": {session.RefreshToken},
+		"client_id": {session.Settings.ClientID}, "scope": {strings.Join(session.Settings.Scopes, " ")},
+	}
+	if session.Settings.ClientSecret != "" {
+		form.Set("client_secret", session.Settings.ClientSecret)
+	}
+
+	request, requestErr := http.NewRequestWithContext(ctx, http.MethodPost, session.TokenURL, strings.NewReader(form.Encode()))
+	if requestErr != nil {
+		return nil, false
+	}
+
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Accept", "application/json")
+
+	response, sendErr := (&http.Client{Timeout: requestTimeout}).Do(request)
+	if sendErr != nil {
+		return nil, false
+	}
+	defer func() { _ = response.Body.Close() }()
+
+	var answer struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+		IDToken      string `json:"id_token"`
+	}
+
+	if decodeErr := json.NewDecoder(io.LimitReader(response.Body, maxTokenAnswer)).Decode(&answer); decodeErr != nil {
+		return nil, false
+	}
+
+	if response.StatusCode == http.StatusOK && answer.RefreshToken != "" {
+		// Also when the rest is of no use: the issuer ended the one before.
+		session.RefreshToken = answer.RefreshToken
+	}
+
+	if response.StatusCode != http.StatusOK || answer.IDToken == "" {
+		return nil, false
+	}
+
+	token := &oauth2.Token{AccessToken: answer.AccessToken, RefreshToken: answer.RefreshToken}
+
+	return token.WithExtra(map[string]any{"id_token": answer.IDToken}), true
 }
 
 // take stores the issuer's answer.

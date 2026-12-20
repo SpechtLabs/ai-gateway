@@ -23,6 +23,7 @@ With `development: true`, or with an upstream that names no `role` and no `clien
 
 1. Write a configuration with your real upstreams, as in [Write the configuration](configure.md), and run `aigw config validate --online`.
 1. Start the gateway against it and work through the tests in [Open facts](../plan.md#open-facts) that need AWS, Azure or Anthropic. S1 comes first: a Codex session that starts at one GPT provider and continues at the other.
+1. Run the smaller [checks that only a real provider or client settles](../plan.md#checks-that-only-a-real-provider-or-client-settles), most of which are one request each.
 1. Write each finding into the plan, and correct the code where a provider behaves differently from its documentation.
 
 **Check:** a Claude Code session and a Codex session each run for an hour through real providers, a forced outage of one GPT provider doesn't end the Codex session, and the cost the gateway reports for that hour matches the provider's own usage report.

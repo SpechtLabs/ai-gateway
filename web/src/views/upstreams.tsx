@@ -280,6 +280,14 @@ function UpstreamRow({
         </p>
         <dl className="mt-3 grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-3 gap-y-1">
           <Fact name="Service">{upstream.type}</Fact>
+          <Fact name="Billed">
+            {/* An older gateway doesn't say, and then the row would claim something nobody checked. */}
+            {upstream.mock === undefined
+              ? "unknown"
+              : upstream.mock
+                ? "No. A test provider that makes up its answers"
+                : "Yes, a real provider"}
+          </Fact>
           <Fact name="Works in">{upstream.residency}</Fact>
           <Fact name="Keeps prompts">{upstream.retention || "unknown"}</Fact>
           <Fact name="Last answer">

@@ -31,10 +31,33 @@ OpenCode: /home/eva/.config/opencode/opencode.json would change:
 -           "limit": {
 -             "context": 1000000,
 -             "output": 128000
--           }
+-           },
+-           "capabilities": {
+-             "tools": true,
+-             "input": [
+-               "text",
+-               "image",
+-               "pdf"
+-             ],
+-             "output": [
+-               "text"
+-             ]
+-           },
+-           "package": "@opencode/ai/providers/anthropic-compatible"
 -         },
 -         "gpt-6.2-sol": {
--           "name": "GPT-6.2 Sol"
+-           "name": "GPT-6.2 Sol",
+-           "capabilities": {
+-             "tools": true,
+-             "input": [
+-               "text",
+-               "image"
+-             ],
+-             "output": [
+-               "text"
+-             ]
+-           },
+-           "package": "@opencode/ai/providers/openai-compatible/responses"
 -         }
 -       }
 -     }
@@ -61,10 +84,27 @@ Kilo Code: /home/eva/.config/kilo/kilo.jsonc would change:
 -           "limit": {
 -             "context": 1000000,
 -             "output": 128000
+-           },
+-           "tool_call": true,
+-           "reasoning": true,
+-           "attachment": true,
+-           "modalities": {
+-             "input": [
+-               "text",
+-               "image",
+-               "pdf"
+-             ]
+-           },
+-           "provider": {
+-             "npm": "@ai-sdk/anthropic"
 -           }
 -         },
 -         "gpt-6.2-sol": {
--           "name": "GPT-6.2 Sol"
+-           "name": "GPT-6.2 Sol",
+-           "tool_call": true,
+-           "provider": {
+-             "npm": "@ai-sdk/openai"
+-           }
 -         }
 -       }
 -     },
@@ -89,12 +129,20 @@ Pi: /home/eva/.pi/agent/models.json would change:
 -         {
 -           "id": "claude-opus-5-5",
 -           "name": "Claude Opus 5.5",
+-           "api": "anthropic-messages",
+-           "baseUrl": "http://gateway.test",
+-           "input": [
+-             "text",
+-             "image"
+-           ],
+-           "reasoning": true,
 -           "contextWindow": 1000000,
 -           "maxTokens": 128000
 -         },
 -         {
 -           "id": "gpt-6.2-sol",
--           "name": "GPT-6.2 Sol"
+-           "name": "GPT-6.2 Sol",
+-           "api": "openai-responses"
 -         }
 -       ]
 -     }
@@ -114,15 +162,37 @@ Zed: /home/eva/.config/zed/settings.json would change:
 -         },
 -         "available_models": [
 -           {
+-             "name": "gpt-6.2-sol",
+-             "display_name": "GPT-6.2 Sol",
+-             "max_tokens": 128000,
+-             "capabilities": {
+-               "tools": true,
+-               "images": false,
+-               "parallel_tool_calls": false,
+-               "prompt_cache_key": false,
+-               "chat_completions": false
+-             }
+-           }
+-         ]
+-       }
+-     },
+-     "anthropic_compatible": {
+-       "aigw-claude": {
+-         "api_url": "http://gateway.test",
+-         "custom_headers": {
+-           "X-Aigw-Setup": "aigw/1.2.3"
+-         },
+-         "available_models": [
+-           {
 -             "name": "claude-opus-5-5",
 -             "display_name": "Claude Opus 5.5",
 -             "max_tokens": 1000000,
--             "max_output_tokens": 128000
--           },
--           {
--             "name": "gpt-6.2-sol",
--             "display_name": "GPT-6.2 Sol",
--             "max_tokens": 128000
+-             "max_output_tokens": 128000,
+-             "capabilities": {
+-               "tools": true,
+-               "images": true,
+-               "prompt_caching": true
+-             }
 -           }
 -         ]
 -       }

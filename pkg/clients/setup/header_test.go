@@ -191,7 +191,8 @@ func TestOnlyTheVersionDiffers(t *testing.T) {
 }
 
 // A file from an aigw that wrote no header gets one, and that is a change
-// a person is told about.
+// a person is told about. The result also says that the header is all that
+// is missing, and doesn't say so when more differs.
 func TestFirstHeaderIsAChange(t *testing.T) {
 	t.Parallel()
 
@@ -202,8 +203,23 @@ func TestFirstHeaderIsAChange(t *testing.T) {
 		t.Fatal(firstErr.Display())
 	}
 
-	if result, updateErr := machine.Update(t.Context(), setup.Codex{}, versioned("1.2.3"), true); updateErr != nil || !result.Changed || result.Refreshed {
-		t.Errorf("Update = changed %t, refreshed %t, %v", result.Changed, result.Refreshed, updateErr)
+	if result, updateErr := machine.Update(t.Context(), setup.Codex{}, versioned("1.2.3"), true); updateErr != nil || !result.Changed || result.Refreshed || !result.Unversioned {
+		t.Errorf("Update = changed %t, refreshed %t, unversioned %t, %v", result.Changed, result.Refreshed, result.Unversioned, updateErr)
+	}
+
+	moved := versioned("1.2.3")
+	moved.Gateway = "https://other.example.com"
+
+	if result, updateErr := machine.Update(t.Context(), setup.Codex{}, moved, true); updateErr != nil || !result.Changed || result.Unversioned {
+		t.Errorf("Update with another gateway = changed %t, unversioned %t, %v", result.Changed, result.Unversioned, updateErr)
+	}
+
+	if result, updateErr := machine.Update(t.Context(), setup.Codex{}, versioned("1.2.3"), false); updateErr != nil || !result.Changed || result.Backup == "" {
+		t.Errorf("the run that adds the header = changed %t, backup %q, %v", result.Changed, result.Backup, updateErr)
+	}
+
+	if result, updateErr := machine.Update(t.Context(), setup.Codex{}, versioned("1.2.3"), true); updateErr != nil || result.Changed || result.Unversioned {
+		t.Errorf("Update after the run = changed %t, unversioned %t, %v", result.Changed, result.Unversioned, updateErr)
 	}
 }
 

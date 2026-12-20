@@ -243,6 +243,8 @@ upstreams:
             cacheWrite1h: 4,
           }
       - model: claude-haiku-5-5
+        # Requests without cache markers get them here, for the e2e suite.
+        promptCache: { inject: true }
         price:
           {
             input: 0.1,
@@ -319,6 +321,11 @@ budgets: # US dollars per user
 
 aliases:
   claude-opus-5: claude-opus-5-5
+  # An alias with a name for people is listed like a model.
+  haiku:
+    model: claude-haiku-5-5
+    displayName: Haiku (latest)
+    metadata: { priority: 100 }
 
 models:
   - name: claude-fable-5-2

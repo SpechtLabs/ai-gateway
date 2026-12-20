@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/spechtlabs/ai-gateway/pkg/metering/catalog/known"
+
 	"github.com/spechtlabs/ai-gateway/pkg/clients/codex"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/cost"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
@@ -55,6 +57,12 @@ func (handler *Handler) models(writer http.ResponseWriter, request *http.Request
 			ID: offer.Model.Name, DisplayName: offer.Model.DisplayName, Description: offer.Model.Description,
 			ContextWindow: offer.Target.ContextWindow, MaxOutput: offer.Target.MaxOutput, Pricing: pricing(offer.Target.Price), AliasOf: offer.AliasOf,
 		}
+		for _, format := range offer.Target.Formats {
+			entry.Formats = append(entry.Formats, string(format))
+		}
+
+		entry.Capabilities = listedAbilities(offer.Target.Abilities)
+
 		if len(offer.Model.Metadata) > 0 {
 			// Metadata comes from the configuration file, so it always
 			// has a JSON form.
@@ -76,4 +84,22 @@ func pricing(price cost.Price) *openai.ListedPrice {
 	}
 
 	return &openai.ListedPrice{Input: input, Output: output, CacheRead: cacheRead, CacheWrite: cacheWrite}
+}
+
+// listedAbilities returns what is known about a model for the model list.
+// What nobody knows is left out, so that a client tool keeps its own default.
+func listedAbilities(able known.Abilities) map[string]bool {
+	found := map[string]bool{}
+
+	for name, ability := range map[string]*bool{"vision": able.Vision, "pdf": able.PDF, "tools": able.Tools, "reasoning": able.Reasoning} {
+		if ability != nil {
+			found[name] = *ability
+		}
+	}
+
+	if len(found) == 0 {
+		return nil
+	}
+
+	return found
 }

@@ -1,0 +1,57 @@
+{
+  "signedIn": true,
+  "user": "eva@example.com",
+  "gateway": {
+    "address": "http://gateway.test",
+    "reachable": true,
+    "models": 2
+  },
+  "clients": [
+    {
+      "client": "claude-code",
+      "title": "Claude Code",
+      "path": "/home/eva/.claude/settings.json",
+      "state": "connected",
+      "findings": [
+        {
+          "severity": "note",
+          "text": "Claude Code was set up by an aigw that didn't yet write its version into the file. `aigw setup claude-code` adds it, which matters once your admin asks for a version."
+        }
+      ]
+    },
+    {
+      "client": "codex",
+      "title": "Codex",
+      "path": "/home/eva/.codex/config.toml",
+      "state": "absent"
+    },
+    {
+      "client": "opencode",
+      "title": "OpenCode",
+      "path": "/home/eva/.config/opencode/opencode.jsonc",
+      "state": "absent"
+    },
+    {
+      "client": "kilo",
+      "title": "Kilo Code",
+      "path": "/home/eva/.config/kilo/kilo.jsonc",
+      "state": "absent"
+    },
+    {
+      "client": "pi",
+      "title": "Pi",
+      "path": "/home/eva/.pi/agent/models.json",
+      "state": "absent"
+    },
+    {
+      "client": "zed",
+      "title": "Zed",
+      "path": "/home/eva/.config/zed/settings.json",
+      "state": "absent"
+    }
+  ],
+  "problems": [],
+  "notes": [
+    "Claude Code was set up by an aigw that didn't yet write its version into the file. `aigw setup claude-code` adds it, which matters once your admin asks for a version."
+  ]
+}

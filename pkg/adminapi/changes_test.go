@@ -455,8 +455,8 @@ func TestReads(t *testing.T) {
 		{path: "/api/v1/users/entra:user-1/budgets", want: []string{`"user":"entra:user-1"`}},
 		{path: "/api/v1/users/entra%3Auser-1", want: []string{`"name":"Eva"`}},
 		{path: "/api/v1/upstreams", want: []string{
-			`"name":"bedrock","type":"bedrock","residency":"","retention":"none"`, `"skipped":[{"model":"opus"`,
-			`"name":"foundry","type":"foundry","residency":"","retention":"standard"`, `"pools":[{"model":"gpt","used":7,"limit":80,"configuredLimit":100}]`,
+			`"name":"bedrock","type":"bedrock","mock":false,"residency":"","retention":"none"`, `"skipped":[{"model":"opus"`,
+			`"name":"foundry","type":"foundry","mock":false,"residency":"","retention":"standard"`, `"pools":[{"model":"gpt","used":7,"limit":80,"configuredLimit":100}]`,
 		}},
 		{path: "/api/v1/models", want: []string{
 			`"name":"opus"`, `"allowed":true`, `{"upstream":"bedrock","type":"bedrock","residency":"","retention":"none","skippedUntil":"2026-12-16T12:01:00Z","modelId":"o"}`,

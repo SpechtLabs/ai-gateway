@@ -146,6 +146,10 @@ type Upstream struct {
 	// Type is the provider.
 	Type string `json:"type"`
 
+	// Mock is set for the fake provider of a development setup. Requests to
+	// every other upstream reach a real provider, which bills them.
+	Mock bool `json:"mock"`
+
 	// Residency is where it processes data.
 	Residency string `json:"residency"`
 

@@ -74,6 +74,11 @@ type Result struct {
 	// a dry run would.
 	Refreshed bool `json:"refreshed,omitempty"`
 
+	// Unversioned is set when SetupHeader is all the file lacks, because
+	// an `aigw` from before the header wrote it. That is a change like any
+	// other for a run, and nothing that keeps the program from working.
+	Unversioned bool `json:"unversioned,omitempty"`
+
 	// Removed is set when the file is gone, because the gateway was all it
 	// held.
 	Removed bool `json:"removed,omitempty"`
@@ -142,6 +147,9 @@ type edited struct {
 
 	// refresh says that the version in SetupHeader is all that differs.
 	refresh bool
+
+	// unversioned says that SetupHeader is all that is missing.
+	unversioned bool
 }
 
 // Update merges the plan into the file of one client. With dryRun it only
@@ -155,7 +163,18 @@ func (machine Machine) Update(ctx context.Context, client Client, plan Plan, dry
 		gone = takenOut(before, after)
 		after.Version = plan.Version
 
-		return edited{content: written, record: &after, refresh: applyErr == nil && onlyVersion(client, existing, plan, before)}, applyErr
+		if applyErr != nil {
+			return edited{}, applyErr
+		}
+
+		made := edited{content: written, record: &after}
+		if before.Version == "" {
+			made.unversioned = onlyVersion(client, existing, plan, before)
+		} else {
+			made.refresh = onlyVersion(client, existing, plan, before)
+		}
+
+		return made, nil
 	})
 	if changeErr != nil {
 		return result, changeErr
@@ -173,9 +192,10 @@ func (machine Machine) Update(ctx context.Context, client Client, plan Plan, dry
 
 // onlyVersion reports whether the file is what the plan asks for, written
 // by another version of `aigw`: the plan with the version of the last run
-// leaves the file as it is.
+// leaves the file as it is. A last run without a version was one from
+// before SetupHeader, which wrote none.
 func onlyVersion(client Client, existing []byte, plan Plan, before Record) bool {
-	if before.Version == "" || before.Version == plan.Version {
+	if len(existing) == 0 || before.Version == plan.Version {
 		return false
 	}
 
@@ -296,7 +316,7 @@ func (machine Machine) attempt(result *Result, target string, dryRun bool, chang
 	written, after := made.content, made.record
 	differs := !bytes.Equal(existing, written)
 
-	result.Changed, result.Refreshed = differs && !made.refresh, differs && made.refresh
+	result.note(made, differs)
 	result.Content, result.before = string(written), existing
 
 	if dryRun {
@@ -324,6 +344,13 @@ func (machine Machine) attempt(result *Result, target string, dryRun bool, chang
 	}
 
 	return true, machine.save(known)
+}
+
+// note says what kind of difference an edit makes to the file.
+func (result *Result) note(made edited, differs bool) {
+	result.Changed = differs && !made.refresh
+	result.Refreshed = differs && made.refresh
+	result.Unversioned = differs && made.unversioned
 }
 
 // write puts the result on the disk: the copy of the file as it was beside

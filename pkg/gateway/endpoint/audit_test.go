@@ -253,8 +253,29 @@ func TestBetasGoWhereTheUpstreamReadsThem(t *testing.T) {
 			wantBody: `["context-1m-2025-08-07","interleaved-thinking-2025-05-14"]`,
 		},
 		{
-			name: "what Bedrock doesn't have is left out", kind: config.UpstreamBedrock, header: []string{"files-api-2025-04-14,context-1m-2025-08-07,mcp-client-2025-11-20"},
-			wantBody: `["context-1m-2025-08-07"]`, wantDropped: []string{"anthropic-beta.files-api-2025-04-14", "anthropic-beta.mcp-client-2025-11-20"},
+			name: "what Bedrock doesn't have is left out", kind: config.UpstreamBedrock,
+			header:   []string{"files-api-2025-04-14,context-1m-2025-08-07,mcp-client-2025-11-20,advisor-tool-2026-03-01,skills-2025-10-02,server-side-fallback-2026-07-01"},
+			wantBody: `["context-1m-2025-08-07"]`,
+			wantDropped: []string{
+				"anthropic-beta.files-api-2025-04-14", "anthropic-beta.mcp-client-2025-11-20", "anthropic-beta.advisor-tool-2026-03-01",
+				"anthropic-beta.skills-2025-10-02", "anthropic-beta.server-side-fallback-2026-07-01",
+			},
+		},
+		{
+			// The gateway's failover doesn't move a refused request to another
+			// model, so a request that asks the provider for it keeps asking.
+			name: "a request that uses the fallback keeps its beta", kind: config.UpstreamBedrock, header: []string{"server-side-fallback-2026-07-01"},
+			more: `,"fallbacks":[{"model":"opus"}]`, wantBody: `["server-side-fallback-2026-07-01"]`,
+		},
+		{
+			name: "a later date of a known beta is an unknown one", kind: config.UpstreamBedrock, header: []string{"mcp-client-2027-01-01"},
+			wantBody: `["mcp-client-2027-01-01"]`,
+		},
+		{
+			// No page names a beta for these features, so nothing is
+			// guessed about a name that looks like one.
+			name: "a beta nobody documents goes on", kind: config.UpstreamBedrock, header: []string{"web-search-2025-03-05,code-execution-2025-08-25"},
+			wantBody: `["web-search-2025-03-05","code-execution-2025-08-25"]`,
 		},
 		{
 			name: "a list in the body joins the header's", kind: config.UpstreamBedrock, header: []string{"context-1m-2025-08-07"},
@@ -339,6 +360,53 @@ func TestBetasGoWhereTheUpstreamReadsThem(t *testing.T) {
 
 			if !slices.Equal(dropped, tc.wantDropped) {
 				t.Errorf("dropped = %q, want %q", dropped, tc.wantDropped)
+			}
+		})
+	}
+}
+
+// The programs `aigw setup` connects don't all sign in the same way. Seen
+// on the wire: Kilo and Pi send the token as an API key of Anthropic's API
+// and nothing in `Authorization`, and Pi adds `?beta=true` to the path.
+func TestHowProgramsCallTheMessagesAPI(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name   string
+		path   string
+		header map[string]string
+		want   int
+	}{
+		{name: "OpenCode", path: "/v1/messages", header: map[string]string{"Authorization": "Bearer eva", "Anthropic-Version": "2023-06-01"}, want: 200},
+		{name: "Kilo", path: "/v1/messages", header: map[string]string{"X-Api-Key": "eva", "Anthropic-Version": "2023-06-01"}, want: 200},
+		{name: "Pi", path: "/v1/messages?beta=true", header: map[string]string{"X-Api-Key": "eva", "Anthropic-Version": "2023-06-01", "X-Session-Affinity": "s1"}, want: 200},
+		{name: "nobody", path: "/v1/messages?beta=true", header: map[string]string{"Anthropic-Version": "2023-06-01"}, want: 401},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			fleet := newFleet(respond(200, "application/json", answered), nil, nil)
+
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tc.path, strings.NewReader(prompt("opus", "")))
+			for name, value := range tc.header {
+				request.Header.Set(name, value)
+			}
+
+			recorder := httptest.NewRecorder()
+			fleet.handler.ServeHTTP(recorder, request)
+
+			if recorder.Code != tc.want {
+				t.Fatalf("answer = %d %s, want %d", recorder.Code, recorder.Body, tc.want)
+			}
+
+			if tc.want != 200 {
+				return
+			}
+
+			if session := fleet.store.Settlements()[0].Event.Session; (tc.name == "Pi") != (session == "s1") {
+				t.Errorf("session = %q", session)
 			}
 		})
 	}

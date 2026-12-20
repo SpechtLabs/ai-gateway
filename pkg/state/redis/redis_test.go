@@ -2,7 +2,9 @@ package redis_test
 
 import (
 	"os"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -749,4 +751,198 @@ func TestBudgetChangesUnderARunningRequest(t *testing.T) {
 	if got := spent(weekly); got != 290 {
 		t.Errorf("the old window holds %d, want the 250 and the 40 that were charged to it", got)
 	}
+}
+
+// The gateway writes one key for every request it charged, to recognize a
+// second settle of the same request. It is the largest thing in Redis under
+// steady load, so it is small and short-lived, and these are the cases it
+// exists for.
+func TestSettlingTwice(t *testing.T) {
+	const (
+		id  = "019b76da-a800-79dd-84e4-61268c8034f5"
+		key = "aigw:settled:" + id
+	)
+
+	session := state.Budget{Name: "session", Limit: 100_000, Duration: 60}
+	with := func(begin *state.Start) { begin.Budgets = []state.Budget{session} }
+
+	spent := func(t *testing.T, store *redis.Store, now *clock) cost.Micros {
+		t.Helper()
+
+		states, readErr := store.Budgets(t.Context(), "u:1", []state.Budget{session}, now.Now())
+		if readErr != nil {
+			t.Fatal(readErr.Display())
+		}
+
+		return states[0].Spent
+	}
+
+	events := func(t *testing.T, store *redis.Store) []int64 {
+		t.Helper()
+
+		_, _ = store.Events(t.Context(), "w1", 10, time.Millisecond)
+
+		read, readErr := store.Events(t.Context(), "w1", 10, 10*time.Millisecond)
+		if readErr != nil {
+			t.Fatal(readErr.Display())
+		}
+
+		differences := make([]int64, 0, len(read))
+		for _, event := range read {
+			differences = append(differences, int64(event.Difference))
+		}
+
+		return differences
+	}
+
+	t.Run("the same settle again adds nothing", func(t *testing.T) {
+		store, now, client := newStore(t)
+		begin := start(id, with)
+		started := mustStart(t, store, begin)
+
+		// The replica never got the answer to its first settle.
+		settle(t, store, begin, started, 300, state.KindFinal, 0)
+		settle(t, store, begin, started, 300, state.KindFinal, 0)
+
+		if got := spent(t, store, now); got != 300 {
+			t.Errorf("spent = %d, want 300", got)
+		}
+
+		if got := events(t, store); !slices.Equal(got, []int64{300}) {
+			t.Errorf("events = %v, want one", got)
+		}
+
+		// The key is the number and nothing else, for a quarter of an hour.
+		value, life := client.Get(t.Context(), key).Val(), client.TTL(t.Context(), key).Val()
+		if value != "300" || life <= 14*time.Minute || life > 15*time.Minute {
+			t.Errorf("the key is %q for %v", value, life)
+		}
+
+		if size := client.MemoryUsage(t.Context(), key).Val(); size > 128 {
+			t.Errorf("the key takes %d bytes", size)
+		}
+	})
+
+	t.Run("a worker's estimate after the real cost is refused", func(t *testing.T) {
+		store, now, _ := newStore(t)
+		begin := start(id, with)
+		started := mustStart(t, store, begin)
+
+		// The worker read the open requests of a replica it took for dead,
+		// and the replica settled before the worker did.
+		settle(t, store, begin, started, 300, state.KindFinal, 0)
+		settle(t, store, begin, started, 50, state.KindEstimated, 0)
+
+		if got := spent(t, store, now); got != 300 {
+			t.Errorf("spent = %d, want 300", got)
+		}
+
+		if got := events(t, store); !slices.Equal(got, []int64{300}) {
+			t.Errorf("events = %v, want one", got)
+		}
+	})
+
+	t.Run("a replica dies between its answer and the settle", func(t *testing.T) {
+		store, now, client := newStore(t)
+		begin := start(id, with)
+		mustStart(t, store, begin)
+
+		client.Del(t.Context(), "aigw:lease:r1")
+
+		orphans, orphansErr := store.Orphans(t.Context())
+		if orphansErr != nil || len(orphans) != 1 {
+			t.Fatalf("orphans = %+v, %v", orphans, orphansErr)
+		}
+
+		// Two workers can find the same request.
+		for range 2 {
+			if settleErr := store.Settle(t.Context(), orphans[0]); settleErr != nil {
+				t.Fatal(settleErr.Display())
+			}
+		}
+
+		if got := spent(t, store, now); got != 50 {
+			t.Errorf("spent = %d, want the estimate of 50 once", got)
+		}
+
+		if again, _ := store.Orphans(t.Context()); len(again) != 0 {
+			t.Errorf("the request is still open: %+v", again)
+		}
+
+		// The person's slot is free again.
+		if busy := client.Exists(t.Context(), "aigw:concurrent:u:1").Val(); busy != 0 {
+			t.Error("the dead replica's request still counts as open")
+		}
+
+		// An estimate is remembered with its windows, for a day.
+		value, life := client.Get(t.Context(), key).Val(), client.TTL(t.Context(), key).Val()
+		if !strings.HasPrefix(value, "50\n[{") || life <= 23*time.Hour {
+			t.Errorf("the key is %q for %v", value, life)
+		}
+	})
+
+	t.Run("the replica was only cut off and reports the real cost much later", func(t *testing.T) {
+		store, now, client := newStore(t)
+		begin := start(id, with)
+		mustStart(t, store, begin)
+
+		client.Del(t.Context(), "aigw:lease:r1")
+
+		orphans, _ := store.Orphans(t.Context())
+		if len(orphans) != 1 {
+			t.Fatalf("orphans = %+v", orphans)
+		}
+
+		if settleErr := store.Settle(t.Context(), orphans[0]); settleErr != nil {
+			t.Fatal(settleErr.Display())
+		}
+
+		window := client.Keys(t.Context(), "aigw:spend:session:*").Val()
+
+		// The request runs on for an hour, long after the person's session
+		// window closed and far beyond the life of an ordinary key.
+		now.Add(time.Hour)
+		settle(t, store, begin, state.Started{}, 80, state.KindFinal, 0)
+
+		if got := events(t, store); !slices.Equal(got, []int64{50, 30}) {
+			t.Errorf("events = %v, want the estimate and the correction", got)
+		}
+
+		// The correction went to the window of the estimate.
+		if len(window) != 1 || client.Get(t.Context(), window[0]).Val() != "80" {
+			t.Errorf("the window %v holds %q, want 80", window, client.Get(t.Context(), window[0]).Val())
+		}
+
+		// From here on only a repeat can come, so the key is short again.
+		if value, life := client.Get(t.Context(), key).Val(), client.TTL(t.Context(), key).Val(); value != "80" || life > 15*time.Minute {
+			t.Errorf("the key is %q for %v", value, life)
+		}
+
+		settle(t, store, begin, state.Started{}, 80, state.KindFinal, 0)
+
+		if got := events(t, store); len(got) != 0 {
+			t.Errorf("a repeat made the events %v", got)
+		}
+	})
+
+	t.Run("a repeat after the key is gone is charged again", func(t *testing.T) {
+		store, now, client := newStore(t)
+		begin := start(id, with)
+		started := mustStart(t, store, begin)
+
+		settle(t, store, begin, started, 300, state.KindFinal, 0)
+
+		// What the gateway gives up for the short life: a replica that was
+		// cut off from Redis for longer than the key lives, with a settle
+		// whose answer it never got.
+		if gone := client.Del(t.Context(), key).Val(); gone != 1 {
+			t.Fatal("there was no key")
+		}
+
+		settle(t, store, begin, started, 300, state.KindFinal, 0)
+
+		if got := spent(t, store, now); got != 600 {
+			t.Errorf("spent = %d, want the request twice", got)
+		}
+	})
 }

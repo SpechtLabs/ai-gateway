@@ -278,7 +278,14 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
     }
     case "GET upstreams":
       readAll();
-      return { items: empty ? [] : data.upstreams } satisfies UpstreamList;
+      return {
+        items: empty
+          ? []
+          : data.upstreams.map((upstream) => ({
+              ...upstream,
+              mock: cookies.mock_fake === "1" && upstream.name === "foundry-decision",
+            })),
+      } satisfies UpstreamList;
     case "GET config": {
       readAll();
       const warnings = empty

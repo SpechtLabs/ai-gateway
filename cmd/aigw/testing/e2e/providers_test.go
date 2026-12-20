@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -263,6 +264,80 @@ var _ = Describe("providers", func() {
 		Expect(stream.status).To(Equal(http.StatusOK))
 		Expect(stream.body).To(ContainSubstring("chat.completion.chunk"))
 		Expect(stream.body).To(HaveSuffix("data: [DONE]\n\n"))
+	})
+
+	It("says which upstreams are the fake provider", func() {
+		list := admin(http.MethodGet, "/upstreams", "")
+		Expect(list.status).To(Equal(http.StatusOK))
+		Expect(list.get(`items.#(name=="mock").mock`)).To(Equal("true"))
+		Expect(list.get(`items.#(name=="mock-bedrock").mock`)).To(Equal("true"))
+		Expect(list.get(`items.#(name=="anthropic").mock`)).To(Equal("false"), "a real provider bills its requests")
+	})
+
+	It("keeps the tags of a request and finds it by one of them", func() {
+		user, tag := unique("tagger"), fmt.Sprintf("run-%d", time.Now().UnixNano())
+		bearer := token(user, "")
+
+		tagged := call(http.MethodPost, gatewayURL+"/v1/messages", bearer, prompt("claude-sonnet-5-5", ""), map[string]string{
+			"X-Aigw-Tags": "ci, " + tag + ", <not a tag>", "X-Litellm-Tags": "team-a",
+		})
+		Expect(tagged.status).To(Equal(http.StatusOK), tagged.body)
+		Expect(ask(bearer, "/v1/messages", prompt("claude-sonnet-5-5", "")).status).To(Equal(http.StatusOK))
+
+		found := func(expression string) answer { return mine(user, "/usage/events?q="+url.QueryEscape(expression)) }
+
+		Eventually(func() string { return found(fmt.Sprintf("%q in tags", tag)).get("items.#") }).Should(Equal("1"))
+		Expect(found(fmt.Sprintf("%q in tags", tag)).get("items.0.tags")).To(Equal(`["ci","` + tag + `","team-a"]`))
+		Expect(found(`"ci" in tags`).get("items.#")).To(Equal("1"), "the request without tags isn't found")
+		Expect(mine(user, "/usage/events").get("items.#")).To(Equal("2"))
+	})
+
+	It("lists an alias that has a name of its own, and answers under it", func() {
+		bearer := token(unique("alias"), "sales")
+
+		list := call(http.MethodGet, gatewayURL+"/v1/models?limit=1000", bearer, "", map[string]string{"anthropic-version": "2023-06-01"})
+		Expect(list.status).To(Equal(http.StatusOK))
+		Expect(list.get(`data.#(id=="haiku").display_name`)).To(Equal("Haiku (latest)"))
+		Expect(list.get(`data.#(id=="haiku").alias_of`)).To(Equal("claude-haiku-5-5"))
+		Expect(gjson.Get(list.body, `data.#(id=="claude-opus-5")`).Exists()).To(BeFalse(), "an alias without a name of its own isn't listed")
+
+		info := call(http.MethodGet, gatewayURL+"/model/info", bearer, "", nil)
+		Expect(info.get(`data.#(model_name=="haiku").model_info.alias_of`)).To(Equal("claude-haiku-5-5"))
+		Expect(info.get(`data.#(model_name=="haiku").model_info.priority`)).To(Equal("100"))
+
+		hub := call(http.MethodGet, adminURL+"/api/v1/models", bearer, "", nil)
+		Expect(hub.get(`items.#(name=="haiku").aliasOf`)).To(Equal("claude-haiku-5-5"))
+
+		answered := ask(bearer, "/v1/messages", prompt("haiku", ""))
+		Expect(answered.status).To(Equal(http.StatusOK), answered.body)
+	})
+
+	It("adds cache points where it is told to, and the second turn reads the cache", func() {
+		bearer := token(unique("cacher"), "")
+		topic := fmt.Sprintf("Question %d.", time.Now().UnixNano())
+
+		// The fake provider of the Claude models reports the same usage for
+		// every call. For this spec it measures, and caches what is marked.
+		before := control(http.MethodGet, "/control/behavior", "")
+		DeferCleanup(func() { control(http.MethodPut, "/control/behavior", before) })
+		control(http.MethodPut, "/control/behavior", `{"fixedUsage":false}`)
+
+		// No `cache_control` anywhere: the upstream model has `promptCache.inject`.
+		const head = `{"model":"claude-haiku-5-5","max_tokens":10,"system":"Be brief.","messages":[`
+		first := `{"role":"user","content":` + strconv.Quote(topic) + `}`
+
+		one := ask(bearer, "/v1/messages", head+first+`]}`)
+		Expect(one.status).To(Equal(http.StatusOK), one.body)
+		Expect(gjson.Get(one.body, "usage.cache_creation_input_tokens").Int()).To(BeNumerically(">", 0), one.body)
+		Expect(gjson.Get(one.body, "usage.cache_read_input_tokens").Int()).To(BeZero(), one.body)
+
+		two := ask(bearer, "/v1/messages", head+first+`,{"role":"assistant","content":"Answer."},{"role":"user","content":"And then?"}]}`)
+		Expect(two.status).To(Equal(http.StatusOK), two.body)
+		Expect(gjson.Get(two.body, "usage.cache_read_input_tokens").Int()).To(BeNumerically(">", 0), "the first turn is read from the cache: "+two.body)
+
+		// The same model without the option, for comparison: sonnet has none.
+		plain := ask(bearer, "/v1/messages", strings.Replace(head, "claude-haiku-5-5", "claude-sonnet-5-5", 1)+first+`]}`)
+		Expect(gjson.Get(plain.body, "usage.cache_creation_input_tokens").Int()).To(BeZero(), plain.body)
 	})
 
 	It("answers decisions and picks a model for auto", func() {

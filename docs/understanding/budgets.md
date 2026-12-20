@@ -99,7 +99,8 @@ The alternative, reserving an estimate up front, refuses people whose requests w
 A request is charged to the windows it started in, also when it ends after midnight on Sunday.
 
 Both steps are one script each in Redis, so two replicas can't both take a person's last slot.
-The settle script remembers what it charged for each request ID; running it twice adds only the difference, which makes every retry and every late correction safe.
+The settle script remembers what it charged for each request ID, so running it twice adds only the difference.
+[What Redis keeps for a request](#what-redis-keeps-for-a-request) says for how long, and what that costs.
 
 ## When the count has to be guessed
 
@@ -111,6 +112,36 @@ The settle script remembers what it charged for each request ID; running it twic
 | The replica died with the request open | A worker settles it after about 10 seconds from the size of the request body. If the replica was only cut off and reports the real cost later, the charge is corrected | `estimated` |
 
 The usage events carry this mark, so a report can show how much of a total is measured.
+
+## What Redis keeps for a request
+
+While a request runs, its record sits in a hash of its replica, and the settle script deletes it.
+After the request the script leaves one key, `aigw:settled:<request ID>`, which is how it recognizes a second settle of the same request.
+There are three ways one can arrive:
+
+| The second settle | When it arrives | What the key has to hold |
+|---|---|---|
+| The replica's settle ran, but the answer got lost, so the replica sends it again | As soon as the replica reaches Redis, which is seconds, or minutes if Redis was away | The cost, to see that nothing is left to add |
+| A worker took the replica for dead and sends an estimate, while the replica settled first | Within seconds: the worker read the open requests just before | Nothing but its existence. An estimate never replaces a measured cost |
+| A worker's estimate came first, and the replica was only cut off and reports the real cost | When the request ends, which can be an hour later | The estimate and the windows it was charged to, so that the difference goes to the same windows |
+
+The first two follow a measured cost, and so the key is then the cost as a number and lives for 15 minutes.
+That is three times the 5 minutes a replica serves without Redis.
+Only the third needs more: after an estimate the key also holds the charged windows and lives for a day, which is longer than any request.
+Such a key exists only for requests that were open on a replica when it died.
+
+The key is the one thing the gateway writes for every request and keeps afterwards, so its size decides how much memory Redis needs at a steady load.
+Measured on Valkey 8.1 with 90,000 keys:
+
+| | Per request | Lives for | At 100 requests per second |
+|---|---|---|---|
+| The key after a measured cost | 107 bytes | 15 minutes | 90,000 keys, 9.7 MB |
+| For comparison, the key as a hash with the windows, kept for a day | 403 bytes | 24 hours | 8.6 million keys, 3.5 GB |
+| The record of a running request | About the size of its event | As long as the request runs | A few MB, with a few thousand requests open |
+| The usage event until a worker wrote it to Postgres | 0.6 to 1 KB | Seconds. As long as Postgres is down otherwise | Under 1 MB. 5 to 9 GB after 24 hours without Postgres |
+
+What the short life gives up: a replica that was cut off from Redis for more than 15 minutes, and that holds a settle whose answer it never got, charges that request twice when it returns.
+Both have to happen to the same request, and the charge then counts twice in that person's budget windows. The usage report still shows the request once, because Postgres stores a request under its ID.
 
 ## When Redis is away
 

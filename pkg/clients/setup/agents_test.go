@@ -2,6 +2,7 @@ package setup_test
 
 import (
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -341,7 +342,7 @@ func TestAgentsRemove(t *testing.T) {
 func TestAgentsCheck(t *testing.T) {
 	t.Parallel()
 
-	started := func(name string) (string, bool) { return "a-token", name == setup.TokenVariable }
+	started := func(name string) (string, bool) { return "a-token", slices.Contains(setup.Variables(), name) }
 
 	cases := []struct {
 		name   string

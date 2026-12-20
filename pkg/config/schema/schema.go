@@ -27,7 +27,16 @@ const (
 	keyType        = "type"
 	keyDescription = "description"
 	keyDefault     = "default"
+	keyPattern     = "pattern"
+	keyChoices     = "oneOf"
 	typeString     = "string"
+	typeNumber     = "number"
+
+	// The forms of the values that have a decoder of their own in
+	// pkg/config, as the decoder takes them.
+	patternDuration = `^([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$`
+	patternPercent  = `^(100(\.0+)?|[0-9]{1,2}(\.[0-9]+)?)%$`
+	patternAmount   = `^[0-9]+(\.[0-9]+)?$`
 )
 
 // writer carries what the structure alone doesn't say.
@@ -54,11 +63,17 @@ func New() Object {
 func (schema writer) describe(kind reflect.Type, path string) Object {
 	switch kind {
 	case reflect.TypeFor[time.Duration]():
-		return Object{keyType: typeString, "examples": []string{"30s", "10m", "2h"}}
+		return Object{keyType: typeString, keyPattern: patternDuration, "examples": []string{"30s", "10m", "2h"}}
 	case reflect.TypeFor[config.Percent]():
-		return Object{keyType: []string{typeString, "number"}, "examples": []string{"80%"}}
+		return Object{keyType: typeString, keyPattern: patternPercent, "examples": []string{"80%"}}
 	case reflect.TypeFor[config.Limit]():
-		return Object{keyType: []string{"number", typeString}, "examples": []any{25, "unlimited"}}
+		// The file takes an amount as a number, and as text where a
+		// person put it in quotes.
+		return Object{keyChoices: []Object{
+			{keyType: typeNumber, "minimum": 0, keyDescription: "An amount of US dollars."},
+			{keyType: typeString, keyPattern: patternAmount, keyDescription: "An amount of US dollars, in quotes."},
+			{"const": "unlimited", keyDescription: "No limit."},
+		}, "examples": []any{25, "unlimited"}}
 	}
 
 	switch kind.Kind() { //nolint:exhaustive // The configuration has no other kinds.
@@ -70,11 +85,13 @@ func (schema writer) describe(kind reflect.Type, path string) Object {
 		return Object{keyType: "object", "additionalProperties": schema.describe(kind.Elem(), "")}
 	case reflect.Struct:
 		described := Object{keyType: "object", "additionalProperties": false, "properties": schema.properties(kind, path)}
+		// These two have a short form next to the block. The block comes
+		// first: it is what has keys of its own.
 		switch kind {
 		case reflect.TypeFor[config.Price]():
-			return Object{"anyOf": []Object{described, {"const": "free"}}}
+			return Object{keyChoices: []Object{described, {"const": "free", keyDescription: schema.docs.field(kind.Name(), "Free", "`free`")}}}
 		case reflect.TypeFor[config.Alias]():
-			return Object{"anyOf": []Object{{keyType: typeString}, described}}
+			return Object{keyChoices: []Object{described, {keyType: typeString, keyDescription: schema.docs.field(kind.Name(), "Model", "A name alone")}}}
 		}
 
 		return described
@@ -85,7 +102,7 @@ func (schema writer) describe(kind reflect.Type, path string) Object {
 	case reflect.Int, reflect.Int64:
 		return Object{keyType: "integer"}
 	case reflect.Float64:
-		return Object{keyType: "number"}
+		return Object{keyType: typeNumber}
 	default:
 		return Object{}
 	}

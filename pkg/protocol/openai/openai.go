@@ -89,6 +89,15 @@ type ListedModel struct {
 
 	// AliasOf is the model behind an alias. Empty leaves it out.
 	AliasOf string
+
+	// Formats are the APIs that suit the model, the best first, such as
+	// `messages` or `responses`. A client that speaks the first one is not
+	// translated.
+	Formats []string
+
+	// Capabilities are what the model can do, by the names `vision`, `pdf`,
+	// `tools` and `reasoning`. A name is missing when nobody knows.
+	Capabilities map[string]bool
 }
 
 // ListedPrice is what a million tokens of a listed model cost in US dollars.
@@ -107,7 +116,7 @@ type ListedPrice struct {
 }
 
 // WriteModels sends the model list. `display_name`, `metadata`, `alias_of`,
-// the limits and `pricing` are additions for client tools, which `aigw setup` reads. Codex reads a list of its own from `models`
+// `formats`, `capabilities`, the limits and `pricing` are additions for client tools, which `aigw setup` reads. Codex reads a list of its own from `models`
 // and logs an error without one. It stays empty, so that Codex uses the model
 // data it ships with.
 func WriteModels(writer http.ResponseWriter, models []ListedModel) {
@@ -123,13 +132,15 @@ func WriteModels(writer http.ResponseWriter, models []ListedModel) {
 		MaxOutput   int64           `json:"max_output_tokens,omitempty"`
 		Pricing     *ListedPrice    `json:"pricing,omitempty"`
 		AliasOf     string          `json:"alias_of,omitempty"`
+		Formats     []string        `json:"formats,omitempty"`
+		Able        map[string]bool `json:"capabilities,omitempty"`
 	}
 
 	entries := make([]entry, 0, len(models))
 	for _, model := range models {
 		entries = append(entries, entry{
 			ID: model.ID, Object: "model", Created: modelCreated, OwnedBy: "aigw", DisplayName: model.DisplayName, Description: model.Description, Metadata: model.Metadata,
-			Context: model.ContextWindow, MaxOutput: model.MaxOutput, Pricing: model.Pricing, AliasOf: model.AliasOf,
+			Context: model.ContextWindow, MaxOutput: model.MaxOutput, Pricing: model.Pricing, AliasOf: model.AliasOf, Formats: model.Formats, Able: model.Capabilities,
 		})
 	}
 

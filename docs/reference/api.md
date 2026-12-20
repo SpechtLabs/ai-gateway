@@ -20,7 +20,7 @@ The bodies are those of the original APIs, so their SDKs work unchanged.
 | `POST /v1/responses/compact` | OpenAI compaction |
 | `POST /v1/chat/completions` | OpenAI Chat Completions |
 | `POST /v1/systemone` | System One decisions |
-| `GET /v1/models` | The models you may use, in the shape the caller reads: Anthropic's, OpenAI's, or with `client_version` in the query the catalog of Codex. The OpenAI shape also has `context_window`, `max_output_tokens` and `pricing` in US dollars per million tokens, where the gateway knows them |
+| `GET /v1/models` | The models you may use, in the shape the caller reads: Anthropic's, OpenAI's, or with `client_version` in the query the catalog of Codex. The OpenAI shape also has `context_window`, `max_output_tokens` and `pricing` in US dollars per million tokens, where the gateway knows them, `capabilities` (`vision`, `pdf`, `tools`, `reasoning`, each only when known), and `formats`: the APIs that suit the model, the best first (`messages`, `responses`, `chat`). A client that speaks the first one is not translated, and `aigw setup` chooses by it |
 | `GET /.well-known/ai-gateway` | Without a sign-in: the gateway's address and how to sign in. Nothing else |
 | `GET /model/info`, `GET /model_group/info` | The same models in LiteLLM's two list formats |
 | `GET /health/liveliness`, `GET /health/readiness` | The same answers as `/healthz` and `/readyz`, under LiteLLM's names. Nothing about models |
@@ -76,19 +76,21 @@ A client of Anthropic's API asks for features in beta with the header `Anthropic
 | Upstream | What happens to the betas |
 |---|---|
 | `anthropic`, `foundry`, Bedrock's `mantle` endpoint | The header is passed on. A list an SDK wrote into the body as `betas` joins the header, and the field is removed |
-| `bedrock` with the `runtime` endpoint | The provider reads the list from the body, so the gateway adds `anthropic_beta` at the end of the body and doesn't send the header. Names already in an `anthropic_beta` of the client stay first. Betas of features Bedrock doesn't have (the Files API, code execution, web search and fetch, the MCP connector, skills, the fallback at the provider) are left out and named in the event's `dropped` |
+| `bedrock` with the `runtime` endpoint | The provider reads the list from the body, so the gateway adds `anthropic_beta` at the end of the body and doesn't send the header. Names already in an `anthropic_beta` of the client stay first. Betas of features Bedrock doesn't have are left out and named in the event's `dropped`: the documented values for the Files API, code execution, the MCP connector, Agent Skills and the advisor tool, and the one for the fallback at the provider unless the request has `fallbacks`. A request with `fallbacks` goes on with its beta, and Bedrock answers |
 | Any upstream reached through another format | The betas are left out, and `dropped` has `header.anthropic-beta`. Another vendor's model has none of these features |
 
 The gateway doesn't judge a beta it doesn't know: it sends the name on, and the provider decides.
 This is the one case where a request in its provider's format gets bytes the client didn't write. The same header gives the same bytes on every turn, and a request without betas isn't touched.
 `betas: header` or `betas: body` on an upstream overrides the table.
-Nobody has run this against Bedrock yet. The field and its place are from the provider's documentation.
+Nobody has run this against Bedrock yet. The field, its place and the names of the betas are from the providers' documentation.
 
 ### Cache points
 
 With [`promptCache.inject`](configuration.md#upstreams) a Messages request that sets no `cache_control` anywhere gets up to four: on the last tool, on the system prompt, and on the last two messages of the user.
 That is where the gateway puts them in a request it translates.
-A request with a marker of its own is never touched. Each turn writes the same bytes for the turns before it, apart from the two markers that move along with the conversation.
+A request with a marker of its own is never touched.
+A plain string has no place for a marker, so the system prompt and every message of the user that is a plain string are written as the one text block they stand for.
+Without the markers, each request is the beginning of the next one byte for byte; only the two markers on the user's messages move along with the conversation.
 
 Turning it on changes the bytes of every request it applies to, so the first request of each running conversation misses the provider's cache once.
 Roll it out like any change of bytes: first to one upstream or one model, watch the share of cached tokens in the usage summary, then to the rest.
@@ -124,7 +126,7 @@ Without a role you see your own usage, a viewer sees everyone's, and only an adm
 | `GET /api/v1/sessions`, `/sessions/{id}` | user | Conversations and their cost |
 | `GET /api/v1/filter/properties` | user | The names and types a filter expression can use, for the search field of the web UI and for `aigw usage get` |
 | `GET /api/v1/users`, `/users/{id}`, `/users/{id}/budgets` | viewer | People and their budgets |
-| `GET /api/v1/upstreams` | viewer | Health, quota and retention proof of each upstream |
+| `GET /api/v1/upstreams` | viewer | Health, quota and retention proof of each upstream. `mock` is true for the fake provider of a development setup; requests to every other upstream are billed by a real provider |
 | `GET /api/v1/health` | viewer | How the providers did over a span of time, and [whose failure each failed request was](#whose-failure-it-was) |
 | `GET /api/v1/config` | viewer | The active configuration, without secrets |
 | `GET /api/v1/grants`, `/audit`, `/shadow/reports` | viewer | Extra budgets, the audit log and shadow reports |

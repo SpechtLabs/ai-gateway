@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tidwall/gjson"
@@ -65,11 +66,14 @@ func newReceived(request *http.Request, format string, body []byte, now time.Tim
 	return received
 }
 
+// describe notes the model and the names of the fields. Both are copied:
+// what gjson returns is a piece of the body it parsed, and the entry stays
+// in the log long after its body is let go.
 func (received *Received) describe(body gjson.Result) {
-	received.Model = body.Get("model").String()
+	received.Model = strings.Clone(body.Get("model").String())
 
 	for name := range body.Map() {
-		received.Fields = append(received.Fields, name)
+		received.Fields = append(received.Fields, strings.Clone(name))
 	}
 
 	slices.Sort(received.Fields)

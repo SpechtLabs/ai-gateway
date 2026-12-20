@@ -3,6 +3,7 @@ package setup
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -32,6 +33,11 @@ const (
 	// kiloPackage speaks the chat completions API.
 	kiloPackage = "@ai-sdk/openai-compatible"
 
+	// A model can name a package of its own. These two speak the Messages
+	// API and the Responses API, with the same address and the same key.
+	kiloMessages  = "@ai-sdk/anthropic"
+	kiloResponses = "@ai-sdk/openai"
+
 	// kiloLists is the member that holds the providers.
 	kiloLists = "provider"
 
@@ -45,8 +51,8 @@ func (KiloCode) Name() string { return "kilo" }
 // Title implements Client.
 func (KiloCode) Title() string { return "Kilo Code" }
 
-// Variable implements Starter.
-func (KiloCode) Variable() string { return TokenVariable }
+// Variables implements Starter.
+func (KiloCode) Variables() []string { return []string{TokenVariable} }
 
 // Binary implements Starter.
 func (KiloCode) Binary() string { return "kilo" }
@@ -72,7 +78,9 @@ func (KiloCode) Apply(existing []byte, plan Plan, before Record) ([]byte, Record
 	sendHeader(file, plan, append(entry, "options", "headers")...)
 
 	after := Record{Values: map[string]string{recorded: provider}}
-	after.Models = modelMembers(file, append(entry, "models"), plan.Models, before.Models, limits("context", "output"))
+	after.Models = modelMembers(file, append(entry, "models"), plan.Models, before.Models, func(model Model) []field {
+		return slices.Concat(limits("context", "output")(model), kiloAbilities(model), native(model, kiloMessages, kiloResponses, "provider", "npm"))
+	})
 
 	return file.Bytes(), after, nil
 }
@@ -105,15 +113,51 @@ func (client KiloCode) Check(_ []byte, _ Plan, lookup Lookup) []Finding {
 	return findings
 }
 
+// kiloAbilities says what a model can do, where the gateway knows. Kilo
+// assumes text alone for a model it has no data for, and wants `attachment`
+// next to an input that is a file.
+func kiloAbilities(model Model) []field {
+	var fields []field
+
+	if model.Tools != nil {
+		fields = append(fields, field{name: []string{"tool_call"}, value: *model.Tools, guess: true})
+	}
+
+	if model.Reasoning != nil {
+		fields = append(fields, field{name: []string{"reasoning"}, value: *model.Reasoning, guess: true})
+	}
+
+	if model.Vision != nil || model.PDF != nil {
+		reads := inputs(model, false, "text", "image", "pdf")
+
+		fields = append(fields,
+			field{name: []string{"attachment"}, value: len(reads) > 1, guess: true},
+			field{name: []string{"modalities", "input"}, value: reads, guess: true},
+		)
+	}
+
+	return fields
+}
+
 // started says how to start a program that reads its token from the
 // environment, unless this shell already is one `aigw run` started.
 func started(client Starter, lookup Lookup, more string) []Finding {
-	if value, set := lookup(client.Variable()); set && value != "" {
+	missing := slices.ContainsFunc(client.Variables(), func(name string) bool {
+		value, set := lookup(name)
+
+		return !set || value == ""
+	})
+	if !missing {
 		return nil
 	}
 
-	text := client.Title() + " can't run a command for its token, so it reads the token from " + client.Variable() + " when it starts. " +
-		"Start it with `aigw run -- " + client.Binary() + "`, which sets the variable, and again when the token has run out, which the gateway answers with 401."
+	sets := "which sets the variable"
+	if len(client.Variables()) > 1 {
+		sets = "which sets them"
+	}
+
+	text := client.Title() + " can't run a command for its token, so it reads the token from " + strings.Join(client.Variables(), " and ") + " when it starts. " +
+		"Start it with `aigw run -- " + client.Binary() + "`, " + sets + ", and again when the token has run out, which the gateway answers with 401."
 	if more != "" {
 		text += " " + more
 	}

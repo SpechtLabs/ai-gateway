@@ -1,6 +1,11 @@
 package redis
 
-import "github.com/redis/go-redis/v9"
+import (
+	"strconv"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
 
 // Redis runs each script as one step that nothing can interrupt. The scripts
 // build the names of most keys themselves and touch keys of users, replicas
@@ -265,8 +270,36 @@ redis.call('XADD', 'aigw:breaks', 'MAXLEN', '~', '10000', '*', 'upstream', arg.u
 return 1`)
 }
 
+const (
+	// settledFor is how long the gateway remembers a request it charged
+	// with a measured cost. A replica that never got the answer to its
+	// settle repeats it once it reaches Redis again. Replicas serve
+	// without Redis for five minutes (grace.Period), so this is three
+	// times that. A repeat that comes later is charged a second time.
+	settledFor = 15 * time.Minute
+
+	// estimatedFor is how long it remembers a request that a worker
+	// charged by estimate, for the replica that may still report the real
+	// cost. A day is longer than any request.
+	estimatedFor = 24 * time.Hour
+)
+
 // newSettleScript charges a request. ARGV[2] is the event. The `settled` key
 // remembers what was charged, so that a repeat only adds the difference.
+//
+// It is the one key the gateway writes for every request, so it holds no
+// more than the next settle reads, for no longer than one can come:
+//
+//   - After a measured cost it is that number, for settledFor. Then only two
+//     things can follow. A replica whose settle ran but whose answer got lost
+//     sends the same one again, as soon as it reaches Redis; the number shows
+//     that nothing is to add. Or a worker that took the replica for dead
+//     sends its estimate, within seconds, which the key's existence refuses.
+//   - After a worker's estimate the replica may still be alive and report
+//     the real cost when its request ends, however long that takes. The
+//     difference then belongs to the windows the estimate was charged to, so
+//     these are kept with the number, for estimatedFor. Only requests of
+//     replicas that died get such a key.
 func newSettleScript() *redis.Script {
 	return redis.NewScript(library + `
 -- Restoring overwrites the spend, so nothing may be added before it is done.
@@ -280,7 +313,13 @@ if raw then
   if redis.call('DECR', 'aigw:concurrent:' .. arg.user) <= 0 then redis.call('DEL', 'aigw:concurrent:' .. arg.user) end
 end
 
-local before = redis.call('HGET', settled, 'cost')
+-- The cost that was charged, and after an estimate a line with its charges.
+local known, known_charges = redis.call('GET', settled), nil
+local before = known
+if known then
+  local cut = string.find(known, '\n', 1, true)
+  if cut then before, known_charges = string.sub(known, 1, cut - 1), string.sub(known, cut + 1) end
+end
 if before and arg.kind == 'estimated' then return 0 end
 
 if held and held.reserved then
@@ -302,14 +341,16 @@ end
 local charges
 if held then charges = held.charges
 else
-  local known = redis.call('HGET', settled, 'charges')
-  charges = known and cjson.decode(known) or charges_of(arg.user, arg.budgets)
+  charges = known_charges and cjson.decode(known_charges) or charges_of(arg.user, arg.budgets)
 end
 
 local difference = arg.cost - num(before)
 local encoded = #charges > 0 and cjson.encode(charges) or '[]'
-redis.call('HSET', settled, 'cost', int(arg.cost), 'charges', encoded)
-redis.call('EXPIRE', settled, 86400)
+if arg.kind == 'estimated' then
+  redis.call('SET', settled, int(arg.cost) .. '\n' .. encoded, 'EX', ` + strconv.Itoa(int(estimatedFor.Seconds())) + `)
+else
+  redis.call('SET', settled, int(arg.cost), 'EX', ` + strconv.Itoa(int(settledFor.Seconds())) + `)
+end
 if before and difference == 0 then return 0 end
 
 for _, charge in ipairs(charges) do

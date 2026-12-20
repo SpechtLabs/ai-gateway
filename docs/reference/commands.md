@@ -78,12 +78,14 @@ With `-o json`, `problems` and `notes` list the two kinds, and each program carr
 A program that is on the machine and not connected is a problem while none is connected, and a note once another one is.
 A program whose model list is behind the gateway's is `connected, but not up to date`, which `aigw setup` fixes.
 A file that an older `aigw` wrote and that differs in nothing but the version in its `X-Aigw-Setup` header is connected.
+One that lacks only the header, because the `aigw` that wrote it knew none, is connected with a note.
 
 ### `aigw setup [program]...`
 
 Writes the gateway into the settings of your coding agents: `claude-code`, `codex`, `opencode`, `kilo`, `pi` and `zed`.
 Each file gets the gateway's address and a way to sign in that renews itself, and never a token.
-Claude Code, Codex, OpenCode and Pi run `aigw token`; Kilo Code and Zed can't run a command, read the token from `AIGW_API_KEY`, and are started with `aigw run`.
+Claude Code, Codex, OpenCode and Pi run `aigw token`; Kilo Code and Zed can't run a command, read the token from `AIGW_API_KEY` (Zed also from `AIGW_CLAUDE_API_KEY`), and are started with `aigw run`.
+OpenCode, Kilo Code, Pi and Zed are also told [which API each model is used through](../getting-started/connect-a-client.md#the-api-each-model-is-used-through), from the `formats` the gateway lists for it.
 OpenCode, Kilo Code, Pi and Zed also get the list of the models you may use, with the context window and the output limit where the gateway names them.
 Without a name it sets up the ones it finds on the machine.
 It remembers what it wrote in `aigw/setup.json` below your settings directory: `~/Library/Application Support` on macOS, `~/.config` on Linux, or `$XDG_CONFIG_HOME` if that is set.
@@ -112,7 +114,7 @@ When that version is all that differs from what the command would write, it writ
 
 ### `aigw run [--] program [argument]...`
 
-Starts a program with a fresh token in `AIGW_API_KEY` and with nothing else changed, for the programs that read their key from the environment and can't run a command: Kilo Code and Zed.
+Starts a program with a fresh token in `AIGW_API_KEY` and in `AIGW_CLAUDE_API_KEY`, the second being the name Zed gives its provider for the Messages API, and with nothing else changed, for the programs that read their key from the environment and can't run a command: Kilo Code and Zed.
 What follows the program's name belongs to the program, flags included.
 On Linux and macOS the program takes the place of `aigw`, so the terminal, the signals and the exit code are its own.
 The program keeps the token it started with; when the gateway answers 401, close it and start it the same way again.

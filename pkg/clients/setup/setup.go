@@ -105,6 +105,64 @@ type Model struct {
 	// Context is how many tokens a conversation may hold, and Output how
 	// many one answer may have. Zero means the gateway doesn't say.
 	Context, Output int64
+
+	// API is the API that suits the model best. A program that speaks
+	// several uses this one for the model, so that the gateway doesn't
+	// have to translate. Empty means the gateway doesn't say, and the
+	// model is used through chat completions.
+	API API
+
+	// Vision, PDF, Tools and Reasoning say whether the model reads images,
+	// reads PDF files, calls tools and thinks before it answers. Nil means
+	// the gateway doesn't say, and a program keeps its own assumption. A
+	// program is told once, when the model is first written, so that what
+	// a person corrects in the file stays.
+	Vision, PDF, Tools, Reasoning *bool
+}
+
+// API is one of the APIs a program can use a model through.
+type API string
+
+// The APIs.
+const (
+	// APIMessages is Anthropic's Messages API, at `/v1/messages`.
+	APIMessages API = "messages"
+
+	// APIResponses is OpenAI's Responses API, at `/v1/responses`.
+	APIResponses API = "responses"
+
+	// APIChat is OpenAI's chat completions API, at `/v1/chat/completions`.
+	// The gateway translates it for every model.
+	APIChat API = "chat"
+)
+
+// Able reads one ability from what the gateway lists for a model.
+func Able(abilities map[string]bool, name string) *bool {
+	able, known := abilities[name]
+	if !known {
+		return nil
+	}
+
+	return &able
+}
+
+// Native picks the API for a model from the formats the gateway lists for
+// it, the best first: the first one the programs can be told to speak.
+// Formats they can't speak mean chat completions, and no formats at all
+// mean that the gateway doesn't say.
+func Native(formats []string) API {
+	for _, format := range formats {
+		switch API(format) {
+		case APIMessages, APIResponses, APIChat:
+			return API(format)
+		}
+	}
+
+	if len(formats) > 0 {
+		return APIChat
+	}
+
+	return ""
 }
 
 // Record is what one run wrote into a file, for the next run and for Remove.

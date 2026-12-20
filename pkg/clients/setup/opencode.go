@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"slices"
 	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -27,6 +28,11 @@ const (
 
 	// openCodePackage speaks the chat completions API.
 	openCodePackage = "@opencode/ai/providers/openai-compatible"
+
+	// A model can name a package of its own. These two speak the Messages
+	// API and the Responses API, with the same address and the same token.
+	openCodeMessages  = "@opencode/ai/providers/anthropic-compatible"
+	openCodeResponses = "@opencode/ai/providers/openai-compatible/responses"
 
 	// OpenCodeHelper is the value of `aigw token --helper` that prints what
 	// OpenCode's identity reads.
@@ -77,7 +83,9 @@ func (OpenCode) Apply(existing []byte, plan Plan, before Record) ([]byte, Record
 	file.Remove(append(entry, "settings", "apiKey")...)
 
 	after := Record{Values: map[string]string{recorded: provider}}
-	after.Models = modelMembers(file, append(entry, "models"), plan.Models, before.Models, limits("context", "output"))
+	after.Models = modelMembers(file, append(entry, "models"), plan.Models, before.Models, func(model Model) []field {
+		return slices.Concat(limits("context", "output")(model), openCodeAbilities(model), native(model, openCodeMessages, openCodeResponses, "package"))
+	})
 
 	return file.Bytes(), after, nil
 }
@@ -108,6 +116,22 @@ func (OpenCode) Check(written []byte, _ Plan, _ Lookup) []Finding {
 	}
 
 	return findings
+}
+
+// openCodeAbilities says what a model can do, where the gateway knows. The
+// three members go together, as in OpenCode's own example; what the
+// gateway doesn't know is what OpenCode assumes for a model it has no data
+// for: tools, and text and images as input.
+func openCodeAbilities(model Model) []field {
+	if model.Tools == nil && model.Vision == nil && model.PDF == nil {
+		return nil
+	}
+
+	return []field{
+		{name: []string{"capabilities", "tools"}, value: can(model.Tools, true), guess: true},
+		{name: []string{"capabilities", "input"}, value: inputs(model, true, "text", "image", "pdf"), guess: true},
+		{name: []string{"capabilities", "output"}, value: []string{"text"}, guess: true},
+	}
 }
 
 // limits returns the fields of a model for the programs that take the

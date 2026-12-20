@@ -88,6 +88,11 @@ func TestDetect(t *testing.T) {
 			want:   client.Info{Name: "pi", Version: "1.10.0", Session: "s7"},
 		},
 		{
+			name:   "pi with a Messages request",
+			header: map[string]string{"User-Agent": "pi/1.10.0 (darwin; node/v26.15.0; arm64)", "X-Session-Affinity": "s8"},
+			want:   client.Info{Name: "pi", Version: "1.10.0", Session: "s8"},
+		},
+		{
 			name:   "zed",
 			header: map[string]string{"User-Agent": "Zed/0.215.3 (macos; aarch64)"},
 			want:   client.Info{Name: "zed", Version: "0.215.3"},

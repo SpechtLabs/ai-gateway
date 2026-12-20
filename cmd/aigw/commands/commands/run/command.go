@@ -23,15 +23,16 @@ func NewCommand(options ...Option) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run [--] program [argument]...",
 		Short: "Start a program with a fresh token in its environment",
-		Long: "Start a program with a token for the gateway in the variable " + setup.TokenVariable + ",\n" +
-			"and with nothing else changed. It is for the programs that read their key from\n" +
-			"the environment and can't run a command to get one: " + starters() + ".\n" +
-			"`aigw setup` makes them read that variable.\n\n" +
+		Long: "Start a program with a token for the gateway in its environment, and with\n" +
+			"nothing else changed. It is for the programs that read their key from the\n" +
+			"environment and can't run a command to get one: " + starters() + ".\n" +
+			"`aigw setup` makes them read these variables, which all get the same token:\n" +
+			strings.Join(setup.Variables(), ", ") + ".\n\n" +
 			"The program keeps the token it started with. The token lasts as long as your\n" +
 			"identity provider says, often an hour; when the gateway answers 401, close\n" +
 			"the program and start it the same way again. Programs that run `aigw token`\n" +
 			"themselves need none of this.\n\n" +
-			"The variable is set for this one program and what it starts, and never\n" +
+			"The variables are set for this one program and what it starts, and never\n" +
 			"written to a file. Only programs you trust with your sign-in belong here.",
 		Example: "  aigw run -- zed\n" +
 			"  aigw run -- kilo --model aigw/claude-opus-5-5",
@@ -67,7 +68,10 @@ func run(cmd *cobra.Command, cfg *config, arguments []string) error { //nolint:g
 		return freshErr
 	}
 
-	environment := append(os.Environ(), setup.TokenVariable+"="+fresh)
+	environment := os.Environ()
+	for _, name := range setup.Variables() {
+		environment = append(environment, name+"="+fresh)
+	}
 
 	if startErr := cfg.start(cmd.Context(), program, arguments, environment); startErr != nil {
 		return humane.Wrap(startErr, "The program "+program+" didn't start.", "Check that the file can be run: `ls -l "+program+"`.")

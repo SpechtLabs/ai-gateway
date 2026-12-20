@@ -111,6 +111,8 @@ export interface Upstream {
   name: string;
   /** Type is the provider. */
   type: string;
+  /** Mock is set for the fake provider of a development setup. Requests to every other upstream reach a real provider, which bills them. */
+  mock: boolean;
   /** Residency is where it processes data. */
   residency: string;
   /** Retention is what it was proven to keep. */

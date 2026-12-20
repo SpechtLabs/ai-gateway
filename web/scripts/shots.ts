@@ -145,6 +145,7 @@ const shots: Shot[] = [
   { name: "health-failed", path: "/admin/upstreams", cookies: { mock_fail: "/api/v1/health" } },
   // What the page shows with a gateway that has no health report yet.
   { name: "health-absent", path: "/admin/upstreams", cookies: { mock_without: "/api/v1/health" } },
+  { name: "upstreams-test-provider", path: "/admin/upstreams", cookies: { mock_fake: "1" } },
   { name: "admin-config", path: "/admin/config" },
   { name: "admin-shadow", path: "/admin/shadow" },
   { name: "admin-audit", path: "/admin/audit" },

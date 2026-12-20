@@ -8,5 +8,6 @@ Pi           connected: /home/eva/.pi/agent/models.json
 Zed          connected: /home/eva/.config/zed/settings.json
 Note: OpenCode runs `aigw token` for its token from version 2.6 on. `opencode --version` shows yours; update an older one, or take the entries out again with `aigw setup opencode --remove`.
 Note: Kilo Code can't run a command for its token, so it reads the token from AIGW_API_KEY when it starts. Start it with `aigw run -- kilo`, which sets the variable, and again when the token has run out, which the gateway answers with 401. In VS Code, start the editor the same way: `aigw run -- code`.
-Note: Zed can't run a command for its token, so it reads the token from AIGW_API_KEY when it starts. Start it with `aigw run -- zed`, which sets the variable, and again when the token has run out, which the gateway answers with 401. Quit Zed first: a window that is open keeps the environment it started with.
+Note: Zed can't run a command for its token, so it reads the token from AIGW_API_KEY and AIGW_CLAUDE_API_KEY when it starts. Start it with `aigw run -- zed`, which sets them, and again when the token has run out, which the gateway answers with 401. Quit Zed first: a window that is open keeps the environment it started with.
+Note: Zed lists the models of `aigw-claude` from version 1.8 on. `zed --version` shows yours; update an older one.
 Note: The gateway doesn't say how large the context window of gpt-6.2-sol is, and Zed needs a number, so the file says 128000. Correct `max_tokens` in the file if you know better; `aigw setup` keeps your number.

@@ -19,7 +19,10 @@ const (
 	betaHeader = "Anthropic-Beta"
 
 	// betaField is where Bedrock's runtime endpoint reads the same list,
-	// as strings in the body.
+	// as strings in the body. Anthropic's page on beta headers says that
+	// InvokeModel "reads them from the request body, not from a header",
+	// and that the mantle endpoint takes the header.
+	// https://platform.claude.com/docs/en/api/beta-headers
 	// https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-anthropic-claude-messages-request-response.html
 	betaField = "anthropic_beta"
 
@@ -28,20 +31,47 @@ const (
 	// in the body: the SDK moves it to the header.
 	clientBetaField = "betas"
 
+	// fallbackField names the models to try after a refusal, at providers
+	// that have the fallback.
+	fallbackField = "fallbacks"
+
 	// droppedBetaHeader is what the event says when the betas of a client
 	// went nowhere, because the request was translated.
 	droppedBetaHeader = "header.anthropic-beta"
 )
 
-// notOnBedrock are the starts of the betas for what Bedrock doesn't have:
-// files, tools that run at Anthropic, skills, the MCP connector and the
-// fallback at the provider. Agents send their betas with every request,
-// whichever model it is for, so these are left out there instead of sent.
-// The features are from Anthropic's page on Bedrock, which was read. The
-// names of their betas were written from memory.
+// fallbackBetas ask for the fallback at the provider, which goes with the
+// field `fallbacks` of the body.
+// https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback
+func fallbackBetas() []string {
+	return []string{"server-side-fallback-2026-07-01", "server-side-fallback-2026-06-01"}
+}
+
+// notOnBedrock are the betas for what Bedrock's runtime endpoint doesn't
+// have. Agents send their betas with every request, whichever model it is
+// for, so these are left out there instead of sent.
+//
+// Both halves of each entry were read on 2026-12-20. That the feature is
+// missing is from the list "Features not supported" on Anthropic's page
+// about Bedrock, and the value is from the feature's own page: the Files
+// API, code execution, the MCP connector, Agent Skills and the advisor
+// tool. Web search, web fetch and programmatic tool calling are on the same
+// list, but their pages name no beta. Only these exact values are left out:
+// a later date of the same beta is a name nobody has read anywhere, and it
+// goes to Bedrock like every other unknown one. Neither AWS nor Anthropic
+// documents what Bedrock answers to those.
 // https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock
+// https://platform.claude.com/docs/en/build-with-claude/files
+// https://platform.claude.com/docs/en/agents-and-tools/tool-use/code-execution-tool
+// https://platform.claude.com/docs/en/agents-and-tools/mcp-connector
+// https://platform.claude.com/docs/en/build-with-claude/skills-guide
+// https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool
 func notOnBedrock() []string {
-	return []string{"files-api-", "code-execution-", "web-fetch-", "web-search-", "mcp-client-", "skills-", "server-side-fallback-"}
+	return []string{
+		"files-api-2025-04-14", "code-execution-2025-05-22",
+		"mcp-client-2026-11-21", "mcp-client-2026-09-15", "mcp-client-2025-11-20", "mcp-client-2025-04-04",
+		"skills-2025-10-02", "advisor-tool-2026-03-01",
+	}
 }
 
 // betas sends the betas a client asked for the way the upstream reads
@@ -99,7 +129,7 @@ func betas(run *run, candidate decide.Candidate, object scan.Object, translated 
 
 	run.setsBetas = len(asked) > 0
 
-	kept := unique(append(texts(object.Get(betaField)), run.available(wanted)...))
+	kept := unique(append(texts(object.Get(betaField)), run.available(wanted, object.Get(fallbackField).Exists())...))
 	if len(kept) == 0 || slices.Equal(kept, texts(object.Get(betaField))) {
 		return changes
 	}
@@ -112,11 +142,18 @@ func betas(run *run, candidate decide.Candidate, object scan.Object, translated 
 
 // available leaves out the betas of what Bedrock doesn't have, and says
 // so in the event.
-func (run *run) available(wanted []string) []string {
+//
+// The fallback at the provider is one of those features. Its beta is left
+// out when the request doesn't use it, as agents send it by default. A
+// request that does use it keeps both the field and the beta, and Bedrock
+// answers: the fallback moves a refused request to another model, which
+// the gateway's own failover doesn't do, so taking it out would change
+// what the client asked for without anything in its place.
+func (run *run) available(wanted []string, fallsBack bool) []string {
 	kept := make([]string, 0, len(wanted))
 
 	for _, name := range wanted {
-		if slices.ContainsFunc(notOnBedrock(), func(start string) bool { return strings.HasPrefix(name, start) }) {
+		if slices.Contains(notOnBedrock(), name) || (!fallsBack && slices.Contains(fallbackBetas(), name)) {
 			run.event.Dropped = append(run.event.Dropped, "anthropic-beta."+name)
 
 			continue

@@ -1048,7 +1048,7 @@ components:
     Upstream:
       description: "Upstream is the health of one upstream."
       type: object
-      required: [name, type, residency, retention]
+      required: [name, type, mock, residency, retention]
       properties:
         name:
           description: "Name is from the configuration."
@@ -1056,6 +1056,9 @@ components:
         type:
           description: "Type is the provider."
           type: string
+        mock:
+          description: "Mock is set for the fake provider of a development setup. Requests to every other upstream reach a real provider, which bills them."
+          type: boolean
         residency:
           description: "Residency is where it processes data."
           type: string

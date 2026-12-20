@@ -114,7 +114,7 @@ variable "database" {
 }
 
 variable "valkey" {
-  description = "Memorystore for Valkey. The node has to hold 24 hours of usage events, in case Postgres is down that long."
+  description = "Memorystore for Valkey. The node has to hold 24 hours of usage events, in case Postgres is down that long: up to 1 KB for each request, which is 9 GB at 100 requests per second. Everything else stays below 100 MB at that load. docs/understanding/budgets.md has the arithmetic."
   type = object({
     engine_version = optional(string, "VALKEY_8_0")
     node_type      = optional(string, "HIGHMEM_MEDIUM")

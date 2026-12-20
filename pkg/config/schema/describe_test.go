@@ -109,7 +109,7 @@ func TestAllowedValues(t *testing.T) {
 
 // walk visits every key of the schema with its place in the file.
 func walk(place string, described schema.Object, visit func(place string, described schema.Object)) {
-	if choices, hasChoices := described["anyOf"].([]schema.Object); hasChoices {
+	if choices, hasChoices := described["oneOf"].([]schema.Object); hasChoices {
 		described = choices[0]
 	}
 

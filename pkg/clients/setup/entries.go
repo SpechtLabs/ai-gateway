@@ -60,17 +60,37 @@ func sendHeader(file *JSONFile, plan Plan, headers ...string) {
 }
 
 // Starter is a Client whose program can't run a command for its token. It
-// reads the token from a variable of its environment, once, so the person
-// starts it with `aigw run`, which sets the variable.
+// reads the token from variables of its environment, once, so the person
+// starts it with `aigw run`, which sets them.
 type Starter interface {
 	Client
 
-	// Variable is the variable the program reads.
-	Variable() string
+	// Variables are the variables the program reads, TokenVariable first.
+	Variables() []string
 
 	// Binary is the command that starts the program, as in
 	// `aigw run -- zed`.
 	Binary() string
+}
+
+// Variables lists the variables `aigw run` sets: those of every Starter.
+func Variables() []string {
+	var names []string
+
+	for _, client := range Clients() {
+		starter, starts := client.(Starter)
+		if !starts {
+			continue
+		}
+
+		for _, name := range starter.Variables() {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+
+	return names
 }
 
 // field is one value of a model's entry in a program's list.
@@ -81,6 +101,31 @@ type field struct {
 	// guess marks a value this package had to make up. It is written only
 	// where the entry has none, so a person's correction stays.
 	guess bool
+
+	// unset takes the value out if it is one of these strings: what this
+	// package writes for a model with another API. An object that is
+	// empty afterwards leaves too.
+	unset []string
+
+	// instead writes the value only over this one, as it is written.
+	instead string
+}
+
+// native returns the field that tells a program which API a model has: the
+// program's word for the Messages API or for the Responses API. A model
+// with chat completions needs no word, and loses one an earlier run wrote.
+// A model the gateway says nothing about stays as it is.
+func native(model Model, messages, responses string, name ...string) []field {
+	switch model.API {
+	case APIMessages:
+		return []field{{name: name, value: messages}}
+	case APIResponses:
+		return []field{{name: name, value: responses}}
+	case APIChat:
+		return []field{{name: name, unset: []string{messages, responses}}}
+	}
+
+	return nil
 }
 
 // modelMembers keeps a model list that is an object with a member for each
@@ -145,12 +190,66 @@ func modelRows(file *JSONFile, list []string, key string, models []Model, writte
 	return names
 }
 
+// can is an ability of a model, and what a program assumes where the
+// gateway doesn't say.
+func can(ability *bool, assumed bool) bool {
+	if ability == nil {
+		return assumed
+	}
+
+	return *ability
+}
+
+// inputs lists what a model reads, in a program's words for text, images
+// and PDF files. A program that has no word for one passes none.
+func inputs(model Model, image bool, words ...string) []string {
+	kinds := []string{words[0]}
+	if can(model.Vision, image) {
+		kinds = append(kinds, words[1])
+	}
+
+	if len(words) > 2 && can(model.PDF, false) {
+		kinds = append(kinds, words[2])
+	}
+
+	return kinds
+}
+
+// listed reports whether a list of rows has one that names the model.
+func listed(file *JSONFile, list []string, key, name string) bool {
+	for position := range file.Len(list...) {
+		if current, isSet := file.String(append(slices.Clone(list), strconv.Itoa(position), key)...); isSet && current == name {
+			return true
+		}
+	}
+
+	return false
+}
+
 func write(file *JSONFile, value field, path []string) {
-	if _, exists := file.Raw(path...); exists && value.guess {
+	raw, exists := file.Raw(path...)
+
+	switch {
+	case value.unset != nil:
+		clear(file, value, path)
+	case exists && value.guess, value.instead != "" && raw != value.instead:
+	default:
+		file.Set(value.value, path...)
+	}
+}
+
+// clear takes out a value that is one of the field's unset strings, and
+// the object around it if the field is nested and nothing else is in it.
+func clear(file *JSONFile, value field, path []string) {
+	if current, isSet := file.String(path...); !isSet || !slices.Contains(value.unset, current) {
 		return
 	}
 
-	file.Set(value.value, path...)
+	file.Remove(path...)
+
+	if holder := path[:len(path)-1]; len(value.name) > 1 && file.Len(holder...) == 0 {
+		file.Remove(holder...)
+	}
 }
 
 // setStrings writes a list of strings, and leaves one alone that already

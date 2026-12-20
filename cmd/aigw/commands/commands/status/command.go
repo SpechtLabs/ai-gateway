@@ -238,12 +238,23 @@ func (found *report) look(ctx context.Context, machine setup.Machine, program se
 	case !result.Changed:
 		state.State, state.Findings = connected, result.Findings
 		found.sort(result.Findings)
+	case result.Unversioned && machine.Known(program):
+		state.State, state.Findings = connected, unversioned(program, result.Findings)
+		found.sort(state.Findings)
 	case machine.Known(program):
 		state.State = outdated
 		found.Problems = append(found.Problems, fmt.Sprintf("Bring %s up to date: `aigw setup %s`. `aigw setup --dry-run` shows what changes.", program.Title(), program.Name()))
 	}
 
 	return state
+}
+
+// unversioned adds the note for a file that lacks nothing but the setup
+// header. The program works as it is; only an admin who asks for a version
+// of the setup would refuse it.
+func unversioned(program setup.Client, findings []setup.Finding) []setup.Finding {
+	return append(slices.Clone(findings), setup.Finding{Severity: setup.Note, Text: fmt.Sprintf(
+		"%s was set up by an aigw that didn't yet write its version into the file. `aigw setup %s` adds it, which matters once your admin asks for a version.", program.Title(), program.Name())})
 }
 
 // invite names the programs that are on the machine and not connected.

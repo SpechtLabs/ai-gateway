@@ -9,6 +9,7 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
 	routing "github.com/spechtlabs/ai-gateway/pkg/routing/route"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
@@ -123,7 +124,7 @@ func (handler *Handler) upstreams(ctx context.Context, _ call) (reply, humane.Er
 	list := v1alpha1.UpstreamList{Items: make([]v1alpha1.Upstream, 0, len(configured))}
 
 	for _, upstream := range configured {
-		item := v1alpha1.Upstream{Name: upstream.Name, Type: upstream.Type, Residency: upstream.Residency}
+		item := v1alpha1.Upstream{Name: upstream.Name, Type: upstream.Type, Mock: upstream.Type == string(config.UpstreamMock), Residency: upstream.Residency}
 		prove(&item, snapshot.Proofs, now)
 
 		for index, model := range upstream.Models {

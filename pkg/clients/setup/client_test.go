@@ -363,8 +363,8 @@ func TestEveryClient(t *testing.T) {
 			if starter, starts := client.(setup.Starter); starts {
 				names = ""
 
-				if starter.Variable() != setup.TokenVariable || starter.Binary() == "" {
-					t.Errorf("Variable() = %q, Binary() = %q", starter.Variable(), starter.Binary())
+				if len(starter.Variables()) == 0 || starter.Variables()[0] != setup.TokenVariable || starter.Binary() == "" {
+					t.Errorf("Variables() = %q, Binary() = %q", starter.Variables(), starter.Binary())
 				}
 			}
 

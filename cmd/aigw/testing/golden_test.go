@@ -49,8 +49,10 @@ func adminRole(t *testing.T) string {
 	answers := map[string]any{
 		"GET /.well-known/ai-gateway": v1alpha1.Discovery{},
 		"GET /v1/models": map[string]any{"data": []map[string]any{
-			{"id": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "description": "For long and hard tasks.", "context_window": 1_000_000, "max_output_tokens": 128_000},
-			{"id": "gpt-6.2-sol", "display_name": "GPT-6.2 Sol", "description": "OpenAI's flagship for coding."},
+			{"id": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "description": "For long and hard tasks.", "context_window": 1_000_000, "max_output_tokens": 128_000, "formats": []string{"messages"},
+				"capabilities": map[string]bool{"vision": true, "pdf": true, "tools": true, "reasoning": true}},
+			{"id": "gpt-6.2-sol", "display_name": "GPT-6.2 Sol", "description": "OpenAI's flagship for coding.", "formats": []string{"responses", "chat"},
+				"capabilities": map[string]bool{"tools": true}},
 		}},
 		// The windows end a fixed time after the test runs, so the line
 		// that counts down is the same on every run.
@@ -282,9 +284,17 @@ func (world *world) run(t *testing.T, browser func(ctx context.Context, address 
 		// A program that `aigw run` starts would take the place of the
 		// test. This one says what it was started with.
 		commands.WithStart(func(_ context.Context, _ string, arguments, environment []string) error {
+			var holders []string
+
+			for _, pair := range environment {
+				if name, value, _ := strings.Cut(pair, "="); value == sessionToken() {
+					holders = append(holders, name)
+				}
+			}
+
 			given := "without a token"
-			if slices.Contains(environment, "AIGW_API_KEY="+sessionToken()) {
-				given = "with a fresh token in AIGW_API_KEY"
+			if len(holders) > 0 {
+				given = "with a fresh token in " + strings.Join(holders, " and ")
 			}
 
 			_, _ = fmt.Fprintf(printed, "[the test starts %q %s]\n", arguments, given)
@@ -371,9 +381,11 @@ func TestGolden(t *testing.T) {
 		// before are commands that ran earlier on the machine.
 		before [][]string
 		// older runs the commands of before with the release before this one.
-		older    bool
-		args     []string
-		wantExit int
+		older bool
+		// headerless runs them with an aigw from before the setup header.
+		headerless bool
+		args       []string
+		wantExit   int
 	}{
 		{name: "help", args: []string{"--help"}},
 		{name: "no-arguments", args: []string{}},
@@ -491,6 +503,9 @@ func TestGolden(t *testing.T) {
 		{name: "status-agents", agents: true, before: [][]string{{"setup"}}, args: []string{"status"}},
 		{name: "status-agents-one-left-out", agents: true, before: [][]string{{"setup", "pi", "opencode"}}, args: []string{"status"}},
 		{name: "status-set-up-by-older-aigw", programs: true, agents: true, older: true, before: [][]string{{"setup"}}, args: []string{"status"}},
+		{name: "status-set-up-before-the-header", programs: true, headerless: true, before: [][]string{{"setup"}}, args: []string{"status"}},
+		{name: "status-set-up-before-the-header-json", programs: true, noCodex: true, headerless: true, before: [][]string{{"setup"}}, args: []string{"status", "-o", "json"}},
+		{name: "setup-before-the-header", programs: true, noCodex: true, headerless: true, before: [][]string{{"setup"}}, args: []string{"setup"}},
 		{name: "status-help", args: []string{"status", "--help"}},
 		{name: "status-signed-out", signedOut: true, programs: true, args: []string{"status"}, wantExit: 1},
 		{name: "status-not-connected", programs: true, args: []string{"status"}, wantExit: 1},
@@ -549,8 +564,11 @@ func TestGolden(t *testing.T) {
 
 			maps.Copy(machine.variable, tc.variables)
 
-			if tc.older {
+			switch {
+			case tc.older:
 				machine.version = earlierRelease
+			case tc.headerless:
+				machine.version = ""
 			}
 
 			for _, earlier := range tc.before {

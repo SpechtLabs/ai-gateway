@@ -953,7 +953,7 @@ Each one ends in something you can run.
 ### What is proven so far
 
 This is the state of 20 December 2026.
-Every test in the repository runs against the mock provider, the mock issuer and fake cloud APIs, and imitates Claude Code and Codex with requests written by hand.
+Every test in the repository runs against the mock provider, the mock issuer and fake cloud APIs, and imitates Claude Code and Codex with requests that were written by hand or recorded from the programs once.
 "E2E" below is a case of `mise run e2e`, which runs against the local stack with three replicas, Valkey and Postgres.
 
 | | Built, and what proves it | Still needs a real account |
@@ -970,6 +970,29 @@ Every test in the repository runs against the mock provider, the mock issuer and
 | M9 | `tofu validate` and `tofu test` with fake providers, `kubeconform` on the Kubernetes files, `shellcheck` on the rollout script | Everything on Google Cloud: the first `tofu apply`, the logins without keys (S7, S11), streams during a deploy (S6), the rollout script, which has never run there, and the latency at twice the expected peak |
 | M10 | Unit tests of the Oracle client's request signing. The example config serves Grok on Oracle before Foundry, and Qwen on a dedicated endpoint | Everything on Oracle Cloud (S13), above all whether a dedicated endpoint answers through the Responses API |
 | Command line | Golden tests of what `aigw setup` writes for Claude Code, Codex, OpenCode, Kilo Code, Pi and Zed, and of every command's output. Sign-in by browser and by device code against a fake issuer | Each of the six programs started against a gateway, and the device code flow at Entra |
+
+### Checks that only a real provider or client settles
+
+These are smaller than the tests in [Open facts](#open-facts): each is a behaviour the code already has, built from documentation, that one request against the real thing confirms or refutes.
+All of them pass against the mock.
+
+| | The gateway assumes | The check | Needs |
+|---|---|---|---|
+| P1 | Bedrock's runtime endpoint takes betas as `anthropic_beta` in the body of a native Messages request. AWS documents the field for InvokeModel only | Send `Anthropic-Beta: context-1m-2025-08-07` with a prompt over 200,000 tokens to a Claude model on a `bedrock` upstream. It answers 200, and 400 with `betas: header` set on the upstream | AWS |
+| P2 | A beta the gateway doesn't know can be passed on | Send a made-up beta name to a Bedrock upstream and record the status and the message | AWS |
+| P3 | Bedrock's mantle endpoint takes the beta as a header | The request of P1 against a model with `endpoint: mantle` | AWS |
+| P4 | Requests to the mantle endpoint are signed like runtime ones. This is S8 | Any Messages request to a model with `endpoint: mantle` answers 200 | AWS |
+| P5 | With `promptCache.inject`, the markers the gateway sets lead to cache hits | Two turns over the model's smallest cacheable size, without `cache_control`. The second answer reports `cache_read_input_tokens` above zero | Anthropic, AWS |
+| P6 | The same for a translated request | Two Codex turns against a Claude upstream. The second reports cached tokens | Anthropic or AWS, Codex |
+| P7 | Codex sends tool search items in the shape of the fixture, whose `tool_search` items were written by hand | Record one Codex session with tool search on against the mock, replace `pkg/translate/testdata/requests/responses/codex-tool-search.json`, and run `go test ./pkg/translate/ -run 'ToolSearch\|TestRequests'` | Codex, no account |
+| P8 | Codex accepts the `tool_search_call` the gateway writes for a Claude model | Codex with tool search on and a Claude model runs the search and continues | Anthropic or AWS, Codex |
+| P9 | A provider refuses foreign encrypted reasoning in the words the mock copies from Azure and AWS, which is what starts the second conversion | Move a Codex session with reasoning from Bedrock to Foundry with `sealing` off. The conversion retry triggers | AWS, Azure |
+| P10 | Anthropic's model list has `capabilities.thinking`, `effort`, `image_input` and `pdf_input` | `aigw config resolve` with an Anthropic key, then look for `capabilities.reasoning` and its source in the lock file | Anthropic |
+| P11 | Vercel's tags say what a model can do | `aigw config resolve` against the live list, and compare the `reasoning` and `vision` tags of a few known models | Vercel |
+| P12 | GPT-4.1 refuses a reasoning effort, which is why the gateway drops it | Send `reasoning.effort` to gpt-4.1 on Foundry with `capabilities.reasoning: true` | Azure |
+| P13 | An issuer may refresh a session without a new ID token, and `aigw token` then says so clearly | `aigw login --token id` at your issuer, wait for the token to end, run `aigw token` | Your issuer |
+| P14 | Each coding agent names itself and its session as the gateway reads them. Zed's user agent comes from its source, and the setup header of Claude Code and Codex on `GET /v1/models` is unchecked | One request from each of the six programs against the local stack, then `aigw usage get --by client,session` | The programs, no account |
+| P15 | A dedicated Oracle endpoint answers through the Responses API | A request to the Qwen model of the example config | Oracle |
 
 **Until M9 everything runs locally in compose.** The gateway uses the developer's own short-lived logins there (`aws sso login`, `az login`). The code asks for credentials through one interface, so M9 only adds the Google identity behind it.
 

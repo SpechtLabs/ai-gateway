@@ -84,7 +84,24 @@ run = [
 
 [tasks."dev:up"]
 description = "Start the local stack: 3 gateways, a candidate, workers, admin, databases, mock provider, load balancer, trace viewer"
-run = "{{vars.compose}} up -d --build --wait"
+run = """
+set -e
+{{vars.compose}} up -d --build --wait
+# Say whether requests cost money. The two upstreams of deploy/local/aigw.yaml
+# with a key of a real provider are on when their variable has a value, from
+# deploy/.env or the shell. The value itself is never printed.
+real=""
+for pair in anthropic:ANTHROPIC_API_KEY vercel:AI_GATEWAY_API_KEY; do
+  if {{vars.compose}} config | grep -Eq "^ +${pair#*:}: +[A-Za-z0-9]"; then
+    real="$real ${pair%%:*}"
+  fi
+done
+if [ -n "$real" ]; then
+  echo "REAL PROVIDERS: requests to$real are billed. Claude models go there before the mock."
+else
+  echo "MOCK ONLY: no real provider has a key, so no request is billed."
+fi
+"""
 
 [tasks."dev:down"]
 description = "Stop the local stack and delete its data"
