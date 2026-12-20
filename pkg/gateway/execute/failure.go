@@ -21,6 +21,10 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
+// upstreamCode starts the short code of every failure that a provider had
+// a part in.
+const upstreamCode = "upstream_"
+
 // maxErrorBody bounds an error that is read before it is passed on.
 const maxErrorBody = 1 << 20
 
@@ -169,7 +173,7 @@ func (executor *Executor) giveUp(ctx context.Context, writer http.ResponseWriter
 	// The provider's own words are the most useful ones, unless they are
 	// about the gateway's login.
 	if failed.status >= http.StatusBadRequest && !hidden(failed.status) && len(failed.body) > 0 {
-		run.event.Status, run.event.Error = failed.status, "upstream_"+strconv.Itoa(failed.status)
+		run.event.Status, run.event.Error = failed.status, upstreamCode+strconv.Itoa(failed.status)
 		executor.passError(writer, failed)
 
 		return
@@ -185,7 +189,15 @@ func (executor *Executor) giveUp(ctx context.Context, writer http.ResponseWriter
 		failure.Problem = humane.New(fmt.Sprintf("The gateway could not use %q.", run.job.Request.Model), "Tell an administrator and give them the request ID.")
 	}
 
-	run.event.Status, run.event.Error = failure.Status, "upstream_"+string(failed.kind)
+	run.event.Status, run.event.Error = failure.Status, upstreamCode+string(failed.kind)
+	if failed.kind == "" {
+		// The provider refused the request and said nothing the client
+		// could be shown.
+		run.event.Error = upstreamCode + "unsuitable"
+		if failed.status > 0 {
+			run.event.Error = upstreamCode + strconv.Itoa(failed.status)
+		}
+	}
 	run.job.Codec.WriteError(writer, failure)
 
 	executor.logger.Ctx(ctx).Error("no upstream answered", zap.String("request_id", run.job.RequestID), zap.String("model", run.event.Model), zap.String("kind", string(failed.kind)))

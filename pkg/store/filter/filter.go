@@ -84,6 +84,14 @@ type entry struct {
 
 	// hourly is set if the hourly totals keep the property apart.
 	hourly bool
+
+	// exact is set for an ID. `==` compares it as it is written, case
+	// included, because only then Postgres can look it up in an index.
+	exact bool
+
+	// uuid and moment are set for the ID of a request: the column with the
+	// UUID, and the column with the time the UUID starts with.
+	uuid, moment string
 }
 
 // catalog is everything a filter can name, in the order the web UI offers
@@ -96,15 +104,18 @@ func catalog() []entry {
 		{Name: "upstream", Kind: KindText, Description: "Where the request ran", Example: `upstream == "bedrock"`, request: "{}upstream", hourly: true},
 		{Name: "client", Kind: KindText, Description: "The program that sent it", Example: `client in ["codex", "claude-code"]`, request: "{}client", session: "session.client", hourly: true},
 		{Name: "client_version", Kind: KindText, Description: "The version of that program", Example: `client_version startswith "2.1"`, request: "{}client_version"},
-		{Name: "user", Kind: KindText, Description: "The ID of the person", Example: `user == "entra:1f0c"`, request: "{}user_id", session: "session.user_id", hourly: true},
+		{Name: "user", Kind: KindText, Description: "The ID of the person", Example: `user == "entra:1f0c"`, request: "{}user_id", session: "session.user_id", hourly: true, exact: true},
 		{Name: "user_name", Kind: KindText, Description: "The sign-in name of the person", Example: `user_name contains "eva"`, request: "{}user_name", session: "session.user_name"},
 		{Name: "groups", Kind: KindList, Description: "The groups of the person", Example: `"engineering" in groups`, request: "{}groups", hourly: true},
-		{Name: "session", Kind: KindText, Description: "The ID of the conversation", Example: `session startswith "0199"`, request: "{}session", session: "session.id"},
-		{Name: "request", Kind: KindText, Description: "The ID of the request", Example: `request == "req_ABC"`, request: "{}request_id"},
+		{Name: "session", Kind: KindText, Description: "The ID of the conversation", Example: `session startswith "0199"`, request: "{}session", session: "session.id", exact: true},
+		{Name: "request", Kind: KindText, Description: "The ID of the request", Example: `request == "019b76da-a800-79dd-84e4-61268c8034f5"`, request: "{}request_id::text", exact: true, uuid: "{}request_id", moment: "{}started_at"},
 		{Name: "endpoint", Kind: KindText, Description: "The API the client used", Example: `endpoint == "responses"`, request: "{}endpoint"},
 		{Name: "status", Kind: KindNumber, Description: "The HTTP status of the answer", Example: `status == 429`, request: "{}status"},
 		{Name: "error", Kind: KindBool, Description: "Whether the request failed", Example: `error && upstream == "foundry"`, request: "({}status >= 400)"},
-		{Name: "attempts", Kind: KindNumber, Description: "How many upstreams were tried", Example: `attempts > 1`, request: "{}attempts"},
+		{Name: "error_code", Kind: KindText, Description: "The short code of a failure", Example: `error_code == "upstream_timeout"`, request: "{}error"},
+		{Name: "side", Kind: KindText, Description: "Whose failure it was: provider, gateway, rule or request", Example: `side == "provider"`, request: "{}side"},
+		{Name: "attempts", Kind: KindNumber, Description: "How many calls to providers it took", Example: `attempts > 1`, request: "{}attempts"},
+		{Name: "tried", Kind: KindList, Description: "The providers that were called", Example: `"bedrock" in tried`, request: "{}tried_upstreams"},
 		{Name: "cost", Kind: KindNumber, Description: "The cost of the request in US dollars", Example: `cost > 0.5`, request: "({}cost_micros / 1000000.0)"},
 		{Name: "duration", Kind: KindDuration, Description: "How long the request took", Example: `duration > 2m`, request: "{}duration_ms"},
 		{Name: "first_byte", Kind: KindDuration, Description: "The wait for the first byte", Example: `first_byte > 10s`, request: "{}first_byte_ms"},
@@ -141,7 +152,10 @@ func RequestColumns(alias string) Columns {
 
 	for _, known := range catalog() {
 		if known.request != "" {
-			columns[known.Name] = Column{SQL: strings.ReplaceAll(known.request, "{}", alias), Kind: known.Kind}
+			columns[known.Name] = Column{
+				SQL: strings.ReplaceAll(known.request, "{}", alias), Kind: known.Kind, Exact: known.exact,
+				UUID: strings.ReplaceAll(known.uuid, "{}", alias), Moment: strings.ReplaceAll(known.moment, "{}", alias),
+			}
 		}
 	}
 
@@ -156,7 +170,7 @@ func SessionColumns() Columns {
 
 	for _, known := range catalog() {
 		if known.session != "" {
-			columns[known.Name] = Column{SQL: known.session, Kind: known.Kind}
+			columns[known.Name] = Column{SQL: known.session, Kind: known.Kind, Exact: known.exact}
 		}
 	}
 
@@ -169,7 +183,7 @@ func HourlyColumns() Columns {
 
 	for _, known := range catalog() {
 		if known.hourly {
-			columns[known.Name] = Column{SQL: strings.ReplaceAll(known.request, "{}", ""), Kind: known.Kind}
+			columns[known.Name] = Column{SQL: strings.ReplaceAll(known.request, "{}", ""), Kind: known.Kind, Exact: known.exact}
 		}
 	}
 
@@ -293,6 +307,15 @@ type Column struct {
 
 	// Kind is the type of the expression.
 	Kind Kind
+
+	// Exact is set for an ID. `==` compares it as it is written, case
+	// included, so that Postgres can use an index.
+	Exact bool
+
+	// UUID is the column of a request's ID, which is a UUID that starts
+	// with its time. Moment is the column with that time. With both, `==`
+	// looks into the one partition the request is in.
+	UUID, Moment string
 }
 
 // Columns maps the properties a query can answer to its expressions.

@@ -1,0 +1,102 @@
+---
+title: Watch the gateway
+order: 35
+icon: mdi:chart-timeline-variant
+---
+
+The gateway sends metrics, traces and logs over OpenTelemetry, serves the same metrics to Prometheus, and prints a Grafana dashboard that matches them.
+This guide connects the three and shows how to get from a number on the dashboard to one request.
+
+## Send the signals somewhere
+
+Set these on `serve`, `worker` and `admin`:
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=collector.example.com:4317   # gRPC
+OTEL_LOGS_EXPORTER=otlp                                  # only if the logs should leave too
+OTEL_SERVICE_NAME=aigw
+```
+
+Traces and metrics go to the endpoint as soon as it is set.
+Logs are a choice of their own, because they name who asked for which model: without `OTEL_LOGS_EXPORTER=otlp` they only go to stderr, as JSON, one line per event.
+An endpoint without a scheme uses TLS unless `OTEL_EXPORTER_OTLP_INSECURE=true`; write `http://` or `https://` in front to say it in the address.
+
+Prometheus can scrape `/metrics` on each role's port instead.
+`serve` and `admin` answer that path only for requests that don't come through their public host name, so it never shows on the internet.
+[Metrics and settings](../reference/metrics-and-settings.md) lists every metric with its labels.
+
+None of the three signals carries a prompt or an answer in the default setting.
+[What is logged and what never is](../understanding/data.md) has the details.
+
+## Get the dashboard
+
+```bash
+aigw dashboard get > aigw-gateway.json
+```
+
+Import the file in Grafana under **Dashboards**, **New**, **Import**, or provision it from a directory, and pick the three data sources at its top: one for Prometheus, one for Loki and one for Tempo.
+The dashboard belongs to the version of `aigw` that printed it, since its panels ask for the metrics that version exports.
+Print it again after an upgrade.
+
+The repository holds the same file as `deploy/dashboards/aigw-gateway.json`.
+Don't edit it there: the panels are described in `pkg/dashboard`, and `mise run dashboards` writes the file again.
+
+Its rows, top to bottom:
+
+| Row | Answers |
+|---|---|
+| Now | Is it working: requests, share answered, first byte, added time, streams in flight, spend, tokens, failovers |
+| Traffic | Who sends what: requests by model, by program and by provider, and the statuses |
+| Latency | Where the time goes: first byte and whole answer by model and provider, and what the gateway adds |
+| Tokens and spend | What it costs: spend by model, program and provider, tokens by kind, the share of input that came from the cache |
+| Providers and failover | Which provider hurts: failed calls by kind, failovers, quota in use, the proofs of zero data retention |
+| Refusals | What the gateway turned away, by reason |
+| Workers and budgets | Whether usage reaches the database, and the total spend against its alert levels |
+| Logs and traces | Warnings and errors, the slowest requests, and every request as a log line |
+
+The last row needs the logs, so it stays empty without `OTEL_LOGS_EXPORTER=otlp`.
+The filters at the top narrow every panel to a model, an upstream or a program.
+
+## Go from a number to a request
+
+A spike in **Failed calls by provider and kind** tells you which upstream and which kind of error.
+The log has a line `upstream failed` for each of those calls, with the gateway's request ID and the provider's own:
+
+```text
+{service_name=~"aigw.*"} |= "upstream failed" | json | upstream="bedrock"
+```
+
+Every request also has one summary line with the message `request`, and that line links to its trace.
+The trace shows the time before the provider was called (`state start`), each attempt at an upstream (`upstream <name>`), and the settlement.
+
+Going the other way, a user gives you the `X-Aigw-Request-Id` of a failed answer:
+
+```text
+{service_name=~"aigw.*"} |= "019b76da-a800-79dd-84e4-61268c8034f5"
+```
+
+That finds the request on every replica at once.
+For the questions metrics can't answer, such as what one person spent, use `aigw usage get` or the web UI; no metric has a label for a user.
+
+## Combine the replicas correctly
+
+- Counters of `serve` add up across replicas, so use `sum`.
+- Gauges of `worker` describe shared state that every worker reads, so use `max`. Two workers that each report 100 waiting events mean 100 events.
+- Over OTLP, each replica names itself in `service.instance.id`, and the metrics leave every 15 seconds. `OTEL_METRIC_EXPORT_INTERVAL` changes that, in milliseconds.
+
+## Try it on your laptop
+
+The [local stack](../local-development.md#watch-the-traffic) starts Grafana with Prometheus, Loki and Tempo in one container and opens on this dashboard, at `http://localhost:3001`, without a sign-in.
+It is the quickest way to see what a panel shows before you build an alert on it.
+
+## Alert on it
+
+`deploy/terraform/modules/monitoring` creates the alerts for Cloud Monitoring, and [Operate the gateway](operate.md#react-to-an-alert) says what to do when one fires.
+With another monitoring system, start with these four:
+
+| Alert when | Because |
+|---|---|
+| `max(aigw_events_oldest_seconds) > 300` | Usage is not reaching the database |
+| `aigw_proof_valid == 0` for an upstream that serves a model under `retention: none` | That model is about to stop, or has |
+| `increase(aigw_policy_errors_total[5m]) > 0` | Requests are refused because a policy can't be evaluated |
+| `aigw_document_invalid == 1` | A new limits file or policy bundle was rejected and the old one is still active |

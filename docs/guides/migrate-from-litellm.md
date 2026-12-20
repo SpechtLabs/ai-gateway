@@ -1,6 +1,6 @@
 ---
 title: Move over from LiteLLM
-order: 5
+order: 40
 icon: mdi:swap-horizontal
 ---
 
@@ -115,13 +115,14 @@ A guardrail that refuses virtual keys has no counterpart, because the gateway ha
 - **Automatic models pick by simpler facts.** LiteLLM's complexity router scores the prompt text. The gateway looks at the size of the first request, whether it offers tools, and the effort the client asks for. Both keep one model for the whole session.
 - **No cache points are added to native Anthropic requests.** LiteLLM's `enable_anthropic_prompt_caching` adds them. Claude Code sets its own, and requests the gateway translates to Claude get them, so this only matters for scripts that call `/v1/messages` without `cache_control`.
 - **A dedicated Oracle endpoint goes through the Responses API.** Oracle documents the endpoint's OCID as `model` for that API only, so the example lists the model with `formats: [responses]` and the gateway translates other clients. Nobody has tried it against Oracle.
+- **Grok models without reasoning reject `reasoning_effort`.** Add `dropParams: [{ models: ["grok-*"], params: ["reasoning_effort"] }]` to the Oracle upstream, with the patterns of your non-reasoning models.
 - **Oracle still needs a user's signing key.** It is the one static credential in the example.
 - **Datadog's LLM view is unproven.** The gateway sends traces and metrics over OTLP without prompts. Whether Datadog shows them like LiteLLM's own integration is an open question in the plan (S14).
 - **No response cache.** The LiteLLM configuration this was written from had it switched on for no call types, so nothing changes in practice.
 
 ## Switch over
 
-1. Copy `docs/config.example.yaml`, fill in your accounts and run `aigw config validate`. It lists the groups your rules use, which you compare with the app roles of your identity provider.
+1. Copy `docs/config.example.yaml`, fill in your accounts and run `aigw config validate`. It lists the groups your rules use, which you compare with the app roles of your identity provider. [Write the configuration](configure.md) explains the parts of the file.
 1. Port your guardrails and run `aigw policy test`.
 1. Deploy the gateway next to LiteLLM, as in [Deploy on Google Cloud](deploy-google-cloud.md).
 1. Point one client at it and work through [Connect a client](../getting-started/connect-a-client.md).

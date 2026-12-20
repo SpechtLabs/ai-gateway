@@ -21,12 +21,12 @@ import (
 )
 
 // connect returns a migrated store and a separate connection to it.
-func connect(t *testing.T, options ...postgres.Option) (*postgres.Database, *pgx.Conn) {
+func connect(t *testing.T) (*postgres.Database, *pgx.Conn) {
 	t.Helper()
 
 	settings, password := postgrestest.Empty(t)
 
-	database, openErr := postgres.Open(t.Context(), settings, append(options, password)...)
+	database, openErr := postgres.Open(t.Context(), settings, password)
 	if openErr != nil {
 		t.Fatal(openErr.Display())
 	}
@@ -63,6 +63,8 @@ func poll(t *testing.T, database *postgres.Database, cursor int64) ([]string, in
 	return requests, cursor
 }
 
+// An event that takes long to store must not be overtaken: a poller that
+// has seen a higher cursor would never come back for it.
 func TestPollerSeesLateCommit(t *testing.T) {
 	t.Parallel()
 
@@ -79,34 +81,43 @@ func TestPollerSeesLateCommit(t *testing.T) {
 		t.Fatal(lockErr)
 	}
 
-	stored := make(chan humane.Error, 1)
+	stored := make(chan humane.Error, 2)
 
 	go func() { stored <- database.Ingest(t.Context(), []state.Charged{slow}) }()
 
-	ingest(t, database, charged(2, "fast", state.KindFinal, 1, 1))
-	number(t, database)
+	waiting := `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
+	for count := 0; count < 1; time.Sleep(10 * time.Millisecond) {
+		if countErr := connection.QueryRow(t.Context(), waiting).Scan(&count); countErr != nil {
+			t.Fatal(countErr)
+		}
+	}
 
-	requests, cursor := poll(t, database, 0)
-	if !reflect.DeepEqual(requests, []string{"fast"}) {
-		t.Fatalf("first poll = %v", requests)
+	go func() {
+		stored <- database.Ingest(t.Context(), []state.Charged{charged(2, "fast", state.KindFinal, 1, 1)})
+	}()
+
+	select {
+	case storeErr := <-stored:
+		t.Fatalf("an event was stored while an earlier one was not: %v", storeErr)
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	if early, _ := poll(t, database, 0); len(early) > 0 {
+		t.Errorf("events were shown before the earlier one: %v", early)
 	}
 
 	if rollbackErr := blocker.Rollback(t.Context()); rollbackErr != nil {
 		t.Fatal(rollbackErr)
 	}
 
-	if ingestErr := <-stored; ingestErr != nil {
-		t.Fatal(ingestErr.Display())
+	for range 2 {
+		if ingestErr := <-stored; ingestErr != nil {
+			t.Fatal(ingestErr.Display())
+		}
 	}
 
-	if early, _ := poll(t, database, cursor); len(early) > 0 {
-		t.Errorf("events without a number were shown: %v", early)
-	}
-
-	number(t, database)
-
-	if requests, _ = poll(t, database, cursor); !reflect.DeepEqual(requests, []string{"slow"}) {
-		t.Errorf("second poll = %v", requests)
+	if requests, _ := poll(t, database, 0); !reflect.DeepEqual(requests, []string{named("slow"), named("fast")}) {
+		t.Errorf("the poll = %v", requests)
 	}
 }
 
@@ -142,8 +153,6 @@ func TestPollerMissesNothing(t *testing.T) {
 					running = false
 				default:
 				}
-
-				number(t, database)
 			}
 		})
 	}
@@ -173,7 +182,6 @@ func TestPollerMissesNothing(t *testing.T) {
 	}
 
 	numbering.Wait()
-	number(t, database)
 	follow()
 
 	if len(seen) != workers*each || cursor != workers*each {
@@ -186,14 +194,12 @@ func TestCorrectionGetsNewCursor(t *testing.T) {
 
 	database := postgrestest.New(t)
 	ingest(t, database, charged(1, "a", state.KindEstimated, 5, 5), charged(2, "b", state.KindFinal, 5, 5))
-	number(t, database)
 
 	_, cursor := poll(t, database, 0)
 
 	ingest(t, database, charged(3, "a", state.KindFinal, 7, 2))
-	number(t, database)
 
-	if requests, _ := poll(t, database, cursor); !reflect.DeepEqual(requests, []string{"a"}) {
+	if requests, _ := poll(t, database, cursor); !reflect.DeepEqual(requests, []string{named("a")}) {
 		t.Errorf("after the correction = %v", requests)
 	}
 }
@@ -214,24 +220,24 @@ func TestRestore(t *testing.T) {
 	old.Charges = nil
 	ingest(t, database, first, second, old)
 
-	grant := func(identifier, user string, micros int64) store.Grant {
+	grant := func(number int, user string, micros int64) store.Grant {
 		return store.Grant{
-			ID: identifier, User: user, Budget: "weekly", AmountMicros: micros, Reason: "x", CreatedBy: "entra:1",
+			ID: grantID(number), User: user, Budget: "weekly", AmountMicros: micros, Reason: "x", CreatedBy: "entra:1",
 			CreatedAt: noon, ExpiresAt: time.Unix(week.End, 0),
 			WindowStart: time.Unix(week.Start, 0),
 		}
 	}
 
-	expired := grant("g4", "entra:11", 1000)
+	expired := grant(4, "entra:11", 1000)
 	expired.WindowStart, expired.ExpiresAt = noon.AddDate(0, 0, -9), noon.AddDate(0, 0, -2)
 
-	for _, added := range []store.Grant{grant("g1", "entra:11", 5), grant("g2", "entra:11", 6), grant("g3", "entra:99", 7), expired, grant("g5", "entra:11", 50)} {
+	for _, added := range []store.Grant{grant(1, "entra:11", 5), grant(2, "entra:11", 6), grant(3, "entra:99", 7), expired, grant(5, "entra:11", 50)} {
 		if grantErr := database.AddGrant(t.Context(), added, entry); grantErr != nil {
 			t.Fatal(grantErr.Display())
 		}
 	}
 
-	if revokeErr := database.RevokeGrant(t.Context(), "g5", entry, func(store.Grant) humane.Error { return nil }); revokeErr != nil {
+	if revokeErr := database.RevokeGrant(t.Context(), grantID(5), entry, func(store.Grant) humane.Error { return nil }); revokeErr != nil {
 		t.Fatal(revokeErr.Display())
 	}
 
@@ -269,14 +275,14 @@ func TestRevokeGrant(t *testing.T) {
 
 	database := postgrestest.New(t)
 	entry := v1alpha1.AuditEntry{At: noon, Actor: "entra:1", Action: "grant.delete"}
-	grant := store.Grant{ID: "g", User: "entra:11", Budget: "weekly", AmountMicros: 5, CreatedAt: noon, ExpiresAt: noon.Add(time.Hour), WindowStart: noon}
+	grant := store.Grant{ID: grantID(1), User: "entra:11", Budget: "weekly", AmountMicros: 5, CreatedAt: noon, ExpiresAt: noon.Add(time.Hour), WindowStart: noon}
 
 	if grantErr := database.AddGrant(t.Context(), grant, v1alpha1.AuditEntry{At: noon}); grantErr != nil {
 		t.Fatal(grantErr.Display())
 	}
 
 	failing := func(store.Grant) humane.Error { return humane.New("Redis is away.", "Wait.") }
-	if revokeErr := database.RevokeGrant(t.Context(), "g", entry, failing); revokeErr == nil {
+	if revokeErr := database.RevokeGrant(t.Context(), grantID(1), entry, failing); revokeErr == nil {
 		t.Fatal("the failure was hidden")
 	}
 
@@ -293,7 +299,7 @@ func TestRevokeGrant(t *testing.T) {
 
 	for range 5 {
 		running.Go(func() {
-			revokeErr := database.RevokeGrant(t.Context(), "g", entry, func(store.Grant) humane.Error {
+			revokeErr := database.RevokeGrant(t.Context(), grantID(1), entry, func(store.Grant) humane.Error {
 				mutex.Lock()
 				defer mutex.Unlock()
 

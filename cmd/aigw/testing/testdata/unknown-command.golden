@@ -1,1 +1,2 @@
-Error: unknown command "frobnicate" for "aigw"
+Error: `aigw` has no command "frobnicate".
+  - Run `aigw --help` for the list.

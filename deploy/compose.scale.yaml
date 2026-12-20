@@ -1,0 +1,17 @@
+# A Postgres that keeps its data, for measuring the database with tens of
+# millions of usage events. `mise run db:scale:load` fills it, `mise run
+# db:scale` asks it what the web UI asks, `mise run db:scale:down` removes it.
+name: aigw-scale
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    command: [postgres, -c, shared_buffers=2GB, -c, max_wal_size=8GB, -c, synchronous_commit=off]
+    environment: { POSTGRES_PASSWORD: test, POSTGRES_DB: aigw }
+    volumes: ["data:/var/lib/postgresql"]
+    ports: ["127.0.0.1:5439:5432"]
+    shm_size: 1gb
+    healthcheck: { test: [CMD, pg_isready, -U, postgres, -d, aigw], interval: 1s, timeout: 2s, retries: 60 }
+
+volumes:
+  data: {}

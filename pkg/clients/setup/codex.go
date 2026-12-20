@@ -1,7 +1,6 @@
 package setup
 
 import (
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -15,8 +14,29 @@ type Codex struct{}
 
 var _ Client = Codex{}
 
-// provider is the name of the gateway in Codex's file.
-const provider = "aigw"
+const (
+	// provider is the name of the gateway in Codex's file.
+	provider = "aigw"
+
+	// codexSelects is the key that says which provider Codex uses. It is
+	// also the name of that setting in the Record.
+	codexSelects = "model_provider"
+
+	codexTable = "model_providers." + provider
+	codexAuth  = codexTable + ".auth"
+	codexTitle = "Codex's configuration file"
+)
+
+// codexResult is what the file has to say once Apply is done.
+type codexResult struct {
+	Selected  string `toml:"model_provider"`
+	Providers map[string]struct {
+		Address string `toml:"base_url"`
+		Auth    struct {
+			Command string `toml:"command"`
+		} `toml:"auth"`
+	} `toml:"model_providers"`
+}
 
 // Name implements Client.
 func (Codex) Name() string { return "codex" }
@@ -33,124 +53,97 @@ func (Codex) Path(home string, lookup Lookup) string {
 	return filepath.Join(home, ".codex", "config.toml")
 }
 
-// Apply implements Client. The file is edited as text, so that comments and
-// layout stay.
-func (Codex) Apply(existing []byte, plan Plan, _ Record) ([]byte, Record, humane.Error) {
-	root, rest := withoutGateway(existing, true)
-
-	root = append(trimBlank(root), `model_provider = "`+provider+`"`)
-
-	tables := []string{
-		"[model_providers." + provider + "]",
-		`name = "AI gateway"`,
-		`base_url = ` + text(strings.TrimSuffix(plan.Gateway, "/")+"/v1"),
-		`wire_api = "responses"`,
-		"",
-		"[model_providers." + provider + ".auth]",
-		`command = ` + text(plan.Program),
-		`args = ["token"]`,
-		fmt.Sprintf("refresh_interval_ms = %d", tokenLifetime),
+// Apply implements Client.
+func (Codex) Apply(existing []byte, plan Plan, before Record) ([]byte, Record, humane.Error) {
+	file, openErr := OpenTOML(existing, codexTitle)
+	if openErr != nil {
+		return nil, before, openErr
 	}
 
-	return join(root, rest, tables), Record{}, nil
+	selects := TOMLString(provider)
+	address := strings.TrimSuffix(plan.Gateway, "/") + "/v1"
+	after := Record{Values: map[string]string{codexSelects: selects}}
+
+	// The provider the person used before comes back with Remove.
+	if current, isSet := file.Value("", codexSelects); isSet && current != selects {
+		after.Replaced = map[string]string{codexSelects: current}
+	} else if earlier, was := before.Replaced[codexSelects]; was {
+		after.Replaced = map[string]string{codexSelects: earlier}
+	}
+
+	file.Set("", codexSelects, selects)
+
+	file.Set(codexTable, "name", `"AI gateway"`)
+	file.Set(codexTable, "base_url", TOMLString(address))
+	file.Set(codexTable, "wire_api", `"responses"`)
+
+	// Codex refuses a provider that has one of these next to `auth`.
+	for _, other := range []string{"env_key", "experimental_bearer_token", "requires_openai_auth"} {
+		file.Remove(codexTable, other)
+	}
+
+	file.Set(codexAuth, "command", TOMLString(plan.Program))
+	file.Set(codexAuth, "args", `["token"]`)
+	file.Set(codexAuth, "refresh_interval_ms", fmt.Sprint(tokenLifetime))
+
+	if checkErr := codexChecked(file, address, plan.Program); checkErr != nil {
+		return nil, before, checkErr
+	}
+
+	return file.Bytes(), after, nil
 }
 
 // Remove implements Client. The gateway's tables are the gateway's by their
-// name, so there is nothing to compare with the Record.
-func (Codex) Remove(existing []byte, _ Record) ([]byte, humane.Error) {
-	root, rest := withoutGateway(existing, false)
+// name, so they leave with or without a Record.
+func (Codex) Remove(existing []byte, before Record) ([]byte, humane.Error) {
+	file, openErr := OpenTOML(existing, codexTitle)
+	if openErr != nil {
+		return nil, openErr
+	}
 
-	return join(root, rest), nil
-}
+	file.RemoveTable(codexTable)
 
-// withoutGateway splits the file into the lines before the first table and
-// the tables, and leaves out what belongs to the gateway: its tables, and
-// the line that selects it. With every, the line that selects any other
-// provider goes too, because the caller writes a new one.
-func withoutGateway(existing []byte, every bool) ([]string, []string) {
-	var root, rest []string
-
-	section, mine := "", false
-
-	for line := range strings.SplitSeq(strings.TrimRight(string(existing), "\n"), "\n") {
-		trimmed := strings.TrimSpace(line)
-
-		if strings.HasPrefix(trimmed, "[") {
-			section = strings.Trim(trimmed, "[] ")
-			mine = section == "model_providers."+provider || strings.HasPrefix(section, "model_providers."+provider+".")
-		}
-
-		switch {
-		case mine:
-		case section == "" && key(trimmed) == "model_provider" && (every || selectsGateway(trimmed)):
-		case section == "":
-			root = append(root, line)
-		default:
-			rest = append(rest, line)
+	if current, isSet := file.Value("", codexSelects); isSet && current == TOMLString(provider) {
+		if earlier, was := before.Replaced[codexSelects]; was {
+			file.Set("", codexSelects, earlier)
+		} else {
+			file.Remove("", codexSelects)
 		}
 	}
 
-	return root, rest
-}
-
-// selectsGateway reports whether a `model_provider` line names the gateway.
-func selectsGateway(line string) bool {
-	_, value, _ := strings.Cut(line, "=")
-	value, _, _ = strings.Cut(value, "#")
-
-	return strings.Trim(strings.TrimSpace(value), `"'`) == provider
-}
-
-// join writes the parts with one blank line between them.
-func join(parts ...[]string) []byte {
-	var written []string
-
-	for _, part := range parts {
-		part = trimBlank(part)
-		if len(part) == 0 {
-			continue
-		}
-
-		if len(written) > 0 {
-			written = append(written, "")
-		}
-
-		written = append(written, part...)
+	if checkErr := file.Check(); checkErr != nil {
+		return nil, checkErr
 	}
 
-	if len(written) == 0 {
+	return file.Bytes(), nil
+}
+
+// Check implements Client. Codex asks only a gateway with HTTPS for its
+// models.
+func (Codex) Check(_ []byte, plan Plan, _ Lookup) []string {
+	if strings.HasPrefix(plan.Gateway, "https://") {
 		return nil
 	}
 
-	return []byte(strings.Join(written, "\n") + "\n")
+	return []string{"Codex asks a gateway for its models only over HTTPS, and " + plan.Gateway + " has none. Name the model yourself: `codex --model <name>`."}
 }
 
-// key returns the name a line of TOML sets, or nothing.
-func key(line string) string {
-	name, _, isPair := strings.Cut(line, "=")
-	if !isPair || strings.HasPrefix(line, "#") {
-		return ""
+// codexChecked reads the edited file the way Codex will, and refuses a
+// result that doesn't say what it should. That happens when the file
+// defines the gateway in a form this package doesn't edit, such as an
+// inline table.
+func codexChecked(file *TOMLFile, address, program string) humane.Error {
+	byHand := "Take everything named `" + codexTable + "` out of the file, then run the command again."
+
+	var result codexResult
+	if decodeErr := file.Decode(&result); decodeErr != nil {
+		return humane.Wrap(decodeErr, "The gateway doesn't fit into "+codexTitle+" as it is written.", byHand, "Nothing was changed.")
 	}
 
-	return strings.TrimSpace(name)
-}
-
-func trimBlank(lines []string) []string {
-	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
-		lines = lines[1:]
+	entry := result.Providers[provider]
+	if result.Selected != provider || entry.Address != address || entry.Auth.Command != program {
+		return humane.New("The gateway doesn't fit into "+codexTitle+" as it is written.", byHand, "Nothing was changed.")
 	}
 
-	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
-		lines = lines[:len(lines)-1]
-	}
-
-	return lines
-}
-
-// text writes a TOML string. JSON's escapes are valid in TOML's basic
-// strings.
-func text(value string) string {
-	encoded, _ := json.Marshal(value) //nolint:errchkjson // A string always has a JSON form.
-
-	return string(encoded)
+	return nil
 }

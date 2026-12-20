@@ -250,6 +250,55 @@ func (store *Store) Acknowledge(ctx context.Context, identifiers []string) human
 	return nil
 }
 
+// Breaks implements state.Jobs.
+func (store *Store) Breaks(ctx context.Context, count int64) ([]state.Break, humane.Error) {
+	entries, readErr := store.client.XRangeN(ctx, keyBreaks, "-", "+", count).Result()
+	if readErr != nil {
+		return nil, humane.Wrap(readErr, "The history of the upstreams could not be read.", advice)
+	}
+
+	breaks := make([]state.Break, 0, len(entries))
+	for _, entry := range entries {
+		breaks = append(breaks, newBreak(entry))
+	}
+
+	return breaks, nil
+}
+
+func newBreak(entry redis.XMessage) state.Break {
+	text := func(name string) string {
+		value, _ := entry.Values[name].(string)
+
+		return value
+	}
+	number := func(name string) int64 {
+		// A field that isn't a number counts as 0.
+		value, _ := strconv.ParseInt(text(name), 10, 64)
+
+		return value
+	}
+
+	return state.Break{
+		ID: entry.ID, Upstream: text("upstream"), ModelID: text("modelId"), Model: text("model"),
+		OpenedAt: time.Unix(number("openedAt"), 0).UTC(), Until: time.Unix(number("until"), 0).UTC(),
+		Kind: state.FailureKind(text("kind")), Failures: number("failures"), Status: int(number("status")),
+		Message: text("message"), RequestID: text("requestId"),
+	}
+}
+
+// ForgetBreaks implements state.Jobs.
+func (store *Store) ForgetBreaks(ctx context.Context, identifiers []string) humane.Error {
+	if len(identifiers) == 0 {
+		return nil
+	}
+
+	if deleteErr := store.client.XDel(ctx, keyBreaks, identifiers...).Err(); deleteErr != nil {
+		return humane.Wrap(deleteErr, "The stored history of the upstreams could not be removed.", advice)
+	}
+
+	return nil
+}
+
 // Backlog implements state.Jobs.
 func (store *Store) Backlog(ctx context.Context) (int64, time.Duration, humane.Error) {
 	waiting, lengthErr := store.client.XLen(ctx, keyEvents).Result()

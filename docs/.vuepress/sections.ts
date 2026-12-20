@@ -30,7 +30,7 @@ const sections: Section[] = [
     text: "Guides",
     icon: "mdi:compass",
     directory: "guides",
-    extra: [{ text: "Run it locally", link: "/local-development.html", icon: "mdi:laptop", order: 0 }],
+    extra: [{ text: "The local stack", link: "/local-development.html", icon: "mdi:laptop", order: 0 }],
   },
   { text: "Reference", icon: "mdi:book", directory: "reference" },
   {

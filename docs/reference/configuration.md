@@ -1,0 +1,340 @@
+---
+title: Configuration
+order: 5
+icon: mdi:file-cog
+---
+
+The gateway reads one YAML file, named by `--config` or `AIGW_CONFIG`, or `aigw.yaml` in the working directory.
+The value is a path, or `gs://bucket/object#generation` for an object in Cloud Storage.
+
+This page lists every key in the order of [`config.example.yaml`](../config.example.yaml).
+`aigw config schema` prints the same structure as a JSON Schema; where this page and the schema disagree, the schema is right, because it comes from the code.
+[Write the configuration](../guides/configure.md) builds a file step by step.
+
+## Rules for the whole file
+
+- A key the gateway doesn't know is an error, and it doesn't start.
+- `${NAME}` is replaced by the environment variable `NAME`, and `${NAME:-default}` falls back to a default. A variable without a default that isn't set is an error. Comments are left alone.
+- An environment variable named after a key outside of a list overrides it: `AIGW_` plus the path in upper case with `_` between the parts, such as `AIGW_STATE_REDIS_ADDRESS` for `state.redis.address`.
+- Durations are written as `90s`, `10m` or `2h`. A share is written with a percent sign, such as `80%`.
+- Money is in US dollars. Prices are per million tokens.
+- A secret is never a value. Fields that hold one take a reference:
+
+| Reference | Reads |
+|---|---|
+| `env://NAME` | The environment variable `NAME` |
+| `file:///path` | A mounted file |
+| `gcp-sm://project/name` | The latest version of a secret in Google Secret Manager. `gcp-sm://project/name/version` pins one |
+| `gcp-iam://` | Only for `store.postgres.password`: signs in with the identity of the platform instead of a password |
+
+Patterns in lists of models use `*` for any run of characters, as in `claude-*`.
+
+## `development`
+
+`development: true` allows what is unsafe in production: upstreams of type `mock`, issuers without TLS, and upstreams without a credential.
+Default: `false`.
+
+## `server`
+
+The role `serve`, which answers inference requests.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `publicURL` | string | empty | The address clients use. When set, requests for another host name get status 421 |
+| `listen` | string | `:8080` | Address to listen on |
+| `maxBodyMiB` | number | `64` | Largest request body |
+| `maxBufferedMiB` | number | `1024` | Request bodies one replica holds at a time. Above it, new requests get 503 |
+| `maxConcurrentPerUser` | number | `20` | Requests one user may have in flight. This bounds how far a user can overspend a budget |
+| `drainDelay` | duration | `5s` | How long a replica keeps serving after it reported not ready, so that the load balancer notices |
+| `drainTimeout` | duration | `10m` | How long open streams may take to finish at shutdown |
+
+## `worker`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `listen` | string | `:8081` | Address of the health endpoints and `/metrics` |
+| `reapInterval` | duration | `2s` | Pause between searches for dead replicas |
+| `proofInterval` | duration | `1m` | Pause between checks of what each upstream stores |
+
+## `admin`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `listen` | string | `:8082` | Address to listen on |
+| `publicURL` | string | empty | The address people open, which the sign-in redirects to. Empty uses the gateway's address, for one address behind a proxy |
+
+## `state`
+
+The shared state in Redis or Valkey, without cluster mode.
+Run it with `maxmemory-policy noeviction`: usage events wait there until a worker has stored them.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `redis.address` | string | required | `host:port` |
+| `redis.username` | string | empty | Optional |
+| `redis.password` | reference | empty | Optional |
+| `redis.tls` | boolean | `false` | Encrypts the connection |
+
+## `store`
+
+Postgres, which only the roles `admin`, `worker` and `migrate` use.
+`serve` never gets a login.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `postgres.address` | string | empty | `host:port`, or `/cloudsql/project:region:instance` |
+| `postgres.database` | string | `aigw` | Name of the database |
+| `postgres.username` | string | empty | The login |
+| `postgres.password` | reference | empty | `gcp-iam://` signs in as the platform's identity |
+| `postgres.tls` | string | `verify-full` | `disable`, `require` or `verify-full` |
+| `postgres.owner` | string | empty | Database role that owns the tables, if every role of the gateway has its own login. `aigw migrate` creates it |
+| `postgres.members` | list | empty | Logins that act as the owner. `aigw migrate` grants them the role |
+| `postgres.migrate` | string | `job` | Who brings the tables up to date. `job`: only `aigw migrate`, and the other roles refuse to start on tables that are too old. `auto`: the `admin` and `worker` roles do it when they start, which suits a small deployment |
+| `keepEvents` | duration | `9600h` | How long single usage events are kept, 400 days by default |
+
+## `sealing`
+
+Keys for encrypted content that travels through the clients, explained in [failover](../understanding/failover.md#sealing).
+A route with more than one upstream needs at least one key.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `active` | string | ID of the key for new content |
+| `keys[].id` | string | Names the key inside the sealed content |
+| `keys[].secret` | reference | 32 random bytes in base64, from `openssl rand -base64 32` |
+| `keys[].kmsKey` | string | Set when the secret is encrypted with this Cloud KMS key |
+
+Every key in the list can be read.
+Keep an old one for 90 days after it was last active, because a lost key loses compacted conversations.
+
+## `auth`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `issuers` | list | The accepted OIDC issuers. At least one |
+| `adminGroups` | list | Groups that may change things in the admin API and the web UI |
+| `viewerGroups` | list | Groups that may read everyone's usage |
+| `login` | object | The app people sign in to the web UI with. What it leaves out comes from the first issuer and its first audience |
+| `cli` | object | The public app `aigw login` uses. What it leaves out comes from `login` |
+
+### `auth.issuers[]`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `name` | string | Identifies the issuer in user IDs and logs, without a colon. A user ID is `name:claim` |
+| `issuer` | string | The exact `iss` claim. It needs `https` outside `development` |
+| `jwksURL` | string | Where the signing keys are. Empty asks the issuer's discovery document |
+| `audiences` | list | Accepted `aud` values, of which one has to match. Required |
+| `userClaim` | string | The claim that identifies a person for good, such as `oid` for Entra. Required |
+| `nameClaim` | string | The claim shown to people |
+| `groupsClaim` | string | The claim that lists the person's groups, such as `roles` for Entra app roles |
+| `groups` | list | Groups given to everyone of this issuer |
+| `match` | map | Claims that must have exactly this value |
+| `maxTokenAge` | duration | Refuses older tokens, whatever their expiry says. Empty accepts any age |
+
+### `auth.login` and `auth.cli`
+
+| Key | In | Meaning |
+|---|---|---|
+| `issuer` | both | Name of the issuer, or its address |
+| `clientID` | both | The app at the issuer |
+| `clientSecret` | `login` | Optional reference. Without one, the app signs in with the platform's identity token |
+| `scopes` | both | Requested at sign-in. Empty asks for `openid`, `email`, `profile` and `offline_access` in `cli` |
+| `token` | `cli` | The token `aigw token` sends: `access`, or `id` for issuers whose access tokens aren't JWTs. Default: `access` |
+
+The gateway tells the client ID of `cli` to anyone who asks `/.well-known/ai-gateway`, so that app has to be a public client without a secret.
+It needs `http://localhost:8765/callback` as a redirect address, and the web UI's app needs `<admin address>/auth/callback`.
+
+## `upstreams`
+
+A map from a name of your choice to a place where models run.
+
+| Key | Type | For | Meaning |
+|---|---|---|---|
+| `type` | string | all | `anthropic`, `bedrock`, `foundry`, `oracle` or `vercel`. `mock` only with `development` |
+| `baseURL` | string | all | Replaces the provider's public address |
+| `apiKey` | reference | anthropic, vercel, oracle | A key of the provider |
+| `region` | string | bedrock, oracle | The cloud region |
+| `role` | string | bedrock | The AWS role to take on. Empty uses the developer's own login |
+| `profileScope` | string | bedrock | Which inference profiles to use: `global`, `us`, `eu`, or empty for none |
+| `resource` | string | foundry | Name of the Foundry resource |
+| `subscription`, `resourceGroup` | string | foundry | Locate the resource in Azure, to list its deployments and to prove what it stores |
+| `tenantID`, `clientID` | string | foundry, anthropic | The Entra app the gateway signs in with, or Anthropic's service account in `clientID`. Empty uses the developer's own login |
+| `workspace` | string | anthropic | The workspace whose retention setting is the proof |
+| `compartment`, `project` | string | oracle | OCIDs of the compartment and the Generative AI project |
+| `signing` | object | oracle | The API signing key of a user, in place of `apiKey`: `tenancy`, `user`, `fingerprint` and `privateKey` (a reference to the PEM) |
+| `residency` | string | all | Where the upstream processes data, such as `global`, `us` or `eu`. Data policies compare against it |
+| `discount` | share | all | A negotiated rate for every model here. It lowers the rates from the lock file, and never a `price` written in this file |
+| `failover` | string | all | `off` sends this upstream's errors straight to the client. Default: `on` |
+| `proofExpires` | date | all | When the provider's approval ends, such as `2027-06-30`. The gateway warns 90 days before |
+| `firstByteTimeout` | duration | all | Longest wait for the response headers. Default: `failover.timeout`, and `10m` if that isn't set either |
+| `idleTimeout` | duration | all | Longest silence within a response. Default: `2m` |
+| `quota` | object | all | Turns on routing by quota, below |
+| `dropParams` | list | all | Parameters the provider rejects, below |
+| `models` | list | all | The models this upstream runs, below |
+
+### `upstreams.<name>.quota`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `source` | string | empty | `auto` follows the provider's numbers. Empty turns routing by quota off |
+| `newSessionsUntil` | share | `80%` | How full a pool may be for new sessions |
+| `runningSessionsUntil` | share | `95%` | How full it may be before running sessions move away |
+| `counting` | string | by type | How the provider counts: `bedrock` or `foundry` |
+
+### `upstreams.<name>.dropParams[]`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `params` | list | Top-level request fields, or paths such as `reasoning.effort`. Required |
+| `models` | list | Limits the rule to these patterns |
+| `clients` | list | Limits the rule to these programs, such as `codex` |
+
+Each dropped parameter is named on the trace and in the usage event, without its value.
+
+### `upstreams.<name>.models[]`
+
+Every model has to be listed at an upstream of its route.
+Most entries are one line, because `aigw config resolve` writes the rest to the lock file.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `model` | string | The name clients use, from `models` |
+| `id` | string | The string the provider receives: a model ID, an inference profile, a deployment name. Default: looked up, else the same as `model` |
+| `endpoint` | string | Forces `runtime` or `mantle` on Bedrock |
+| `formats` | list | The API formats the model has here: `messages`, `responses`, `chat`, `systemone`. Empty uses what is known about the provider |
+| `reasoningBoundary` | string | Upstreams that share a name here can read each other's encrypted reasoning. Set it only after you have tested that |
+| `price` | object or `free` | `input`, `output`, `cacheRead`, `cacheWrite`, `cacheWrite1h`, and `tiers` with `aboveInputTokens` and the same rates. Missing rates come from the lock file |
+| `quota.tokensPerMinute` | number | Size of the quota pool. Overrides the provider's value |
+| `quota.outputWeight` | number | How many tokens of quota one token of output uses |
+| `limits.contextWindow`, `limits.maxOutput` | number | Override the provider's values |
+| `capabilities.webSearch` | boolean | Whether the provider runs the web search tool itself |
+
+## `routes`
+
+A list; the first entry that matches a model and a person wins.
+A route uses only the upstreams it names, so an EU route never falls back to a global one.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `models` | list | Patterns of model names. Required |
+| `groups` | list | Limits the route to people in one of these groups |
+| `upstreams` | list | In order of preference. Required |
+
+## `failover`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `retries.rateLimit`, `.serverError`, `.timeout`, `.auth` | number | `1`, `1`, `0`, `0` | Extra attempts at the same upstream, by kind of error |
+| `openAfter.rateLimit`, `.serverError`, `.timeout`, `.auth` | number | `5`, `3`, `2`, `1` | Errors in a row that take an upstream out |
+| `openFor` | duration | `2m` | How long it stays out |
+| `timeout` | duration | none | How long to wait for the first byte of an upstream that sets no `firstByteTimeout` of its own |
+| `encryptedAgentMessages` | boolean | `false` | Keeps the messages between Codex's agents encrypted. A session can then only move to another provider with a gap in its history |
+
+## `webSearch`
+
+Serves Anthropic's web search tool where the upstream lacks it.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `provider` | string | empty | `agentcore`, or empty for none. `mock` only with `development` |
+| `gateway` | string | empty | Address of the AgentCore gateway |
+| `region` | string | empty | Its AWS region |
+| `role` | string | empty | The AWS role to take on |
+| `pricePerThousand` | number | `7` | US dollars per thousand searches, charged to the user |
+| `maxUses` | number | `8` | Most searches in one request |
+| `retention` | string | `any` | What the search service keeps. With `any`, search is off for requests that need `none` |
+
+## `dataPolicies`
+
+A list of rules about where data may go.
+Every rule that matches applies, and the strictest wins.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `models` | list | Patterns. Empty means every model |
+| `groups` | list | Limits the rule to people in one of these groups |
+| `retention` | string | The most a provider may keep: `none`, `efs` or `any` |
+| `residency` | string | Where data has to stay. Only upstreams with the same `residency` qualify |
+| `allow` | list | Request fields and tool types you have checked to work with zero data retention, in addition to the ones the gateway knows. Patterns such as `web_search_*` work |
+
+A rule needs `retention` or `residency`.
+No upstream qualifies for `efs` yet, so such a rule refuses every request it matches.
+
+## `modelGroups` and `modelAccess`
+
+`modelGroups` maps a name to a list of patterns.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `modelAccess.restricted` | list | Model groups that only a grant by name opens, whatever else matches |
+| `modelAccess.default` | list | Model groups of people that no grant matches |
+| `modelAccess.grants[].group` | string | A group from the token |
+| `modelAccess.grants[].user` | string | A user's ID or sign-in name, in place of a group |
+| `modelAccess.grants[].models` | list | Names of model groups. Grants add up |
+
+## `budgets`
+
+A list.
+Every budget that matches a request has to have room; [How budgets are counted](../understanding/budgets.md) has the details.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `name` | string | Appears in errors, headers, reports and the limits file |
+| `models` | string | One model group. Empty counts every model |
+| `window.type` | string | `fixed` follows the calendar, `session` opens with the user's first request |
+| `window.every` | string | `hour`, `day`, `week` or `month`, for fixed windows |
+| `window.start` | string | The weekday a week starts on |
+| `window.timezone` | string | An IANA name, such as `Europe/Berlin` |
+| `window.duration` | duration | Length of a session window |
+| `default` | amount | Limit of everyone without another one: dollars, or `unlimited`. Without it, the budget applies only to the users and groups it lists |
+| `limits[]` | list | `{ group, limit }` or `{ user, limit }` |
+
+`userLimits` is a path or `gs://bucket/object` of a CSV file with the columns `user,budget,limit`.
+A row means the same as a `user` entry under `limits`, and the same user and budget in both places is an error.
+
+## `spendAlerts`
+
+Watch the total of everyone together.
+They raise the metric `aigw_spend_alert` and refuse nobody.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `every` | string | `day`, `week` or `month` |
+| `warnAt`, `alertAt` | number | US dollars |
+
+## `secrets`, `telemetry` and `policies`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `secrets.mode` | string | `flag` | `off` doesn't search prompts for secrets, `flag` reports them and changes nothing, `enforce` does what the policy decides |
+| `secrets.disable` | list | empty | Detectors that stay off |
+| `telemetry.content` | string | `none` | What traces may contain: `none`, `redacted` or `full`. See [What is logged](../understanding/data.md) |
+| `policies` | string | empty | A directory or zip file of Sigil policies, or `gs://bucket/object.zip` |
+
+## `aliases`, `models` and `clients`
+
+`aliases` maps a name clients may send to the name of a model, such as `claude-opus-5: claude-opus-5-5`.
+Access, budgets and data policies see the model behind it.
+
+Only models under `models` exist.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `models[].name` | string | What clients send, in lower case |
+| `models[].displayName` | string | What people see |
+| `models[].description` | string | One sentence about what the model is good for, shown in the model hub and in the pickers |
+| `models[].vendor` | string | Who made it. Empty guesses from the name |
+| `models[].defaultMaxOutput` | number | Used when a translated request has no limit and the provider requires one |
+| `models[].auto` | object | Makes this a name that picks a real model once per session: `default`, and `rules` with `model`, `maxPromptBytes`, `tools` and `effort`. The first rule that fits wins |
+| `models[].metadata` | map | Any keys, returned by the model lists for tools that read them. The gateway reads `priority`, `defaultFor` and `codex` when it builds the list for Codex |
+| `clients.gateway` | string | The address the gateway tells programs to use. Empty uses `server.publicURL` |
+| `clients.codex.catalog` | string | Path of the `models.json` of the Codex release you support, from `codex debug models --bundled` |
+
+## `shadow`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `senders` | list | User IDs of the gateways that may send copies of requests here, as `issuer:user` |
+| `candidates` | map | From a tag to the address copies go to. `aigw shadow start --tag` names one |
+| `credential` | reference | The token that proves where a copy comes from. Without one, it is the identity token of the Google service account |

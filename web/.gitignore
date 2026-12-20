@@ -7,3 +7,6 @@ next-env.d.ts
 # directory, so the Go package compiles in a fresh clone.
 /out/*
 !/out/.gitkeep
+
+# Pictures from scripts/shots.ts.
+/.shots/

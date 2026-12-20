@@ -36,6 +36,7 @@ const (
 	keyReplicas  = "aigw:replicas"
 	keyProofs    = "aigw:proofs"
 	keyEvents    = "aigw:events"
+	keyBreaks    = "aigw:breaks"
 	keyBlocked   = "aigw:blocked"
 	keyTotals    = "aigw:totals"
 	keyDocuments = "aigw:documents"
@@ -207,6 +208,7 @@ func (store *Store) Fail(ctx context.Context, failure state.Failure) humane.Erro
 	failErr := store.run(ctx, store.fail, nil, map[string]any{
 		argNow: store.clock().Unix(), "upstream": failure.Upstream, "modelId": failure.ModelID, "kind": failure.Kind,
 		"openAfter": failure.OpenAfter, "openFor": int64(failure.OpenFor.Seconds()), "lowerQuota": failure.LowerQuota,
+		"model": failure.Model, "status": failure.Status, "message": failure.Message, "requestId": failure.RequestID,
 	})
 	if failErr != nil {
 		return humane.Wrap(failErr, "An error of an upstream could not be counted.", advice)

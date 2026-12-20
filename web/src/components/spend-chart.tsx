@@ -9,7 +9,7 @@ import { backgroundClass, fillClass, type ModelLine, modelLine, modelLines } fro
 import { useWidth } from "@/lib/use-width";
 import { cn } from "@/lib/utils";
 
-const height = 208;
+const height = 240;
 const top = 8;
 const axisHeight = 22;
 const axisWidth = 48;
@@ -50,10 +50,10 @@ export function SpendChart(props: { rows: UsageSummaryRow[]; days: string[]; asT
   if (props.asTable) return <DayTable days={days} lines={lines} />;
   return (
     <>
-      <ul className="mb-1 flex flex-wrap gap-x-4 text-muted-foreground">
+      <ul className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
         {lines.map((line) => (
-          <li key={line.id} className="flex items-center gap-1.5">
-            <span aria-hidden className={cn("size-2 rounded-xs", backgroundClass[line.slot])} />
+          <li key={line.id} className="flex items-center gap-2">
+            <span aria-hidden className={cn("size-2.5 rounded-full", backgroundClass[line.slot])} />
             {line.label}
           </li>
         ))}
@@ -71,7 +71,7 @@ function Columns({ days, lines }: { days: Day[]; lines: ModelLine[] }) {
   const highest = ticks[ticks.length - 1] || 1;
   const plotHeight = height - top - axisHeight;
   const band = Math.max(0, (width - axisWidth) / days.length);
-  const barWidth = Math.max(1, Math.min(24, band - gap));
+  const barWidth = Math.max(1, Math.min(32, band - gap));
   const y = (micros: number) => top + plotHeight * (1 - micros / highest);
   // Labels need about 50 pixels each.
   const labelEvery = Math.max(1, Math.ceil(50 / Math.max(band, 1)));
@@ -116,7 +116,7 @@ function Columns({ days, lines }: { days: Day[]; lines: ModelLine[] }) {
               x2={width}
               y1={Math.round(y(tick)) + 0.5}
               y2={Math.round(y(tick)) + 0.5}
-              className={tick === 0 ? "stroke-foreground/30" : "stroke-border"}
+              className={tick === 0 ? "stroke-foreground" : "stroke-border"}
             />
             <text
               x={axisWidth - 8}
@@ -174,7 +174,7 @@ function Stack({ day, x, width, y }: { day: Day; x: number; width: number; y: (m
     const bottom = y(below) - (index > 0 ? gap : 0);
     below += day.costs.get(slot) ?? 0;
     const tall = Math.max(0.5, bottom - y(below));
-    const radius = index === slots.length - 1 ? Math.min(3, width / 2, tall) : 0;
+    const radius = 0;
     const path = `M${x},${bottom}v${radius - tall}q0,${-radius} ${radius},${-radius}h${width - 2 * radius}q${radius},0 ${radius},${radius}v${tall - radius}z`;
     return <path key={slot} d={path} className={fillClass[slot]} />;
   });
@@ -184,19 +184,19 @@ function Readout({ day, lines, x, width }: { day: Day; lines: ModelLine[]; x: nu
   const left = x < width / 2;
   return (
     <div
-      className="pointer-events-none absolute top-0 z-10 min-w-40 rounded-md border border-border bg-card px-2.5 py-1.5 shadow-[0_4px_12px_rgb(0_0_0/0.15)]"
+      className="pointer-events-none absolute top-0 z-10 min-w-44 rounded-sm border border-foreground bg-popover px-3 py-2 text-sm shadow-[0_8px_24px_rgb(0_0_0/0.18)]"
       style={left ? { left: x + 16 } : { right: width - x + 16 }}
     >
       <p className="flex justify-between gap-4">
         <span className="text-muted-foreground">{dayLabel(day.day)}</span>
-        <Money micros={day.total} className="font-semibold tabular-nums" />
+        <Money micros={day.total} className="font-bold tabular-nums" />
       </p>
       {lines
         .filter(({ slot }) => day.costs.get(slot))
         .reverse()
         .map(({ id, slot, label }) => (
-          <p key={id} className="flex items-center gap-1.5">
-            <span className={cn("h-0.5 w-2.5", backgroundClass[slot])} />
+          <p key={id} className="flex items-center gap-2">
+            <span className={cn("size-2 rounded-full", backgroundClass[slot])} />
             <span className="mr-4 text-muted-foreground">{label}</span>
             <Money micros={day.costs.get(slot) ?? 0} className="ml-auto tabular-nums" />
           </p>
@@ -209,7 +209,7 @@ function DayTable({ days, lines }: { days: Day[]; lines: ModelLine[] }) {
   return (
     <Table>
       <TableHeader>
-        <TableRow className="hover:bg-transparent">
+        <TableRow>
           <TableHead>Day (UTC)</TableHead>
           {lines.map((line) => (
             <TableHead key={line.id} numeric>

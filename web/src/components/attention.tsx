@@ -52,7 +52,7 @@ export function notices(
   for (const model of models) {
     if (!mine.has(model.name) || !model.allowed) continue;
     const link = (
-      <Link href={modelHref(model.name)} className="font-medium underline underline-offset-4">
+      <Link href={modelHref(model.name)} className="link font-bold">
         {model.displayName || model.name}
       </Link>
     );
@@ -62,14 +62,14 @@ export function notices(
         id: `down-${model.name}`,
         tone: "critical",
         icon: CircleAlert,
-        text: <>{link} is unavailable: every provider failed just now.</>,
+        text: <>{link} doesn't answer right now: every provider that runs it failed. The gateway keeps trying.</>,
       });
     } else if (state === "degraded") {
       found.push({
         id: `failover-${model.name}`,
         tone: "warning",
         icon: TriangleAlert,
-        text: <>{link} runs on its second provider after errors. Your requests still work.</>,
+        text: <>{link} runs at its second provider after errors at the first. Your requests still work.</>,
       });
     }
     if (model.retires && Date.parse(model.retires) - now < retiresWithinDays * day) {
@@ -91,15 +91,15 @@ export function notices(
 export function Attention({ items }: { items: Notice[] }) {
   if (!items.length) return null;
   return (
-    <section aria-label="Needs your attention" className="overflow-hidden rounded-xl border bg-card">
-      <ul className="divide-y">
+    <section aria-label="Worth knowing">
+      <ul className="max-w-4xl space-y-2">
         {items.map(({ id, tone, icon: Icon, text }) => (
-          <li key={id} className="flex items-start gap-3 px-4 py-2.5">
+          <li key={id} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
             <Icon
               aria-hidden
-              className={cn("mt-0.5 size-4 shrink-0", tone === "critical" ? "text-critical" : "text-warning")}
+              className={cn("mt-[3px] size-4", tone === "critical" ? "text-critical" : "text-warning")}
             />
-            <p className="min-w-0">{text}</p>
+            <p className="text-pretty">{text}</p>
           </li>
         ))}
       </ul>

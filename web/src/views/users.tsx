@@ -1,11 +1,11 @@
 "use client";
 
-import { Ban, Search, Users } from "lucide-react";
+import { Ban, Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { More } from "@/components/more";
 import { rowTarget } from "@/components/shortcuts";
-import { Empty, PageHeader, Panel, Result } from "@/components/states";
+import { Empty, PageHeader, Result } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +32,10 @@ export function UsersView() {
 
   return (
     <>
-      <PageHeader title="Users" description="Everyone who signed in or sent a request." />
+      <PageHeader
+        title="People"
+        description="Everyone who signed in or sent a request. Open someone to see their budgets, give a grant or block them."
+      />
       <form
         className="flex gap-2"
         onSubmit={(event) => {
@@ -41,13 +44,13 @@ export function UsersView() {
         }}
       >
         <div className="relative w-full max-w-80">
-          <Search aria-hidden className="absolute top-2 left-2.5 size-4 text-muted-foreground" />
+          <Search aria-hidden className="absolute top-2.5 left-3 size-4" />
           <Input
             type="search"
             data-filter-input=""
             aria-label="Name or ID"
             placeholder="Name or ID"
-            className="pl-8"
+            className="pl-9"
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
@@ -59,12 +62,12 @@ export function UsersView() {
       <Result from={{ ...pages, data: pages.items, error: pages.items ? undefined : pages.error }} rows={10}>
         {(users) =>
           users.length ? (
-            <Panel>
+            <div>
               <UserTable users={users} now={now} />
               <More pages={pages} />
-            </Panel>
+            </div>
           ) : (
-            <Empty icon={Users} title={query ? "No user matches" : "Nobody has signed in yet"}>
+            <Empty title={query ? `Nobody matches "${query}"` : "Nobody has signed in yet"}>
               The gateway only knows people who sent a request or signed in here at least once.
             </Empty>
           )
@@ -78,38 +81,30 @@ function UserTable({ users, now }: { users: User[]; now: number }) {
   return (
     <Table>
       <TableHeader>
-        <TableRow className="hover:bg-transparent">
+        <TableRow>
           <TableHead>Name</TableHead>
           <TableHead className="max-md:hidden">ID</TableHead>
           <TableHead>Groups</TableHead>
           <TableHead className="max-lg:hidden">First seen</TableHead>
           <TableHead className="max-sm:hidden">Last seen</TableHead>
           <TableHead numeric className="max-md:hidden" title="Requests of the last 7 days whose cost is an estimate">
-            Estimated
+            Estimated costs
           </TableHead>
-          <TableHead>State</TableHead>
+          <TableHead>Access</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {users.map((user) => (
           <TableRow key={user.id}>
             <TableCell>
-              <Link href={userHref(user.id)} {...rowTarget} className="font-medium after:absolute after:inset-0">
+              <Link href={userHref(user.id)} {...rowTarget} className="font-bold after:absolute after:inset-0">
                 {user.name || "No name"}
               </Link>
             </TableCell>
             <TableCell className="max-md:hidden">
               <ShortId id={user.id} className="text-muted-foreground" />
             </TableCell>
-            <TableCell>
-              <span className="flex flex-wrap gap-1">
-                {user.groups.map((group) => (
-                  <Badge key={group} variant="outline">
-                    {group}
-                  </Badge>
-                ))}
-              </span>
-            </TableCell>
+            <TableCell>{user.groups.join(", ")}</TableCell>
             <TableCell className="max-lg:hidden">
               <Moment time={user.firstSeen} now={now} />
             </TableCell>
@@ -130,7 +125,7 @@ function UserTable({ users, now }: { users: User[]; now: number }) {
                   Blocked
                 </Badge>
               ) : (
-                <Badge variant="good">Active</Badge>
+                <span className="text-muted-foreground">Allowed</span>
               )}
             </TableCell>
           </TableRow>

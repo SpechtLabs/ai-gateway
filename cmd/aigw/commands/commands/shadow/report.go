@@ -22,10 +22,11 @@ type reportConfig struct {
 func newReportCommand(opts *options) *cobra.Command {
 	cfg := &reportConfig{options: opts}
 	cmd := &cobra.Command{
-		Use:   "report",
-		Short: "Show how the candidate of the latest run differed",
-		Args:  cobra.NoArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return runReport(cmd, cfg) },
+		Use:     "report",
+		Short:   "Show how the candidate of the latest run differed",
+		Example: "  aigw shadow report\n  aigw shadow report --fail-on-diff --accept cost --output json",
+		Args:    support.NoArgs,
+		RunE:    func(cmd *cobra.Command, _ []string) error { return runReport(cmd, cfg) },
 	}
 
 	cmd.Flags().BoolVar(&cfg.failOnDiff, "fail-on-diff", false, "fail if there are differences, or if nothing was compared")

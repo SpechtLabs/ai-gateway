@@ -1,6 +1,7 @@
 // The gateway's API with invented data. It follows the contract in
 // web/README.md, including the filter language, so the real server can be
 // compared with it. Cookies switch it into other states, see the README.
+
 import type {
   AuditList,
   Budget,
@@ -25,6 +26,8 @@ import type {
 import { emptyUsage } from "../src/lib/usage.ts";
 import { configYAML, generateData, type MockData, me, modelsFor } from "./data.ts";
 import { FilterError, matchesEvent, matchesSession, parseFilter, properties } from "./filter.ts";
+import { healthReport } from "./health.ts";
+import { uuid7 } from "./ids.ts";
 
 export interface MockRequest {
   method: string;
@@ -84,6 +87,9 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
       "Try again in a minute.",
       "If it lasts, check that Postgres is up. Requests to models still work.",
     ]);
+  }
+  if (cookies.mock_without && url.pathname.startsWith(cookies.mock_without)) {
+    throw new Failure(404, "There is no such endpoint.", ["Check the path."]);
   }
   if (method !== "GET") {
     if (role !== "admin") throw new Failure(403, "Only admins can change this.", ["Ask an admin."]);
@@ -217,7 +223,7 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
         ]);
       }
       const grant: Grant = {
-        id: `grant-${data.grants.length + 1}-${now}`,
+        id: uuid7(now, Math.random),
         user: required(user, "user"),
         budget: required(budget, "budget"),
         amountMicros,
@@ -237,6 +243,13 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
       return undefined;
     }
 
+    case "GET health": {
+      readAll();
+      const stepSeconds = Math.max(60, Number(params.get("stepSeconds")) || 1_800);
+      const from = params.get("from") ?? new Date(now - day).toISOString();
+      const to = params.get("to") ?? new Date(now).toISOString();
+      return healthReport(empty ? [] : data.events, empty ? [] : data.breaks, from, to, stepSeconds);
+    }
     case "GET upstreams":
       readAll();
       return { items: empty ? [] : data.upstreams } satisfies UpstreamList;
@@ -340,6 +353,8 @@ function summarize(events: UsageEvent[], params: URLSearchParams, now: number): 
           key,
           requests: 0,
           errors: 0,
+          upstreamErrors: 0,
+          failovers: 0,
           usage: emptyUsage(),
           costMicros: 0,
           durationMillis: 0,
@@ -349,6 +364,8 @@ function summarize(events: UsageEvent[], params: URLSearchParams, now: number): 
       }
       row.requests++;
       if (event.status >= 400) row.errors++;
+      if (event.status >= 400 && event.error?.startsWith("upstream_")) row.upstreamErrors++;
+      if (new Set(event.tried?.map(({ upstream }) => upstream)).size > 1) row.failovers++;
       row.costMicros += event.costMicros;
       row.durationMillis += event.durationMillis;
       row.firstByteMillis += event.firstByteMillis;
@@ -358,12 +375,60 @@ function summarize(events: UsageEvent[], params: URLSearchParams, now: number): 
   const items = [...rows.values()].sort((left, right) => right.costMicros - left.costMicros);
   const time = groupBy[0];
   if (time === "day" || time === "hour") items.sort((left, right) => left.key[time].localeCompare(right.key[time]));
+  const kept = keepTop(items, groupBy, Number(params.get("top")) || 0);
   return {
     from: params.get("from") ?? new Date(now - 30 * day).toISOString(),
     to: params.get("to") ?? new Date(now).toISOString(),
     groupBy,
-    items,
+    ...kept,
   };
+}
+
+/**
+ * `top=N` as the gateway does it: the rows of the N most expensive values of
+ * the first dimension stay, and the rest is added up in rows whose key for
+ * that dimension is empty.
+ */
+function keepTop(
+  items: UsageSummaryRow[],
+  groupBy: string[],
+  top: number,
+): { items: UsageSummaryRow[]; others?: number } {
+  const [first, ...further] = groupBy;
+  const sizes = new Map<string, number>();
+  for (const row of items) sizes.set(row.key[first], (sizes.get(row.key[first]) ?? 0) + row.costMicros);
+  if (top <= 0 || sizes.size <= top) return { items };
+  const ranked = [...sizes].sort((left, right) => right[1] - left[1]).map(([value]) => value);
+  const largest = new Set(ranked.slice(0, top));
+  const result: UsageSummaryRow[] = [];
+  const rest = new Map<string, UsageSummaryRow>();
+  for (const row of items) {
+    if (largest.has(row.key[first])) {
+      result.push(row);
+      continue;
+    }
+    const id = further.map((name) => row.key[name]).join("\u0000");
+    let sum = rest.get(id);
+    if (!sum) {
+      sum = { ...row, key: { ...row.key, [first]: "" }, usage: { ...row.usage } };
+      rest.set(id, sum);
+      result.push(sum);
+      continue;
+    }
+    for (const field of [
+      "requests",
+      "errors",
+      "upstreamErrors",
+      "failovers",
+      "costMicros",
+      "durationMillis",
+      "firstByteMillis",
+    ] as const) {
+      sum[field] += row[field];
+    }
+    for (const field of Object.keys(sum.usage) as (keyof typeof sum.usage)[]) sum.usage[field] += row.usage[field];
+  }
+  return { items: result, others: ranked.length - top };
 }
 
 function budgets(data: MockData, user: string, now: number, empty: boolean): BudgetList {

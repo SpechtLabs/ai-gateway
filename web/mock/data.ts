@@ -2,6 +2,7 @@
 // The same seed gives the same data, apart from the clock.
 import type {
   AuditEntry,
+  Break,
   Grant,
   Model,
   ModelPrice,
@@ -13,6 +14,8 @@ import type {
   User,
 } from "../src/lib/api/types.gen.ts";
 import { emptyUsage } from "../src/lib/usage.ts";
+import { stageFailures } from "./health.ts";
+import { uuid7 } from "./ids.ts";
 
 /** A small random generator with a seed (mulberry32). */
 function randomFrom(seed: number): () => number {
@@ -169,7 +172,35 @@ const names = [
   "Anna-Katharina von Beispielhausen",
 ];
 
-const errorCodes: Record<number, string> = { 529: "upstream_overloaded", 429: "budget", 403: "model_access" };
+// The status the client gets and the gateway's short code, by how often they happen.
+const failures: [number, number, string][] = [
+  [0.006, 529, "upstream_529"],
+  [0.018, 429, "budget"],
+  [0.021, 403, "refused_403"],
+  [0.024, 400, "upstream_400"],
+  [0.0255, 404, "refused_404"],
+  [0.0262, 500, "refused_500"],
+  [0.028, 502, "upstream_stream_broke_off"],
+];
+
+// One tool carries nearly all of the work, and a few are barely used.
+const clients: [string, number][] = [
+  ["claude-code", 0.9],
+  ["codex", 0.06],
+  ["opencode", 0.02],
+  ["cursor", 0.012],
+  ["python-sdk", 0.006],
+  ["curl", 0.002],
+];
+
+const clientVersions: Record<string, string> = {
+  "claude-code": "2.1.350",
+  codex: "0.142.0",
+  opencode: "1.19.2",
+  cursor: "3.4.1",
+  "python-sdk": "0.98.0",
+  curl: "8.17.0",
+};
 
 const groupSets = [["engineering"], ["engineering", "security"], ["engineering"], ["sales"], ["design", "engineering"]];
 
@@ -182,6 +213,7 @@ export interface MockData {
   audit: AuditEntry[];
   upstreams: Upstream[];
   reports: ShadowReport[];
+  breaks: Break[];
 }
 
 export const me = "entra:00000000-0000-4000-8000-000000000001";
@@ -193,8 +225,20 @@ export function generateData(now: number): MockData {
   const hex = (length: number) => Array.from({ length }, () => Math.floor(random() * 16).toString(16)).join("");
   const at = (time: number) => new Date(time).toISOString();
 
+  const pickClient = () => {
+    let left = random();
+    for (const [name, share] of clients) {
+      left -= share;
+      if (left <= 0) return name;
+    }
+    return clients[0][0];
+  };
   const pickModel = (client: string) => {
-    const usable = modelTable.filter((model) => client !== "codex" || model.name.startsWith("gpt"));
+    // Codex only speaks to GPT, and the small tools are used for small things.
+    const small = ["cursor", "python-sdk", "curl"].includes(client);
+    const usable = modelTable.filter(
+      (model) => (client !== "codex" || model.name.startsWith("gpt")) && (!small || model.price[0] <= 1),
+    );
     let left = random() * usable.reduce((sum, model) => sum + model.weight, 0);
     for (const model of usable) {
       left -= model.weight;
@@ -228,9 +272,7 @@ export function generateData(now: number): MockData {
   const sessions: Session[] = [];
 
   const addSession = (user: User, start: number, size: number) => {
-    const client = user.groups.includes("ci")
-      ? "claude-code"
-      : pick(["claude-code", "claude-code", "codex", "opencode"]);
+    const client = user.groups.includes("ci") ? "claude-code" : pickClient();
     const id = `${hex(8)}-${hex(4)}-4${hex(3)}-a${hex(3)}-${hex(12)}`;
     const mainModel = pickModel(client);
     const own: UsageEvent[] = [];
@@ -250,7 +292,7 @@ export function generateData(now: number): MockData {
         context += fresh + usage.output;
 
         const failure = random();
-        const status = failure < 0.012 ? 529 : failure < 0.024 ? 429 : failure < 0.028 ? 403 : 200;
+        const [, status, code] = failures.find(([below]) => failure < below) ?? [1, 200, undefined];
         const ok = status === 200;
         const firstByte = Math.round(ok ? between(700, 4_200) : between(30, 400));
         const length = Math.round(ok ? firstByte + usage.output * between(9, 22) : firstByte + 5);
@@ -262,13 +304,13 @@ export function generateData(now: number): MockData {
 
         own.push({
           cursor: 0,
-          requestId: `req_${hex(20)}`,
+          requestId: uuid7(time, random),
           startedAt: at(time),
           user: user.id,
           userName: user.name,
           groups: user.groups,
           client,
-          clientVersion: client === "codex" ? "0.142.0" : client === "opencode" ? "1.19.2" : "2.1.350",
+          clientVersion: clientVersions[client] ?? "1.0.0",
           session: id,
           agent,
           endpoint: client === "codex" ? "/v1/responses" : "/v1/messages",
@@ -280,10 +322,10 @@ export function generateData(now: number): MockData {
               : model.upstream,
           retention: model.name.includes("fable") ? "none" : "standard",
           status,
-          error: errorCodes[status],
+          error: code,
           firstByteMillis: firstByte,
           durationMillis: length,
-          attempts: status === 529 ? 3 : random() < 0.03 ? 2 : 1,
+          attempts: status === 529 ? 3 : random() < 0.006 ? 2 : 1,
           usage: ok ? usage : emptyUsage(),
           costMicros: ok ? cost : 0,
           kind: partial ? "partial" : random() < 0.005 ? "estimated" : "final",
@@ -362,6 +404,20 @@ export function generateData(now: number): MockData {
   }
   addSession(users[0], now - 95 * minute, 48);
 
+  const breaks = stageFailures(events, users, now, random);
+  // The staging changed what some requests cost, so the conversations add up again.
+  const bySession = Map.groupBy(events, (event) => event.session ?? "");
+  for (const session of sessions) {
+    const own = bySession.get(session.id) ?? [];
+    session.errors = own.filter((event) => event.status >= 400).length;
+    session.costMicros = own.reduce((sum, event) => sum + event.costMicros, 0);
+    session.usage = emptyUsage();
+    for (const event of own) {
+      for (const field of Object.keys(session.usage) as (keyof typeof session.usage)[]) {
+        session.usage[field] += event.usage[field];
+      }
+    }
+  }
   events.sort((left, right) => Date.parse(left.startedAt) - Date.parse(right.startedAt));
   for (const [index, event] of events.entries()) event.cursor = index + 1;
   for (const user of users)
@@ -377,7 +433,7 @@ export function generateData(now: number): MockData {
 
   const grants: Grant[] = [
     {
-      id: "grant-1",
+      id: uuid7(now - 1.2 * day, random),
       user: me,
       budget: "weekly",
       amountMicros: 100_000_000,
@@ -387,7 +443,7 @@ export function generateData(now: number): MockData {
       expiresAt: at(nextMonday),
     },
     {
-      id: "grant-2",
+      id: uuid7(now - 2.1 * day, random),
       user: users[4].id,
       budget: "fable-weekly",
       amountMicros: 40_000_000,
@@ -447,7 +503,10 @@ export function generateData(now: number): MockData {
       retention: "standard",
       provenBy: "The account's retention mode, read from AWS",
       provenAt: at(now - 2 * minute),
-      skipped: [{ model: "gpt-6-luna", until: at(now + 1.4 * minute) }],
+      skipped: [
+        { model: "gpt-6-luna", until: at(now + 1.4 * minute) },
+        { model: "claude-opus-5-5", until: at(now + 4 * minute) },
+      ],
       pools: [
         { model: "gpt-6.1-sol", used: 1_210_000, limit: 2_000_000, configuredLimit: 2_000_000 },
         { model: "claude-opus-5-5", used: 3_480_000, limit: 4_000_000, configuredLimit: 4_000_000 },
@@ -491,7 +550,7 @@ export function generateData(now: number): MockData {
   const reports: ShadowReport[] = [
     {
       run: {
-        id: "run-2",
+        id: uuid7(now - 22 * minute, random),
         tag: "candidate",
         mode: "replay",
         samplePercent: 10,
@@ -507,7 +566,7 @@ export function generateData(now: number): MockData {
     },
     {
       run: {
-        id: "run-1",
+        id: uuid7(now - 3.4 * day, random),
         tag: "candidate",
         mode: "replay",
         samplePercent: 10,
@@ -526,7 +585,7 @@ export function generateData(now: number): MockData {
     },
   ];
 
-  return { now, events, sessions, users, grants, audit, upstreams, reports };
+  return { now, events, sessions, users, grants, audit, upstreams, reports, breaks };
 }
 
 export const configYAML = `server:

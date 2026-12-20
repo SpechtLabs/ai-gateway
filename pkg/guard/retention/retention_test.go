@@ -1,6 +1,7 @@
 package retention_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -78,5 +79,37 @@ func TestGate(t *testing.T) {
 
 	if gate.StillValid(clearance) {
 		t.Error("the clearance outlived its proof")
+	}
+}
+
+// Under zero data retention a field the gateway doesn't know is refused,
+// until a data policy that applies allows it.
+func TestUnknown(t *testing.T) {
+	t.Parallel()
+
+	policies := []config.DataPolicy{
+		{Models: []string{"fable"}, Retention: config.RetentionNone, Allow: []string{"future_field", "new_tool_*"}},
+		{Models: []string{"opus"}, Retention: config.RetentionNone},
+	}
+	names := []string{"future_field", "new_tool_20270101", "other_field"}
+
+	tests := []struct {
+		name  string
+		model string
+		want  []string
+	}{
+		{name: "allowed by the policy of the model", model: "fable", want: []string{"other_field"}},
+		{name: "another model's policy allows nothing", model: "opus", want: names},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := retention.Require(policies, identity.Principal{}, []string{tc.model}).Unknown(names)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("unknown = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

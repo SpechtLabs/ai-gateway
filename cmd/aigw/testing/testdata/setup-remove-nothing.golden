@@ -1,2 +1,4 @@
-Claude Code has nothing of the gateway: /nonexistent/home/.claude/settings.json
-Codex has nothing of the gateway: /nonexistent/home/.codex/config.toml
+Claude Code has no gateway in its settings.
+  file     /home/eva/.claude/settings.json
+Codex has no gateway in its settings.
+  file     /home/eva/.codex/config.toml

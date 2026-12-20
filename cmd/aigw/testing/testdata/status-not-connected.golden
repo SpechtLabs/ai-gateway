@@ -1,0 +1,7 @@
+Sign-in      signed in as eva@example.com
+Gateway      http://gateway.test answers, with 2 models for you
+Claude Code  not connected
+Codex        not connected
+Error: aigw isn't ready to use yet.
+  - Connect Claude Code: `aigw setup claude-code`.
+  - Connect Codex: `aigw setup codex`.

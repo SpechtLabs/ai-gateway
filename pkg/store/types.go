@@ -104,6 +104,21 @@ type SummaryFilter struct {
 	GroupBy []Dimension
 }
 
+// HealthFilter selects a span of the providers' health.
+type HealthFilter struct {
+	// From is the first moment, a multiple of Step.
+	From time.Time
+
+	// To is not included.
+	To time.Time
+
+	// Step is the length of a bucket, in whole minutes.
+	Step time.Duration
+
+	// Now tells breaks that are over from those that still hold.
+	Now time.Time
+}
+
 // SessionFilter selects sessions.
 type SessionFilter struct {
 	Scope

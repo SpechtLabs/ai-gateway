@@ -8,17 +8,14 @@ go = "1.27.5"
 # golangci-lint must match the version in .custom-gcl.yml.
 golangci-lint = "2.16.0"
 yamllint = "1.38.0"
-node = "26.15.0"
-markdownlint-cli2 = "0.24.2"
 pre-commit = "4.7.0"
 actionlint = "1.7.12"
 shellcheck = "0.12.0"
 jq = "1.8.2"
 
-# The web UI. Keep in lockstep with packageManager in web/package.json.
-pnpm = "12.29.0"
-
-# The documentation website.
+# The web UI, the documentation website and the Markdown linter run on bun,
+# and the repository needs no node. Keep in lockstep with packageManager in
+# web/package.json and deploy/Dockerfile.
 bun = "1.4.5"
 
 # Releases.
@@ -30,6 +27,9 @@ opentofu = "1.13.11"
 tflint = "0.66.0"
 kustomize = "5.8.3"
 kubeconform = "0.8.0"
+
+# Reads the database migrations and names statements that lock a table for long.
+"github:sbdchd/squawk" = "2.75.0"
 
 # Keep in lockstep with github.com/onsi/ginkgo/v2 in go.mod.
 "go:github.com/onsi/ginkgo/v2/ginkgo" = "2.37.0"
@@ -51,33 +51,33 @@ run = [
 
 [tasks."web:install"]
 description = "Install the packages of the web UI from the lockfile"
-run = "pnpm --dir web install --frozen-lockfile"
-sources = ["web/package.json", "web/pnpm-lock.yaml"]
-outputs = ["web/node_modules/.modules.yaml"]
+run = "bun install --cwd web --frozen-lockfile"
+sources = ["web/package.json", "web/bun.lock"]
+outputs = ["web/node_modules/.bin/next"]
 
 [tasks."web:dev"]
 description = "Start the web UI on port 4100 with a mock API"
 depends = ["web:install"]
-run = "pnpm --dir web run dev"
+run = "bun run --cwd web dev"
 
 [tasks."web:types"]
 description = "Write the web UI's API types again after a change in api/v1alpha1"
 depends = ["web:install"]
-run = "pnpm --dir web run gen:types"
+run = "bun run --cwd web gen:types"
 
 [tasks."web:build"]
 description = "Export the web UI into web/out, which the next Go build embeds"
 depends = ["web:install"]
-run = "pnpm --dir web run build"
+run = "bun run --cwd web build"
 
 [tasks."web:check"]
 description = "Lint, type check, test and build the web UI"
 depends = ["web:install"]
 run = [
-  "pnpm --dir web run lint",
-  "pnpm --dir web run typecheck",
-  "pnpm --dir web run test",
-  "pnpm --dir web run build",
+  "bun run --cwd web lint",
+  "bun run --cwd web typecheck",
+  "bun run --cwd web test",
+  "bun run --cwd web build",
 ]
 
 # --- local stack -------------------------------------------------------------
@@ -102,6 +102,23 @@ run = "deploy/local/register-tsidp.sh"
 description = "Sign in at the local stack, which says where"
 depends = ["build"]
 run = "set -a; . deploy/.env; set +a; AIGW_LOGIN_CLIENT_SECRET=${AIGW_OIDC_CLIENT_SECRET:-${AIGW_LOGIN_CLIENT_SECRET:-}} bin/aigw login ${AIGW_PUBLIC_URL:-http://localhost:8080}"
+
+# --- the database with a lot of data ------------------------------------------
+
+[tasks."db:scale:load"]
+description = "Fill a Postgres on port 5439 with 50 million usage events, which takes about half an hour and 25 GB"
+run = [
+  "docker compose -f deploy/compose.scale.yaml up -d --wait",
+  "go test -tags scale -run '^TestScaleLoad$' -count=1 -timeout 0 -v ./pkg/store/postgres/",
+]
+
+[tasks."db:scale"]
+description = "Ask the filled database what the web UI asks, and fail if an answer takes over 2 seconds"
+run = "go test -tags scale -run '^TestScale$' -count=1 -timeout 0 -v ./pkg/store/postgres/"
+
+[tasks."db:scale:down"]
+description = "Remove the filled database and its data"
+run = "docker compose -f deploy/compose.scale.yaml down --volumes"
 
 # --- format and lint ---------------------------------------------------------
 
@@ -135,7 +152,13 @@ run = "./custom-gcl run ./..."
 
 [tasks."lint:md"]
 description = "Lint every Markdown file with markdownlint-cli2"
-run = "markdownlint-cli2"
+# The linter is a package of docs/. It asks for node, and bun runs it instead.
+depends = ["docs:install"]
+run = "bun --bun docs/node_modules/.bin/markdownlint-cli2"
+
+[tasks."lint:sql"]
+description = "Check that no database migration locks a table for long, with squawk"
+run = "squawk pkg/store/postgres/migrations/*.sql"
 
 [tasks."lint:yaml"]
 description = "Lint every YAML file with yamllint"
@@ -252,4 +275,4 @@ run = "goreleaser release --snapshot --clean --skip=publish,sign"
 
 [tasks.check]
 description = "Run everything CI runs on a pull request, except the e2e suite"
-depends = ["fmt:check", "lint", "lint:md", "lint:yaml", "lint:json", "lint:actions", "lint:terraform", "lint:kubernetes", "config:check", "test", "web:check", "docs:build", "release:check", "build"]
+depends = ["fmt:check", "lint", "lint:md", "lint:sql", "lint:yaml", "lint:json", "lint:actions", "lint:terraform", "lint:kubernetes", "config:check", "test", "web:check", "docs:build", "release:check", "build"]

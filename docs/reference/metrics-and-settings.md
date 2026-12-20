@@ -4,32 +4,47 @@ order: 10
 icon: mdi:gauge
 ---
 
-The names below are the ones Prometheus sees at `/metrics`.
-`serve` and `admin` hide that path from requests to their public host name.
+The names below are the ones Prometheus sees at `/metrics`, on the port of each role.
+`serve` and `admin` answer that path with 404 for requests to their public host name, once `server.publicURL` or the admin's address is set.
 The same metrics leave through OTLP if an endpoint is set.
+[Watch the gateway](../guides/observe.md) shows how to use them, and `aigw dashboard get` prints a dashboard built on them.
 
 ## Metrics of `serve`
 
 | Metric | Labels | Meaning |
 |---|---|---|
-| `aigw_requests_total` | `upstream`, `model`, `status`, `client` | Finished requests |
-| `aigw_requests_refused_total` | `status`, `reason` | Requests refused before any upstream was called. `reason` is `budget`, `access`, `sign_in`, `limit`, `not_found`, `request` or `gateway` |
+| `aigw_requests_total` | `upstream`, `model`, `status`, `client` | Requests that passed sign-in, policy, model access and the data rules, by the HTTP status the client got. A request refused after that, by a budget, a limit, a block or a secret, counts here and in the next row |
+| `aigw_requests_refused_total` | `status`, `reason` | Requests refused before any upstream was called. `reason` follows from the status, see below |
 | `aigw_requests_degraded_total` | | Requests decided without Redis |
 | `aigw_open_requests` | | Requests in flight on this replica |
 | `aigw_request_overhead_seconds` | | Histogram of the time the gateway adds before it calls the upstream |
 | `aigw_first_byte_seconds` | `upstream`, `model` | Histogram of the time until the upstream answers |
 | `aigw_request_duration_seconds` | `upstream`, `model` | Histogram of the time until the last byte of an answer |
-| `aigw_upstream_errors_total` | `upstream`, `kind` | Failed calls. One request can have several |
-| `aigw_failovers_total` | `from`, `to`, `reason` | Requests that moved to another upstream |
+| `aigw_upstream_errors_total` | `upstream`, `kind` | Failed calls. One request can have several. `kind` is `rate_limit`, `server_error`, `timeout` or `auth`, or starts with `stream_` for an error inside a stream that had begun |
+| `aigw_failovers_total` | `from`, `to`, `reason` | Requests that moved to another upstream. `reason` is the `kind` of the failed call, or `unsuitable` when only this upstream couldn't serve the request |
 | `aigw_encrypted_content_rejected_total` | `upstream` | Encrypted content an upstream refused although the gateway had checked it |
 | `aigw_policy_errors_total` | | Policies that could not be evaluated. Those requests are refused |
 | `aigw_tokens_total` | `upstream`, `model`, `kind`, `client` | Tokens. `kind` is `input`, `output`, `cache_read` or `cache_write` |
 | `aigw_cost_micros_total` | `upstream`, `model`, `client` | Spend in millionths of a US dollar |
 
 A counter appears with its first event.
-`client` is `claude-code`, `codex`, `other` for every other program, or `unknown`.
-Programs name themselves, so the gateway keeps the label to the names it knows.
-No label holds a user, because thousands of them would overload the metrics store. Use the usage API for that.
+
+`reason` of a refusal is one word:
+
+| `reason` | Status | Means |
+|---|---|---|
+| `sign_in` | 401 | No token, or one the gateway doesn't accept |
+| `access` | 403 | No access to the model, a blocked user, a policy, a secret, or no proof of zero data retention |
+| `budget` | 429 | A budget is used up |
+| `limit` | 429 | Too many requests at once, or every quota is full |
+| `not_found` | 404 | A model or a path that doesn't exist |
+| `request` | other 4xx | The request can't be served as written |
+| `gateway` | 5xx | The gateway couldn't decide, for example without Redis |
+
+`client` is `claude-code`, `codex`, `other` for every other program, or `unknown` for a request that names none.
+Programs name themselves, so the gateway keeps the label to the names it knows; a label must not have as many values as there are scripts.
+No label holds a user, because thousands of them would overload the metrics store.
+Use the usage API for that.
 
 Over OTLP the metrics leave every 15 seconds, and every replica names itself in `service.instance.id`.
 
@@ -41,7 +56,7 @@ The workers all watch the same shared state, so combine them with `max` and not 
 |---|---|---|
 | `aigw_events_pending` | | Usage events that wait in Redis |
 | `aigw_events_oldest_seconds` | | Age of the oldest event that waits |
-| `aigw_spend_micros` | `window` | Spend of everyone together, in millionths of a US dollar |
+| `aigw_spend_micros` | `window` | Spend of everyone together in the running `day`, `week` and `month`, in millionths of a US dollar. Set with or without a spend alert |
 | `aigw_spend_alert` | `window`, `level` | 1 while a spend alert is on |
 | `aigw_document_invalid` | `document` | 1 while the limits or policies can't be used and an older version is active |
 | `aigw_proof_valid` | `upstream` | 1 while an upstream is proven to keep nothing |
@@ -55,17 +70,23 @@ The workers all watch the same shared state, so combine them with `max` and not 
 | `AIGW_GATEWAY` | `login`, `setup` | The address of the gateway. An address on the command line wins |
 | `AIGW_ADMIN_URL` | `shadow`, `usage get` | The address of the admin role. The flag `--address` wins. Without both, the commands use the one `aigw login <gateway>` remembered |
 | `AIGW_TOKEN` | `shadow`, `usage get` | A token for pipelines. Without it, the commands use the session of `aigw login` |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve`, `worker`, `admin` | Where traces and metrics go, over gRPC |
+| `AIGW_LOGIN_ISSUER`, `AIGW_LOGIN_CLIENT_ID`, `AIGW_LOGIN_TOKEN` | `login` | The same as the flags `--issuer`, `--client-id` and `--token` |
+| `AIGW_LOGIN_CLIENT_SECRET` | `login` | For an issuer that demands a client secret from the command line |
+| `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | `setup` | Where Claude Code and Codex keep their settings, if not in `~/.claude` and `~/.codex` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve`, `worker`, `admin` | Where traces and metrics go, over gRPC. `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` sends the metrics elsewhere |
+| `OTEL_EXPORTER_OTLP_INSECURE` | `serve`, `worker`, `admin` | `true` for a collector without TLS, when the endpoint is written as `host:port` |
+| `OTEL_SERVICE_NAME` | `serve`, `worker`, `admin` | The name the signals carry. The dashboard expects one that starts with `aigw` |
 | `OTEL_LOGS_EXPORTER` | `serve`, `worker`, `admin` | `otlp` also sends the logs to that endpoint. Not set, they only go to stderr. The logs name who asked for which model, and never hold a prompt or an answer |
 | `OTEL_METRIC_EXPORT_INTERVAL` | `serve`, `worker`, `admin` | Milliseconds between two sends of the metrics. 15000 if not set |
 
-The configuration can contain `${NAME}` and `${NAME:-default}` for any other variable.
-`aigw config schema` prints a JSON Schema of the file for editors.
+The configuration can contain `${NAME}` and `${NAME:-default}` for any other variable, and a variable named after a key overrides it.
+[The configuration reference](configuration.md#rules-for-the-whole-file) has both rules.
 
 ## Ports
 
-Each role listens on one port.
+Each role listens on one port, which `server.listen`, `worker.listen` and `admin.listen` change.
 `/healthz` says that the process runs, and `/readyz` that it can take requests.
+A replica that shuts down answers `/readyz` with an error first and keeps serving for `server.drainDelay`, so that the load balancer stops sending before the listener closes.
 
 | Role | Port |
 |---|---|

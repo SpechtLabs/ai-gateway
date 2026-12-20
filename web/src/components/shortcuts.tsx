@@ -8,6 +8,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { useApi } from "@/lib/api/hooks";
 import type { FilterPropertyList } from "@/lib/api/types.gen";
 import { destinations } from "@/lib/navigation";
+import { cn } from "@/lib/utils";
 
 const chordMillis = 1_200;
 const openEvent = "aigw:shortcuts";
@@ -70,7 +71,7 @@ export function Shortcuts() {
         <DialogHeader>
           <DialogTitle>Keys and filters</DialogTitle>
           <DialogDescription>
-            Every list can be used without the mouse, and searched with the same filters.
+            Every list works without a mouse, and every list takes the same filters.
           </DialogDescription>
         </DialogHeader>
         {open && <Help canView={canView} />}
@@ -118,11 +119,11 @@ function Help({ canView }: { canView: boolean }) {
 function List({ title, entries, keys = false }: { title: string; entries: [string, string][]; keys?: boolean }) {
   return (
     <div>
-      <h3 className="mb-2 text-xs font-medium text-muted-foreground uppercase">{title}</h3>
-      <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1.5">
+      <h3 className="mb-2 border-b-2 border-foreground pb-1 font-bold">{title}</h3>
+      <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1.5 text-sm">
         {entries.map(([term, meaning]) => (
           <div key={term} className="contents">
-            <dt className="flex gap-1 font-mono text-xs whitespace-nowrap">
+            <dt className={cn("flex gap-1 text-sm whitespace-nowrap", !keys && "font-mono")}>
               {keys ? term.split(" ").map((key) => <Kbd key={key}>{key}</Kbd>) : term}
             </dt>
             <dd className="text-muted-foreground">{meaning}</dd>

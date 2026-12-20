@@ -4,7 +4,6 @@ import { notices } from "../src/components/attention";
 import { rank } from "../src/components/palette";
 import type { Budget, Discovery, Model, ModelList, UsageSummary, UsageSummaryRow } from "../src/lib/api/types.gen";
 import { csvCell, toCsv } from "../src/lib/csv";
-import { layoutFlow } from "../src/lib/flow";
 import { dailyPace, forecast } from "../src/lib/forecast";
 import { availability, byVendor, matches, rate, requestCost } from "../src/lib/models";
 import { claudeSettings, codexConfig, curl, python } from "../src/lib/snippets";
@@ -32,6 +31,8 @@ const row = (key: Record<string, string>, costMicros: number): UsageSummaryRow =
   costMicros,
   requests: 1,
   errors: 0,
+  upstreamErrors: 0,
+  failovers: 0,
   durationMillis: 0,
   firstByteMillis: 0,
   usage: emptyUsage(),
@@ -211,45 +212,6 @@ test("CSV keeps spreadsheets from running a cell", () => {
       ],
     ),
   ).toBe("a,b\r\n1,\r\nx,-2");
-});
-
-test("the flow keeps every dollar and folds small names together", () => {
-  const rows = [
-    row({ client: "claude-code", model: "opus", upstream: "bedrock" }, 60),
-    row({ client: "claude-code", model: "sonnet", upstream: "bedrock" }, 20),
-    row({ client: "codex", model: "gpt", upstream: "foundry" }, 15),
-    row({ client: "curl", model: "gpt", upstream: "foundry" }, 5),
-  ];
-  const flow = layoutFlow(rows, ["client", "model", "upstream"], 2);
-  expect(flow.total).toBe(100);
-  expect(flow.columns.map((column) => column.map(({ name, value }) => [name, value]))).toEqual([
-    [
-      ["claude-code", 80],
-      ["others", 20],
-    ],
-    [
-      ["opus", 60],
-      ["others", 40],
-    ],
-    [
-      ["bedrock", 80],
-      ["foundry", 20],
-    ],
-  ]);
-  for (const column of flow.columns) {
-    expect(column.reduce((sum, { value }) => sum + value, 0)).toBe(100);
-    const last = column.at(-1);
-    expect((last?.top ?? 0) + (last?.height ?? 0)).toBeLessThanOrEqual(1 + 1e-9);
-  }
-  for (const pair of [0, 1]) {
-    expect(flow.links.filter(({ from }) => from.column === pair).reduce((sum, { value }) => sum + value, 0)).toBe(100);
-  }
-  // No band reaches past the node it belongs to.
-  for (const link of flow.links) {
-    expect(link.fromTop + link.fromHeight).toBeLessThanOrEqual(link.from.top + link.from.height + 1e-9);
-    expect(link.toTop + link.toHeight).toBeLessThanOrEqual(link.to.top + link.to.height + 1e-9);
-  }
-  expect(layoutFlow([], ["client"]).columns).toEqual([]);
 });
 
 test("the palette wants every word and prefers names that start with the first", () => {

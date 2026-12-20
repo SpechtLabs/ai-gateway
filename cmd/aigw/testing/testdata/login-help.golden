@@ -1,8 +1,15 @@
-Sign in through the browser and keep the session in the OS keychain.
+Sign in with your company account and keep the session in the keychain of
+your operating system.
 
-Give the address of the gateway, such as https://ai.example.com, and it says
-where to sign in. Without an address, pass `--issuer` and `--client-id`.
+Give the address of the gateway the first time, such as https://ai.example.com.
+The gateway says where to sign in, and aigw remembers it: later, `aigw login`
+alone signs you in again.
 
+Your browser opens for the sign-in and comes back to http://localhost:8765/callback.
+If this machine has no browser, as over SSH or in a container, use `--no-browser`:
+aigw prints the address to open elsewhere and says how to hand back the result.
+
+For a gateway that doesn't say where to sign in, pass `--issuer` and `--client-id`.
 The app at the issuer needs http://localhost:8765/callback as a redirect address.
 If the issuer needs a client secret, set AIGW_LOGIN_CLIENT_SECRET.
 
@@ -11,15 +18,20 @@ Usage:
 
 Examples:
   aigw login https://ai.example.com
+  aigw login
+  aigw login https://ai.example.com --no-browser
   aigw login --issuer https://login.example.com --client-id 1234
 
 Flags:
       --client-id string   ID of the app at the issuer (AIGW_LOGIN_CLIENT_ID)
   -h, --help               help for login
       --issuer string      address of the issuer (AIGW_LOGIN_ISSUER)
-      --scope strings      scopes to request (default openid, email, profile, offline_access)
-      --token string       token to use: access, or id for tsidp (AIGW_LOGIN_TOKEN)
+      --no-browser         print the address and open no browser, for a
+                           machine without one
+      --scope strings      scopes to request (default openid, email,
+                           profile, offline_access)
+      --token string       token to use: access, or id for tsidp
+                           (AIGW_LOGIN_TOKEN)
 
 Global Flags:
-      --config string   configuration file, or gs://bucket/object#generation (AIGW_CONFIG, or aigw.yaml)
   -o, --output string   output format: text or json (default "text")

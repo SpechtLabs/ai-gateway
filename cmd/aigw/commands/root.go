@@ -17,6 +17,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/serve"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/setup"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/shadow"
+	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/status"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/token"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/usage"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/version"
@@ -26,35 +27,59 @@ import (
 
 // NewRoot returns the `aigw` root command with every subcommand attached.
 func NewRoot(options ...Option) *cobra.Command {
-	application := resolveDeps(options).application
+	resolved := resolveDeps(options)
+	application, sessions := resolved.application, resolved.sessions
+	admins := support.AdminClient(sessions)
 
 	root := support.Structural(&cobra.Command{
-		Use:           "aigw",
-		Short:         "One endpoint for many AI providers",
+		Use:   "aigw",
+		Short: "One endpoint for many AI providers",
+		Long: "aigw is an AI gateway: one endpoint for many AI providers, with your company's\n" +
+			"sign-in, budgets and data rules. This one program is for the people who use a\n" +
+			"gateway and for those who run one.",
+		Example: "  Sign in, connect your coding agents, and check that it worked:\n\n" +
+			"    aigw login https://ai.example.com\n" +
+			"    aigw setup\n" +
+			"    aigw status",
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		Version:       application.Build().Version,
 	})
 
 	support.AddGlobalFlags(root)
+	support.AddGroups(root)
+	support.TidyHelp(root)
+	root.SetFlagErrorFunc(support.FlagError)
 
-	root.AddCommand(
+	// The sign-in and what builds on it, for everyone who uses a gateway.
+	root.AddCommand(support.InGroup(support.GroupUse, support.Everyday(
+		login.NewCommand(login.WithApp(application), login.WithSessions(sessions), login.WithBrowser(resolved.browser)),
+		logout.NewCommand(logout.WithSessions(sessions)),
+		setup.NewCommand(setup.WithApp(application), setup.WithSessions(sessions)),
+		status.NewCommand(status.WithApp(application), status.WithSessions(sessions)),
+		token.NewCommand(token.WithSessions(sessions)),
+	)...)...)
+
+	root.AddCommand(support.InGroup(support.GroupUse,
+		models.NewCommand(models.WithApp(application), models.WithSessions(sessions)),
+		usage.NewCommand(usage.WithApp(application), usage.WithClient(admins)),
+	)...)
+
+	root.AddCommand(support.InGroup(support.GroupOperate,
+		configcmd.NewCommand(configcmd.WithApp(application)),
+		dashboard.NewCommand(),
+		policy.NewCommand(),
+		shadow.NewCommand(shadow.WithClient(admins)),
+	)...)
+
+	root.AddCommand(support.InGroup(support.GroupRun,
 		serve.NewCommand(serve.WithApp(application)),
 		worker.NewCommand(worker.WithApp(application)),
 		admin.NewCommand(admin.WithApp(application)),
 		migrate.NewCommand(migrate.WithApp(application)),
-		models.NewCommand(models.WithApp(application)),
-		policy.NewCommand(),
-		shadow.NewCommand(),
-		usage.NewCommand(usage.WithApp(application)),
-		configcmd.NewCommand(configcmd.WithApp(application)),
-		dashboard.NewCommand(),
-		login.NewCommand(login.WithApp(application)),
-		logout.NewCommand(),
-		setup.NewCommand(setup.WithApp(application)),
-		token.NewCommand(),
-		version.NewCommand(version.WithApp(application)),
-	)
+	)...)
+
+	root.AddCommand(support.Everyday(version.NewCommand(version.WithApp(application)))...)
 
 	return root
 }

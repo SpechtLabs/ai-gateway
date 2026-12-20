@@ -1,6 +1,6 @@
 "use client";
 
-import { Boxes, CornerDownLeft, type LucideIcon, Moon, Search, Sun } from "lucide-react";
+import { CornerDownLeft, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMe } from "@/components/session-context";
@@ -24,7 +24,6 @@ interface Entry {
   group: "Go to" | "Models" | "Do";
   label: string;
   hint?: string;
-  icon: LucideIcon;
   words: string;
   run: () => void;
 }
@@ -73,12 +72,11 @@ export function Palette() {
     const go = (href: string) => () => router.push(href);
     const pages: Entry[] = destinations
       .filter(({ admin }) => canView || !admin)
-      .map(({ href, label, about, icon }) => ({
+      .map(({ href, label, about }) => ({
         id: `page-${href}`,
         group: "Go to",
         label,
         hint: about,
-        icon,
         words: `${label} ${about}`.toLowerCase(),
         run: go(href),
       }));
@@ -87,7 +85,6 @@ export function Palette() {
       group: "Models",
       label: model.displayName || model.name,
       hint: model.name,
-      icon: Boxes,
       words:
         `${model.displayName} ${model.name} ${model.vendor ?? ""} ${(model.aliases ?? []).join(" ")}`.toLowerCase(),
       run: go(modelHref(model.name)),
@@ -96,16 +93,14 @@ export function Palette() {
       {
         id: "theme-dark",
         group: "Do",
-        label: "Use the dark theme",
-        icon: Moon,
+        label: "Use dark colors",
         words: "theme dark night",
         run: () => applyTheme("dark"),
       },
       {
         id: "theme-light",
         group: "Do",
-        label: "Use the light theme",
-        icon: Sun,
+        label: "Use light colors",
         words: "theme light day",
         run: () => applyTheme("light"),
       },
@@ -122,7 +117,6 @@ export function Palette() {
       id: "search",
       group: "Do",
       label: `Find requests with “${text}”`,
-      icon: Search,
       words: "",
       run: () => router.push(searchHref(both(JSON.stringify(text)))),
     };
@@ -151,21 +145,21 @@ export function Palette() {
         }
       }}
     >
-      <DialogContent showCloseButton={false} className="top-[18%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl">
-        <DialogTitle className="sr-only">Jump to a page, a model or an action</DialogTitle>
+      <DialogContent showCloseButton={false} className="top-[14%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl">
+        <DialogTitle className="sr-only">Find a page, a model or an action</DialogTitle>
         <DialogDescription className="sr-only">
           Type to narrow the list, use the arrow keys, and press Enter.
         </DialogDescription>
-        <div className="flex items-center gap-2 border-b px-3">
-          <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <div className="flex items-center gap-3 border-b-2 border-foreground px-4">
+          <Search aria-hidden className="size-5 shrink-0" />
           <input
             role="combobox"
             aria-expanded
             aria-controls="palette-list"
             aria-activedescendant={shown[current] ? `palette-${shown[current].id}` : undefined}
-            aria-label="Jump to"
-            placeholder="Jump to a page or a model"
-            className="h-11 w-full bg-transparent outline-none placeholder:text-muted-foreground"
+            aria-label="Find"
+            placeholder="Find a page or a model"
+            className="h-14 w-full bg-transparent text-lg font-semibold outline-none placeholder:font-normal placeholder:text-muted-foreground"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -183,18 +177,12 @@ export function Palette() {
             }}
           />
         </div>
-        <div
-          ref={list}
-          id="palette-list"
-          role="listbox"
-          aria-label="Results"
-          className="max-h-80 overflow-y-auto p-1.5"
-        >
+        <div ref={list} id="palette-list" role="listbox" aria-label="Results" className="max-h-96 overflow-y-auto p-2">
           {shown.length === 0 && <p className="px-2 py-6 text-center text-muted-foreground">Nothing matches.</p>}
           {shown.map((entry, position) => (
             <div key={entry.id}>
               {(position === 0 || shown[position - 1].group !== entry.group) && (
-                <p className="px-2 pt-2 pb-1 text-xs text-muted-foreground">{entry.group}</p>
+                <p className="px-2 pt-3 pb-1 text-[0.8125rem] text-muted-foreground">{entry.group}</p>
               )}
               {/* biome-ignore lint/a11y/useKeyWithClickEvents: the keys are handled by the input, which keeps the focus. */}
               <div
@@ -204,21 +192,24 @@ export function Palette() {
                 aria-selected={position === current}
                 data-index={position}
                 className={cn(
-                  "flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5",
-                  position === current && "bg-accent text-accent-foreground",
+                  "flex cursor-pointer items-baseline gap-2.5 rounded-xs px-2 py-1.5",
+                  position === current && "bg-foreground text-background",
                 )}
                 onPointerMove={() => setIndex(position)}
                 onClick={() => choose(entry)}
               >
-                <entry.icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                <span className="truncate">{entry.label}</span>
+                <span className="truncate font-semibold">{entry.label}</span>
                 {entry.hint && (
-                  <span className="ml-auto truncate pl-4 text-xs text-muted-foreground">{entry.hint}</span>
+                  <span
+                    className={cn("ml-auto truncate pl-4 text-sm", position !== current && "text-muted-foreground")}
+                  >
+                    {entry.hint}
+                  </span>
                 )}
                 {position === current && (
                   <CornerDownLeft
                     aria-hidden
-                    className={cn("size-3.5 shrink-0 text-muted-foreground", !entry.hint && "ml-auto")}
+                    className={cn("size-3.5 shrink-0 self-center", !entry.hint && "ml-auto")}
                   />
                 )}
               </div>

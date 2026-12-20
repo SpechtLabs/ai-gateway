@@ -348,8 +348,11 @@ resource "google_cloud_run_v2_job" "migrate" {
   template {
     template {
       service_account = var.service_accounts["migrate"]
-      max_retries     = 0 # a half-done migration needs a person
-      timeout         = "1800s"
+      # Running it again is safe, and goes on where it stopped. A person
+      # should still look at why it failed first.
+      max_retries = 0
+      # Building an index on hundreds of gigabytes takes hours.
+      timeout = var.migrate_timeout
 
       vpc_access {
         egress = "PRIVATE_RANGES_ONLY"

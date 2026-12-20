@@ -310,6 +310,25 @@ func TestBudgetUsedUp(t *testing.T) {
 	}
 }
 
+// The refusal names the reset in the budget's own timezone, and amounts
+// below a cent with enough digits to tell them apart.
+func TestBudgetUsedUpInItsTimezone(t *testing.T) {
+	t.Parallel()
+
+	fleet := newFleet(nil, nil, func(settings *config.Config) { settings.Budgets[0].Window.Timezone = "Europe/Berlin" })
+
+	// Midnight on Monday in Berlin, which is still Sunday in UTC.
+	ends := time.Date(2030, time.January, 6, 23, 0, 0, 0, time.UTC)
+	fleet.store.Answer = state.Started{Verdict: state.VerdictBudget, Budgets: []state.BudgetState{{Name: "weekly", Limit: 4_000, Spent: 8_000, End: ends.Unix()}}}
+
+	got := fleet.post(t.Context(), "/v1/responses", `{"model":"gpt","input":"Hi."}`)
+	for _, want := range []string{"$0.0080 of $0.0040", "on Monday at 00:00 CET"} {
+		if !strings.Contains(got.Body.String(), want) {
+			t.Errorf("the answer lacks %q: %s", want, got.Body)
+		}
+	}
+}
+
 // After the client left, the gateway reads on for a while to learn the real
 // usage, and otherwise estimates what it didn't see.
 func TestClientLeaves(t *testing.T) {

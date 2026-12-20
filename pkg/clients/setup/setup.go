@@ -3,24 +3,46 @@
 // `~/.codex/config.toml` of Codex.
 //
 // It only writes what a program can't discover: the gateway's address and
-// how to get a token. Everything else in a file stays as it is.
+// how to get a token. Everything else in a file stays as it is, byte for
+// byte.
+//
+//	setup.go       the Client interface, the Plan, the Record, the list
+//	files.go       Machine: reads, locks, backs up and replaces the files
+//	jsonfile.go    JSONFile: edits JSON where it stands
+//	tomlfile.go    TOMLFile: edits TOML line by line
+//	diff.go        shows what a run changes
+//	claudecode.go  Claude Code
+//	codex.go       Codex
 //
 // # Adding a program
 //
 // A program is one type that implements Client, in a file of its own, plus
 // one line in the list of Clients. Nothing else knows the programs by name:
-// the command, its help and its messages read the list.
+// `aigw setup`, `aigw status`, their help, their messages and their shell
+// completion read the list.
 //
 //   - Path says which file to edit.
 //   - Apply merges a Plan into the content of that file and returns a Record
-//     of what it wrote. The next run gets the Record back, which is how an
-//     entry for a model that is gone leaves the file again.
-//   - Remove takes out what the Record names and nothing else.
+//     of what it wrote and what it replaced. The next run gets the Record
+//     back, which is how an entry for a model that is gone leaves the file
+//     again.
+//   - Remove takes out what the Record names, puts back what the Record
+//     says was replaced, and touches nothing else.
+//   - Check returns warnings about things Apply leaves alone that would
+//     keep the program from using the gateway, such as a variable in the
+//     person's shell that the program prefers.
 //
-// Apply and Remove get and return bytes and never touch the disk. Reading,
-// the copy of the file as it was, the atomic write and the Records are the
-// job of Machine, for every program alike. A new program therefore needs
-// no test of files, only rows in the table of client_test.go.
+// Apply and Remove get and return bytes and never touch the disk. Use
+// JSONFile or TOMLFile for the edit: they keep comments, the order of the
+// keys, the indentation and the line ends, which decoding and encoding the
+// file again would lose.
+//
+// Reading, links, permissions, the lock against a second run, the copy of
+// the file as it was, the atomic write and the Records are the job of
+// Machine, for every program alike. A new program therefore needs no test
+// of files. TestEveryClient holds every listed program to the contract
+// above without being told about it; the cases that are the program's own
+// are rows in the tables of client_test.go.
 package setup
 
 import (
@@ -64,6 +86,14 @@ type Record struct {
 	// Remove takes a setting out only while it still has this value, so a
 	// value the person changed afterwards stays.
 	Values map[string]string `json:"values,omitempty"`
+
+	// Replaced are the settings the gateway took the place of, by the same
+	// names, as they were written. Remove puts them back.
+	Replaced map[string]string `json:"replaced,omitempty"`
+
+	// Created is set by Machine when the file didn't exist before the first
+	// run, so that Remove can take an empty file away again.
+	Created bool `json:"created,omitempty"`
 }
 
 // Client is a coding agent that `aigw setup` connects to the gateway.
@@ -83,8 +113,15 @@ type Client interface {
 	// Applying the same plan to its own result must change nothing.
 	Apply(existing []byte, plan Plan, before Record) ([]byte, Record, humane.Error)
 
-	// Remove takes out what the Record names. Everything else stays.
+	// Remove takes out what the Record names and puts back what it says was
+	// replaced. Everything else stays. Without a Record, because the state
+	// file is lost, it takes out what is the gateway's beyond doubt.
 	Remove(existing []byte, before Record) ([]byte, humane.Error)
+
+	// Check returns one sentence for each thing that Apply left alone and that
+	// would keep the program from using the gateway, with what to do about
+	// it. written is the file after Apply. Most programs have none.
+	Check(written []byte, plan Plan, lookup Lookup) []string
 }
 
 // Lookup reads a variable of the environment.

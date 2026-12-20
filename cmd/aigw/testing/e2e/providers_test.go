@@ -5,8 +5,10 @@ package e2e_test
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -144,6 +146,60 @@ var _ = Describe("providers", func() {
 		Expect(bedrock).To(BeNumerically(">", 30))
 		Expect(foundry).To(BeNumerically(">", 30))
 		Expect(refusals("bedrock")).To(BeZero())
+	})
+
+	It("says whose failure it was, and remembers when a model was taken out", func() {
+		bearer := token(unique("health"), "")
+		began := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+
+		behave("bedrock", `{"status":503}`)
+
+		for range 6 {
+			Expect(ask(bearer, "/v1/responses", `{"model":"gpt-6.1-sol","store":false,"input":"Is anybody there?"}`).status).To(Equal(http.StatusOK))
+		}
+
+		// The event names both calls, and nobody's failure: Foundry answered.
+		Eventually(func(g Gomega) {
+			events := admin(http.MethodGet, "/usage/events?order=desc&from="+began+"&q="+url.QueryEscape(`"mock-bedrock" in tried && "mock-foundry" in tried && error_code == ""`), "")
+			g.Expect(events.status).To(Equal(http.StatusOK), events.body)
+			g.Expect(events.get("items.0.tried.0.upstream")).To(Equal("mock-bedrock"), events.body)
+			g.Expect(events.get("items.0.tried.0.kind")).To(Equal("server_error"))
+			g.Expect(events.get("items.0.tried.0.status")).To(Equal("503"))
+			g.Expect(events.get("items.0.upstream")).To(Equal("mock-foundry"))
+			g.Expect(events.get("items.0.side")).To(BeEmpty())
+		}).Should(Succeed())
+
+		// The report is read from totals the worker keeps, and the break
+		// reaches Postgres through Redis.
+		Eventually(func(g Gomega) {
+			report := admin(http.MethodGet, "/health?from="+began, "")
+			g.Expect(report.status).To(Equal(http.StatusOK), report.body)
+
+			var moved, rescued, failed int64
+
+			for _, failover := range gjson.Get(report.body, "failovers").Array() {
+				if failover.Get("from").String() == "mock-bedrock" && failover.Get("to").String() == "mock-foundry" && failover.Get("kind").String() == "server_error" {
+					moved += failover.Get("requests").Int()
+				}
+			}
+
+			for _, bucket := range gjson.Get(report.body, `buckets.#(upstream=="mock-bedrock")#`).Array() {
+				rescued += bucket.Get("rescued").Int()
+				failed += bucket.Get("failed.provider").Int()
+			}
+
+			g.Expect(moved).To(BeNumerically(">=", 1), report.body)
+			g.Expect(rescued).To(BeNumerically(">=", 1), report.body)
+			g.Expect(failed).To(BeZero(), "requests that Foundry answered count as failed at Bedrock")
+
+			taken := gjson.Get(report.body, `breaks.#(upstream=="mock-bedrock")`)
+			g.Expect(taken.Get("kind").String()).To(Equal("server_error"), report.body)
+			g.Expect(taken.Get("lastStatus").Int()).To(BeEquivalentTo(http.StatusServiceUnavailable))
+			g.Expect(taken.Get("lastRequestId").String()).NotTo(BeEmpty())
+			g.Expect(taken.Get("failures").Int()).To(BeNumerically(">=", 1))
+		}).Should(Succeed())
+
+		Expect(mine(unique("nobody"), "/health").status).To(Equal(http.StatusForbidden))
 	})
 
 	It("translates between the formats, with tools", func() {

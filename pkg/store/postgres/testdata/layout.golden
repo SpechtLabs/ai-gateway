@@ -1,0 +1,247 @@
+table audit_log
+  at timestamp with time zone not null
+  id uuid not null
+  actor text not null
+  action text not null
+  target text not null
+  details jsonb not null default '{}'::jsonb
+  CREATE UNIQUE INDEX audit_log_pkey ON audit_log USING btree (at, id)
+table blocks
+  user_id text not null
+  reason text not null
+  blocked_by text not null
+  blocked_at timestamp with time zone not null
+  CREATE UNIQUE INDEX blocks_pkey ON blocks USING btree (user_id)
+table breaks
+  opened_at timestamp with time zone not null
+  until timestamp with time zone not null
+  failures bigint not null
+  status integer not null
+  upstream text not null
+  model_id text not null
+  model text not null
+  kind text not null
+  message text not null
+  request_id text not null
+  CREATE INDEX breaks_by_time ON breaks USING btree (opened_at)
+  CREATE UNIQUE INDEX breaks_pkey ON breaks USING btree (upstream, model_id, opened_at)
+table budget_charges
+  user_id text not null
+  budget text not null
+  window_start timestamp with time zone not null
+  window_end timestamp with time zone not null
+  spent_micros bigint not null
+  CREATE INDEX budget_charges_by_end ON budget_charges USING btree (window_end)
+  CREATE UNIQUE INDEX budget_charges_pkey ON budget_charges USING btree (user_id, budget, window_start, window_end)
+table cursors
+  last bigint not null
+table documents
+  name text not null
+  version text not null
+  content bytea not null
+  stored_at timestamp with time zone not null
+  CREATE UNIQUE INDEX documents_pkey ON documents USING btree (name)
+table failovers_hourly
+  hour timestamp with time zone not null
+  requests bigint not null
+  lost_ms bigint not null
+  model text not null
+  from_upstream text not null
+  to_upstream text not null
+  kind text not null
+  CREATE UNIQUE INDEX failovers_hourly_pkey ON failovers_hourly USING btree (hour, model, from_upstream, to_upstream, kind)
+table grants
+  id uuid not null
+  user_id text not null
+  budget text not null
+  amount_micros bigint not null
+  window_start timestamp with time zone not null
+  window_end timestamp with time zone not null
+  reason text not null
+  created_by text not null
+  created_at timestamp with time zone not null
+  revoked_at timestamp with time zone
+  CREATE INDEX grants_by_end ON grants USING btree (window_end)
+  CREATE UNIQUE INDEX grants_pkey ON grants USING btree (id)
+  grants_amount_micros_check CHECK ((amount_micros > 0))
+table health_minutes
+  minute timestamp with time zone not null
+  requests bigint not null
+  failed_provider bigint not null
+  failed_gateway bigint not null
+  failed_rule bigint not null
+  failed_request bigint not null
+  attempts bigint not null
+  failed_rate_limit bigint not null
+  failed_server_error bigint not null
+  failed_timeout bigint not null
+  failed_auth bigint not null
+  failed_stream bigint not null
+  rescued bigint not null
+  upstream text not null
+  first_byte bigint[] not null
+  CREATE UNIQUE INDEX health_minutes_pkey ON health_minutes USING btree (minute, upstream)
+table ingested partitioned by RANGE (stream_ms)
+  stream_ms bigint not null
+  stream_seq bigint not null
+  request_id uuid not null
+  CREATE UNIQUE INDEX ingested_pkey ON ingested USING btree (stream_ms, stream_seq, request_id)
+table prices
+  upstream text not null
+  model text not null
+  valid_from timestamp with time zone not null
+  valid_to timestamp with time zone
+  price jsonb not null
+  CREATE UNIQUE INDEX prices_current ON prices USING btree (upstream, model) WHERE (valid_to IS NULL)
+  CREATE UNIQUE INDEX prices_pkey ON prices USING btree (upstream, model, valid_from)
+table schema_migrations
+  version integer not null
+  name text not null
+  checksum text not null
+  applied_at timestamp with time zone not null
+  duration_ms bigint not null
+  applied_by text not null
+  CREATE UNIQUE INDEX schema_migrations_pkey ON schema_migrations USING btree (version)
+table sessions
+  user_id text not null
+  id text not null
+  user_name text not null
+  client text not null
+  models text[] not null
+  started_at timestamp with time zone not null
+  ended_at timestamp with time zone not null
+  requests bigint not null
+  errors bigint not null
+  input_tokens bigint not null
+  output_tokens bigint not null
+  cache_read_tokens bigint not null
+  cache_write_tokens bigint not null
+  cache_write_1h_tokens bigint not null
+  cost_micros bigint not null
+  CREATE INDEX sessions_by_end ON sessions USING btree (ended_at)
+  CREATE INDEX sessions_by_id ON sessions USING btree (id)
+  CREATE INDEX sessions_by_start ON sessions USING btree (started_at, user_id, id)
+  CREATE INDEX sessions_by_user ON sessions USING btree (user_id, started_at)
+  CREATE UNIQUE INDEX sessions_pkey ON sessions USING btree (user_id, id)
+table shadow_reports
+  started_at timestamp with time zone not null
+  id uuid not null
+  report jsonb not null
+  CREATE UNIQUE INDEX shadow_reports_by_id ON shadow_reports USING btree (id)
+  CREATE UNIQUE INDEX shadow_reports_pkey ON shadow_reports USING btree (started_at, id)
+table usage_daily partitioned by RANGE (day)
+  day timestamp with time zone not null
+  key uuid not null
+  requests bigint not null
+  errors bigint not null
+  upstream_errors bigint not null
+  failovers bigint not null
+  input_tokens bigint not null
+  output_tokens bigint not null
+  cache_read_tokens bigint not null
+  cache_write_tokens bigint not null
+  cache_write_1h_tokens bigint not null
+  cost_micros bigint not null
+  duration_ms bigint not null
+  first_byte_ms bigint not null
+  user_id text not null
+  groups text[] not null
+  client text not null
+  model text not null
+  upstream text not null
+  CREATE INDEX usage_daily_by_user ON usage_daily USING btree (user_id, day)
+  CREATE UNIQUE INDEX usage_daily_pkey ON usage_daily USING btree (day, key)
+table usage_events partitioned by RANGE (started_at)
+  request_id uuid not null
+  started_at timestamp with time zone not null
+  cursor bigint not null
+  stream_ms bigint not null
+  stream_seq bigint not null
+  first_byte_ms bigint not null
+  duration_ms bigint not null
+  input_tokens bigint not null
+  output_tokens bigint not null
+  cache_read_tokens bigint not null
+  cache_write_tokens bigint not null
+  cache_write_1h_tokens bigint not null
+  web_searches bigint not null
+  cost_micros bigint not null
+  status integer not null
+  attempts integer not null
+  searches integer not null
+  user_id text not null
+  user_name text not null
+  groups text[] not null
+  client text not null
+  client_version text not null
+  session text not null
+  agent text not null
+  endpoint text not null
+  requested_model text not null
+  model text not null
+  upstream text not null
+  model_id text not null
+  upstream_request_id text not null
+  retention text not null
+  proof text not null
+  error text not null
+  kind text not null
+  findings jsonb not null default '[]'::jsonb
+  side text not null default ''::text
+  tried jsonb not null default '[]'::jsonb
+  tried_upstreams text[] not null default '{}'::text[]
+  CREATE INDEX usage_events_by_cursor ON usage_events USING btree (cursor)
+  CREATE INDEX usage_events_by_session ON usage_events USING btree (session, user_id, started_at) WHERE (session <> ''::text)
+  CREATE INDEX usage_events_by_time ON usage_events USING brin (started_at)
+  CREATE INDEX usage_events_by_user ON usage_events USING btree (user_id, cursor)
+  CREATE INDEX usage_events_estimated ON usage_events USING btree (user_id, started_at) WHERE (kind = 'estimated'::text)
+  CREATE INDEX usage_events_failed ON usage_events USING btree (upstream, cursor) WHERE (status >= 400)
+  CREATE UNIQUE INDEX usage_events_pkey ON usage_events USING btree (request_id, started_at)
+table usage_hourly partitioned by RANGE (hour)
+  hour timestamp with time zone not null
+  key uuid not null
+  requests bigint not null
+  errors bigint not null
+  upstream_errors bigint not null
+  failovers bigint not null
+  input_tokens bigint not null
+  output_tokens bigint not null
+  cache_read_tokens bigint not null
+  cache_write_tokens bigint not null
+  cache_write_1h_tokens bigint not null
+  cost_micros bigint not null
+  duration_ms bigint not null
+  first_byte_ms bigint not null
+  user_id text not null
+  groups text[] not null
+  client text not null
+  model text not null
+  upstream text not null
+  CREATE INDEX usage_hourly_by_user ON usage_hourly USING btree (user_id, hour)
+  CREATE UNIQUE INDEX usage_hourly_pkey ON usage_hourly USING btree (hour, key)
+table usage_hourly_models
+  hour timestamp with time zone not null
+  requests bigint not null
+  errors bigint not null
+  upstream_errors bigint not null
+  failovers bigint not null
+  input_tokens bigint not null
+  output_tokens bigint not null
+  cache_read_tokens bigint not null
+  cache_write_tokens bigint not null
+  cache_write_1h_tokens bigint not null
+  cost_micros bigint not null
+  duration_ms bigint not null
+  first_byte_ms bigint not null
+  client text not null
+  model text not null
+  upstream text not null
+  CREATE UNIQUE INDEX usage_hourly_models_pkey ON usage_hourly_models USING btree (hour, client, model, upstream)
+table users
+  id text not null
+  name text not null default ''::text
+  groups text[] not null default '{}'::text[]
+  first_seen timestamp with time zone not null
+  last_seen timestamp with time zone not null
+  CREATE INDEX users_by_name ON users USING btree (lower(name) COLLATE "C", id COLLATE "C")
+  CREATE UNIQUE INDEX users_pkey ON users USING btree (id)

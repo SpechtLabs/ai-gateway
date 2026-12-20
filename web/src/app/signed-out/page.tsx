@@ -1,16 +1,19 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/states";
 import { buttonVariants } from "@/components/ui/button";
 
 export const metadata: Metadata = { title: "Signed out" };
 
 export default function SignedOut() {
   return (
-    <>
-      <h1 className="text-xl font-semibold">You are signed out</h1>
-      <p className="mt-1 mb-4 text-muted-foreground">This only ends the session in this browser.</p>
+    <div className="flex flex-col items-start gap-6">
+      <PageHeader
+        title="You are signed out"
+        description="That ended the session in this browser. Claude Code, Codex and other tools on your computer stay signed in until you run aigw logout."
+      />
       <a href="/auth/login?return=%2Fui%2F" className={buttonVariants()}>
-        Sign in
+        Sign in again
       </a>
-    </>
+    </div>
   );
 }

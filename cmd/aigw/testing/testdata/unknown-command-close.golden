@@ -1,0 +1,3 @@
+Error: `aigw` has no command "logn".
+  - Did you mean `aigw login`?
+  - Run `aigw --help` for the list.

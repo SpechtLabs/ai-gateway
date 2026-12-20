@@ -105,16 +105,19 @@ jobs:
         with:
           persist-credentials: false
 
-      # markdownlint-cli2 is an npm package, and mise installs it with the
-      # node .mise.toml pins, so node comes first. actionlint runs shellcheck
+      # markdownlint-cli2 is a package of docs/, which bun installs and runs.
+      # actionlint runs shellcheck
       # on every `run:` script when it is on PATH.
       - name: Set up mise
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: node markdownlint-cli2 yamllint jq actionlint shellcheck
+          install_args: bun yamllint jq actionlint shellcheck github:sbdchd/squawk
 
       - name: Lint Markdown
         run: mise run lint:md
+
+      - name: Lint database migrations
+        run: mise run lint:sql
 
       - name: Lint YAML
         run: mise run lint:yaml
@@ -237,14 +240,14 @@ jobs:
       - name: Set up mise
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: node pnpm
+          install_args: bun
 
-      - name: Cache pnpm's store
+      - name: Cache bun's packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.local/share/pnpm/store
-          key: pnpm-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
-          restore-keys: pnpm-${{ runner.os }}-
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('web/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
 
       # Lint, type check, tests and the static export.
       - name: Check and build
@@ -317,7 +320,7 @@ jobs:
       - name: Set up mise
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: go goreleaser node pnpm syft
+          install_args: go goreleaser bun syft
 
       - name: Cache Go modules and build output
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

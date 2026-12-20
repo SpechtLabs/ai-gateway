@@ -1,0 +1,16 @@
+You are not signed in, so the rows for the model picker are left out of this preview.
+Claude Code: /home/eva/.claude/settings.json would change:
+  {
+    "theme": "dark",
+    "env": {
+-     "EDITOR": "hx"
+-   }
++     "EDITOR": "hx",
++     "ANTHROPIC_BASE_URL": "https://ai.example.com",
++     "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "50000",
++     "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"
++   },
++   "apiKeyHelper": "/usr/local/bin/aigw token"
+  }
+
+Nothing was written. Run the command without `--dry-run` to make the changes.

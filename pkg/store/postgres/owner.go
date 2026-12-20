@@ -42,7 +42,7 @@ func (database *Database) prepareOwner(ctx context.Context) humane.Error {
 func (database *Database) grantOwner(ctx context.Context, transaction pgx.Tx) error {
 	owner := pgx.Identifier{database.owner}.Sanitize()
 
-	if _, lockErr := transaction.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", lockMigrate); lockErr != nil {
+	if _, lockErr := transaction.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", lockOwner); lockErr != nil {
 		return lockErr
 	}
 
@@ -57,16 +57,44 @@ func (database *Database) grantOwner(ctx context.Context, transaction pgx.Tx) er
 		}
 	}
 
-	statements := []string{"GRANT " + owner + " TO CURRENT_USER", "GRANT USAGE, CREATE ON SCHEMA public TO " + owner}
-	for _, member := range database.members {
-		statements = append(statements, "GRANT "+owner+" TO "+pgx.Identifier{member}.Sanitize())
+	// Only what is missing is granted. A login without the right to grant
+	// can then run this too, once another login has set everything up, which
+	// is what `store.postgres.migrate: auto` needs.
+	grants := []struct{ held, statement string }{
+		{held: "SELECT pg_has_role(current_user, $1, 'SET')", statement: "GRANT " + owner + " TO CURRENT_USER"},
+		{held: "SELECT has_schema_privilege($1, 'public', 'CREATE')", statement: "GRANT USAGE, CREATE ON SCHEMA public TO " + owner},
 	}
 
-	for _, statement := range statements {
-		if _, grantErr := transaction.Exec(ctx, statement); grantErr != nil {
+	for _, wanted := range grants {
+		if grantErr := grant(ctx, transaction, wanted.held, wanted.statement, database.owner); grantErr != nil {
+			return grantErr
+		}
+	}
+
+	for _, member := range database.members {
+		grantErr := grant(ctx, transaction, "SELECT pg_has_role($2, $1, 'SET')", "GRANT "+owner+" TO "+pgx.Identifier{member}.Sanitize(), database.owner, member)
+		if grantErr != nil {
 			return grantErr
 		}
 	}
 
 	return nil
+}
+
+// grant runs a statement unless what it grants is held already.
+func grant(ctx context.Context, transaction pgx.Tx, held, statement string, arguments ...any) error { //nolint:golint-sl,nolintlint // pgx takes parameters of any type.
+	var has bool
+
+	// A login that doesn't exist makes the question fail. The savepoint
+	// keeps the transaction usable, and the grant then names the login.
+	askErr := pgx.BeginFunc(ctx, transaction, func(asking pgx.Tx) error {
+		return asking.QueryRow(ctx, held, arguments...).Scan(&has)
+	})
+	if askErr == nil && has {
+		return nil
+	}
+
+	_, grantErr := transaction.Exec(ctx, statement)
+
+	return grantErr
 }

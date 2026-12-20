@@ -27,7 +27,9 @@ type stream struct {
 //
 // Every event has to have its data in one line. All providers do that.
 func (answer *Answer) Feed(chunk []byte) []byte {
-	var result []byte
+	// Nearly every line comes out as it went in, so the answer is about as
+	// long as the chunk.
+	result := make([]byte, 0, len(chunk))
 
 	for len(chunk) > 0 {
 		end := bytes.IndexByte(chunk, '\n')

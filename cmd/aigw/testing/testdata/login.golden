@@ -1,0 +1,7 @@
+Opening your browser to sign in. If it doesn't open, go to this address yourself:
+
+  https://login.example.com/authorize?access_type=offline&client_id=aigw-local&code_challenge=<random>&code_challenge_method=S256&redirect_uri=http%3A%2F%2Flocalhost%3A8765%2Fcallback&response_type=code&scope=openid+email&state=<random>
+
+Waiting for you to finish in the browser. Ctrl-C stops.
+You are signed in as local@example.com.
+Run `aigw setup` to connect Claude Code and Codex to http://gateway.test.

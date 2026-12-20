@@ -17,7 +17,7 @@ func NewCommand(optionFunctions ...Option) *cobra.Command {
 	opts := resolveOptions(optionFunctions)
 
 	cmd := support.Structural(&cobra.Command{Use: "usage", Short: "Show usage, or import it from a log"})
-	cmd.AddCommand(newGetCommand(), newImportCommand(opts))
+	cmd.AddCommand(newGetCommand(opts), newImportCommand(opts))
 
 	return cmd
 }

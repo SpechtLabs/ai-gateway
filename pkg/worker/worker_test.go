@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/metering/cost"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	statemocks "github.com/spechtlabs/ai-gateway/pkg/state/mocks"
 	"github.com/spechtlabs/ai-gateway/pkg/store"
@@ -96,6 +98,27 @@ func TestIngest(t *testing.T) {
 
 	if count, ingestErr := jobbed.Ingest(t.Context()); ingestErr != nil || count != 2 || len(jobs.Waiting) != 0 || len(stored.Events()) != 2 {
 		t.Errorf("stored %d of %d, error %v", len(stored.Events()), count, ingestErr)
+	}
+}
+
+// The history of the breaker waits in Redis until Postgres has it.
+func TestStoreBreaks(t *testing.T) {
+	t.Parallel()
+
+	jobs := &statemocks.Jobs{Broken: []state.Break{{ID: "1-0", Upstream: "a"}, {ID: "2-0", Upstream: "b"}}}
+	stored := newDatabase()
+	jobbed := newWorker(jobs, worker.WithDatabase(stored))
+
+	stored.Worker.Problem = humane.New("Postgres is away.")
+
+	if storeErr := jobbed.StoreBreaks(t.Context()); storeErr == nil || len(jobs.Broken) != 2 {
+		t.Fatalf("error = %v with %d breaks waiting, want an error and both", storeErr, len(jobs.Broken))
+	}
+
+	stored.Worker.Problem = nil
+
+	if storeErr := jobbed.StoreBreaks(t.Context()); storeErr != nil || len(jobs.Broken) != 0 || len(stored.Breaks()) != 2 {
+		t.Errorf("stored %d with %d left, error %v", len(stored.Breaks()), len(jobs.Broken), storeErr)
 	}
 }
 
@@ -245,5 +268,58 @@ func TestQuotaMetric(t *testing.T) {
 
 	if !found {
 		t.Errorf("the metrics don't show 0.75 for gpt at bedrock:\n%s", recorder.Body)
+	}
+}
+
+// TestSpendMetric checks that the spend of everyone is known for the day, the
+// week and the month, with or without a spend alert. The dashboard shows it,
+// and most configurations start without alerts.
+func TestSpendMetric(t *testing.T) {
+	t.Parallel()
+
+	// A Wednesday. Monday was November 30, so the week has more than the month.
+	now := time.Date(2026, time.December, 2, 12, 0, 0, 0, time.UTC)
+	totals := map[string]cost.Micros{"2026-11-29": 64_000_000, "2026-11-30": 4_000_000, "2026-12-01": 2_000_000, "2026-12-02": 1_000_000}
+
+	cases := []struct {
+		name   string
+		alerts []config.SpendAlert
+		want   []string
+	}{
+		{name: "without alerts", want: []string{`aigw_spend_micros{window="day"} 1e+06`, `aigw_spend_micros{window="week"} 7e+06`, `aigw_spend_micros{window="month"} 3e+06`}},
+		{
+			name: "with an alert for the month", alerts: []config.SpendAlert{{Every: "month", WarnAt: 2, AlertAt: 5}},
+			want: []string{`aigw_spend_micros{window="day"} 1e+06`, `aigw_spend_micros{window="month"} 3e+06`, `aigw_spend_alert{level="warn",window="month"} 1`, `aigw_spend_alert{level="alert",window="month"} 0`},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			meters, metersErr := metric.New(t.Context(), nil)
+			if metersErr != nil {
+				t.Fatal(metersErr.Display())
+			}
+
+			jobs := worker.New("worker", &statemocks.Jobs{Totals: totals}, &config.Config{SpendAlerts: tc.alerts}, otelzap.New(zap.NewNop()),
+				worker.WithClock(func() time.Time { return now }))
+			if exportErr := jobs.Export(meters); exportErr != nil {
+				t.Fatal(exportErr.Display())
+			}
+
+			if watchErr := jobs.Watch(t.Context()); watchErr != nil {
+				t.Fatal(watchErr.Display())
+			}
+
+			recorder := httptest.NewRecorder()
+			meters.Handler().ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", http.NoBody))
+
+			for _, want := range tc.want {
+				if !slices.Contains(strings.Split(recorder.Body.String(), "\n"), want) {
+					t.Errorf("the metrics lack %s:\n%s", want, recorder.Body)
+				}
+			}
+		})
 	}
 }

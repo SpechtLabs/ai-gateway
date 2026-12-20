@@ -2,6 +2,7 @@ package policy
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/spechtlabs/sigil/cmd/sigil/command"
 	"github.com/spf13/cobra"
@@ -17,7 +18,22 @@ func newSigil() *cobra.Command {
 	root := command.NewCommand(command.WithKind(policy.GatewayRequest), command.WithKind(policy.SecretFinding))
 	root.Annotations = map[string]string{cobra.CommandDisplayNameAnnotation: displayName}
 
+	for _, verb := range root.Commands() {
+		verb.Long = renamed(verb.Long)
+		verb.Example = renamed(verb.Example)
+	}
+
 	return root
+}
+
+// renamed makes a help text of the Sigil CLI speak of the commands as a
+// person types them here: `aigw policy eval` for `sigil eval`.
+func renamed(text string) string {
+	for _, verb := range []string{"check", "eval", "test"} {
+		text = strings.ReplaceAll(text, "sigil "+verb, displayName+" "+verb)
+	}
+
+	return strings.ReplaceAll(text, "The stock sigil binary", "Sigil's own binary")
 }
 
 // newVerb returns a command that hands everything to a verb of the Sigil

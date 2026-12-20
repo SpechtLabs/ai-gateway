@@ -23,6 +23,12 @@ variable "image" {
   type        = string
 }
 
+variable "migrate_timeout" {
+  description = "How long the migration job may run. Building an index on a few hundred gigabytes of usage events takes hours."
+  type        = string
+  default     = "86400s"
+}
+
 variable "config_object" {
   description = "Config of the first revision, as gs://bucket/object#generation."
   type        = string

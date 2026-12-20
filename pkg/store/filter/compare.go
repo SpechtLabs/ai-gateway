@@ -2,10 +2,15 @@ package filter
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
+	"github.com/google/uuid"
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	filtrs "github.com/spechtlabs/filtrs-go"
+
+	"github.com/spechtlabs/ai-gateway/pkg/id"
 )
 
 // The comparisons with their SQL.
@@ -30,9 +35,9 @@ func (compiling *compiler) binary(node *filtrs.Binary, depth int) (value, humane
 	case filtrs.OpPlus, filtrs.OpMinus:
 		return arithmetic(left, node.Operator, right)
 	case filtrs.OpEquals:
-		return equal(left, right, "")
+		return compiling.equal(left, right, "")
 	case filtrs.OpNotEquals:
-		return equal(left, right, "NOT ")
+		return compiling.equal(left, right, "NOT ")
 	case filtrs.OpGreater, filtrs.OpLess, filtrs.OpGreaterEqual, filtrs.OpLessEqual:
 		return order(left, node.Operator, right)
 	case filtrs.OpContains:
@@ -50,8 +55,8 @@ func (compiling *compiler) binary(node *filtrs.Binary, depth int) (value, humane
 
 // equal compares two values of the same kind. `null` stands for empty text
 // and for an empty list, because no column here can be missing.
-func equal(left, right value, negation string) (value, humane.Error) {
-	if left.kind == kindNull {
+func (compiling *compiler) equal(left, right value, negation string) (value, humane.Error) {
+	if left.kind == kindNull || (left.column == nil && right.column != nil) {
 		left, right = right, left
 	}
 
@@ -68,6 +73,10 @@ func equal(left, right value, negation string) (value, humane.Error) {
 		return value{}, problem("Only text and lists can be compared with `null` here.", "Compare a number with a number, such as `status == 200`.")
 	case left.kind != right.kind || left.kind == KindList || left.kind == kindTuple:
 		return value{}, mismatch("==", left, right)
+	case left.column != nil && left.column.UUID != "" && compiling.last(right):
+		condition = compiling.request(*left.column, right)
+	case left.column != nil && left.column.Exact && right.column == nil:
+		condition = left.sql + " = " + right.sql
 	case left.kind == KindText:
 		condition = fold(left, false) + " = " + fold(right, false)
 	default:
@@ -75,6 +84,37 @@ func equal(left, right value, negation string) (value, humane.Error) {
 	}
 
 	return value{sql: "(" + negation + "(" + condition + "))", kind: KindBool}, nil
+}
+
+// around is how far the start of a request can be from the time its ID was
+// made at. Both happen within the same second.
+const around = time.Hour
+
+// last reports whether a value is text written in the filter, and the
+// parameter that was added last.
+func (compiling *compiler) last(literal value) bool {
+	return literal.text != nil && literal.sql == "$"+strconv.Itoa(len(compiling.arguments))+"::text"
+}
+
+// request finds one request by its ID. The ID starts with its time, which
+// names the partition, so Postgres looks into one day instead of all.
+func (compiling *compiler) request(column Column, literal value) string {
+	// The text was the last parameter, and nothing here uses it as text.
+	compiling.arguments = compiling.arguments[:len(compiling.arguments)-1]
+
+	parsed, parseErr := uuid.Parse(strings.TrimSpace(*literal.text))
+	if parseErr != nil {
+		return "FALSE" // No request has an ID that is none.
+	}
+
+	condition := column.UUID + " = " + compiling.bind(parsed.String()) + "::uuid"
+
+	at, timeErr := id.Time(parsed.String())
+	if timeErr != nil {
+		return condition
+	}
+
+	return condition + " AND " + column.Moment + " BETWEEN " + compiling.bind(at.Add(-around)) + " AND " + compiling.bind(at.Add(around))
 }
 
 func order(left value, operator string, right value) (value, humane.Error) {
@@ -92,10 +132,13 @@ func (compiling *compiler) contains(haystack, needle value, exact bool) (value, 
 	case haystack.kind == KindText && needle.kind == KindText:
 		return value{sql: "(strpos(" + fold(haystack, exact) + ", " + fold(needle, exact) + ") > 0)", kind: KindBool}, nil
 	case haystack.kind == KindList && needle.kind == KindText:
-		return value{
-			sql:  "(EXISTS (SELECT 1 FROM unnest(" + haystack.sql + ") AS item WHERE " + fold(value{sql: "item", kind: KindText}, exact) + " = " + fold(needle, exact) + "))",
-			kind: KindBool,
-		}, nil
+		// Without a subquery for each row, which was ten times slower on a
+		// month of daily totals and kept Postgres from using several cores.
+		if exact {
+			return value{sql: "(" + haystack.sql + " @> ARRAY[" + needle.sql + "])", kind: KindBool}, nil
+		}
+
+		return value{sql: "(lower(" + haystack.sql + "::text)::text[] @> ARRAY[lower(" + needle.sql + ")])", kind: KindBool}, nil
 	case haystack.kind == kindTuple && needle.kind == haystack.items[0].kind:
 		return compiling.oneOf(haystack, needle, exact), nil
 	}

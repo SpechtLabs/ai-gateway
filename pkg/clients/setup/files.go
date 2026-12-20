@@ -2,13 +2,35 @@ package setup
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
+	"github.com/gofrs/flock"
 	humane "github.com/sierrasoftworks/humane-errors-go"
+)
+
+const (
+	// lockWait is how long a run waits for another one to finish.
+	lockWait = 10 * time.Second
+
+	// lockRetry is the pause between attempts to get the lock.
+	lockRetry = 50 * time.Millisecond
+
+	// attempts is how often an edit starts again because the program
+	// changed its file in the meantime.
+	attempts = 3
+
+	// privateMode is the mode of a file this package creates. The files
+	// can hold secrets of other tools.
+	privateMode = 0o600
+
+	// byHand is the advice when a file can't be written.
+	byHand = "If another tool such as home-manager or chezmoi writes this file, add the entries there: `aigw setup --dry-run` shows them."
 )
 
 // Machine is where the files are: a person's home, their environment, and
@@ -20,8 +42,8 @@ type Machine struct {
 	// Lookup reads the environment.
 	Lookup Lookup
 
-	// State is the file with the Records, such as
-	// `~/.config/aigw/setup.json`.
+	// State is the file with the Records: `aigw/setup.json` below the
+	// directory the operating system keeps settings in.
 	State string
 }
 
@@ -36,33 +58,64 @@ type Result struct {
 	// Path is the file.
 	Path string `json:"path"`
 
+	// Target is the file that was written, if Path is a link to it.
+	Target string `json:"target,omitempty"`
+
 	// Changed is false when the file already was as it should be.
 	Changed bool `json:"changed"`
+
+	// Removed is set when the file is gone, because the gateway was all it
+	// held.
+	Removed bool `json:"removed,omitempty"`
 
 	// Backup is the copy of the file as it was, if there was one.
 	Backup string `json:"backup,omitempty"`
 
 	// Content is what the file holds now, or would hold after a dry run.
 	Content string `json:"content,omitempty"`
+
+	// Warnings name what keeps the program from using the gateway although
+	// the file is right, with what to do about it.
+	Warnings []string `json:"warnings,omitempty"`
+
+	// before is what the file held.
+	before []byte
+}
+
+// Diff shows the lines the run changed, or would change after a dry run.
+func (result Result) Diff() string {
+	return Diff(string(result.before), result.Content)
 }
 
 // records is the content of the state file: a Record for each file.
 type records map[string]Record
 
+// edit changes the content of a file. It returns the Record to keep, or nil
+// to forget the file.
+type edit func(existing []byte, before Record) ([]byte, *Record, humane.Error)
+
 // Update merges the plan into the file of one client. With dryRun it only
 // reports what it would write. The file as it was is kept beside it with
 // the ending `.bak`.
-func (machine Machine) Update(client Client, plan Plan, dryRun bool) (Result, humane.Error) {
-	return machine.change(client, dryRun, func(existing []byte, before Record) ([]byte, *Record, humane.Error) {
+func (machine Machine) Update(ctx context.Context, client Client, plan Plan, dryRun bool) (Result, humane.Error) {
+	result, changeErr := machine.change(ctx, client, dryRun, func(existing []byte, before Record) ([]byte, *Record, humane.Error) {
 		written, after, applyErr := client.Apply(existing, plan, before)
 
 		return written, &after, applyErr
 	})
+	if changeErr != nil {
+		return result, changeErr
+	}
+
+	result.Warnings = client.Check([]byte(result.Content), plan, machine.Lookup)
+
+	return result, nil
 }
 
-// Remove takes out of the file of one client what Update wrote.
-func (machine Machine) Remove(client Client, dryRun bool) (Result, humane.Error) {
-	return machine.change(client, dryRun, func(existing []byte, before Record) ([]byte, *Record, humane.Error) {
+// Remove takes out of the file of one client what Update wrote. A file
+// that Update created and that holds nothing else is deleted.
+func (machine Machine) Remove(ctx context.Context, client Client, dryRun bool) (Result, humane.Error) {
+	return machine.change(ctx, client, dryRun, func(existing []byte, before Record) ([]byte, *Record, humane.Error) {
 		// A file that isn't there has nothing to take out, and stays away.
 		if len(existing) == 0 {
 			return existing, nil, nil
@@ -74,38 +127,94 @@ func (machine Machine) Remove(client Client, dryRun bool) (Result, humane.Error)
 	})
 }
 
+// Installed reports whether the program has a directory for its settings on
+// this machine. Programs make it when they first run.
+func (machine Machine) Installed(client Client) bool {
+	info, statErr := os.Stat(filepath.Dir(client.Path(machine.Home, machine.Lookup)))
+
+	return statErr == nil && info.IsDir()
+}
+
+// Known reports whether an earlier Update wrote the gateway into the
+// client's file and no Remove took it out since.
+func (machine Machine) Known(client Client) bool {
+	known, loadErr := machine.load()
+	if loadErr != nil {
+		return false
+	}
+
+	_, isKnown := known[client.Path(machine.Home, machine.Lookup)]
+
+	return isKnown
+}
+
 // change runs one edit of a client's file and keeps the Records in step.
-// The edit returns the Record to keep, or nil to forget the file.
-func (machine Machine) change(client Client, dryRun bool, edit func([]byte, Record) ([]byte, *Record, humane.Error)) (Result, humane.Error) {
+// Only one run at a time changes files. If the program writes its file
+// while the edit runs, the edit starts again with what the program wrote.
+func (machine Machine) change(ctx context.Context, client Client, dryRun bool, change edit) (Result, humane.Error) {
 	result := Result{Client: client.Name(), Title: client.Title(), Path: client.Path(machine.Home, machine.Lookup)}
 
-	existing, readErr := os.ReadFile(result.Path)
-	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
-		return result, humane.Wrap(readErr, "The file "+result.Path+" can't be read.", "Check its permissions.")
+	target, targetErr := resolve(result.Path)
+	if targetErr != nil {
+		return result, targetErr
+	}
+
+	if target != result.Path {
+		result.Target = target
+	}
+
+	if !dryRun {
+		unlock, lockErr := machine.lock(ctx)
+		if lockErr != nil {
+			return result, lockErr
+		}
+		defer unlock()
+	}
+
+	for range attempts {
+		done, attemptErr := machine.attempt(&result, target, dryRun, change)
+		if done || attemptErr != nil {
+			return result, attemptErr
+		}
+	}
+
+	return result, humane.New("The file "+target+" keeps changing.", "Close "+client.Title()+", then run the command again.")
+}
+
+// attempt reads the file, edits it and writes it. It reports false when the
+// file changed between the reading and the writing.
+func (machine Machine) attempt(result *Result, target string, dryRun bool, change edit) (bool, humane.Error) {
+	existing, mode, readErr := read(target)
+	if readErr != nil {
+		return true, readErr
 	}
 
 	known, stateErr := machine.load()
 	if stateErr != nil {
-		return result, stateErr
+		return true, stateErr
 	}
 
-	written, after, editErr := edit(existing, known[result.Path])
+	before, wasKnown := known[result.Path]
+
+	written, after, editErr := change(existing, before)
 	if editErr != nil {
-		return result, editErr
+		return true, editErr
 	}
 
-	result.Changed, result.Content = !bytes.Equal(existing, written), string(written)
+	result.Changed, result.Content, result.before = !bytes.Equal(existing, written), string(written), existing
 	if dryRun {
-		return result, nil
+		return true, nil
 	}
 
 	if result.Changed {
-		backup, writeErr := replace(result.Path, existing, written)
-		if writeErr != nil {
-			return result, writeErr
+		if current, _, _ := read(target); !bytes.Equal(current, existing) {
+			return false, nil
 		}
 
-		result.Backup = backup
+		forget := after == nil && before.Created && blank(written)
+		if writeErr := result.write(target, mode, forget); writeErr != nil {
+			return true, writeErr
+		}
 	}
 
 	// The Record is saved after the file, so that it never names entries
@@ -113,40 +222,135 @@ func (machine Machine) change(client Client, dryRun bool, edit func([]byte, Reco
 	delete(known, result.Path)
 
 	if after != nil {
+		after.Created = before.Created || !wasKnown && mode == 0
 		known[result.Path] = *after
 	}
 
-	return result, machine.save(known)
+	return true, machine.save(known)
 }
 
-// replace writes the file and returns the copy of what it held before. It
-// writes beside the file and renames, so that a program reading it never
-// sees half of it.
-func replace(path string, existing, written []byte) (string, humane.Error) {
-	if mkdirErr := os.MkdirAll(filepath.Dir(path), 0o700); mkdirErr != nil {
-		return "", humane.Wrap(mkdirErr, "The directory of "+path+" can't be created.", "Check the permissions of your home directory.")
+// write puts the result on the disk: the copy of the file as it was beside
+// the path the person knows, and the new content in the file itself. With
+// forget, the file leaves.
+func (result *Result) write(target string, mode fs.FileMode, forget bool) humane.Error {
+	if mode != 0 && mode&0o200 == 0 {
+		return humane.New("The file "+target+" is read-only.", byHand, "Or make it writable with `chmod u+w`, then run the command again.")
 	}
 
-	backup := ""
-
-	if len(existing) > 0 {
-		backup = path + ".bak"
-		//nolint:gosec // The path is the client's own configuration file.
-		if backupErr := os.WriteFile(backup, existing, 0o600); backupErr != nil {
-			return "", humane.Wrap(backupErr, "The copy "+backup+" can't be written.", "Check the permissions of the directory.")
+	if len(result.before) > 0 {
+		backup := result.Path + ".bak"
+		if backupErr := replace(backup, result.before, privateMode); backupErr != nil {
+			return backupErr
 		}
+
+		result.Backup = backup
 	}
 
-	temporary := path + ".aigw-new"
-	if writeErr := os.WriteFile(temporary, written, 0o600); writeErr != nil {
-		return "", humane.Wrap(writeErr, "The file "+path+" can't be written.", "Check the permissions of the directory.")
+	if forget {
+		if removeErr := os.Remove(target); removeErr != nil {
+			return humane.Wrap(removeErr, "The file "+target+" can't be removed.", "Check the permissions of the directory.")
+		}
+
+		result.Removed, result.Content = true, ""
+
+		return nil
 	}
 
-	if renameErr := os.Rename(temporary, path); renameErr != nil {
-		return "", humane.Wrap(renameErr, "The file "+path+" can't be replaced.", "Check the permissions of the directory.")
+	if mode == 0 {
+		mode = privateMode
 	}
 
-	return backup, nil
+	return replace(target, []byte(result.Content), mode)
+}
+
+// lock keeps a second run away until this one is done.
+func (machine Machine) lock(ctx context.Context) (func(), humane.Error) {
+	if mkdirErr := os.MkdirAll(filepath.Dir(machine.State), 0o700); mkdirErr != nil {
+		return nil, humane.Wrap(mkdirErr, "The directory of "+machine.State+" can't be created.", "Check the permissions of your home directory.")
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, lockWait)
+	defer cancel()
+
+	lock := flock.New(machine.State + ".lock")
+	if locked, lockErr := lock.TryLockContext(ctx, lockRetry); !locked {
+		return nil, humane.Wrap(lockErr, "Another `aigw setup` is still running.", "Wait until it is done, then run the command again.")
+	}
+
+	return func() { _ = lock.Unlock() }, nil
+}
+
+// resolve follows a link to the file it stands for, so that the link stays
+// a link. People keep these files in a repository and link them into place.
+func resolve(path string) (string, humane.Error) {
+	info, statErr := os.Lstat(path)
+	if statErr != nil || info.Mode()&fs.ModeSymlink == 0 {
+		return path, nil
+	}
+
+	target, resolveErr := filepath.EvalSymlinks(path)
+	if resolveErr != nil {
+		return "", humane.Wrap(resolveErr, "The file "+path+" is a link to a file that doesn't exist.", "Create the file it points to, or remove the link, then run the command again.")
+	}
+
+	return target, nil
+}
+
+// read returns the content and the mode of a file. A file that doesn't
+// exist has no content and the mode 0.
+func read(path string) ([]byte, fs.FileMode, humane.Error) {
+	content, readErr := os.ReadFile(path) //nolint:gosec // The path is the client's own configuration file.
+	if errors.Is(readErr, fs.ErrNotExist) {
+		return nil, 0, nil
+	}
+
+	if readErr != nil {
+		return nil, 0, humane.Wrap(readErr, "The file "+path+" can't be read.", "Check its permissions.")
+	}
+
+	info, statErr := os.Stat(path)
+	if statErr != nil {
+		return nil, 0, humane.Wrap(statErr, "The file "+path+" can't be read.", "Check its permissions.")
+	}
+
+	return content, info.Mode().Perm(), nil
+}
+
+// replace writes a file. It writes beside the file and renames, so that a
+// program reading it never sees half of it, and a failure leaves the file
+// as it was.
+func replace(path string, content []byte, mode fs.FileMode) humane.Error {
+	directory := filepath.Dir(path)
+	if mkdirErr := os.MkdirAll(directory, 0o700); mkdirErr != nil {
+		return humane.Wrap(mkdirErr, "The directory "+directory+" can't be created.", "Check the permissions of your home directory.")
+	}
+
+	temporary, createErr := os.CreateTemp(directory, "."+filepath.Base(path)+".aigw-*")
+	if createErr != nil {
+		return humane.Wrap(createErr, "The directory "+directory+" can't be written to.", byHand, "Or check the permissions of the directory.")
+	}
+
+	defer func() { _ = os.Remove(temporary.Name()) }()
+
+	_, writeErr := temporary.Write(content)
+	writeErr = errors.Join(writeErr, temporary.Chmod(mode), temporary.Sync(), temporary.Close())
+
+	if writeErr == nil {
+		writeErr = os.Rename(temporary.Name(), path)
+	}
+
+	if writeErr != nil {
+		return humane.Wrap(writeErr, "The file "+path+" can't be written.", byHand, "Or check the permissions of the directory.")
+	}
+
+	return nil
+}
+
+// blank reports whether a file holds nothing a program would miss.
+func blank(content []byte) bool {
+	trimmed := bytes.TrimSpace(bytes.TrimPrefix(content, []byte(byteOrderMark)))
+
+	return len(trimmed) == 0 || string(trimmed) == "{}"
 }
 
 func (machine Machine) load() (records, humane.Error) {
@@ -181,7 +385,5 @@ func (machine Machine) save(known records) humane.Error {
 	// A Record holds strings only, so it always has a JSON form.
 	content, _ := json.MarshalIndent(known, "", "  ") //nolint:errchkjson // See above.
 
-	_, writeErr := replace(machine.State, nil, append(content, '\n'))
-
-	return writeErr
+	return replace(machine.State, append(content, '\n'), privateMode)
 }

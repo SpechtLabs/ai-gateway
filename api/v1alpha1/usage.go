@@ -73,8 +73,13 @@ type UsageEvent struct {
 	// Status is the HTTP status the client received.
 	Status int `json:"status"`
 
-	// Error is a short code of what went wrong, such as `budget`.
+	// Error is a short code of what went wrong, such as `upstream_timeout`.
 	Error string `json:"error,omitempty"`
+
+	// Side says whose failure it was: `provider`, `gateway`, `rule` or
+	// `request`. It is missing for a request that worked, and for requests
+	// from before the gateway recorded it.
+	Side string `json:"side,omitempty"`
 
 	// FirstByteMillis is the time until the provider answered.
 	FirstByteMillis int64 `json:"firstByteMillis"`
@@ -84,6 +89,9 @@ type UsageEvent struct {
 
 	// Attempts counts the calls to providers.
 	Attempts int `json:"attempts"`
+
+	// Tried lists the calls to providers in order.
+	Tried []Attempt `json:"tried,omitempty"`
 
 	// Usage counts the tokens.
 	Usage Usage `json:"usage"`
@@ -133,6 +141,13 @@ type UsageSummaryRow struct {
 	// Errors counts requests with a status of 400 or more.
 	Errors int64 `json:"errors"`
 
+	// UpstreamErrors counts the failed requests that a provider failed,
+	// and not the gateway or the client. They are part of Errors.
+	UpstreamErrors int64 `json:"upstreamErrors"`
+
+	// Failovers counts the requests that needed more than one provider.
+	Failovers int64 `json:"failovers"`
+
 	// Usage counts the tokens.
 	Usage Usage `json:"usage"`
 
@@ -158,6 +173,10 @@ type UsageSummary struct {
 	// GroupBy lists the dimensions: user, group, model, upstream, client,
 	// session, day or hour.
 	GroupBy []string `json:"groupBy"`
+
+	// Others is set when `top` cut the list: so many values of the first
+	// dimension are added up in the rows whose key for it is empty.
+	Others int `json:"others,omitempty"`
 
 	// Items are the rows, most expensive first; by time when day or hour is the
 	// first dimension.

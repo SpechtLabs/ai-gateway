@@ -1,0 +1,6 @@
+Sign-in      signed in as eva@example.com
+Gateway      http://gateway.test answers, with 2 models for you
+Claude Code  connected: /home/eva/.claude/settings.json
+Codex        connected, but something is in the way (see below): /home/eva/.codex/config.toml
+Error: aigw isn't ready to use yet.
+  - Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.

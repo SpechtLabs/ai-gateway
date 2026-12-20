@@ -6,9 +6,11 @@
 package connect
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
@@ -33,19 +35,40 @@ type Connector struct {
 	references  *resolver.Resolver
 	account     *google.Account
 	development bool
+	firstByte   time.Duration
+}
+
+// Option configures a Connector.
+type Option func(*Connector)
+
+// WithFirstByteTimeout sets the wait for the first byte of upstreams that
+// set none themselves. Zero leaves the default of the transport.
+func WithFirstByteTimeout(timeout time.Duration) Option {
+	return func(connector *Connector) { connector.firstByte = timeout }
 }
 
 // New returns a connector. In development, it uses the developer's own
 // logins at AWS and Azure where no role or app is configured.
-func New(references *resolver.Resolver, account *google.Account, development bool) *Connector {
-	return &Connector{references: references, account: account, development: development}
+func New(references *resolver.Resolver, account *google.Account, development bool, options ...Option) *Connector {
+	connector := &Connector{references: references, account: account, development: development}
+	for _, option := range options {
+		option(connector)
+	}
+
+	return connector
+}
+
+// timeouts are the waits for an upstream. Its own first-byte timeout wins
+// over the one of the failover settings.
+func (connector *Connector) timeouts(upstream config.Upstream) transport.Settings {
+	return transport.Settings{FirstByteTimeout: cmp.Or(upstream.FirstByteTimeout, connector.firstByte), IdleTimeout: upstream.IdleTimeout}
 }
 
 // Provider returns the client for an upstream, and the credentials it
 // needs. Ask them for a token once at the start, so that a missing secret
 // shows up then and not with the first request.
 func (connector *Connector) Provider(upstream config.Upstream) (provider.Provider, []credential.Source, humane.Error) {
-	settings := transport.Settings{FirstByteTimeout: upstream.FirstByteTimeout, IdleTimeout: upstream.IdleTimeout}
+	settings := connector.timeouts(upstream)
 
 	switch upstream.Type {
 	case config.UpstreamMock:
@@ -68,10 +91,8 @@ func (connector *Connector) Provider(upstream config.Upstream) (provider.Provide
 }
 
 // mock calls cmd/aigw-mock, which accepts any key.
-func (*Connector) mock(upstream config.Upstream) provider.Provider {
-	return anyFormat{base: strings.TrimSuffix(upstream.BaseURL, "/"), client: transport.New(transport.Settings{
-		FirstByteTimeout: upstream.FirstByteTimeout, IdleTimeout: upstream.IdleTimeout,
-	}, "Request-Id", "X-Request-Id")}
+func (connector *Connector) mock(upstream config.Upstream) provider.Provider {
+	return anyFormat{base: strings.TrimSuffix(upstream.BaseURL, "/"), client: transport.New(connector.timeouts(upstream), "Request-Id", "X-Request-Id")}
 }
 
 // keyed builds clients that log in with one secret or one exchanged token.

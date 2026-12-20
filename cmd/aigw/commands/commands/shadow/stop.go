@@ -12,10 +12,11 @@ import (
 
 func newStopCommand(opts *options) *cobra.Command {
 	return &cobra.Command{
-		Use:   "stop",
-		Short: "Stop the current run early",
-		Args:  cobra.NoArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return runStop(cmd, opts) },
+		Use:     "stop",
+		Short:   "Stop the current run early",
+		Example: "  aigw shadow stop",
+		Args:    support.NoArgs,
+		RunE:    func(cmd *cobra.Command, _ []string) error { return runStop(cmd, opts) },
 	}
 }
 

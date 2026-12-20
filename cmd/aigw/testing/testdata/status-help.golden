@@ -1,0 +1,21 @@
+Show whether you are signed in, whether your gateway answers, and whether
+Claude Code and Codex are connected to it.
+
+Each line that isn't as it should be comes with the command that fixes it.
+The command fails when a step is left, so a script can test it.
+
+Usage:
+  aigw status [flags]
+
+Examples:
+  aigw status
+  aigw status --output json
+  aigw status || aigw login
+
+Flags:
+      --gateway string   address of the gateway, if not the one you signed
+                         in for (AIGW_GATEWAY)
+  -h, --help             help for status
+
+Global Flags:
+  -o, --output string   output format: text or json (default "text")

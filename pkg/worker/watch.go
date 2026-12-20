@@ -151,6 +151,11 @@ func (worker *Worker) Watch(ctx context.Context) humane.Error {
 
 	worker.watchDates(ctx, snapshot.Proofs, now)
 
+	// The spend is shown with or without an alert.
+	for _, window := range []string{"day", "week", "month"} {
+		worker.numbers.spend[window] = float64(spentIn(window, snapshot.Totals, now))
+	}
+
 	for _, alert := range worker.settings.SpendAlerts {
 		worker.watchSpend(ctx, alert, snapshot.Totals, now)
 	}
@@ -212,13 +217,7 @@ func (worker *Worker) watchDates(ctx context.Context, proofs []retention.Proof, 
 }
 
 func (worker *Worker) watchSpend(ctx context.Context, alert config.SpendAlert, totals map[string]cost.Micros, now time.Time) {
-	var spent cost.Micros
-
-	for _, day := range daysOf(alert.Every, now.UTC()) {
-		spent += totals[day]
-	}
-
-	worker.numbers.spend[alert.Every] = float64(spent)
+	spent := spentIn(alert.Every, totals, now)
 
 	for level, limit := range map[string]float64{"warn": alert.WarnAt, "alert": alert.AlertAt} {
 		reached := limit > 0 && spent.Dollars() >= limit
@@ -228,6 +227,17 @@ func (worker *Worker) watchSpend(ctx context.Context, alert config.SpendAlert, t
 			worker.warn(ctx, "spend "+alert.Every+level, fmt.Sprintf("everyone together spent $%.0f this %s, the limit for a %s is $%.0f", spent.Dollars(), alert.Every, level, limit))
 		}
 	}
+}
+
+// spentIn adds up what everyone spent in the running day, week or month.
+func spentIn(window string, totals map[string]cost.Micros, now time.Time) cost.Micros {
+	var spent cost.Micros
+
+	for _, day := range daysOf(window, now.UTC()) {
+		spent += totals[day]
+	}
+
+	return spent
 }
 
 // daysOf lists the days of the running day, week or month until today, in

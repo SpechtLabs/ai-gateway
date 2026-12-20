@@ -1,0 +1,3 @@
+Error: "lately" is no length of time.
+  - Use a number with a unit: `7d` for days, `2w` for weeks, `36h` for hours, `90m` for minutes.
+  - Run `aigw usage get --help` for more.

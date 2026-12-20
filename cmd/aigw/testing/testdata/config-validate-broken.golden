@@ -4,4 +4,3 @@ Error: The configuration "broken.yaml" has keys or values the gateway doesn't un
   because: decoding failed due to the following error(s):
 
 'config.Config' has invalid keys: modelacces
-  because: 'config.Config' has invalid keys: modelacces

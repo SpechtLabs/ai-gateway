@@ -1,0 +1,130 @@
+package support
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+
+	"github.com/spechtlabs/ai-gateway/pkg/client/gateway"
+	"github.com/spechtlabs/ai-gateway/pkg/clients/setup"
+	"github.com/spechtlabs/ai-gateway/pkg/identity/login"
+)
+
+// EnvGateway names the gateway for commands that weren't told one.
+const EnvGateway = "AIGW_GATEWAY"
+
+// Machine says where the person's files are. The Records of `aigw setup`
+// go below XDG_CONFIG_HOME if that is set, and else where the operating
+// system keeps settings.
+func Machine(lookup setup.Lookup) (setup.Machine, humane.Error) {
+	home, homeErr := os.UserHomeDir()
+	if homeErr != nil {
+		return setup.Machine{}, humane.Wrap(homeErr, "Your home directory is unknown.", "Set HOME.")
+	}
+
+	settings, chosen := lookup("XDG_CONFIG_HOME")
+	if !chosen || !filepath.IsAbs(settings) {
+		found, settingsErr := os.UserConfigDir()
+		if settingsErr != nil {
+			return setup.Machine{}, humane.Wrap(settingsErr, "The directory for settings is unknown.", "Set HOME.")
+		}
+
+		settings = found
+	}
+
+	return setup.Machine{Home: home, Lookup: lookup, State: filepath.Join(settings, "aigw", "setup.json")}, nil
+}
+
+// Gateway finds the gateway: the one the person named, the one in the
+// environment, or the one they signed in for. Without any it returns nil.
+func Gateway(named string, lookup setup.Lookup, store *login.Store) (*gateway.Client, humane.Error) {
+	address := named
+	if address == "" {
+		address, _ = lookup(EnvGateway)
+	}
+
+	if address == "" && store != nil {
+		// Whoever isn't signed in has no remembered gateway either.
+		address, _, _ = store.Addresses()
+	}
+
+	if address == "" {
+		return nil, nil
+	}
+
+	return gateway.New(address)
+}
+
+// NeedGateway finds the gateway like Gateway, for a command that can't go
+// on without one. The error says what is missing: the sign-in, or only
+// the address.
+func NeedGateway(named string, lookup setup.Lookup, store *login.Store) (*gateway.Client, humane.Error) {
+	client, clientErr := Gateway(named, lookup, store)
+	if clientErr != nil || client != nil {
+		return client, clientErr
+	}
+
+	if _, _, sessionErr := store.Addresses(); sessionErr != nil {
+		return nil, sessionErr
+	}
+
+	return nil, humane.New("aigw doesn't know which gateway to use.",
+		"Sign in with the address of your gateway, which remembers it: `aigw login https://ai.example.com`.",
+		"Or pass `--gateway https://ai.example.com`, or set "+EnvGateway+".")
+}
+
+// Program returns the path coding agents should run for `aigw token`. It
+// prefers the name on the PATH to the file behind it: package managers
+// link a stable name to a directory with the version in it, and the
+// stable name is the one that survives an update.
+func Program() (string, humane.Error) {
+	running, runningErr := os.Executable()
+	if runningErr != nil {
+		return "", humane.Wrap(runningErr, "The path of `aigw` is unknown.", "Run it by its full path.")
+	}
+
+	onPath, lookErr := exec.LookPath(filepath.Base(running))
+	if lookErr != nil || !filepath.IsAbs(onPath) {
+		return running, nil
+	}
+
+	mine, mineErr := os.Stat(running)
+	theirs, theirsErr := os.Stat(onPath)
+
+	if mineErr == nil && theirsErr == nil && os.SameFile(mine, theirs) {
+		return onPath, nil
+	}
+
+	return running, nil
+}
+
+// Plan collects what `aigw setup` writes: the gateway, the path of this
+// program, and with a token the models the person may use.
+func Plan(ctx context.Context, client *gateway.Client, token string) (setup.Plan, humane.Error) {
+	plan := setup.Plan{Gateway: client.Address()}
+
+	program, programErr := Program()
+	if programErr != nil {
+		return plan, programErr
+	}
+
+	plan.Program = program
+
+	if token == "" {
+		return plan, nil
+	}
+
+	models, modelsErr := client.Models(ctx, token)
+	if modelsErr != nil {
+		return plan, modelsErr
+	}
+
+	for _, model := range models {
+		plan.Models = append(plan.Models, setup.Model{Name: model.ID, Label: model.DisplayName, Description: model.Description})
+	}
+
+	return plan, nil
+}

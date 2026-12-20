@@ -109,3 +109,8 @@ export function equals(property: string, value: string): string {
 export function since(day: string): string {
   return `started >= datetime(${quote(day)})`;
 }
+
+/** Requests that started at `from` or later and before `to`, both as ISO times. */
+export function during(from: string, to: string): string {
+  return `started >= datetime(${quote(from)}) && started < datetime(${quote(to)})`;
+}

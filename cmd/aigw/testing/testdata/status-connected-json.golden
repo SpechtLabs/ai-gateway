@@ -1,0 +1,28 @@
+{
+  "signedIn": true,
+  "user": "eva@example.com",
+  "gateway": {
+    "address": "http://gateway.test",
+    "reachable": true,
+    "models": 2
+  },
+  "clients": [
+    {
+      "client": "claude-code",
+      "title": "Claude Code",
+      "path": "/home/eva/.claude/settings.json",
+      "state": "connected"
+    },
+    {
+      "client": "codex",
+      "title": "Codex",
+      "path": "/home/eva/.codex/config.toml",
+      "state": "unconnected"
+    }
+  ],
+  "problems": [
+    "Connect Codex: `aigw setup codex`."
+  ]
+}
+Error: aigw isn't ready to use yet.
+  - Connect Codex: `aigw setup codex`.

@@ -1,6 +1,7 @@
 package responses
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -16,6 +17,7 @@ type Meter struct {
 	usage      cost.Usage
 	reported   bool
 	finished   bool
+	failed     string
 	deltaBytes int64
 	tap        *sse.Tap
 }
@@ -50,6 +52,12 @@ func (meter *Meter) Usage() (cost.Usage, bool) {
 // Reported implements protocol.Meter.
 func (meter *Meter) Reported() bool { return meter.reported }
 
+// Shares implements protocol.Meter. The format has one model for an answer.
+func (*Meter) Shares() []protocol.Share { return nil }
+
+// Failed implements protocol.Meter.
+func (meter *Meter) Failed() string { return meter.failed }
+
 func (meter *Meter) event(data []byte) {
 	event := gjson.ParseBytes(data)
 	kind := event.Get("type").String()
@@ -57,7 +65,12 @@ func (meter *Meter) event(data []byte) {
 	switch {
 	case strings.HasSuffix(kind, ".delta"):
 		meter.deltaBytes += int64(len(event.Get("delta").String()))
-	case kind == "response.completed", kind == "response.incomplete", kind == "response.failed":
+	case kind == "response.failed":
+		meter.failed = cmp.Or(event.Get("response.error.code").String(), "failed")
+		meter.take(event.Get("response"))
+	case kind == "error":
+		meter.failed = cmp.Or(event.Get("code").String(), event.Get("error.code").String(), "error")
+	case kind == "response.completed", kind == "response.incomplete":
 		meter.take(event.Get("response"))
 	}
 }

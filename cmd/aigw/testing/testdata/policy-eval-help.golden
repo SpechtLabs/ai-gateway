@@ -1,0 +1,70 @@
+Evaluates a policy against an input and prints the decision with its full
+trace: every candidate, the winner, and which of the winner's conditions held.
+
+Every PATH is a file, a directory, or "-" for stdin, and a file may hold several
+documents; with no PATH, eval reads the current directory. A directory
+contributes every .sigil file below it. All documents from all paths form one
+bundle, indexed by the names in their headers. If the bundle holds exactly one policy,
+that policy is evaluated; otherwise --policy names the one to evaluate.
+
+Each document's header names its kind, and the kind is found among the
+inputs: a kind file among the paths, or a kind document in the same file as the
+policies. --kind adds a kind file the paths don't hold, and so does the kinds:
+list of the configuration file (the nearest sigil.yaml, sigil.json or
+sigil.toml, or the file --config names); a host binary has its kinds linked in.
+The same kind from two sources must be identical, which catches a stale
+export. The configuration's require: trusted: paths are read too, so a policy
+finds the required policies it uses.
+
+The input is a JSON or YAML object with one key per input. A key the kind
+doesn't declare is an error, and a missing one reads as its zero value.
+Durations are strings in Sigil's syntax ("1h30m"), timestamps RFC 3339 strings,
+and only optionals, lists and maps may be null. --input names the file, or "-"
+for stdin; without it, eval reads the input from stdin, unless stdin is a
+terminal or the bundle comes from stdin.
+
+Sigil's own binary knows the host functions' signatures but not their
+implementations, so a rule that calls one fails with a runtime error. --stub
+NAME=VALUE makes the host function NAME return VALUE, JSON or YAML, whatever
+its args; --stubs names a YAML or JSON file of stubs in a test file's stubs:
+format, which can answer particular args or fail the call. --stub applies after
+the file, and a later stub of a function replaces an earlier one. A host builds
+its own sigil binary with its kind and functions linked in (see the pkg/cli
+package); that binary evaluates with the real functions, unless a stub replaces
+one, and needs no kind file. eval exits non-zero when the evaluation fails: on a runtime error, a
+conflict or a failing assert.
+
+Usage:
+  aigw policy eval [PATH...] [flags]
+
+Aliases:
+  eval, evaluate
+
+Examples:
+# Evaluate the only policy in a file and print the decision with its trace
+aigw policy eval --kind deploy_approval.sigil --input release.json gate.sigil
+
+# Pick the root policy from the documents in two directories and the kind file
+aigw policy eval --input release.json --policy payments.production deploy_approval.sigil deploy/ payments/
+
+# Pipe the input in, as JSON or YAML, and read the policies from the current directory
+yq '.release' request.yaml | aigw policy eval --policy payments.production
+
+# Stub the host function split, which the stock binary has only the signature of
+aigw policy eval --input release.json --policy payments.production --stub 'split=[eu, us]'
+
+# Read a self-contained bundle from stdin, for example a rendered ConfigMap key
+kustomize build . | yq '.data["policies.sigil"]' | aigw policy eval --input release.json --policy payments.production -
+
+Flags:
+      --config string      Configuration file with kind files and trusted paths to load; the nearest sigil.yaml, sigil.json or sigil.toml when omitted
+  -h, --help               help for eval
+  -i, --input string       Input document (JSON or YAML) to evaluate the policy against, or "-" for stdin; stdin when omitted and it isn't a terminal
+  -k, --kind strings       Kind file the paths don't hold; the policy's kind is found among the paths and the kinds linked in (repeatable)
+  -p, --policy string      Name of the policy to evaluate; required when the bundle holds more than one
+      --stub stringArray   NAME=VALUE: host function NAME returns VALUE, JSON or YAML, whatever the args; applied after --stubs (repeatable)
+      --stubs string       YAML or JSON file of host function stubs, keyed by function name, as a test file's stubs:
+
+Global Flags:
+      --color mode      When to color the output: auto, always, never (default auto)
+  -o, --output format   Output format: text, json, yaml (default text)

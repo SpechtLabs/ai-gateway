@@ -17,7 +17,7 @@ export function Sparkline({ buckets, label, className }: { buckets: Bucket[]; la
       aria-label={label}
       viewBox="0 0 100 28"
       preserveAspectRatio="none"
-      className={cn("h-7 w-full", className)}
+      className={cn("h-9 w-full", className)}
     >
       {buckets.map(({ label: hour, value, bad }, index) => {
         const tall = (value / highest) * 26;
@@ -31,7 +31,7 @@ export function Sparkline({ buckets, label, className }: { buckets: Bucket[]; la
               y={28 - Math.max(tall, value ? 1 : 0.4)}
               width={width * 0.7}
               height={Math.max(tall, value ? 1 : 0.4)}
-              className={value ? "fill-primary/70" : "fill-muted-foreground/30"}
+              className={value ? "fill-foreground" : "fill-border"}
             />
             {bad > 0 && (
               <rect

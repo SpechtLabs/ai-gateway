@@ -115,7 +115,7 @@ func unsuitable(convertErr humane.Error) *outcome {
 // edit sets the model, removes what the upstream rejects and forbids it to
 // store the answer.
 func edit(run *run, candidate decide.Candidate, result *prepared) ([]byte, humane.Error) {
-	object, parseErr := scan.Parse(result.body)
+	object, parseErr := parsed(run, result.body)
 	if parseErr != nil {
 		return nil, parseErr
 	}
@@ -150,6 +150,22 @@ func edit(run *run, candidate decide.Candidate, result *prepared) ([]byte, human
 	}
 
 	return object.Edit(changes...), nil
+}
+
+// parsed returns the fields of the body for the upstream. Most requests go
+// out as the client sent them, and those were read once already: reading
+// 400 kB again takes longer than everything else the gateway does.
+func parsed(run *run, body []byte) (scan.Object, humane.Error) {
+	if known := run.job.Request.Body; same(known.Source(), body) {
+		return known, nil
+	}
+
+	return scan.Parse(body)
+}
+
+// same reports whether two slices are the same memory.
+func same(first, second []byte) bool {
+	return len(first) > 0 && len(first) == len(second) && &first[0] == &second[0]
 }
 
 // bindingBeta lets a request say what happens to reasoning that belongs to

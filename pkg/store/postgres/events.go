@@ -13,24 +13,29 @@ import (
 )
 
 const selectEvent = `
-	SELECT coalesce(cursor, 0), request_id, started_at, user_id, user_name, groups, client, client_version,
+	SELECT cursor, request_id::text, started_at, user_id, user_name, groups, client, client_version,
 	       session, agent, endpoint, requested_model, model, upstream, retention, status, error,
 	       first_byte_ms, duration_ms, attempts, input_tokens, output_tokens, cache_read_tokens,
-	       cache_write_tokens, cache_write_1h_tokens, cost_micros, kind, findings
+	       cache_write_tokens, cache_write_1h_tokens, cost_micros, kind, findings, side, tried
 	FROM usage_events `
 
 func scanEvent(found pgx.CollectableRow) (v1alpha1.UsageEvent, error) {
 	var (
 		event    v1alpha1.UsageEvent
 		findings []byte
+		tried    []byte
 	)
 
 	scanErr := found.Scan(&event.Cursor, &event.RequestID, &event.StartedAt, &event.User, &event.UserName, &event.Groups, &event.Client, &event.ClientVersion,
 		&event.Session, &event.Agent, &event.Endpoint, &event.RequestedModel, &event.Model, &event.Upstream, &event.Retention, &event.Status, &event.Error,
 		&event.FirstByteMillis, &event.DurationMillis, &event.Attempts, &event.Usage.Input, &event.Usage.Output, &event.Usage.CacheRead,
-		&event.Usage.CacheWrite, &event.Usage.CacheWrite1h, &event.CostMicros, &event.Kind, &findings)
+		&event.Usage.CacheWrite, &event.Usage.CacheWrite1h, &event.CostMicros, &event.Kind, &findings, &event.Side, &tried)
 	if scanErr != nil {
 		return event, scanErr
+	}
+
+	if decodeErr := json.Unmarshal(tried, &event.Tried); decodeErr != nil {
+		return event, decodeErr
 	}
 
 	decodeErr := json.Unmarshal(findings, &event.Findings)
@@ -38,15 +43,12 @@ func scanEvent(found pgx.CollectableRow) (v1alpha1.UsageEvent, error) {
 	return event, decodeErr
 }
 
-// Events implements store.Reader. Events without a cursor are left out: they
-// appear once a worker has numbered them.
+// Events implements store.Reader.
 func (database *Database) Events(ctx context.Context, filter store.EventFilter) ([]v1alpha1.UsageEvent, humane.Error) {
 	where, filterErr := eventConditions(filter.Scope)
 	if filterErr != nil {
 		return nil, filterErr
 	}
-
-	where.add("cursor IS NOT NULL")
 
 	order := "ASC"
 

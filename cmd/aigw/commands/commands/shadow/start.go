@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/spf13/cobra"
 
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
@@ -31,7 +30,7 @@ func newStartCommand(opts *options) *cobra.Command {
 		Short: "Start copying requests to a candidate, or comparing policies",
 		Example: "  aigw shadow start --tag candidate --sample 10% --for 1h\n" +
 			"  aigw shadow start --policies ./policies --for 1h",
-		Args: cobra.NoArgs,
+		Args: support.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runStart(cmd, cfg) },
 	}
 
@@ -39,16 +38,19 @@ func newStartCommand(opts *options) *cobra.Command {
 	cmd.Flags().StringVar(&cfg.sample, "sample", "10%", "share of requests to copy")
 	cmd.Flags().DurationVar(&cfg.duration, "for", time.Hour, "when the run stops by itself")
 	cmd.Flags().StringVar(&cfg.policies, "policies", "", "directory of policies to compare with the live ones, on every request")
-	cmd.MarkFlagsMutuallyExclusive("tag", "policies")
-	cmd.MarkFlagsOneRequired("tag", "policies")
 
 	return cmd
 }
 
 func runStart(cmd *cobra.Command, cfg *startConfig) error {
+	if (cfg.tag == "") == (cfg.policies == "") {
+		return support.Usage("`aigw shadow start` needs to know what to compare: a candidate or a directory of policies, and not both.",
+			"Pass `--tag` with the name of a candidate in `shadow.candidates`.", "Or pass `--policies` with a directory of policies.", "Run `aigw shadow start --help` for examples.")
+	}
+
 	percent, parseErr := strconv.ParseFloat(strings.TrimSuffix(cfg.sample, "%"), 64)
 	if parseErr != nil {
-		return humane.Wrap(parseErr, fmt.Sprintf("The sample %q is no share.", cfg.sample), "Use a value such as `10%`.")
+		return support.Usage(fmt.Sprintf("The sample %q is no share of requests.", cfg.sample), "Use a value such as `--sample 10%`.")
 	}
 
 	order := admin.ShadowOrder{Tag: cfg.tag, Mode: shadow.ModeReplay, SamplePercent: percent, DurationSeconds: int64(cfg.duration.Seconds())}

@@ -1,0 +1,4 @@
+Error: `aigw token` takes no argument, and got "please".
+  - Usage: aigw token [flags]
+  - For example: `curl -H "Authorization: Bearer $(aigw token)" https://ai.example.com/v1/models`
+  - Run `aigw token --help` for more.

@@ -1,12 +1,12 @@
 "use client";
 
-import { Download } from "lucide-react";
 import { FilterBar, filterProblem } from "@/components/filter-bar";
-import { Flow } from "@/components/flow";
+import { MoneyFlow } from "@/components/flow";
 import { Segmented } from "@/components/segmented";
 import { RangePicker, SpendOverTime } from "@/components/spend";
 import { Empty, PageHeader, Result, Section, Toolbar } from "@/components/states";
-import { UsageStats } from "@/components/stats";
+import { SpendSentence } from "@/components/summary";
+import { SpendRings } from "@/components/sunburst";
 import { toast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { UsageTable } from "@/components/usage-table";
@@ -23,11 +23,11 @@ import { costOf, sumBy } from "@/lib/usage";
 import { useNow } from "@/lib/use-now";
 
 const dimensions = [
-  { value: "user", label: "User" },
+  { value: "user", label: "Person" },
   { value: "group", label: "Group" },
   { value: "model", label: "Model" },
-  { value: "upstream", label: "Upstream" },
-  { value: "client", label: "Client" },
+  { value: "upstream", label: "Provider" },
+  { value: "client", label: "Used with" },
 ] as const;
 
 type Dimension = (typeof dimensions)[number]["value"];
@@ -51,11 +51,22 @@ export function AdminUsageView() {
   const people = useApi<UsageSummary>(path("user"));
   const previous = useApi<UsageSummary>(path("day", before.from, before.to));
   const flow = useApi<UsageSummary>(path("client,model,upstream"));
+  const pairs = useApi<UsageSummary>(path("user,model"));
+  // A band or a slice leads to the requests behind it, with the filter and the time of this page.
+  const requestsOf = (conditions: { dimension: string; value: string }[]) =>
+    searchHref(
+      both(
+        query,
+        since(range.from.slice(0, 10)),
+        ...conditions.map(({ dimension, value }) => equals(dimension, value)),
+      ),
+      "all",
+    );
   const problem = filterProblem(daily.error);
 
   return (
     <>
-      <PageHeader title="Usage" description="What everyone spent, and where it went.">
+      <PageHeader title="Spending" description="What everyone spent through the gateway, and on what.">
         <RangePicker value={rangeValue} onChange={setRange} />
       </PageHeader>
       <Toolbar>
@@ -72,29 +83,29 @@ export function AdminUsageView() {
             {(summary) =>
               summary.items.length ? (
                 <>
-                  <UsageStats
-                    rows={summary.items}
-                    before={previous.data?.items}
-                    days={range.days}
-                    people={people.data?.items.length}
-                  />
-                  <SpendOverTime summary={summary} />
-                  <Section
-                    title="Where the money went"
-                    description="From the programs people use, through the models, to the providers that ran them."
-                  >
-                    <Result from={flow} rows={6}>
-                      {({ items }) => <Flow rows={items} />}
-                    </Result>
-                  </Section>
+                  <SpendOverTime title="What everyone spent" summary={summary}>
+                    <SpendSentence
+                      rows={summary.items}
+                      before={previous.data?.items}
+                      days={range.days}
+                      who="everyone"
+                      people={people.data?.items.length}
+                    />
+                  </SpendOverTime>
+                  <Result from={flow} rows={6}>
+                    {({ items }) => <MoneyFlow rows={items} hrefFor={requestsOf} />}
+                  </Result>
+                  <Result from={pairs} rows={6}>
+                    {({ items }) => <SpendRings rows={items} hrefFor={requestsOf} />}
+                  </Result>
                 </>
               ) : (
-                <Empty title="Nothing used in this time">Loosen the filter or choose a longer range.</Empty>
+                <Empty title="Nobody spent anything in this time">Loosen the filter or choose a longer time.</Empty>
               )
             }
           </Result>
           <Section
-            title="Breakdown"
+            title="Who and what"
             description="The most expensive first. Open a row to see what is behind it."
             aside={
               <div className="flex flex-wrap items-center justify-end gap-2">
@@ -105,12 +116,10 @@ export function AdminUsageView() {
                   disabled={!grouped.data?.items.length}
                   onClick={() => grouped.data && exportSummary(grouped.data)}
                 >
-                  <Download aria-hidden />
-                  CSV
+                  Save as CSV
                 </Button>
               </div>
             }
-            flush
           >
             <Result from={grouped} rows={8}>
               {(summary) => <Split summary={summary} query={query} since={range.from.slice(0, 10)} />}
@@ -176,15 +185,15 @@ function Split({ summary, query, since: day }: { summary: UsageSummary; query: s
             ? userHref(key)
             : searchHref(both(query, since(day), equals(dimension === "group" ? "groups" : dimension, key)), "all")
         }
-        barClass={({ key }) => (dimension === "model" ? backgroundClass[modelLine(key).slot] : "bg-primary/70")}
+        barClass={({ key }) => (dimension === "model" ? backgroundClass[modelLine(key).slot] : "bg-foreground")}
       />
       {totals.length > longestList && (
-        <p className="border-t px-4 py-3 text-muted-foreground">
+        <p className="pt-3 text-muted-foreground">
           The {longestList} most expensive of {totals.length}. Use a filter to see others.
         </p>
       )}
       {dimension === "group" && totals.length > 0 && (
-        <p className="border-t px-4 py-3 text-muted-foreground">People in several groups count in each of them.</p>
+        <p className="pt-3 text-muted-foreground">People in several groups count in each of them.</p>
       )}
     </>
   );

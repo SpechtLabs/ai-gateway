@@ -1,5 +1,5 @@
 // Written by scripts/gen-types.ts from api/v1alpha1. Don't edit it.
-// Run `pnpm gen:types` after a change to the Go types.
+// Run `mise run web:types` after a change to the Go types.
 
 /** Me is the person who is signed in. */
 export interface Me {
@@ -391,6 +391,122 @@ export interface DiscoverySignIn {
   token: string;
 }
 
+/** Attempt is one call to a provider within a request. */
+export interface Attempt {
+  /** Upstream is the provider that was called. */
+  upstream: string;
+  /** Kind is how the call failed: `rate_limit`, `server_error`, `timeout`, `auth`, or `stream` for an answer that broke off. It is missing when the provider answered. */
+  kind?: "rate_limit" | "server_error" | "timeout" | "auth" | "stream";
+  /** Status is what the provider answered with, when it did. */
+  status?: number;
+  /** Millis is the time until the first byte, or until the call failed. */
+  millis: number;
+}
+
+/** HealthReport says how the providers did over a span of time. */
+export interface HealthReport {
+  /** From is the first moment, rounded down to a step. */
+  from: string;
+  /** To is not included. */
+  to: string;
+  /** StepSeconds is the length of a bucket. Buckets start at multiples of it since the Unix epoch. */
+  stepSeconds: number;
+  /** Buckets holds one entry for each step and provider that had traffic, oldest first. */
+  buckets: HealthBucket[];
+  /** Failovers counts the requests that called more than one provider, most frequent first. */
+  failovers: Failover[];
+  /** Breaks lists the times a model was taken out at a provider, newest first, including the ones still open. */
+  breaks: Break[];
+}
+
+/** HealthBucket is one step of one provider. */
+export interface HealthBucket {
+  /** Start is the beginning of the step. */
+  start: string;
+  /** Upstream is the provider. It is empty for requests the gateway ended before it called one. */
+  upstream: string;
+  /** Requests counts the requests that ended here: answered here, or failed here as the last provider tried. */
+  requests: number;
+  /** Failed counts those of them with a status of 400 or more, by side. */
+  failed: SideCounts;
+  /** Attempts counts the calls to this provider, including the ones another provider made up for. */
+  attempts: number;
+  /** FailedAttempts counts the calls that failed, by kind. */
+  failedAttempts: KindCounts;
+  /** Rescued counts failed calls whose request was answered after all, here or elsewhere. */
+  rescued: number;
+  /** FirstByteP50Millis is the median wait for the first byte of the calls that were answered, 0 without any. It is read from counts in slots of fixed width, so it is exact to about a fifth of its value. */
+  firstByteP50Millis: number;
+  /** FirstByteP95Millis is the wait that 19 of 20 answered calls stayed under. */
+  firstByteP95Millis: number;
+}
+
+/** SideCounts counts failed requests by whose failure it was. */
+export interface SideCounts {
+  /** Provider counts the failures of providers. */
+  provider: number;
+  /** Gateway counts the gateway's own failures. */
+  gateway: number;
+  /** Rule counts the requests the gateway refused as it was set up to. */
+  rule: number;
+  /** Request counts the requests no provider accepts, and clients that left. */
+  request: number;
+}
+
+/** KindCounts counts failed calls to a provider by kind. */
+export interface KindCounts {
+  /** RateLimit counts the calls the provider was too busy for. */
+  rate_limit?: number;
+  /** ServerError counts errors inside the provider and broken connections. */
+  server_error?: number;
+  /** Timeout counts the calls without a first byte in time. */
+  timeout?: number;
+  /** Auth counts the calls where the gateway's login was refused. */
+  auth?: number;
+  /** Stream counts the answers that began and then broke off. */
+  stream?: number;
+}
+
+/** Failover counts requests of a model that went from one provider to another for the same reason. */
+export interface Failover {
+  /** Model is the configured name. */
+  model: string;
+  /** From is the provider that failed first. */
+  from: string;
+  /** To is the provider that answered. It is empty when none did. */
+  to: string;
+  /** Kind is how the first provider failed. */
+  kind: "rate_limit" | "server_error" | "timeout" | "auth" | "stream";
+  /** Requests counts them. */
+  requests: number;
+  /** LostMillis adds up the time spent on calls that failed. Divide it by Requests for the average. */
+  lostMillis: number;
+}
+
+/** Break is one time the circuit breaker took a model out at a provider. */
+export interface Break {
+  /** Upstream is the provider. */
+  upstream: string;
+  /** Model is the configured name of the request that tripped it. */
+  model: string;
+  /** OpenedAt is when the model was taken out. */
+  openedAt: string;
+  /** ClosedAt is when requests went there again. It is missing while the model is still out. */
+  closedAt?: string;
+  /** Until is when the gateway tries again, while the model is out. */
+  until?: string;
+  /** Kind is the kind of failure that opened it. */
+  kind: "rate_limit" | "server_error" | "timeout" | "auth" | "stream";
+  /** Failures is how many came in a row before it opened. */
+  failures: number;
+  /** LastStatus is the HTTP status of the last failed call, when there was an answer. */
+  lastStatus?: number;
+  /** LastMessage is what the provider said, shortened and without secrets. */
+  lastMessage?: string;
+  /** LastRequestID is a request that failed this way, to look up. */
+  lastRequestId?: string;
+}
+
 /** Usage counts tokens. The fields don't overlap. */
 export interface Usage {
   /** Input is new input. */
@@ -439,14 +555,18 @@ export interface UsageEvent {
   retention: string;
   /** Status is the HTTP status the client received. */
   status: number;
-  /** Error is a short code of what went wrong, such as `budget`. */
+  /** Error is a short code of what went wrong, such as `upstream_timeout`. */
   error?: string;
+  /** Side says whose failure it was: `provider`, `gateway`, `rule` or `request`. It is missing for a request that worked, and for requests from before the gateway recorded it. */
+  side?: "provider" | "gateway" | "rule" | "request";
   /** FirstByteMillis is the time until the provider answered. */
   firstByteMillis: number;
   /** DurationMillis is the time until the last byte. */
   durationMillis: number;
   /** Attempts counts the calls to providers. */
   attempts: number;
+  /** Tried lists the calls to providers in order. */
+  tried?: Attempt[];
   /** Usage counts the tokens. */
   usage: Usage;
   /** CostMicros is what was charged. */
@@ -485,6 +605,10 @@ export interface UsageSummaryRow {
   requests: number;
   /** Errors counts requests with a status of 400 or more. */
   errors: number;
+  /** UpstreamErrors counts the failed requests that a provider failed, and not the gateway or the client. They are part of Errors. */
+  upstreamErrors: number;
+  /** Failovers counts the requests that needed more than one provider. */
+  failovers: number;
   /** Usage counts the tokens. */
   usage: Usage;
   /** CostMicros is the total. */
@@ -503,6 +627,8 @@ export interface UsageSummary {
   to: string;
   /** GroupBy lists the dimensions: user, group, model, upstream, client, session, day or hour. */
   groupBy: string[];
+  /** Others is set when `top` cut the list: so many values of the first dimension are added up in the rows whose key for it is empty. */
+  others?: number;
   /** Items are the rows, most expensive first; by time when day or hour is the first dimension. */
   items: UsageSummaryRow[];
 }
@@ -551,10 +677,13 @@ export interface SessionDetail extends Session {
 export const arrayFields: ReadonlySet<string> = new Set([
   "advice",
   "aliases",
+  "breaks",
+  "buckets",
   "differences",
   "effort",
   "events",
   "examples",
+  "failovers",
   "findings",
   "formats",
   "grantedTo",
@@ -568,5 +697,6 @@ export const arrayFields: ReadonlySet<string> = new Set([
   "scopes",
   "skipped",
   "tiers",
+  "tried",
   "warnings",
 ]);

@@ -1,10 +1,17 @@
 package commands
 
-import "github.com/spechtlabs/ai-gateway/internal/app"
+import (
+	"context"
+
+	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
+	"github.com/spechtlabs/ai-gateway/internal/app"
+)
 
 // deps holds what the root command hands to its subcommands.
 type deps struct {
 	application *app.App
+	sessions    support.Sessions
+	browser     func(ctx context.Context, address string) error
 }
 
 // Option configures the root command.
@@ -15,9 +22,20 @@ func WithApp(application *app.App) Option {
 	return func(deps *deps) { deps.application = application }
 }
 
+// WithSessions replaces where `aigw login` keeps the session, which is the
+// keychain of the operating system.
+func WithSessions(sessions support.Sessions) Option {
+	return func(deps *deps) { deps.sessions = sessions }
+}
+
+// WithBrowser replaces how `aigw login` opens an address in the browser.
+func WithBrowser(browser func(ctx context.Context, address string) error) Option {
+	return func(deps *deps) { deps.browser = browser }
+}
+
 // resolveDeps applies the options over the production defaults.
 func resolveDeps(options []Option) *deps {
-	resolved := &deps{}
+	resolved := &deps{sessions: support.SessionStore}
 
 	for _, option := range options {
 		option(resolved)

@@ -1,4 +1,14 @@
-// Package support holds what the commands share: flags, output and errors.
+// Package support holds what the commands share: flags, output, errors,
+// help, and how a command finds the session and the gateway.
+//
+//	support.go  the global flags, the output and the display of errors
+//	usage.go    errors about how a command was typed, with suggestions
+//	help.go     the groups of the help and which flags it shows
+//	session.go  the session of `aigw login` and who it belongs to
+//	connect.go  the gateway and the files `aigw setup` writes
+//	remote.go   the client for the admin API
+//	browser.go  showing the address of a sign-in, with or without a browser
+//	span.go     a flag for a length of time, with days
 package support
 
 import (
@@ -8,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/spf13/cobra"
@@ -20,6 +31,10 @@ const (
 
 	// ExitError means the command failed.
 	ExitError = 1
+
+	// ExitUsage means the command was typed wrong: an unknown command or
+	// flag, or a missing argument. Nothing was done.
+	ExitUsage = 2
 )
 
 // The output formats.
@@ -33,17 +48,39 @@ const (
 	flagOutput = "output"
 
 	envConfig = "AIGW_CONFIG"
+
+	defaultConfig = "aigw.yaml"
 )
 
 // AddGlobalFlags adds the flags of every command.
 func AddGlobalFlags(root *cobra.Command) {
-	root.PersistentFlags().String(flagConfig, "", "configuration file, or gs://bucket/object#generation ("+envConfig+", or aigw.yaml)")
+	root.PersistentFlags().String(flagConfig, "", "configuration file, or gs://bucket/object#generation ("+envConfig+", or "+defaultConfig+")")
 	root.PersistentFlags().StringP(flagOutput, "o", outputText, "output format: text or json")
+
+	_ = root.RegisterFlagCompletionFunc(flagOutput, cobra.FixedCompletions([]string{outputText, outputJSON}, cobra.ShellCompDirectiveNoFileComp))
 }
 
 // ConfigPath returns the chosen configuration file.
 func ConfigPath(cmd *cobra.Command) string {
-	return cmp.Or(cmd.Flag(flagConfig).Value.String(), os.Getenv(envConfig), "aigw.yaml")
+	return cmp.Or(cmd.Flag(flagConfig).Value.String(), os.Getenv(envConfig), defaultConfig)
+}
+
+// HasConfig reports whether there is a configuration file to read: one the
+// person chose, or the default one in the working directory. Commands that
+// can also ask a gateway do that when there is none.
+func HasConfig(cmd *cobra.Command) bool {
+	if cmp.Or(cmd.Flag(flagConfig).Value.String(), os.Getenv(envConfig)) != "" {
+		return true
+	}
+
+	_, statErr := os.Stat(defaultConfig)
+
+	return statErr == nil
+}
+
+// IsText reports whether the output is for a person.
+func IsText(cmd *cobra.Command) bool {
+	return cmd.Flag(flagOutput).Value.String() == outputText
 }
 
 // Emit prints value as JSON, or the text, depending on --output.
@@ -66,27 +103,43 @@ func Emit(cmd *cobra.Command, value any, text string) humane.Error {
 
 		return nil
 	default:
-		return humane.New(fmt.Sprintf("The output format %q is unknown.", format), "Use `--output text` or `--output json`.")
+		return Usage(fmt.Sprintf("The output format %q is unknown.", format), "Use `--output text` or `--output json`.")
 	}
+}
+
+// Note prints a line for the person at the terminal, such as what a command
+// is waiting for. It goes to stderr, so that stdout holds the result only.
+func Note(cmd *cobra.Command, text string) {
+	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), text)
 }
 
 // Structural completes a command that only groups others: it shows its help
 // and refuses unknown verbs.
 func Structural(cmd *cobra.Command) *cobra.Command {
-	cmd.Args = cobra.NoArgs
+	cmd.Args = unknownCommand
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error { return cmd.Help() }
 
 	return cmd
 }
 
 // DisplayError prints an error once, with its advice and its cause, and
-// returns the exit code.
-func DisplayError(writer io.Writer, err error) int {
+// returns the exit code. failed is the command that returned it.
+func DisplayError(writer io.Writer, failed *cobra.Command, err error) int {
+	if _, isHumane := err.(humane.Error); !isHumane { //nolint:errorlint // Only the outermost error decides.
+		// What cobra says about flags and arguments is no sentence.
+		err = Usage(sentence(err.Error()), "Run `"+failed.CommandPath()+" --help` for the flags and an example.")
+	}
+
 	_, _ = fmt.Fprintf(writer, "Error: %s\n", err.Error())
 
+	shown := err.Error()
+
 	for current := err; current != nil; current = errors.Unwrap(current) {
-		if current != err { //nolint:errorlint // Compares the position in the chain.
-			_, _ = fmt.Fprintf(writer, "  because: %s\n", current.Error())
+		// Wrapped errors often repeat the end of the one around them.
+		if text := current.Error(); current != err && !strings.Contains(shown, text) { //nolint:errorlint // Compares the position in the chain.
+			_, _ = fmt.Fprintf(writer, "  because: %s\n", text)
+
+			shown = text
 		}
 
 		if problem, isHumane := current.(humane.Error); isHumane { //nolint:errorlint // Looks at one link at a time.
@@ -96,5 +149,23 @@ func DisplayError(writer io.Writer, err error) int {
 		}
 	}
 
+	if IsUsage(err) {
+		return ExitUsage
+	}
+
 	return ExitError
+}
+
+// sentence makes a message of a library a sentence.
+func sentence(text string) string {
+	if text == "" {
+		return "The command failed."
+	}
+
+	text = strings.ToUpper(text[:1]) + text[1:]
+	if !strings.HasSuffix(text, ".") {
+		text += "."
+	}
+
+	return text
 }

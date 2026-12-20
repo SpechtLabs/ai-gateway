@@ -55,6 +55,11 @@ type Candidate struct {
 
 	// Clearance allows the call to the target.
 	Clearance retention.Clearance
+
+	// Others are the further models of the request at the same upstream,
+	// in the order of Decision.Others. The provider runs them itself, and
+	// each has its own price.
+	Others []route.Target
 }
 
 // Drop is an upstream that was ruled out.
@@ -156,10 +161,10 @@ func (decider *Decider) Decide(request Request) (Decision, *Refusal) {
 	requirement := retention.Require(decider.settings.DataPolicies, request.Principal, named)
 	strict := requirement.Retention == retention.LevelNone
 
-	if strict && len(request.Stores) > 0 {
+	if unknown := requirement.Unknown(request.Stores); strict && len(unknown) > 0 {
 		return Decision{}, &Refusal{Status: http.StatusBadRequest, Problem: humane.New(
 			fmt.Sprintf("Zero data retention is required here, and the request uses features that aren't known to work with it: %s. Your prompt was not sent.",
-				strings.Join(request.Stores, ", ")), "Turn these features off or use another model.")}
+				strings.Join(unknown, ", ")), "Turn these features off or use another model. An administrator can allow a feature in `dataPolicies`.")}
 	}
 
 	decision := Decision{Model: named[0], Others: named[1:], ZeroRetention: strict}
@@ -196,8 +201,10 @@ func (decider *Decider) rule(request Request, named []string, requirement retent
 			reason = fmt.Sprintf("it can't take a request in the format %q", request.Format)
 		}
 
+		var others []route.Target
+
 		if reason == "" {
-			reason = decider.missing(target.Upstream, named[1:])
+			others, reason = decider.others(target.Upstream, named[1:])
 		}
 
 		if reason != "" {
@@ -206,7 +213,7 @@ func (decider *Decider) rule(request Request, named []string, requirement retent
 			continue
 		}
 
-		decision.Candidates = append(decision.Candidates, Candidate{Target: target, Format: format, Clearance: clearance})
+		decision.Candidates = append(decision.Candidates, Candidate{Target: target, Format: format, Clearance: clearance, Others: others})
 	}
 
 	return ruled
@@ -433,17 +440,24 @@ func (decider *Decider) clear(target route.Target, requirement retention.Require
 	return decider.gate.Clear(target.Upstream, requirement)
 }
 
-// missing explains which of the further models the upstream doesn't list.
-// The provider picks them itself, so they have to run at the same upstream.
-func (decider *Decider) missing(upstream string, others []string) string {
-	for _, other := range others {
-		offered := slices.ContainsFunc(decider.settings.Upstreams[upstream].Models, func(entry config.UpstreamModel) bool {
-			return entry.Model == other
-		})
-		if !offered {
-			return fmt.Sprintf("it doesn't offer %q", other)
-		}
+// others returns the further models at the upstream, or explains which of
+// them it doesn't list. The provider picks them itself, so they have to run
+// at the same upstream.
+func (decider *Decider) others(upstream string, names []string) ([]route.Target, string) {
+	if len(names) == 0 {
+		return nil, ""
 	}
 
-	return ""
+	targets := make([]route.Target, 0, len(names))
+
+	for _, name := range names {
+		target, offered := decider.routes.Load().Get(upstream, name)
+		if !offered {
+			return nil, fmt.Sprintf("it doesn't offer %q", name)
+		}
+
+		targets = append(targets, target)
+	}
+
+	return targets, ""
 }

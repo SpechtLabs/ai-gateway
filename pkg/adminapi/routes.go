@@ -88,6 +88,7 @@ func (handler *Handler) routes() []route {
 		{pattern: "GET /api/v1/users/{id}/budgets", need: roleViewer, handle: handler.userBudgets},
 		{pattern: "GET /api/v1/grants", need: roleViewer, handle: handler.grants},
 		{pattern: "GET /api/v1/upstreams", need: roleViewer, handle: handler.upstreams},
+		{pattern: "GET /api/v1/health", need: roleViewer, handle: handler.health},
 		{pattern: "GET /api/v1/config", need: roleViewer, handle: handler.configuration},
 		{pattern: "GET /api/v1/audit", need: roleViewer, handle: handler.audit},
 		{pattern: "GET /api/v1/shadow/reports", need: roleViewer, handle: handler.shadowReports},

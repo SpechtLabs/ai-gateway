@@ -29,7 +29,7 @@ cmd/aigw/
 
 `commands/root.go` composes two kinds of top-level command:
 
-- **Singleton** — a standalone root action with no noun/verb split: `serve`, `admin`, `worker`, `migrate`, `login`, `logout`, `token`, `version`, `completion`.
+- **Singleton** — a standalone root action with no noun/verb split: `serve`, `admin`, `worker`, `migrate` (which also has the verb `status`), `login`, `logout`, `token`, `version`, `completion`.
 - **Subject** — a noun in the subject-first grammar `aigw <subject> <verb>`: `config` (`validate`, `resolve`, `diff`, `schema`), `models` (`get`, `explain`), `policy` (`check`, `test`, `eval`), `shadow` (`start`, `report`, `stop`), `usage` (`get`, `import`).
 
 Verb count does not decide this.

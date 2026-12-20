@@ -1,8 +1,7 @@
 "use client";
 
-import { CircleCheck, TriangleAlert } from "lucide-react";
+import { Check, TriangleAlert } from "lucide-react";
 import { useSyncExternalStore } from "react";
-import { cn } from "@/lib/utils";
 
 interface Note {
   id: number;
@@ -50,12 +49,12 @@ export function Toaster() {
       {shown.map(({ id, text, tone }) => (
         <p
           key={id}
-          className="pointer-events-auto flex animate-in items-center gap-2 rounded-lg border bg-popover px-3 py-2 text-popover-foreground shadow-lg fade-in slide-in-from-bottom-2"
+          className="pointer-events-auto flex animate-in items-center gap-2 rounded-sm bg-foreground px-3.5 py-2.5 font-semibold text-background fade-in"
         >
           {tone === "good" ? (
-            <CircleCheck aria-hidden className={cn("size-4 text-good")} />
+            <Check aria-hidden className="size-4" />
           ) : (
-            <TriangleAlert aria-hidden className="size-4 text-critical" />
+            <TriangleAlert aria-hidden className="size-4" />
           )}
           {text}
         </p>

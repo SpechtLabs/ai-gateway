@@ -1,10 +1,14 @@
 package setup
 
-import "github.com/spechtlabs/ai-gateway/internal/app"
+import (
+	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
+	"github.com/spechtlabs/ai-gateway/internal/app"
+)
 
 // config holds the command's collaborators.
 type config struct {
 	application *app.App
+	sessions    support.Sessions
 }
 
 // Option configures the setup command.
@@ -15,9 +19,15 @@ func WithApp(application *app.App) Option {
 	return func(config *config) { config.application = application }
 }
 
+// WithSessions replaces where the session is kept, which is the keychain of
+// the operating system.
+func WithSessions(sessions support.Sessions) Option {
+	return func(config *config) { config.sessions = sessions }
+}
+
 // newConfig applies the options over the production defaults.
 func newConfig(options ...Option) *config {
-	resolved := &config{}
+	resolved := &config{sessions: support.SessionStore}
 
 	for _, option := range options {
 		option(resolved)
@@ -25,6 +35,10 @@ func newConfig(options ...Option) *config {
 
 	if resolved.application == nil {
 		resolved.application = app.New()
+	}
+
+	if resolved.sessions == nil {
+		resolved.sessions = support.SessionStore
 	}
 
 	return resolved

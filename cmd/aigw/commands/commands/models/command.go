@@ -16,7 +16,7 @@ import (
 func NewCommand(optionFunctions ...Option) *cobra.Command {
 	opts := resolveOptions(optionFunctions)
 
-	cmd := support.Structural(&cobra.Command{Use: "models", Short: "Look at the configured models"})
+	cmd := support.Structural(&cobra.Command{Use: "models", Short: "List the models you may use, or look at how they are configured"})
 	cmd.AddCommand(newGetCommand(opts), newExplainCommand(opts))
 
 	return cmd

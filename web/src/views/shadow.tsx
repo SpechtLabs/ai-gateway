@@ -1,12 +1,10 @@
 "use client";
 
-import { FlaskConical } from "lucide-react";
 import Link from "next/link";
 import { ActionDialog, Field } from "@/components/action-dialog";
 import { useMe } from "@/components/session-context";
-import { Empty, PageHeader, Result } from "@/components/states";
+import { Empty, Figure, PageHeader, Result, Section } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Moment, ShortId } from "@/components/values";
@@ -17,7 +15,6 @@ import { equals } from "@/lib/filter/language";
 import { count, duration } from "@/lib/format";
 import { searchHref } from "@/lib/navigation";
 import { useNow } from "@/lib/use-now";
-import { cn } from "@/lib/utils";
 
 const refresh = 15_000;
 
@@ -30,20 +27,24 @@ export function ShadowView() {
   const reports = useApi<ShadowReportList>("/api/v1/shadow/reports", refresh);
   return (
     <>
-      <PageHeader title="Shadow runs" description="What a candidate would have done differently from the live gateway.">
+      <PageHeader
+        title="Shadow runs"
+        description="A shadow run sends copies of real requests to a new version of the gateway that serves nobody yet, and lists what it would have done differently."
+      >
         {isAdmin && <StartDialog onDone={reports.reload} />}
       </PageHeader>
       <Result from={reports} rows={6}>
         {({ items }) =>
           items.length ? (
-            <ul className="grid gap-4">
+            <ul className="flex flex-col gap-10">
               {items.map((report) => (
                 <Report key={report.run.id} report={report} now={now} onChange={reports.reload} />
               ))}
             </ul>
           ) : (
-            <Empty icon={FlaskConical} title="No shadow runs yet">
-              Deploy a candidate with a tag and without traffic, then start a run to compare it with the live gateway.
+            <Empty title="No shadow runs yet">
+              Deploy the new version with a tag and without traffic, then start a run to compare it with the live
+              gateway.
             </Empty>
           )
         }
@@ -57,62 +58,58 @@ function Report({ report, now, onChange }: { report: ShadowReport; now: number; 
   const { isAdmin } = useMe();
   const running = Date.parse(run.endsAt) > now;
   const different = report.compared - report.identical;
-  const numbers = [
-    ["compared", report.compared],
-    ["identical", report.identical],
-    ["different", different],
-    ["dropped", report.dropped],
-    ["failed", report.failed],
-  ] as const;
-
   return (
     <li>
-      <Card>
-        <CardHeader className="border-b">
-          <CardTitle className="flex flex-wrap items-center gap-2">
-            <h2>{run.tag}</h2>
+      <Section
+        title={run.tag}
+        description={
+          <>
             {running ? (
               <Badge variant="good">Running, ends in {duration(Date.parse(run.endsAt) - now)}</Badge>
             ) : (
-              <Badge variant="secondary">Ran for {duration(Date.parse(run.endsAt) - Date.parse(run.startedAt))}</Badge>
+              `Ran for ${duration(Date.parse(run.endsAt) - Date.parse(run.startedAt))}`
             )}
-          </CardTitle>
-          <CardDescription>
-            {run.mode}, {run.tag === policiesTag ? "every request" : `${run.samplePercent}% of requests`}, started{" "}
-            <Moment time={run.startedAt} now={now} /> by <ShortId id={run.startedBy} />
-          </CardDescription>
-          {running && isAdmin && (
-            <CardAction>
-              <ActionDialog
-                trigger="Stop"
-                title={`Stop the run of ${run.tag}`}
-                action="Stop the run"
-                danger
-                run={() => mutate("DELETE", `/api/v1/shadow/runs/${encodeURIComponent(run.id)}`)}
-                onDone={onChange}
-              >
-                <p>The gateway stops sending copies. What was compared so far stays here.</p>
-              </ActionDialog>
-            </CardAction>
+            , on {run.tag === policiesTag ? "every request" : `${run.samplePercent}% of requests`}. Started{" "}
+            <Moment time={run.startedAt} now={now} /> by <ShortId id={run.startedBy} />.
+          </>
+        }
+        aside={
+          running &&
+          isAdmin && (
+            <ActionDialog
+              trigger="Stop"
+              title={`Stop the run of ${run.tag}`}
+              action="Stop the run"
+              danger
+              run={() => mutate("DELETE", `/api/v1/shadow/runs/${encodeURIComponent(run.id)}`)}
+              onDone={onChange}
+            >
+              <p>The gateway stops sending copies. What was compared so far stays here.</p>
+            </ActionDialog>
+          )
+        }
+      >
+        <p className="max-w-4xl text-lg leading-snug text-pretty">
+          {report.compared === 0 ? (
+            "Nothing was compared yet."
+          ) : (
+            <>
+              Of <Figure>{count(report.compared)}</Figure> compared requests, <Figure>{count(report.identical)}</Figure>{" "}
+              came out the same and <Figure>{count(different)}</Figure> differently.
+            </>
           )}
-        </CardHeader>
-        <CardContent className="-mb-4 px-0">
-          <dl className="grid grid-cols-2 gap-y-3 px-4 pb-4 tabular-nums sm:grid-cols-5">
-            {numbers.map(([name, value]) => (
-              <div key={name} className="flex flex-col-reverse">
-                <dd className={cn("text-xl font-semibold", !value && "text-muted-foreground")}>{count(value)}</dd>
-                <dt className="text-xs text-muted-foreground capitalize">{name}</dt>
-              </div>
-            ))}
-          </dl>
+          {report.dropped > 0 && ` ${count(report.dropped)} copies were left out because the new version was slow.`}
+          {report.failed > 0 && ` It didn't answer ${count(report.failed)}.`}
+        </p>
 
-          {report.differences.length > 0 ? (
-            <Table className="border-t">
+        {report.differences.length > 0 && (
+          <div className="mt-5">
+            <Table>
               <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead>Type</TableHead>
-                  <TableHead>Difference</TableHead>
-                  <TableHead numeric>Count</TableHead>
+                <TableRow>
+                  <TableHead>About</TableHead>
+                  <TableHead>What differed</TableHead>
+                  <TableHead numeric>How often</TableHead>
                   <TableHead>Examples</TableHead>
                 </TableRow>
               </TableHeader>
@@ -120,16 +117,12 @@ function Report({ report, now, onChange }: { report: ShadowReport; now: number; 
                 {report.differences.map((difference) => (
                   <TableRow key={`${difference.type} ${difference.summary}`}>
                     <TableCell>{difference.type}</TableCell>
-                    <TableCell>{difference.summary}</TableCell>
+                    <TableCell className="font-semibold">{difference.summary}</TableCell>
                     <TableCell numeric>{count(difference.count)}</TableCell>
                     <TableCell>
                       <span className="flex flex-wrap gap-x-3">
                         {difference.examples.map((example) => (
-                          <Link
-                            key={example}
-                            href={searchHref(equals("request", example), "all")}
-                            className="underline"
-                          >
+                          <Link key={example} href={searchHref(equals("request", example), "all")} className="link">
                             <ShortId id={example} />
                           </Link>
                         ))}
@@ -139,13 +132,9 @@ function Report({ report, now, onChange }: { report: ShadowReport; now: number; 
                 ))}
               </TableBody>
             </Table>
-          ) : (
-            <p className="border-t px-4 py-3 text-muted-foreground">
-              {report.compared ? "No differences." : "Nothing compared yet."}
-            </p>
-          )}
-        </CardContent>
-      </Card>
+          </div>
+        )}
+      </Section>
     </li>
   );
 }
@@ -166,10 +155,10 @@ function StartDialog({ onDone }: { onDone: () => void }) {
       onDone={onDone}
     >
       <p>
-        The candidate gets copies of requests and the live answers. It doesn't call providers. To compare policies
-        instead, run <code className="font-mono">aigw shadow start --policies</code>.
+        The new version gets copies of requests and of the live answers. It calls no provider, so a run costs nothing.
+        To compare policies instead, run <code className="font-mono text-sm">aigw shadow start --policies</code>.
       </p>
-      <Field label="Tag of the candidate" hint="The tag its revision was deployed with.">
+      <Field label="Tag of the new version" hint="The tag it was deployed with.">
         <Input name="tag" required autoComplete="off" defaultValue="candidate" />
       </Field>
       <div className="grid grid-cols-2 gap-3">

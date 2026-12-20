@@ -1,28 +1,28 @@
 "use client";
 
-import { Search } from "lucide-react";
 import { FilterBar, filterProblem } from "@/components/filter-bar";
 import { More } from "@/components/more";
 import { RequestTable } from "@/components/request-table";
 import { ScopePicker } from "@/components/scope-picker";
 import { useScope } from "@/components/session-context";
-import { Empty, PageHeader, Panel, Result, Toolbar } from "@/components/states";
+import { Empty, PageHeader, Result } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { withParams } from "@/lib/api/client";
 import { usePages } from "@/lib/api/hooks";
 import type { UsageEventList } from "@/lib/api/types.gen";
 import { useUrlState } from "@/lib/url-state";
 import { useNow } from "@/lib/use-now";
+import { cn } from "@/lib/utils";
 
 const pageSize = 100;
 
 const examples = [
-  { label: "Failed requests", filter: "error" },
-  { label: "Over a dollar", filter: "cost > 1" },
-  { label: "Slower than two minutes", filter: "duration > 2m" },
-  { label: "Rate limited", filter: "status == 429" },
-  { label: "Retried elsewhere", filter: "attempts > 1" },
-  { label: "Last hour", filter: "started > ago(1h)" },
+  { label: "Failed", filter: "error" },
+  { label: "Cost over a dollar", filter: "cost > 1" },
+  { label: "Took over two minutes", filter: "duration > 2m" },
+  { label: "Provider was too busy", filter: "status == 429" },
+  { label: "Needed a second provider", filter: "attempts > 1" },
+  { label: "In the last hour", filter: "started > ago(1h)" },
 ];
 
 export function SearchView() {
@@ -38,25 +38,30 @@ export function SearchView() {
 
   return (
     <>
-      <PageHeader title="Requests" description="Every request that went through the gateway, newest first.">
+      <PageHeader
+        title="Requests"
+        description="Every single request that went through the gateway, newest first. Open one to see where it ran and what it was charged."
+      >
         <ScopePicker />
       </PageHeader>
-      <div className="flex flex-col gap-2">
-        <Toolbar>
-          <FilterBar value={filter} onChange={setFilter} problem={problem} />
-        </Toolbar>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-muted-foreground">Try</span>
+      <div className="space-y-3">
+        <FilterBar value={filter} onChange={setFilter} problem={problem} />
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5">
+          <span className="mr-2 text-sm text-muted-foreground">Show only</span>
           {examples.map((example) => (
-            <Button
+            <button
               key={example.filter}
-              variant={filter === example.filter ? "secondary" : "outline"}
-              size="xs"
+              type="button"
+              aria-pressed={filter === example.filter}
               title={example.filter}
               onClick={() => setFilter(filter === example.filter ? "" : example.filter)}
+              className={cn(
+                "h-7 rounded-sm px-2 text-sm font-semibold underline decoration-1 underline-offset-4 hover:decoration-2",
+                filter === example.filter && "bg-foreground text-background no-underline",
+              )}
             >
               {example.label}
-            </Button>
+            </button>
           ))}
         </div>
       </div>
@@ -64,16 +69,23 @@ export function SearchView() {
         <Result from={{ ...pages, data: pages.items, error: pages.items ? undefined : pages.error }} rows={12}>
           {(events) =>
             events.length ? (
-              <Panel>
+              <div>
                 <RequestTable events={events} now={now} showUser={everyone} />
                 <More pages={pages} />
-              </Panel>
-            ) : (
-              <Empty icon={Search} title={filter ? "No request matches this filter" : "No requests yet"}>
-                {filter
-                  ? "Loosen the filter. With && every part has to match the same request."
-                  : "Requests appear here a few seconds after they finish."}
+              </div>
+            ) : filter ? (
+              <Empty
+                title="No request matches this filter"
+                action={
+                  <Button variant="outline" onClick={() => setFilter("")}>
+                    Clear the filter
+                  </Button>
+                }
+              >
+                With && every part has to be true for the same request. Try fewer parts.
               </Empty>
+            ) : (
+              <Empty title="No requests yet">A request appears here a few seconds after it finishes.</Empty>
             )
           }
         </Result>

@@ -2,6 +2,7 @@ package chat
 
 import (
 	"bytes"
+	"cmp"
 
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/scan"
 
@@ -21,6 +22,7 @@ const IncludeUsage = `{"include_usage":true}`
 type Meter struct {
 	usage      cost.Usage
 	reported   bool
+	failed     string
 	deltaBytes int64
 	tap        *sse.Tap
 }
@@ -54,6 +56,12 @@ func (meter *Meter) Usage() (cost.Usage, bool) {
 // Reported implements protocol.Meter.
 func (meter *Meter) Reported() bool { return meter.reported }
 
+// Shares implements protocol.Meter. The format has one model for an answer.
+func (*Meter) Shares() []protocol.Share { return nil }
+
+// Failed implements protocol.Meter.
+func (meter *Meter) Failed() string { return meter.failed }
+
 func (meter *Meter) event(data []byte) {
 	if !scan.Valid(data) {
 		return // `[DONE]`
@@ -61,6 +69,10 @@ func (meter *Meter) event(data []byte) {
 
 	event := gjson.ParseBytes(data)
 	meter.take(event.Get("usage"))
+
+	if problem := event.Get("error"); problem.Exists() && problem.Type != gjson.Null {
+		meter.failed = cmp.Or(problem.Get("type").String(), problem.Get("code").String(), "error")
+	}
 
 	for _, choice := range event.Get("choices").Array() {
 		delta := choice.Get("delta")

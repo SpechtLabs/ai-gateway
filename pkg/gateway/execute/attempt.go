@@ -50,6 +50,12 @@ func (executor *Executor) call(ctx context.Context, writer http.ResponseWriter, 
 		case ctx.Err() != nil:
 			run.event.Status = statusClientGone
 
+			// A call the gateway ended itself because the client left is
+			// no failure of the provider. One that failed before stays.
+			if callCtx.Err() != nil {
+				run.retag("")
+			}
+
 			return
 		case result.final || (result.kind != "" && current.Target.NoFailover):
 			executor.giveUp(ctx, writer, run, result)
@@ -100,11 +106,11 @@ func (executor *Executor) persist(callCtx, client context.Context, run *run, can
 	}
 }
 
-// enter notes the upstream in the event.
+// enter notes what the upstream keeps. Its name follows when it is called.
 func (*Executor) enter(run *run, candidate decide.Candidate) {
-	run.event.Upstream, run.event.ModelID = candidate.Target.Upstream, candidate.Target.ModelID
 	run.event.Retention, run.event.Proof = candidate.Clearance.Level(), candidate.Clearance.Source()
 	run.healthy, run.quotaTokens = false, 0
+	run.prices = newPrices(run.job, candidate)
 }
 
 // next picks another upstream.
@@ -137,6 +143,7 @@ func (executor *Executor) report(ctx context.Context, run *run, candidate decide
 
 	failErr := executor.store.Fail(ctx, state.Failure{
 		Upstream: target.Upstream, ModelID: target.ModelID, Kind: failed.kind,
+		Model: run.event.Model, Status: failed.status, Message: said(failed), RequestID: run.job.RequestID,
 		OpenAfter: pick(executor.failover.OpenAfter, failed.kind), OpenFor: executor.failover.OpenFor,
 		LowerQuota: failed.kind == state.FailureRateLimit && target.Quota != nil,
 	})
@@ -178,12 +185,23 @@ func (executor *Executor) attempt(ctx context.Context, run *run, candidate decid
 		executor.metrics.Overhead(ctx, executor.clock().Sub(run.job.ReceivedAt))
 	}
 
+	// From here on a provider was reached, and the event says which.
 	run.event.Attempts++
+	run.event.Upstream, run.event.ModelID = candidate.Target.Upstream, candidate.Target.ModelID
 
 	if run.recording != nil {
 		run.recording.Sent(prepared.body)
 	}
 
+	began := executor.clock()
+	result := executor.ask(ctx, run, candidate, prepared)
+	run.note(candidate, result, executor.clock().Sub(began))
+
+	return result
+}
+
+// ask sends the prepared request and classifies what comes back.
+func (executor *Executor) ask(ctx context.Context, run *run, candidate decide.Candidate, prepared prepared) outcome {
 	response, callErr := executor.providers[candidate.Target.Upstream].Call(ctx, executor.newCall(run, candidate, prepared.body))
 	if callErr != nil {
 		return unanswered(ctx, callErr)
@@ -201,7 +219,7 @@ func (executor *Executor) attempt(ctx context.Context, run *run, candidate decid
 
 		run.everything = true
 
-		return outcome{again: true}
+		return outcome{again: true, status: failure.status}
 	}
 
 	failure.prepared = prepared

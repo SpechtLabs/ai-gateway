@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -11,32 +12,103 @@ import (
 )
 
 const (
-	// daysAhead is how many partitions exist before they are needed.
-	daysAhead = 7
-
-	// partitionPrefix comes before the day in a partition's name.
-	partitionPrefix = "usage_events_"
-
-	// partitionDay is the day in a partition's name.
-	partitionDay = "20060102"
+	// daysAhead and monthsAhead are how many partitions exist before they
+	// are needed.
+	daysAhead   = 7
+	monthsAhead = 2
 
 	// keepIngested is how long the IDs of stored events are remembered. A
-	// worker that died is replaced within seconds, so this is plenty.
-	keepIngested = 14 * 24 * time.Hour
+	// worker that died is replaced within seconds, and Redis delivers its
+	// events again within minutes, so this is plenty.
+	keepIngested = 7 * 24 * time.Hour
 
 	// keepWindows is how long the spend of closed windows is kept.
 	keepWindows = 62 * 24 * time.Hour
+
+	// dropTimeout is how long dropping a partition waits for the table. It
+	// gives up instead of making everyone wait behind a long query.
+	dropTimeout = "3s"
 )
 
-func dayOf(at time.Time) time.Time {
-	return at.UTC().Truncate(24 * time.Hour)
+// period is the time one partition covers.
+type period string
+
+const (
+	periodDay   period = "day"
+	periodMonth period = "month"
+)
+
+// start returns the beginning of the partition a time is in.
+func (covered period) start(at time.Time) time.Time {
+	at = at.UTC()
+
+	if covered == periodMonth {
+		return time.Date(at.Year(), at.Month(), 1, 0, 0, 0, 0, time.UTC)
+	}
+
+	return at.Truncate(24 * time.Hour)
 }
 
-// ensurePartitions creates the partitions of the days that have none. The
-// table is created first and attached then, because that doesn't stop
+// next returns the beginning of the following partition.
+func (covered period) next(start time.Time) time.Time {
+	if covered == periodMonth {
+		return start.AddDate(0, 1, 0)
+	}
+
+	return start.AddDate(0, 0, 1)
+}
+
+// suffix is the end of a partition's name.
+func (covered period) suffix(start time.Time) string {
+	if covered == periodMonth {
+		return start.Format("200601")
+	}
+
+	return start.Format("20060102")
+}
+
+// series is a table that is split by time.
+type series struct {
+	table  string
+	period period
+
+	// millis is set for a table that is split by a number of milliseconds
+	// instead of a time.
+	millis bool
+}
+
+// The partitioned tables. A new one also needs `PARTITION BY RANGE` in its
+// migration, and a line in Maintain.
+var (
+	eventSeries    = series{table: "usage_events", period: periodDay}
+	ingestedSeries = series{table: "ingested", period: periodDay, millis: true}
+	hourlySeries   = series{table: "usage_hourly", period: periodMonth}
+	dailySeries    = series{table: "usage_daily", period: periodMonth}
+)
+
+func (split series) name(start time.Time) string {
+	return split.table + "_" + split.period.suffix(start)
+}
+
+// bound writes a time the way the table is split. Names and bounds can't be
+// parameters. Both come from a time.
+func (split series) bound(at time.Time) string {
+	if split.millis {
+		return strconv.FormatInt(at.UnixMilli(), 10)
+	}
+
+	return "'" + at.Format(time.RFC3339) + "'"
+}
+
+func dayOf(at time.Time) time.Time {
+	return periodDay.start(at)
+}
+
+// ensure creates the partitions of the given times that don't exist. Each is
+// created as a table first and attached then, because that doesn't stop
 // requests that read or write other partitions.
-func (database *Database) ensurePartitions(ctx context.Context, days []time.Time) error {
-	missing, listErr := database.missingPartitions(ctx, days)
+func (database *Database) ensure(ctx context.Context, split series, times []time.Time) error {
+	missing, listErr := database.missing(ctx, split, times)
 	if listErr != nil || len(missing) == 0 {
 		return listErr
 	}
@@ -46,24 +118,8 @@ func (database *Database) ensurePartitions(ctx context.Context, days []time.Time
 			return lockErr
 		}
 
-		for _, day := range missing {
-			name := pgx.Identifier{partitionPrefix + day.Format(partitionDay)}.Sanitize()
-
-			var exists bool
-			if checkErr := transaction.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, name).Scan(&exists); checkErr != nil {
-				return checkErr
-			}
-
-			if exists {
-				continue // Another worker was faster.
-			}
-
-			// Names and bounds can't be parameters. Both come from a time.
-			_, createErr := transaction.Exec(ctx, fmt.Sprintf(`
-				CREATE TABLE %[1]s (LIKE usage_events INCLUDING ALL);
-				ALTER TABLE usage_events ATTACH PARTITION %[1]s FOR VALUES FROM ('%[2]s') TO ('%[3]s')`,
-				name, day.Format(time.RFC3339), day.AddDate(0, 0, 1).Format(time.RFC3339)))
-			if createErr != nil {
+		for _, start := range missing {
+			if createErr := create(ctx, transaction, split, start); createErr != nil {
 				return createErr
 			}
 		}
@@ -72,14 +128,39 @@ func (database *Database) ensurePartitions(ctx context.Context, days []time.Time
 	})
 }
 
-func (database *Database) missingPartitions(ctx context.Context, days []time.Time) ([]time.Time, error) {
-	days = slices.Clone(days)
-	slices.SortFunc(days, time.Time.Compare)
-	days = slices.CompactFunc(days, time.Time.Equal)
+func create(ctx context.Context, transaction pgx.Tx, split series, start time.Time) error {
+	// The check reads the catalog itself. `to_regclass` answers from what
+	// this connection remembers, and a connection that found the table
+	// missing a moment ago keeps saying so while it waited for the lock.
+	var exists bool
 
-	names := make([]string, len(days))
-	for index, day := range days {
-		names[index] = partitionPrefix + day.Format(partitionDay)
+	checkErr := transaction.QueryRow(ctx, `
+		SELECT EXISTS (SELECT FROM pg_class WHERE relname = $1 AND pg_table_is_visible(oid))`, split.name(start)).Scan(&exists)
+	if checkErr != nil || exists {
+		return checkErr // Another worker was faster.
+	}
+
+	_, createErr := transaction.Exec(ctx, fmt.Sprintf(`
+		CREATE TABLE %[1]s (LIKE %[2]s INCLUDING ALL);
+		ALTER TABLE %[2]s ATTACH PARTITION %[1]s FOR VALUES FROM (%[3]s) TO (%[4]s)`,
+		pgx.Identifier{split.name(start)}.Sanitize(), pgx.Identifier{split.table}.Sanitize(), split.bound(start), split.bound(split.period.next(start))))
+
+	return createErr
+}
+
+// missing returns the starts of the partitions that don't exist, in order.
+func (database *Database) missing(ctx context.Context, split series, times []time.Time) ([]time.Time, error) {
+	starts := make([]time.Time, len(times))
+	for index, at := range times {
+		starts[index] = split.period.start(at)
+	}
+
+	slices.SortFunc(starts, time.Time.Compare)
+	starts = slices.CompactFunc(starts, time.Time.Equal)
+
+	names := make([]string, len(starts))
+	for index, start := range starts {
+		names[index] = split.name(start)
 	}
 
 	rows, queryErr := database.pool.Query(ctx, `
@@ -95,34 +176,62 @@ func (database *Database) missingPartitions(ctx context.Context, days []time.Tim
 	missing := make([]time.Time, len(positions))
 
 	for index, position := range positions {
-		missing[index] = days[position]
+		missing[index] = starts[position]
 	}
 
 	return missing, collectErr
 }
 
+// ahead returns now and the starts of the partitions after it.
+func (split series) ahead(now time.Time, count int) []time.Time {
+	starts := make([]time.Time, 1, 1+count)
+	starts[0] = split.period.start(now)
+
+	for range count {
+		starts = append(starts, split.period.next(starts[len(starts)-1]))
+	}
+
+	return starts
+}
+
 // Maintain implements store.Worker.
 func (database *Database) Maintain(ctx context.Context, now time.Time, keep time.Duration) humane.Error {
-	ahead := make([]time.Time, 0, daysAhead+1)
-	for offset := range daysAhead + 1 {
-		ahead = append(ahead, dayOf(now).AddDate(0, 0, offset))
+	prepared := []struct {
+		series
+		count int
+	}{
+		{series: eventSeries, count: daysAhead}, {series: ingestedSeries, count: daysAhead},
+		{series: hourlySeries, count: monthsAhead}, {series: dailySeries, count: monthsAhead},
 	}
 
-	if createErr := database.ensurePartitions(ctx, ahead); createErr != nil {
-		return humane.Wrap(createErr, "The partitions of the next days could not be created.", "Check that the login owns the tables.", advice)
+	for _, split := range prepared {
+		if createErr := database.ensure(ctx, split.series, split.ahead(now, split.count)); createErr != nil {
+			return humane.Wrap(createErr, fmt.Sprintf("The next partitions of %q could not be created.", split.table), "Check that the login owns the tables.", advice)
+		}
 	}
 
-	if dropErr := database.dropPartitions(ctx, now.Add(-keep)); dropErr != nil {
+	// The totals stay. Only events and what belongs to them leave.
+	dropErr := database.drop(ctx, eventSeries, now.Add(-keep))
+	if dropErr == nil {
+		dropErr = database.drop(ctx, ingestedSeries, now.Add(-keepIngested))
+	}
+
+	if dropErr != nil {
 		return humane.Wrap(dropErr, "Old usage events could not be removed.", "This is tried again in the next run.", advice)
 	}
 
-	_, deleteErr := database.pool.Exec(ctx, `DELETE FROM ingested WHERE at < $1`, now.Add(-keepIngested))
-	if deleteErr == nil {
-		_, deleteErr = database.pool.Exec(ctx, `DELETE FROM sessions WHERE ended_at < $1`, now.Add(-keep))
-	}
-
+	_, deleteErr := database.pool.Exec(ctx, `DELETE FROM sessions WHERE ended_at < $1`, now.Add(-keep))
 	if deleteErr == nil {
 		_, deleteErr = database.pool.Exec(ctx, `DELETE FROM budget_charges WHERE window_end < $1`, now.Add(-keepWindows))
+	}
+
+	// What the provider page reads is about the events, and leaves with them.
+	for _, statement := range []string{
+		`DELETE FROM health_minutes WHERE minute < $1`, `DELETE FROM failovers_hourly WHERE hour < $1`, `DELETE FROM breaks WHERE until < $1`,
+	} {
+		if deleteErr == nil {
+			_, deleteErr = database.pool.Exec(ctx, statement, now.Add(-keep))
+		}
 	}
 
 	if deleteErr != nil {
@@ -132,14 +241,13 @@ func (database *Database) Maintain(ctx context.Context, now time.Time, keep time
 	return nil
 }
 
-// dropPartitions removes the days that ended before the given time. Dropping
-// needs the whole table for a moment. It gives up after a few seconds
-// instead of making everyone wait behind a long query.
-func (database *Database) dropPartitions(ctx context.Context, before time.Time) error {
+// drop removes the partitions that ended before the given time. Dropping
+// needs the whole table for a moment.
+func (database *Database) drop(ctx context.Context, split series, before time.Time) error {
 	rows, queryErr := database.pool.Query(ctx, `
 		SELECT relname FROM pg_inherits JOIN pg_class ON pg_class.oid = inhrelid
-		WHERE inhparent = 'usage_events'::regclass AND relname < $1
-		ORDER BY relname`, partitionPrefix+dayOf(before).Format(partitionDay))
+		WHERE inhparent = to_regclass($1) AND relname < $2
+		ORDER BY relname`, pgx.Identifier{split.table}.Sanitize(), split.name(split.period.start(before)))
 	if queryErr != nil {
 		return queryErr
 	}
@@ -151,7 +259,7 @@ func (database *Database) dropPartitions(ctx context.Context, before time.Time) 
 
 	for _, name := range names {
 		dropErr := database.transact(ctx, func(transaction pgx.Tx) error {
-			_, execErr := transaction.Exec(ctx, `SET LOCAL lock_timeout = '3s'; DROP TABLE IF EXISTS `+pgx.Identifier{name}.Sanitize())
+			_, execErr := transaction.Exec(ctx, `SET LOCAL lock_timeout = '`+dropTimeout+`'; DROP TABLE IF EXISTS `+pgx.Identifier{name}.Sanitize())
 
 			return execErr
 		})

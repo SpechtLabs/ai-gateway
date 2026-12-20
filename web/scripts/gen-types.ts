@@ -11,6 +11,10 @@ export const generatedFile = join(import.meta.dirname, "../src/lib/api/types.gen
 const unions: Record<string, string> = {
   "Me.role": '"user" | "viewer" | "admin"',
   "UsageEvent.kind": '"final" | "partial" | "estimated"',
+  "UsageEvent.side": '"provider" | "gateway" | "rule" | "request"',
+  "Attempt.kind": '"rate_limit" | "server_error" | "timeout" | "auth" | "stream"',
+  "Failover.kind": '"rate_limit" | "server_error" | "timeout" | "auth" | "stream"',
+  "Break.kind": '"rate_limit" | "server_error" | "timeout" | "auth" | "stream"',
 };
 
 const scalars: Record<string, string> = {
@@ -49,7 +53,7 @@ export function generate(): string {
   const known = new Set([...source.matchAll(/^type (\w+) struct/gm)].map((match) => match[1]));
   const out = [
     "// Written by scripts/gen-types.ts from api/v1alpha1. Don't edit it.",
-    "// Run `pnpm gen:types` after a change to the Go types.",
+    "// Run `mise run web:types` after a change to the Go types.",
   ];
   const arrays = new Set<string>();
 

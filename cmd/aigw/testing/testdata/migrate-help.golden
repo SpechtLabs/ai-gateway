@@ -1,0 +1,32 @@
+Bring the database up to date, before a new version starts.
+
+Every change keeps the version that runs now working, so run this first and
+roll out the new version afterwards. It is safe to run twice, and to run again
+after it was interrupted: it goes on where it stopped.
+
+On a large database an index can take hours to build. The command waits for
+it, and requests are answered in the meantime.
+
+Usage:
+  aigw migrate [flags]
+  aigw migrate [command]
+
+Examples:
+  aigw migrate --config aigw.yaml
+  aigw migrate --dry-run
+  aigw migrate status --output json
+
+Available Commands:
+  status      Show which changes the database has, and which it still needs
+
+Flags:
+      --dry-run   say what would change, and change nothing
+  -h, --help      help for migrate
+
+Global Flags:
+      --config string   configuration file, or
+                        gs://bucket/object#generation (AIGW_CONFIG, or
+                        aigw.yaml)
+  -o, --output string   output format: text or json (default "text")
+
+Use "aigw migrate [command] --help" for more information about a command.

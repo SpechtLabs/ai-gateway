@@ -93,6 +93,16 @@ func (failure Failure) Reason() string {
 	}
 }
 
+// Share is what one model used of an answer.
+type Share struct {
+	// Model is the model as the provider names it. It is empty when the
+	// provider doesn't say, which means the model that was asked.
+	Model string
+
+	// Usage counts its tokens.
+	Usage cost.Usage
+}
+
 // Meter reads the token usage out of a response while it passes through.
 type Meter interface {
 	// Feed takes the next bytes of a stream of server-sent events.
@@ -107,6 +117,17 @@ type Meter interface {
 
 	// Reported reports whether the provider counted any tokens.
 	Reported() bool
+
+	// Shares returns the usage by the model that ran, in the order the
+	// models ran. A provider can answer with another model than the one
+	// asked for, or with several, and each has its own price. It is empty
+	// when the provider names no model; Usage is then all there is.
+	Shares() []Share
+
+	// Failed returns the kind of error the provider reported inside a
+	// stream, such as `overloaded_error`, and "" without one. The status of
+	// such an answer is 200, because the error came after the headers.
+	Failed() string
 }
 
 // Codec knows one API format.

@@ -68,6 +68,24 @@ type Requirement struct {
 
 	// Residency is where data has to stay. Empty means anywhere.
 	Residency []string
+
+	// Allowed are the patterns of request fields and tool types that the
+	// operator vouches for under zero data retention.
+	Allowed []string
+}
+
+// Unknown returns the names that neither the gateway nor the operator knows
+// to work with zero data retention.
+func (requirement Requirement) Unknown(names []string) []string {
+	var unknown []string
+
+	for _, name := range names {
+		if !match.Any(requirement.Allowed, name) {
+			unknown = append(unknown, name)
+		}
+	}
+
+	return unknown
 }
 
 // Require combines every data policy that applies to the person and one of
@@ -86,6 +104,8 @@ func Require(policies []config.DataPolicy, principal identity.Principal, models 
 		case policy.Retention == config.RetentionEFS && requirement.Retention == LevelStandard:
 			requirement.Retention = LevelEFS
 		}
+
+		requirement.Allowed = append(requirement.Allowed, policy.Allow...)
 
 		if policy.Residency != "" {
 			requirement.Residency = append(requirement.Residency, policy.Residency)

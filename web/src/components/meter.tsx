@@ -1,28 +1,38 @@
 import { cn } from "@/lib/utils";
 
-const tones = {
-  calm: { track: "bg-muted", fill: "bg-primary" },
-  warning: { track: "bg-warning-wash", fill: "bg-warning-fill" },
-  critical: { track: "bg-critical-wash", fill: "bg-critical-fill" },
+const fills = {
+  calm: "bg-foreground",
+  warning: "bg-warning-fill",
+  critical: "bg-critical-fill",
 };
 
-/** How much of a limit is used. It stays neutral until that needs attention. */
+/**
+ * How much of a limit is used, drawn like the gauge of a tank: a track with
+ * square ends, filled from the left. `ahead` adds what the next days will
+ * take at the present pace, in stripes.
+ */
 export function Meter({
   label,
   text,
   share,
   tone,
+  ahead = 0,
   length = 1,
+  className,
 }: {
   label: string;
   text: string;
   /** Between 0 and 1. More is drawn as full. */
   share: number;
-  tone: keyof typeof tones;
+  tone: keyof typeof fills;
+  /** A share of the limit that isn't spent yet but will be. */
+  ahead?: number;
   /** Shortens the whole bar, for a limit that is lower than usual. */
   length?: number;
+  className?: string;
 }) {
-  const shown = Math.min(1, share);
+  const shown = Math.min(1, Math.max(0, share));
+  const coming = Math.min(1 - shown, Math.max(0, ahead));
   return (
     // biome-ignore lint/a11y/useSemanticElements: browsers draw <meter> in their own colors.
     <div
@@ -32,13 +42,11 @@ export function Meter({
       aria-valuemax={100}
       aria-valuenow={Math.round(shown * 100)}
       aria-valuetext={text}
-      className={cn("h-2 overflow-hidden rounded-full", tones[tone].track)}
+      className={cn("flex h-3 bg-muted", className)}
       style={{ width: `${length * 100}%` }}
     >
-      <div
-        className={cn("h-full rounded-full transition-all", tones[tone].fill)}
-        style={{ width: `${shown * 100}%` }}
-      />
+      <div className={cn("h-full min-w-0.5", fills[tone])} style={{ width: `${shown * 100}%` }} />
+      {coming > 0 && <div className="hatched h-full opacity-50" style={{ width: `${coming * 100}%` }} />}
     </div>
   );
 }

@@ -7,6 +7,7 @@ icon: mdi:heart-pulse
 This guide helps when an alert fires, and lists the work that comes back regularly.
 [Metrics and settings](../reference/metrics-and-settings.md) explains every metric.
 [When something fails](../plan.md#when-something-fails) explains why the gateway reacts the way it does.
+If one person reports one failed request, start with [Troubleshooting](troubleshooting.md), which is ordered by the status and the message they saw.
 
 ## React to an alert
 
@@ -34,6 +35,7 @@ It belongs to the version of `aigw` that printed it, so print it again after an 
 
 The same file is in the repository as `deploy/dashboards/aigw-gateway.json`.
 Its last row needs the logs, which the gateway only sends with `OTEL_LOGS_EXPORTER=otlp`.
+[Watch the gateway](observe.md) describes each row and the queries that lead from a panel to one request.
 
 ## Find one request
 
@@ -41,12 +43,34 @@ Every answer has the header `X-Aigw-Request-Id`.
 The log contains one line for the request under this ID, with the user, the model, the upstream and the status, and the ID of its trace.
 Prompts and answers are in neither, so ask the user what they sent.
 
+## Tell whose failure it was
+
+Open **Providers** in the web UI, or ask the API:
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" "$AIGW/api/v1/health?from=2026-12-16T00:00:00Z" | jq '.breaks, .failovers'
+```
+
+`failed.provider` of a provider says how many requests it lost, `failed.gateway` how many were the gateway's own doing.
+A provider with many `failedAttempts` and as many `rescued` had a bad hour that nobody noticed, because the next upstream answered.
+`breaks` lists when the gateway stopped sending a model there, for how long, and the last thing the provider said.
+
+To see who the failures behind a number hit, filter the usage. The same filter works in the search of the web UI, which lists the single requests with their calls:
+
+```bash
+aigw usage get 'side == "provider" && "bedrock" in tried' --everyone --since 2h --by model,user
+```
+
+[Whose failure it was](../reference/api.md#whose-failure-it-was) lists what counts on which side.
+If `failed.gateway` is above zero, look for `upstream_auth` first: a provider refused the gateway's own login.
+
 ## Handle an outage
 
 **Valkey is down.**
 The gateway continues for 5 minutes with the last numbers it saw, and then refuses requests.
 When Valkey comes back empty, the workers restore this window's spend from Postgres first.
 Don't create the missing keys by hand: the marker that says the state is complete has to come last.
+[How budgets are counted](../understanding/budgets.md#when-redis-is-away) describes what the replicas do in those 5 minutes.
 
 **Postgres is down.**
 Inference continues, and the web UI shows no usage.
@@ -57,6 +81,7 @@ Watch the memory of Valkey.
 Sessions move to the next upstream of their route.
 `aigw_failovers_total` shows from where, to where and why.
 A route with one upstream has nowhere to go, so add a second one if that hurts.
+[How failover keeps a session alive](../understanding/failover.md#what-moves-and-what-is-lost) says what a moved session loses.
 
 **A user's token leaked.**
 Block the user in the admin page, which works at once.

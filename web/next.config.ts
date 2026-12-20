@@ -11,7 +11,7 @@ function sourceHash(): string {
   const files = readdirSync(join(root, "src"), { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name));
-  for (const file of [...files.sort(), join(root, "pnpm-lock.yaml"), join(root, "next.config.ts")]) {
+  for (const file of [...files.sort(), join(root, "bun.lock"), join(root, "next.config.ts")]) {
     hash.update(readFileSync(file));
   }
   return hash.digest("hex").slice(0, 20);

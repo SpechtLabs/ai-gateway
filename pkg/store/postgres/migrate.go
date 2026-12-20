@@ -3,161 +3,88 @@ package postgres
 import (
 	"context"
 	"embed"
-	"errors"
 	"fmt"
-	"io/fs"
-	"strconv"
-	"strings"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	humane "github.com/sierrasoftworks/humane-errors-go"
+
+	"github.com/spechtlabs/ai-gateway/pkg/store/postgres/schema"
 )
 
-// The migrations only go forward. During a rollout the previous release runs
-// on the new tables, so a migration may add things, and only removes what
-// the previous release doesn't use anymore. Never edit one that was released.
+// The migrations. How to write one is in migrations/README.md.
 //
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
 
 // The advisory locks. Postgres shares them between all connections to the
-// same database.
+// same database. The migrations have 715_001, see the package schema.
 const (
-	lockMigrate   = 715_001
-	lockNumber    = 715_002
 	lockPartition = 715_003
+	lockOwner     = 715_004
 )
 
-// undefinedTable is the code Postgres returns for a missing table.
-const undefinedTable = "42P01"
-
-type migration struct {
-	version int
-	name    string
-	script  string
+// Migrations returns the migrations this binary contains, in order.
+func Migrations() ([]schema.Migration, humane.Error) {
+	return schema.Load(migrationFiles, "migrations")
 }
 
-// migrations returns the embedded files in order. fs.ReadDir sorts them.
-func migrations() ([]migration, humane.Error) {
-	entries, listErr := fs.ReadDir(migrationFiles, "migrations")
-	if listErr != nil {
-		return nil, humane.Wrap(listErr, "The migrations are missing from the binary.", "Build it again.")
+func (database *Database) runner() (*schema.Runner, humane.Error) {
+	migrations, loadErr := Migrations()
+	if loadErr != nil {
+		return nil, loadErr
 	}
 
-	found := make([]migration, 0, len(entries))
-
-	for _, entry := range entries {
-		script, readErr := fs.ReadFile(migrationFiles, "migrations/"+entry.Name())
-		number, _, _ := strings.Cut(entry.Name(), "_")
-		version, parseErr := strconv.Atoi(number)
-
-		if fileErr := errors.Join(readErr, parseErr); fileErr != nil {
-			return nil, humane.Wrap(fileErr, fmt.Sprintf("The migration %q can't be read.", entry.Name()), "Name it such as `0002_add_something.sql`.")
-		}
-
-		found = append(found, migration{version: version, name: entry.Name(), script: string(script)})
-	}
-
-	return found, nil
+	return schema.New(migrations, schema.WithBinary(database.binary), schema.WithProgress(database.progress)), nil
 }
 
-// Migrate implements store.Schema.
+// Migrate implements store.Schema. It returns when the tables are up to date
+// and every index is built, which can take long on a large database.
 func (database *Database) Migrate(ctx context.Context) humane.Error {
-	all, listErr := migrations()
-	if listErr != nil {
-		return listErr
+	runner, runnerErr := database.runner()
+	if runnerErr != nil {
+		return runnerErr
 	}
 
 	if ownerErr := database.prepareOwner(ctx); ownerErr != nil {
 		return ownerErr
 	}
 
-	// One transaction holds the lock and all changes, so a failure leaves
-	// the old tables as they were.
-	migrateErr := database.transact(ctx, func(transaction pgx.Tx) error {
-		_, prepareErr := transaction.Exec(ctx, fmt.Sprintf(`
-			SET LOCAL statement_timeout = 0;
-			SELECT pg_advisory_xact_lock(%d);
-			CREATE TABLE IF NOT EXISTS schema_migrations (
-				version    integer PRIMARY KEY,
-				name       text NOT NULL,
-				applied_at timestamptz NOT NULL DEFAULT now()
-			)`, lockMigrate))
-		if prepareErr != nil {
-			return prepareErr
-		}
+	// The lock belongs to one connection, which the migration keeps.
+	connection, acquireErr := database.pool.Acquire(ctx)
+	if acquireErr != nil {
+		return humane.Wrap(acquireErr, "Postgres can't be reached.", advice)
+	}
+	defer connection.Release()
 
-		applied, versionErr := schemaVersion(ctx, transaction)
-		if versionErr != nil {
-			return versionErr
-		}
-
-		for _, next := range all {
-			if next.version <= applied {
-				continue
-			}
-
-			if applyErr := apply(ctx, transaction, next); applyErr != nil {
-				return applyErr
-			}
-		}
-
-		return nil
-	})
-	if migrateErr != nil {
-		return humane.Wrap(migrateErr, "The tables could not be brought up to date.", "Check that the login owns the tables.", advice)
+	if _, upErr := runner.Up(ctx, connection.Conn()); upErr != nil {
+		return humane.Wrap(upErr, "The tables could not be brought up to date.", "Check that the login owns the tables.", "Run `aigw migrate status` to see how far it got.")
 	}
 
 	return nil
 }
 
-func apply(ctx context.Context, transaction pgx.Tx, next migration) humane.Error {
-	if _, applyErr := transaction.Exec(ctx, next.script); applyErr != nil {
-		return humane.Wrap(applyErr, fmt.Sprintf("The migration %q failed.", next.name), "Nothing was changed. Correct the cause and run it again.")
+// SchemaStatus says which migrations ran, which are missing, and which
+// indexes are still being built.
+func (database *Database) SchemaStatus(ctx context.Context) (schema.Status, humane.Error) {
+	runner, runnerErr := database.runner()
+	if runnerErr != nil {
+		return schema.Status{}, runnerErr
 	}
 
-	if _, recordErr := transaction.Exec(ctx, `INSERT INTO schema_migrations (version, name) VALUES ($1, $2)`, next.version, next.name); recordErr != nil {
-		return humane.Wrap(recordErr, fmt.Sprintf("The migration %q could not be recorded.", next.name), advice)
-	}
-
-	return nil
+	return runner.Status(ctx, database.pool)
 }
 
 // Current implements store.Schema. Newer tables are fine, because this
 // binary may be the old one of a rollout.
 func (database *Database) Current(ctx context.Context) humane.Error {
-	all, listErr := migrations()
-	if listErr != nil {
-		return listErr
+	status, statusErr := database.SchemaStatus(ctx)
+	if statusErr != nil {
+		return statusErr
 	}
 
-	applied, versionErr := schemaVersion(ctx, database.pool)
-	if failure, isPostgres := errors.AsType[*pgconn.PgError](versionErr); isPostgres && failure.Code == undefinedTable {
-		applied, versionErr = 0, nil
-	}
-
-	if versionErr != nil {
-		return humane.Wrap(versionErr, "The version of the tables could not be read.", advice)
-	}
-
-	if needed := all[len(all)-1].version; applied < needed {
-		return humane.New(fmt.Sprintf("The tables have version %d, and this binary needs version %d.", applied, needed),
-			"Run the migrations before this version starts.")
+	if len(status.Pending) > 0 {
+		return humane.New(fmt.Sprintf("The tables have version %d, and this binary needs version %d.", status.Version, status.Needed),
+			"Run `aigw migrate` before this version starts, or set `store.postgres.migrate: auto`.")
 	}
 
 	return nil
-}
-
-// querier is a connection or a transaction.
-type querier interface {
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
-func schemaVersion(ctx context.Context, connection querier) (int, error) {
-	var version int
-
-	scanErr := connection.QueryRow(ctx, `SELECT coalesce(max(version), 0) FROM schema_migrations`).Scan(&version)
-
-	return version, scanErr
 }

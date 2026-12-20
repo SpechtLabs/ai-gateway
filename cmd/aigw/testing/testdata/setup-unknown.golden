@@ -1,2 +1,3 @@
 Error: `aigw setup` doesn't know the program "cursor".
   - Use one of: claude-code, codex.
+  - For another program, see "Other programs" in the documentation: any tool for the Anthropic or OpenAI API works with `aigw token`.

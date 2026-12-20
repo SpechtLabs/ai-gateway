@@ -220,8 +220,8 @@ The full example is [config.example.yaml](config.example.yaml). It was written f
 
 | | LiteLLM | Here |
 |---|---|---|
-| Lines | 2,288, generated | about 220, written by hand |
-| Deployments | 54 | 29 models, 6 upstreams, 8 routes |
+| Lines | 2,288, generated | about 350, written by hand |
+| Deployments | 54 | 32 models, 8 upstreams, 10 routes |
 | Add GPT failover to a model | A second deployment with all its details, and it breaks on encrypted content | One more upstream in a route |
 | Change a drop rule for Codex | 13 duplicate deployments | One line per upstream |
 | A typo in a key | Ignored | The gateway doesn't start |
@@ -659,7 +659,7 @@ The file can sit in Git, with CI validating and uploading it, or another system 
 
 The check is part of the start script. Cost is added after the call finishes, as you asked, so overspend is limited to what a user has in flight. `maxConcurrentPerUser` bounds that. A request is charged to the windows it started in.
 
-`spendAlerts` watch the total of all users. A default of $150 a week for 3,000 people would allow about $2 million a month, so the sum needs its own alarm.
+`spendAlerts` watch the total of all users. A default of $100 a week for 1,000 people would allow about $430,000 a month, so the sum needs its own alarm.
 
 A blocked request gets an error in the client's own format, such as: "Your Fable budget is used up ($40 of $40). It resets Monday 00:00. Sonnet is still available under your weekly budget." Headers show the remaining amount on every response.
 
@@ -693,7 +693,7 @@ Model names differ per provider: `claude-opus-5-5`, `us.anthropic.claude-opus-5-
 - **Start** checks block, budget, concurrency and session, and records the request as in flight, with an estimate.
 - **Settle** charges the cost, frees the slot and appends the usage event to a Redis Stream, all at once. It remembers what it charged for each request, so running it twice adds only the difference.
 
-Workers copy events to Postgres in batches and then acknowledge them. Rows are unique by request ID, and the hourly totals change in the same transaction, only by what really changed. One worker at a time hands out the cursor numbers for the usage API, so a poller can't skip a late event.
+Workers copy events to Postgres in batches and then acknowledge them. Rows are unique by request ID, and the totals change in the same transaction, only by what really changed. The same transaction hands out the cursor numbers for the usage API, one worker after the other, so a poller can't skip a late event.
 
 **If Redis is unreachable,** requests continue for 5 minutes, then stop (D9). During that time:
 
@@ -707,7 +707,7 @@ Workers copy events to Postgres in batches and then acknowledge them. Rows are u
 
 Redis runs without cluster mode, since the scripts touch a user's keys and the stream together. A few hundred requests per second fit easily on one node with a replica.
 
-**Postgres** holds users, grants, sessions, usage events, hourly rollups, prices and the audit log. Usage events are partitioned by day. At 10 to 20 million rows a month, Postgres is enough. Retention is configurable.
+**Postgres** holds users, grants, sessions, usage events, hourly and daily totals, prices and the audit log. Usage events are partitioned by day, and old days are dropped as whole partitions. At 10 to 20 million rows a month, Postgres is enough. Retention is configurable. [The database](understanding/database.md) has the layout, the measurements with 49 million events, and how the tables change between versions.
 
 **Google services.** Cloud SQL with IAM login. Memorystore for Valkey in its "cluster mode disabled" form, because I confirmed IAM login there and Valkey speaks the Redis protocol. Both use private networking.
 

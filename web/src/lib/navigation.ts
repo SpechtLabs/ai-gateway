@@ -1,25 +1,8 @@
-import {
-  Boxes,
-  Cable,
-  ChartColumn,
-  FileCode,
-  FlaskConical,
-  HandCoins,
-  LayoutDashboard,
-  type LucideIcon,
-  MessagesSquare,
-  ScrollText,
-  Search,
-  Server,
-  Users,
-} from "lucide-react";
-
 export interface Destination {
   href: string;
   label: string;
   /** What the page is for, in the header. */
   about: string;
-  icon: LucideIcon;
   /** Pressed after g. */
   key: string;
   group: "You" | "Organization" | "Platform";
@@ -30,8 +13,7 @@ export const destinations: readonly Destination[] = [
   {
     href: "/",
     label: "Overview",
-    about: "Your budgets and what you spent",
-    icon: LayoutDashboard,
+    about: "What you have left and what you spent",
     key: "o",
     group: "You",
   },
@@ -39,16 +21,14 @@ export const destinations: readonly Destination[] = [
     href: "/sessions",
     label: "Sessions",
     about: "Conversations and what each cost",
-    icon: MessagesSquare,
     key: "s",
     group: "You",
   },
-  { href: "/search", label: "Requests", about: "Every request, with a filter", icon: Search, key: "f", group: "You" },
+  { href: "/search", label: "Requests", about: "Every request, with a filter", key: "f", group: "You" },
   {
     href: "/models",
     label: "Models",
     about: "What you can use, and what it costs",
-    icon: Boxes,
     key: "m",
     group: "You",
   },
@@ -56,24 +36,21 @@ export const destinations: readonly Destination[] = [
     href: "/connect",
     label: "Connect",
     about: "Set up Claude Code, Codex and your own code",
-    icon: Cable,
     key: "k",
     group: "You",
   },
   {
     href: "/admin/usage",
-    label: "Usage",
-    about: "Spend of everyone",
-    icon: ChartColumn,
+    label: "Spending",
+    about: "What everyone spent, and on what",
     key: "a",
     group: "Organization",
     admin: true,
   },
   {
     href: "/admin/users",
-    label: "Users",
+    label: "People",
     about: "People, their budgets and blocks",
-    icon: Users,
     key: "u",
     group: "Organization",
     admin: true,
@@ -82,25 +59,22 @@ export const destinations: readonly Destination[] = [
     href: "/admin/grants",
     label: "Grants",
     about: "Extra money for one person",
-    icon: HandCoins,
     key: "g",
     group: "Organization",
     admin: true,
   },
   {
     href: "/admin/upstreams",
-    label: "Upstreams",
-    about: "Health and quota of the providers",
-    icon: Server,
+    label: "Providers",
+    about: "Which providers answer, and how full their quotas are",
     key: "h",
     group: "Platform",
     admin: true,
   },
   {
     href: "/admin/config",
-    label: "Config",
-    about: "The loaded configuration",
-    icon: FileCode,
+    label: "Configuration",
+    about: "What the gateway loaded",
     key: "c",
     group: "Platform",
     admin: true,
@@ -109,7 +83,6 @@ export const destinations: readonly Destination[] = [
     href: "/admin/shadow",
     label: "Shadow runs",
     about: "Candidates compared with live",
-    icon: FlaskConical,
     key: "r",
     group: "Platform",
     admin: true,
@@ -118,7 +91,6 @@ export const destinations: readonly Destination[] = [
     href: "/admin/audit",
     label: "Audit log",
     about: "What admins changed",
-    icon: ScrollText,
     key: "l",
     group: "Platform",
     admin: true,

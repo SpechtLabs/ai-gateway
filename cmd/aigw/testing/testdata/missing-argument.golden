@@ -1,0 +1,4 @@
+Error: `aigw models explain` needs the name of a model.
+  - Usage: aigw models explain <model> [flags]
+  - For example: `aigw models explain gpt-5.6-sol --config aigw.yaml`
+  - Run `aigw models explain --help` for more.

@@ -1,14 +1,15 @@
 "use client";
 
-import { Boxes, Globe, Search } from "lucide-react";
+import { Globe, Search } from "lucide-react";
 import Link from "next/link";
 import { CopyButton } from "@/components/copy";
 import { ModelStatus } from "@/components/model-status";
 import { Segmented } from "@/components/segmented";
-import { Empty, PageHeader, Panel, Result, Toolbar } from "@/components/states";
+import { Empty, PageHeader, Result, Toolbar } from "@/components/states";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ModelSwatch } from "@/components/values";
+import { LineDisc } from "@/components/values";
 import { useApi } from "@/lib/api/hooks";
 import type { Model, ModelList } from "@/lib/api/types.gen";
 import { compact } from "@/lib/format";
@@ -34,16 +35,16 @@ export function ModelsView() {
     <>
       <PageHeader
         title="Models"
-        description="Every model the gateway offers, what it costs, and whether you can use it right now."
+        description="Every model the gateway offers, what it costs, and whether it answers right now. Open one to see how to use it."
       />
       <Toolbar>
         <div className="relative min-w-56 flex-1 sm:max-w-sm">
-          <Search aria-hidden className="pointer-events-none absolute top-2 left-2.5 size-4 text-muted-foreground" />
+          <Search aria-hidden className="pointer-events-none absolute top-2.5 left-3 size-4" />
           <Input
             type="search"
             aria-label="Find a model"
-            placeholder="Find by name, maker or alias"
-            className="bg-card pl-8"
+            placeholder="Find by name or maker"
+            className="pl-9"
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
@@ -60,53 +61,65 @@ export function ModelsView() {
           const found = items.filter((model) => matches(model, text) && (show !== "mine" || model.allowed));
           if (!items.length) {
             return (
-              <Empty icon={Boxes} title="No models are configured">
+              <Empty title="The gateway offers no models yet">
                 An operator adds them under models in the gateway's configuration.
               </Empty>
             );
           }
           if (!found.length) {
             return (
-              <Empty icon={Search} title="No model matches">
-                Try a shorter name, or show all models.
+              <Empty
+                title={text ? `No model matches "${text}"` : "You can't use any model yet"}
+                action={
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setText("");
+                      setShow("all");
+                    }}
+                  >
+                    Show all models
+                  </Button>
+                }
+              >
+                {text ? "Try a shorter name." : "Open a model to see which group you would need to be in."}
               </Empty>
             );
           }
           return (
-            <Panel>
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead>Model</TableHead>
-                    <TableHead numeric className="w-28 max-md:hidden">
-                      Context
-                    </TableHead>
-                    <TableHead numeric className="w-28 max-sm:hidden" title="US dollars per million tokens">
-                      Input / 1M
-                    </TableHead>
-                    <TableHead numeric className="w-28 max-sm:hidden" title="US dollars per million tokens">
-                      Output / 1M
-                    </TableHead>
-                    <TableHead className="w-40 pl-6">Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                {byVendor(found).map(({ vendor, models: list }) => (
-                  <TableBody key={vendor}>
-                    <TableRow className="bg-muted/50 hover:bg-muted/50">
-                      <TableHead scope="colgroup" colSpan={5} className="h-8 font-display text-foreground">
-                        {vendor}{" "}
-                        <span className="font-sans font-normal text-muted-foreground">
-                          {list.length === 1 ? "1 model" : `${list.length} models`}
-                        </span>
-                      </TableHead>
-                    </TableRow>
-                    {list.map((model) => (
-                      <ModelRow key={model.name} model={model} now={now} />
-                    ))}
-                  </TableBody>
-                ))}
-              </Table>
-            </Panel>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Model</TableHead>
+                  <TableHead
+                    numeric
+                    className="w-32 max-md:hidden"
+                    title="How much text it can take in at once, in tokens"
+                  >
+                    Reads up to
+                  </TableHead>
+                  <TableHead numeric className="w-32 max-sm:hidden" title="US dollars for a million tokens it reads">
+                    Input, per 1M
+                  </TableHead>
+                  <TableHead numeric className="w-32 max-sm:hidden" title="US dollars for a million tokens it writes">
+                    Output, per 1M
+                  </TableHead>
+                  <TableHead className="pl-4 sm:w-56 sm:pl-8">Right now</TableHead>
+                </TableRow>
+              </TableHeader>
+              {byVendor(found).map(({ vendor, models: list }) => (
+                <TableBody key={vendor}>
+                  <tr>
+                    <th scope="colgroup" colSpan={5} className="pt-7 pb-1 text-left text-lg font-bold">
+                      {vendor}
+                    </th>
+                  </tr>
+                  {list.map((model) => (
+                    <ModelRow key={model.name} model={model} now={now} />
+                  ))}
+                </TableBody>
+              ))}
+            </Table>
           );
         }}
       </Result>
@@ -116,46 +129,49 @@ export function ModelsView() {
 
 function ModelRow({ model, now }: { model: Model; now: number }) {
   return (
-    <TableRow className="relative">
-      <TableCell className="w-full max-w-0 py-2.5 whitespace-normal">
-        <div className="flex items-center gap-2">
-          <ModelSwatch model={model.name} />
-          <Link
-            href={modelHref(model.name)}
-            className="truncate font-medium outline-none after:absolute after:inset-0 focus-visible:underline"
-          >
-            {model.displayName || model.name}
-          </Link>
-          {model.webSearch && (
-            <span title="Can search the web" className="text-muted-foreground">
-              <Globe aria-label="Can search the web" className="size-3.5" />
-            </span>
-          )}
+    <TableRow>
+      <TableCell className="w-full max-w-0 whitespace-normal">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3">
+          <LineDisc model={model.name} className="size-3 translate-y-px" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <Link
+                href={modelHref(model.name)}
+                className="text-base font-bold after:absolute after:inset-0 focus-visible:underline sm:truncate"
+              >
+                {model.displayName || model.name}
+              </Link>
+              {model.webSearch && (
+                <span title="Can search the web">
+                  <Globe aria-label="Can search the web" className="size-4 text-muted-foreground" />
+                </span>
+              )}
+              <span className="flex min-w-0 items-center text-muted-foreground max-sm:hidden">
+                <code className="truncate font-mono text-sm">{model.name}</code>
+                <CopyButton text={model.name} what="the model ID" className="relative z-10" />
+              </span>
+            </div>
+            {model.description && <p className="truncate text-muted-foreground max-lg:hidden">{model.description}</p>}
+          </div>
         </div>
-        <div className="flex items-center gap-1 pl-[1.125rem] text-muted-foreground">
-          <code className="truncate font-mono text-xs">{model.name}</code>
-          <CopyButton text={model.name} what="the model ID" className="relative z-10 size-6" />
-        </div>
-        {model.description && (
-          <p className="truncate pl-[1.125rem] text-muted-foreground max-lg:hidden">{model.description}</p>
-        )}
       </TableCell>
       <TableCell numeric className="max-md:hidden">
-        {model.contextWindow ? compact(model.contextWindow) : <Dash />}
+        {model.contextWindow ? `${compact(model.contextWindow)} tokens` : <Unknown model={model} />}
       </TableCell>
       <TableCell numeric className="max-sm:hidden">
-        {model.price ? model.price.free ? "Free" : rate(model.price.input) : <Dash />}
+        {model.price ? model.price.free ? "Free" : rate(model.price.input) : <Unknown model={model} />}
       </TableCell>
       <TableCell numeric className="max-sm:hidden">
-        {model.price ? model.price.free ? "Free" : rate(model.price.output) : <Dash />}
+        {model.price ? model.price.free ? "Free" : rate(model.price.output) : <Unknown model={model} />}
       </TableCell>
-      <TableCell className="pl-6">
+      <TableCell className="pl-4 whitespace-nowrap sm:pl-8">
         <ModelStatus model={model} now={now} />
       </TableCell>
     </TableRow>
   );
 }
 
-function Dash() {
-  return <span className="text-muted-foreground">n/a</span>;
+/** A router has no size or price of its own: they are those of the model it picks. */
+function Unknown({ model }: { model: Model }) {
+  return <span className="text-muted-foreground">{model.auto ? "as picked" : "not stated"}</span>;
 }

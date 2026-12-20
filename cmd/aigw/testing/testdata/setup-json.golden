@@ -1,0 +1,10 @@
+[
+  {
+    "client": "claude-code",
+    "title": "Claude Code",
+    "path": "/home/eva/.claude/settings.json",
+    "changed": true,
+    "backup": "/home/eva/.claude/settings.json.bak",
+    "content": "{\n  \"theme\": \"dark\",\n  \"env\": {\n    \"EDITOR\": \"hx\",\n    \"ANTHROPIC_BASE_URL\": \"http://gateway.test\",\n    \"CLAUDE_CODE_API_KEY_HELPER_TTL_MS\": \"50000\",\n    \"CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY\": \"1\"\n  },\n  \"apiKeyHelper\": \"/usr/local/bin/aigw token\",\n  \"modelPicker\": {\n    \"options\": [\n      {\n        \"model\": \"gpt-6.2-sol\",\n        \"label\": \"GPT-6.2 Sol\",\n        \"description\": \"OpenAI's flagship for coding.\"\n      }\n    ]\n  }\n}\n"
+  }
+]

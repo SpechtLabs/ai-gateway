@@ -1,4 +1,4 @@
-import { CircleCheck, CircleX, Lock, TriangleAlert } from "lucide-react";
+import { Check, CircleX, Lock, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { Model } from "@/lib/api/types.gen";
 import { availability } from "@/lib/models";
@@ -8,7 +8,7 @@ export function ModelStatus({ model, now }: { model: Model; now: number }) {
   switch (availability(model, now)) {
     case "locked":
       return (
-        <Badge variant="outline" title="You aren't in a group that may use it">
+        <Badge variant="quiet" title="You aren't in a group that may use it">
           <Lock aria-hidden />
           Ask for access
         </Badge>
@@ -17,20 +17,20 @@ export function ModelStatus({ model, now }: { model: Model; now: number }) {
       return (
         <Badge variant="critical" title="Every provider is skipped after errors">
           <CircleX aria-hidden />
-          Unavailable
+          Not answering
         </Badge>
       );
     case "degraded":
       return (
         <Badge variant="warning" title="A provider is skipped after errors. Requests go to the next one.">
           <TriangleAlert aria-hidden />
-          On failover
+          At its second provider
         </Badge>
       );
     default:
       return (
         <Badge variant="good">
-          <CircleCheck aria-hidden />
+          <Check aria-hidden />
           Available
         </Badge>
       );

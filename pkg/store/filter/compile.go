@@ -18,6 +18,9 @@ type value struct {
 	sql  string
 	kind Kind
 
+	// column is set for a property.
+	column *Column
+
 	// items are the parts of a list written in the filter.
 	items []value
 
@@ -93,7 +96,7 @@ func (compiling *compiler) node(node filtrs.Node, depth int) (value, humane.Erro
 func (compiling *compiler) property(name string) (value, humane.Error) {
 	column, known := compiling.columns[name]
 	if known {
-		return value{sql: column.SQL, kind: column.Kind}, nil
+		return value{sql: column.SQL, kind: column.Kind, column: &column}, nil
 	}
 
 	if _, exists := allColumns()[name]; exists {

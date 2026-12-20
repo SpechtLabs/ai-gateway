@@ -1,0 +1,18 @@
+Sign out on this machine: remove the session from the keychain of your
+operating system. Your company account stays signed in in the browser.
+
+Claude Code and Codex stay connected to the gateway and ask you to sign in
+again. `aigw setup --remove` disconnects them.
+
+Usage:
+  aigw logout [flags]
+
+Examples:
+  aigw logout
+  aigw logout && aigw setup --remove
+
+Flags:
+  -h, --help   help for logout
+
+Global Flags:
+  -o, --output string   output format: text or json (default "text")

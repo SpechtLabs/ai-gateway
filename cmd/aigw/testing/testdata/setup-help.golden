@@ -1,28 +1,36 @@
-Write the gateway into the configuration of Claude Code and Codex.
+Write the gateway into the settings of Claude Code and Codex.
 
-The files get the gateway's address and `aigw token` as the way to sign in.
-The programs then ask the gateway which models you may use, so nothing
-here needs to change when the models do. Everything else in the files stays,
-and the file as it was is kept beside it with the ending `.bak`.
+Each file gets the gateway's address and `aigw token` as the way to sign in.
+The programs then ask the gateway which models you may use, so nothing here
+needs to change when the models do.
 
-Without a name, every program is set up. `--remove` takes the gateway out
-again and leaves the rest of the files alone.
+Only the gateway's entries change. Everything else in a file stays as you
+wrote it, and the file as it was is kept beside it with the ending `.bak`.
+`--dry-run` shows the lines that would change and writes nothing. With
+`--gateway` it works before you have signed in.
+
+Without a name, every program found on this machine is connected. Name one to
+connect it alone, or before you start it for the first time. `--remove` takes
+the gateway out again and puts back what it replaced.
 
 Usage:
   aigw setup [claude-code|codex]... [flags]
 
 Examples:
   aigw login https://ai.example.com && aigw setup
-  aigw setup codex --print
+  aigw setup --dry-run
+  aigw setup codex
   aigw setup --remove
 
 Flags:
-      --gateway string   address of the gateway, if not the one you signed in for (AIGW_GATEWAY)
+  -n, --dry-run          show the lines that would change and write nothing
+      --gateway string   address of the gateway, if not the one you signed
+                         in for (AIGW_GATEWAY)
   -h, --help             help for setup
-      --other-models     add models a program doesn't find by itself to its model picker by name (default true)
-      --print            show what would be written and change nothing
-      --remove           take the gateway out of the files again
+      --other-models     add models a program doesn't find by itself to
+                         its model picker by name (default true)
+      --remove           take the gateway out of the files and put back
+                         what it replaced
 
 Global Flags:
-      --config string   configuration file, or gs://bucket/object#generation (AIGW_CONFIG, or aigw.yaml)
   -o, --output string   output format: text or json (default "text")

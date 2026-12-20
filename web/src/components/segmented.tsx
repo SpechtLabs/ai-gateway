@@ -2,7 +2,7 @@
 
 import { cn } from "@/lib/utils";
 
-/** A choice between a few values that are all visible. */
+/** A choice between a few values that are all visible. The chosen one is the black plate. */
 export function Segmented<T extends string>({
   label,
   value,
@@ -15,7 +15,7 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <fieldset className="inline-flex h-8 items-center rounded-lg bg-muted p-[3px] text-muted-foreground">
+    <fieldset className="inline-flex h-9 rounded-sm border border-foreground">
       <legend className="sr-only">{label}</legend>
       {options.map((option) => (
         <button
@@ -24,8 +24,8 @@ export function Segmented<T extends string>({
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
           className={cn(
-            "h-full rounded-md border border-transparent px-2.5 text-sm font-medium whitespace-nowrap text-foreground/60 transition-colors outline-none hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
-            option.value === value && "bg-background text-foreground shadow-xs dark:border-input dark:bg-input/30",
+            "h-full border-l border-foreground px-3 text-sm font-semibold whitespace-nowrap first:rounded-l-[2px] first:border-l-0 last:rounded-r-[2px] focus-visible:relative focus-visible:z-10",
+            option.value === value ? "bg-foreground text-background" : "hover:bg-muted",
           )}
         >
           {option.label}

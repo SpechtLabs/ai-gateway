@@ -3,7 +3,6 @@
 import { CircleHelp, Search, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { openShortcuts } from "@/components/shortcuts";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import type { ApiError } from "@/lib/api/client";
@@ -112,11 +111,11 @@ export function FilterBar({
     <search className="relative min-w-0 flex-1 basis-96">
       <div
         className={cn(
-          "flex h-8 items-center gap-2 rounded-lg border border-input bg-background px-2.5 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30",
-          shownProblem && "border-destructive ring-3 ring-destructive/20",
+          "flex h-9 items-center gap-2 rounded-sm border border-input bg-background pr-1 pl-3 focus-within:border-foreground focus-within:outline-3 focus-within:outline-offset-1 focus-within:outline-signal hover:border-foreground",
+          shownProblem && "border-critical",
         )}
       >
-        <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <Search aria-hidden className="size-4 shrink-0" />
         <input
           ref={input}
           data-filter-input=""
@@ -132,7 +131,7 @@ export function FilterBar({
           autoCapitalize="off"
           spellCheck={false}
           placeholder={placeholder}
-          className="h-full min-w-0 flex-1 bg-transparent font-mono text-[0.8125rem] outline-none placeholder:text-muted-foreground"
+          className="h-full min-w-0 flex-1 bg-transparent font-mono text-sm outline-none placeholder:text-muted-foreground"
           value={text}
           onChange={(event) => {
             setText(event.target.value);
@@ -149,7 +148,7 @@ export function FilterBar({
           onKeyDown={onKeyDown}
         />
         {pending && (
-          <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground max-sm:hidden">
+          <span className="flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground max-sm:hidden">
             <Kbd>Enter</Kbd> to search
           </span>
         )}
@@ -183,9 +182,9 @@ export function FilterBar({
         role="listbox"
         aria-label={completion.title}
         hidden={items.length === 0}
-        className="absolute top-9 z-40 max-h-80 w-full max-w-xl overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
+        className="absolute top-10 z-40 max-h-80 w-full max-w-xl overflow-y-auto rounded-sm border border-foreground bg-popover p-1 text-sm text-popover-foreground shadow-[0_8px_24px_rgb(0_0_0/0.18)]"
       >
-        <p aria-hidden className="px-2 py-1 text-xs font-medium text-muted-foreground">
+        <p aria-hidden className="px-2 py-1 text-[0.8125rem] text-muted-foreground">
           {completion.title}
         </p>
         {items.map((item, index) => (
@@ -197,24 +196,26 @@ export function FilterBar({
             tabIndex={-1}
             aria-selected={index === active}
             className={cn(
-              "flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5",
-              index === active && "bg-accent text-accent-foreground",
+              "group flex cursor-pointer items-center gap-3 rounded-xs px-2 py-1.5",
+              index === active && "bg-foreground text-background",
             )}
             onPointerMove={() => setActive(index)}
             // Keeps the focus in the input.
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => choose(item)}
           >
-            <span className="min-w-28 font-mono text-[0.8125rem]">{item.label}</span>
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">{item.detail}</span>
-            {item.tag && <Badge variant="secondary">{item.tag}</Badge>}
+            <span className="min-w-28 font-mono">{item.label}</span>
+            <span className={cn("min-w-0 flex-1 truncate", index !== active && "text-muted-foreground")}>
+              {item.detail}
+            </span>
+            {item.tag && <span className={cn(index !== active && "text-muted-foreground")}>{item.tag}</span>}
           </div>
         ))}
       </div>
 
       {shownProblem && (
-        <div id={`${id}-problem`} role="alert" className="mt-1.5 text-destructive">
-          <p className="font-medium">{shownProblem.message}</p>
+        <div id={`${id}-problem`} role="alert" className="mt-2 text-critical">
+          <p className="font-bold">{shownProblem.message}</p>
           {shownProblem.advice.map((line) => (
             <p key={line}>{line}</p>
           ))}

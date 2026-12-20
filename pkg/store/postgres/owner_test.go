@@ -76,6 +76,12 @@ func TestSeveralLoginsShareTheTables(t *testing.T) {
 		}
 	}
 
+	// With `store.postgres.migrate: auto` a login without the right to
+	// create roles runs it, and finds everything granted.
+	if migrateErr := open(worker).Migrate(t.Context()); migrateErr != nil {
+		t.Fatal(migrateErr.Display())
+	}
+
 	// The worker creates the partition of the day.
 	now := time.Now().UTC()
 	event := state.Event{RequestID: "req_1", User: "test:eva", Model: "opus", Upstream: "mock", StartedAt: now, Cost: 5}

@@ -1,14 +1,22 @@
 "use client";
 
-import { ScrollText } from "lucide-react";
 import { More } from "@/components/more";
-import { Empty, PageHeader, Panel, Result } from "@/components/states";
-import { Badge } from "@/components/ui/badge";
+import { Empty, PageHeader, Result } from "@/components/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Moment, ShortId } from "@/components/values";
 import { usePages } from "@/lib/api/hooks";
 import type { AuditList } from "@/lib/api/types.gen";
 import { useNow } from "@/lib/use-now";
+
+/** The actions the gateway records, in words. An unknown one is shown as it is. */
+const actions: Record<string, string> = {
+  "user.block": "Blocked a person",
+  "user.unblock": "Unblocked a person",
+  "grant.create": "Gave a grant",
+  "grant.delete": "Took back a grant",
+  "shadow.start": "Started a shadow run",
+  "shadow.stop": "Stopped a shadow run",
+};
 
 export function AuditView() {
   const now = useNow();
@@ -19,14 +27,14 @@ export function AuditView() {
       <Result from={{ ...pages, data: pages.items, error: pages.items ? undefined : pages.error }} rows={12}>
         {(entries) =>
           entries.length ? (
-            <Panel>
+            <div>
               <Table>
                 <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead>Time</TableHead>
-                    <TableHead>Admin</TableHead>
-                    <TableHead>Action</TableHead>
-                    <TableHead>Target</TableHead>
+                  <TableRow>
+                    <TableHead>When</TableHead>
+                    <TableHead>Who</TableHead>
+                    <TableHead>Did what</TableHead>
+                    <TableHead>To</TableHead>
                     <TableHead>Details</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -40,9 +48,9 @@ export function AuditView() {
                         <ShortId id={entry.actor} />
                       </TableCell>
                       <TableCell className="whitespace-nowrap">
-                        <Badge variant="secondary" className="font-mono">
-                          {entry.action}
-                        </Badge>
+                        <span className="font-semibold" title={entry.action}>
+                          {actions[entry.action] ?? entry.action}
+                        </span>
                       </TableCell>
                       <TableCell>
                         <ShortId id={entry.target} />
@@ -61,10 +69,10 @@ export function AuditView() {
                 </TableBody>
               </Table>
               <More pages={pages} />
-            </Panel>
+            </div>
           ) : (
-            <Empty icon={ScrollText} title="No admin has changed anything yet">
-              Blocks, grants and shadow runs are recorded here.
+            <Empty title="No admin has changed anything yet">
+              Blocks, grants and shadow runs are written down here as they happen.
             </Empty>
           )
         }

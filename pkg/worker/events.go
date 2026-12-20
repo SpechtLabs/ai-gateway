@@ -36,6 +36,36 @@ func (worker *Worker) Ingest(ctx context.Context) (int, humane.Error) {
 	return len(events), worker.jobs.Acknowledge(ctx, identifiers)
 }
 
+// breakBatch is how many breaks are stored at once.
+const breakBatch = 500
+
+// StoreBreaks copies the times a model was taken out at an upstream from
+// Redis to Postgres. Replicas write them to Redis, since they have no login
+// at Postgres. Two workers may copy the same ones, which changes nothing.
+func (worker *Worker) StoreBreaks(ctx context.Context) humane.Error {
+	for ctx.Err() == nil {
+		breaks, readErr := worker.jobs.Breaks(ctx, breakBatch)
+		if readErr != nil || len(breaks) == 0 {
+			return readErr
+		}
+
+		if saveErr := worker.database.SaveBreaks(ctx, breaks); saveErr != nil {
+			return humane.Wrap(saveErr, "The history of the upstreams can't be stored.", "It waits in Redis. Check the connection to Postgres.")
+		}
+
+		identifiers := make([]string, 0, len(breaks))
+		for _, taken := range breaks {
+			identifiers = append(identifiers, taken.ID)
+		}
+
+		if forgetErr := worker.jobs.ForgetBreaks(ctx, identifiers); forgetErr != nil {
+			return forgetErr
+		}
+	}
+
+	return nil
+}
+
 // ingestAll goes on until there is nothing left or something fails.
 func (worker *Worker) ingestAll(ctx context.Context) humane.Error {
 	for ctx.Err() == nil {
@@ -45,12 +75,6 @@ func (worker *Worker) ingestAll(ctx context.Context) humane.Error {
 	}
 
 	return nil
-}
-
-func (worker *Worker) number(ctx context.Context) humane.Error {
-	_, numberErr := worker.database.Number(ctx)
-
-	return numberErr
 }
 
 func (worker *Worker) maintain(ctx context.Context) humane.Error {

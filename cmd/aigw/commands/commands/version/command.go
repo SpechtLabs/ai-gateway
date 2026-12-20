@@ -15,9 +15,10 @@ func NewCommand(options ...Option) *cobra.Command {
 	cfg := newConfig(options...)
 
 	return &cobra.Command{
-		Use:   "version",
-		Short: "Show the version of aigw",
-		Args:  cobra.NoArgs,
+		Use:     "version",
+		Short:   "Show the version of aigw",
+		Example: "  aigw version\n  aigw version --output json",
+		Args:    support.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			build := cfg.application.Build()
 

@@ -1,0 +1,69 @@
+Runs test cases, each an input plus the expected decision and reason.
+Asserting on the reason as well as the decision catches a deploy that is
+denied for the wrong reason, a common way policy regressions hide.
+
+Test cases live in YAML files named *_test.yaml next to the policies, one file
+per policy:
+
+  policy: payments.production
+  cases:
+    - name: pci deploy needs a review
+      input_file: testdata/pci.json
+      expect:
+        decision: review
+        reason: service_owner
+        payload:
+          approvers: [payments-leads, security-leads]
+    - name: an unnamed actor fails the assert
+      input: {actor: {name: ""}}
+      expect:
+        asserts: [named_actor]
+
+A case expects a decision and reason, with the payload fields it lists; the
+whole outcome of a collect all kind under outcome:, in any order; the
+reasons of the asserts that fail; or, under error:, text the message of the
+runtime error it fails with contains. Inputs follow the rules of aigw policy eval.
+
+Sigil's own binary knows the host functions' signatures but not their
+implementations. A test file's stubs: give a host function results, such as
+"stubs: {owner: {returns: ada}}", and a case's own stubs: replace those, so a
+case runs without the real function; in a host binary a stub replaces the real
+one, which pins a function whose result changes from run to run.
+
+Every PATH is a file or a directory; with no PATH, test searches the current
+directory. A directory contributes every .sigil file and test file below it.
+The .sigil files found form one bundle, and every test file found runs against
+it, with the kind of the policy it names.
+
+Each document's header names its kind, and the kind is found among the
+inputs: a kind file among the paths, or a kind document in the same file as the
+policies. --kind adds a kind file the paths don't hold, and so does the kinds:
+list of the configuration file (the nearest sigil.yaml, sigil.json or
+sigil.toml, or the file --config names); a host binary has its kinds linked in.
+The same kind from two sources must be identical, which catches a stale
+export. The configuration's require: trusted: paths are read too, so a policy
+finds the required policies it uses.
+
+Usage:
+  aigw policy test [PATH...] [flags]
+
+Examples:
+# Run every test case under the current directory, for every kind in it
+aigw policy test
+
+# Run only the test cases for the production policies, with a kind file kept elsewhere
+aigw policy test --kind deploy_approval.sigil deploy/
+
+# Run the test cases whose name matches a regular expression
+aigw policy test --run 'freeze'
+
+Flags:
+      --config string   Configuration file with kind files and trusted paths to load; the nearest sigil.yaml, sigil.json or sigil.toml when omitted
+  -h, --help            help for test
+  -k, --kind strings    Kind file the paths don't hold; the policies' kinds are found among the paths and the kinds linked in (repeatable)
+      --run string      Only run test cases whose name matches this regular expression
+  -v, --verbose         List every test case, not only the ones that fail
+
+Global Flags:
+      --color mode      When to color the output: auto, always, never (default auto)
+  -o, --output format   Output format: text, json, yaml (default text)

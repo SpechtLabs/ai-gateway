@@ -1,6 +1,5 @@
 "use client";
 
-import { MessagesSquare } from "lucide-react";
 import { FilterBar, filterProblem } from "@/components/filter-bar";
 import { More } from "@/components/more";
 import { ScopePicker } from "@/components/scope-picker";
@@ -8,7 +7,8 @@ import { Segmented } from "@/components/segmented";
 import { useScope } from "@/components/session-context";
 import { SessionTable } from "@/components/session-table";
 import { RangePicker } from "@/components/spend";
-import { Empty, PageHeader, Panel, Result, Toolbar } from "@/components/states";
+import { Empty, PageHeader, Result, Toolbar } from "@/components/states";
+import { Button } from "@/components/ui/button";
 import { withParams } from "@/lib/api/client";
 import { usePages } from "@/lib/api/hooks";
 import type { SessionList } from "@/lib/api/types.gen";
@@ -16,8 +16,8 @@ import { rangeOf, useUrlState } from "@/lib/url-state";
 import { useNow } from "@/lib/use-now";
 
 const sorts = [
-  { value: "recent", label: "Newest" },
-  { value: "cost", label: "Most expensive" },
+  { value: "recent", label: "Newest first" },
+  { value: "cost", label: "Most expensive first" },
 ] as const;
 
 export function SessionsView() {
@@ -36,7 +36,10 @@ export function SessionsView() {
 
   return (
     <>
-      <PageHeader title="Sessions" description="One row per conversation, with what it cost.">
+      <PageHeader
+        title="Sessions"
+        description="A session is one conversation with a coding agent, from its first request to its last. Open one to see what it cost and why."
+      >
         <ScopePicker />
       </PageHeader>
       <Toolbar>
@@ -53,18 +56,24 @@ export function SessionsView() {
         <Result from={{ ...pages, data: pages.items, error: pages.items ? undefined : pages.error }} rows={10}>
           {(sessions) =>
             sessions.length ? (
-              <Panel>
+              <div>
                 <SessionTable sessions={sessions} now={now} showUser={everyone} />
                 <More pages={pages} />
-              </Panel>
-            ) : (
+              </div>
+            ) : filter ? (
               <Empty
-                icon={MessagesSquare}
-                title={filter ? "No session matches this filter" : "No sessions in this time"}
+                title="No session matches this filter"
+                action={
+                  <Button variant="outline" onClick={() => setFilter("")}>
+                    Clear the filter
+                  </Button>
+                }
               >
-                {filter
-                  ? "Loosen the filter or choose a longer range."
-                  : "A session appears here after its first request through the gateway."}
+                Loosen the filter or choose a longer time.
+              </Empty>
+            ) : (
+              <Empty title={range.days === 1 ? "No sessions yet today" : `No sessions in the last ${range.days} days`}>
+                A session appears here a few seconds after its first request through the gateway.
               </Empty>
             )
           }

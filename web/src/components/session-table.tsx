@@ -11,22 +11,26 @@ export function SessionTable({ sessions, now, showUser }: { sessions: Session[];
   return (
     <Table>
       <TableHeader>
-        <TableRow className="hover:bg-transparent">
+        <TableRow>
           <TableHead>Started</TableHead>
-          {showUser && <TableHead>User</TableHead>}
-          <TableHead className="max-sm:hidden">Client</TableHead>
+          {showUser && <TableHead>Person</TableHead>}
+          <TableHead className="max-sm:hidden">With</TableHead>
           <TableHead>Models</TableHead>
           <TableHead numeric className="max-md:hidden">
             Requests
           </TableHead>
           <TableHead numeric className="max-md:hidden">
-            Errors
+            Failed
           </TableHead>
           <TableHead numeric className="max-sm:hidden">
             Duration
           </TableHead>
-          <TableHead numeric className="max-md:hidden">
-            Cache hits
+          <TableHead
+            numeric
+            className="max-md:hidden"
+            title="The share of the input that was read from a cache, which costs about a tenth"
+          >
+            Reused input
           </TableHead>
           <TableHead numeric>Cost</TableHead>
         </TableRow>
@@ -35,7 +39,11 @@ export function SessionTable({ sessions, now, showUser }: { sessions: Session[];
         {sessions.map((session) => (
           <TableRow key={session.id}>
             <TableCell>
-              <Link href={sessionHref(session.id)} {...rowTarget} className="after:absolute after:inset-0">
+              <Link
+                href={sessionHref(session.id)}
+                {...rowTarget}
+                className="font-semibold after:absolute after:inset-0"
+              >
                 <Moment time={session.startedAt} now={now} />
               </Link>
             </TableCell>

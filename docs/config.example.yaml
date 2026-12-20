@@ -18,6 +18,7 @@ store:                                   # usage, only for the admin and worker 
     password: "gcp-iam://"               # signs in as the service account
     owner: aigw                          # owns the tables, so that each role can have its own login
     members: ["aigw-worker@<project>.iam", "aigw-admin@<project>.iam"]
+    migrate: job                         # `aigw migrate` changes the tables, as a job before a rollout; `auto` lets worker and admin do it
   keepEvents: 9600h                      # 400 days
 
 # admin: { publicURL: "https://ai-admin.example.com" }   # only if the web UI has its own address
@@ -164,6 +165,10 @@ webSearch:                               # Claude's web search where the upstrea
 
 dataPolicies:                            # every matching rule applies, the strictest wins
   - { models: ["claude-fable-*"], retention: none }
+  # Under `retention: none` the gateway refuses request fields and tool types
+  # it doesn't know to work with zero data retention. Once you have checked a
+  # new one with the provider, allow it here. No new release is needed.
+  # - { models: ["claude-fable-*"], retention: none, allow: [future_field, "new_tool_*"] }
   # - { groups: [eu-only], residency: eu }
 
 # --- Who may use what -------------------------------------------------------

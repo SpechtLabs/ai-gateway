@@ -258,6 +258,9 @@ type run struct {
 	// quotaTokens is what the last upstream counts against its quota.
 	quotaTokens int64
 
+	// prices are those of the request's models at the last upstream.
+	prices prices
+
 	// healthy is set when the last upstream answered well.
 	healthy bool
 
@@ -292,6 +295,7 @@ func (executor *Executor) Execute(ctx context.Context, writer http.ResponseWrite
 	started, failure := executor.begin(ctx, writer, run)
 	if failure != nil {
 		executor.refuse(ctx, writer, run, *failure)
+		run.event.Side = sideOf(run.event.Status, run.event.Error)
 
 		return run.event
 	}
@@ -307,6 +311,7 @@ func (executor *Executor) Execute(ctx context.Context, writer http.ResponseWrite
 	}
 
 	run.event.DurationMillis = executor.clock().Sub(job.ReceivedAt).Milliseconds()
+	run.event.Side = sideOf(run.event.Status, run.event.Error)
 	run.bill.fill(&run.event)
 	executor.settle(ctx, run)
 	executor.metrics.Finish(ctx, run.event)
@@ -334,8 +339,6 @@ func newEvent(job *Job) state.Event {
 		Endpoint:       job.Path,
 		RequestedModel: job.Request.Model,
 		Model:          job.Decision.Model,
-		Upstream:       first.Target.Upstream,
-		ModelID:        first.Target.ModelID,
 		Retention:      first.Clearance.Level(),
 		Proof:          first.Clearance.Source(),
 		Kind:           state.KindFinal,

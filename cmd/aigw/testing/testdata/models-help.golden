@@ -1,0 +1,29 @@
+List the models you may use at the gateway you signed in for.
+
+With a configuration file, it lists the models of that file instead, where
+they run and who may use them, which is what the gateway's operators look at.
+That is the case with `--config`, with AIGW_CONFIG, and in a directory that
+holds an aigw.yaml.
+
+Usage:
+  aigw models get [model] [flags]
+
+Aliases:
+  get, list, ls
+
+Examples:
+  aigw models get
+  aigw models get claude-opus-5-5 --output json
+  aigw models get --gateway https://ai.example.com
+  aigw models get --config aigw.yaml
+
+Flags:
+      --gateway string   address of the gateway to ask, if not the one you
+                         signed in for (AIGW_GATEWAY)
+  -h, --help             help for get
+
+Global Flags:
+      --config string   configuration file, or
+                        gs://bucket/object#generation (AIGW_CONFIG, or
+                        aigw.yaml)
+  -o, --output string   output format: text or json (default "text")

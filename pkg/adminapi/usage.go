@@ -142,12 +142,22 @@ func (handler *Handler) usageSummary(ctx context.Context, request call) (reply, 
 		dimensions[index] = store.Dimension(name)
 	}
 
+	top, topErr := number(request.URL.Query().Get("top"), 0)
+	if topErr != nil || top > maxTop || (top == 0 && request.URL.Query().Get("top") != "") {
+		return nil, badRequest("The number in `top` isn't valid.", "Use a number from 1 to 1000, or leave it out for every row.")
+	}
+
 	rows, summaryErr := handler.store.Summary(ctx, store.SummaryFilter{Scope: asked, GroupBy: dimensions})
 	if summaryErr != nil {
 		return nil, summaryErr
 	}
 
-	return v1alpha1.UsageSummary{From: asked.From, To: asked.To, GroupBy: names, Items: rows}, nil
+	summary := v1alpha1.UsageSummary{From: asked.From, To: asked.To, GroupBy: names, Items: rows}
+	if top > 0 {
+		summary.Items, summary.Others = keepTop(rows, names, int(top))
+	}
+
+	return summary, nil
 }
 
 func (handler *Handler) sessions(ctx context.Context, request call) (reply, humane.Error) {

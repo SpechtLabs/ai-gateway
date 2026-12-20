@@ -6,7 +6,9 @@ metadata:
   name: aigw-migrate
   labels: { app.kubernetes.io/component: migrate }
 spec:
-  backoffLimit: 0 # a half-done migration needs a person
+  # Running it again is safe, and goes on where it stopped. A person should
+  # still look at why it failed first.
+  backoffLimit: 0
   template:
     metadata:
       labels: { app.kubernetes.io/component: migrate }

@@ -1,11 +1,10 @@
 package setup
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -24,11 +23,24 @@ const (
 	claudeAddress   = "ANTHROPIC_BASE_URL"
 	claudeLifetime  = "CLAUDE_CODE_API_KEY_HELPER_TTL_MS"
 	claudeDiscovery = "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY"
+
+	claudeTitle = "Claude Code's settings file"
 )
 
-// document is a settings file of Claude Code. It is a map, because every
-// key this package doesn't know has to stay.
-type document map[string]any
+// claudeSetting is one value in the settings file.
+type claudeSetting struct {
+	name  string
+	path  []string
+	value string
+}
+
+// pickerRow is a row of Claude Code's model picker. It carries only fields
+// Claude Code documents, because it drops a row it can't parse.
+type pickerRow struct {
+	Model       string `json:"model"`
+	Label       string `json:"label,omitempty"`
+	Description string `json:"description,omitempty"`
+}
 
 // Name implements Client.
 func (ClaudeCode) Name() string { return "claude-code" }
@@ -47,153 +59,224 @@ func (ClaudeCode) Path(home string, lookup Lookup) string {
 
 // Apply implements Client.
 func (ClaudeCode) Apply(existing []byte, plan Plan, before Record) ([]byte, Record, humane.Error) {
-	settings, readErr := readClaude(existing)
-	if readErr != nil {
-		return nil, before, readErr
+	file, openErr := OpenJSON(existing, claudeTitle)
+	if openErr != nil {
+		return nil, before, openErr
 	}
 
-	environment, _ := settings["env"].(map[string]any)
-	if environment == nil {
-		environment = map[string]any{}
-	}
+	after := Record{Values: map[string]string{}}
 
-	after := Record{Values: map[string]string{
-		claudeHelper:   quote(plan.Program) + " token",
-		claudeAddress:  strings.TrimSuffix(plan.Gateway, "/"),
-		claudeLifetime: fmt.Sprint(tokenLifetime),
-		// Claude Code asks the gateway for its models only with this.
-		claudeDiscovery: "1",
-	}}
+	for _, setting := range claudeSettings(plan.Program, plan.Gateway) {
+		if raw, replaced := displaced(file, setting, before); replaced {
+			if after.Replaced == nil {
+				after.Replaced = map[string]string{}
+			}
 
-	for name, value := range after.Values {
-		if name == claudeHelper {
-			settings[name] = value
-
-			continue
+			after.Replaced[setting.name] = raw
 		}
 
-		environment[name] = value
+		file.Set(setting.value, setting.path...)
+		after.Values[setting.name] = setting.value
 	}
-
-	settings["env"] = environment
 
 	others := slices.DeleteFunc(slices.Clone(plan.Models), func(model Model) bool { return Found(model.Name) })
 	for _, model := range others {
 		after.Models = append(after.Models, model.Name)
 	}
 
-	pick(settings, others, before.Models)
+	pick(file, others, before.Models)
 
-	written, writeErr := writeClaude(settings)
-
-	return written, after, writeErr
+	return file.Bytes(), after, nil
 }
 
 // Remove implements Client.
 func (ClaudeCode) Remove(existing []byte, before Record) ([]byte, humane.Error) {
-	settings, readErr := readClaude(existing)
-	if readErr != nil {
-		return nil, readErr
+	file, openErr := OpenJSON(existing, claudeTitle)
+	if openErr != nil {
+		return nil, openErr
 	}
 
-	environment, _ := settings["env"].(map[string]any)
+	values := before.Values
+	if len(values) == 0 {
+		values = leftovers(file)
+	}
 
-	for name, value := range before.Values {
-		if name == claudeHelper {
-			if settings[name] == value {
-				delete(settings, name)
-			}
+	environment := file.Len("env")
+
+	for _, setting := range claudeSettings("", "") {
+		wrote, known := values[setting.name]
+		if current, isSet := file.String(setting.path...); !known || !isSet || current != wrote {
+			continue
+		}
+
+		if raw, replaced := before.Replaced[setting.name]; replaced {
+			file.SetRaw(raw, setting.path...)
 
 			continue
 		}
 
-		if environment[name] == value {
-			delete(environment, name)
+		file.Remove(setting.path...)
+	}
+
+	if environment > 0 && file.Len("env") == 0 {
+		file.Remove("env")
+	}
+
+	pick(file, nil, before.Models)
+
+	return file.Bytes(), nil
+}
+
+// Check implements Client. Claude Code prefers a credential in the
+// environment, or in `env` of its settings, to the helper, and with a
+// cloud provider selected it never asks the gateway.
+func (ClaudeCode) Check(written []byte, _ Plan, lookup Lookup) []string {
+	var warnings []string
+
+	file, openErr := OpenJSON(written, claudeTitle)
+
+	for _, variable := range []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"} {
+		if value, set := lookup(variable); set && value != "" {
+			warnings = append(warnings, variable+" is set in this shell, and Claude Code sends it in place of your sign-in at the gateway. Take it out of your shell's profile and open a new terminal.")
+		}
+
+		if openErr != nil {
+			continue
+		}
+
+		if _, set := file.Raw("env", variable); set {
+			warnings = append(warnings, variable+" is set under `env` in Claude Code's settings, and Claude Code sends it in place of your sign-in at the gateway. Delete that line.")
 		}
 	}
 
-	if environment != nil && len(environment) == 0 {
-		delete(settings, "env")
+	for _, variable := range []string{"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"} {
+		if value, set := lookup(variable); set && value != "" {
+			warnings = append(warnings, variable+" is set in this shell, so Claude Code talks to that cloud and not to the gateway. Take it out of your shell's profile and open a new terminal.")
+		}
 	}
 
-	pick(settings, nil, before.Models)
-
-	return writeClaude(settings)
+	return warnings
 }
 
-func readClaude(existing []byte) (document, humane.Error) {
-	settings := document{}
-
-	if len(bytes.TrimSpace(existing)) == 0 {
-		return settings, nil
+// claudeSettings lists what the gateway needs, in the order it is written.
+func claudeSettings(program, gateway string) []claudeSetting {
+	return []claudeSetting{
+		{name: claudeHelper, path: []string{claudeHelper}, value: quote(program) + " token"},
+		{name: claudeAddress, path: []string{"env", claudeAddress}, value: strings.TrimSuffix(gateway, "/")},
+		{name: claudeLifetime, path: []string{"env", claudeLifetime}, value: fmt.Sprint(tokenLifetime)},
+		// Claude Code asks the gateway for its models only with this.
+		{name: claudeDiscovery, path: []string{"env", claudeDiscovery}, value: "1"},
 	}
-
-	if decodeErr := json.Unmarshal(existing, &settings); decodeErr != nil {
-		return nil, humane.Wrap(decodeErr, "Claude Code's settings file isn't valid JSON.", "Repair or remove the file, then run the command again.")
-	}
-
-	return settings, nil
 }
 
-func writeClaude(settings document) ([]byte, humane.Error) {
-	encoded, encodeErr := json.MarshalIndent(settings, "", "  ")
-	if encodeErr != nil {
-		return nil, humane.Wrap(encodeErr, "The settings can't be written as JSON.", "Report this as a bug.")
+// displaced returns the value a setting takes the place of: one that is in
+// the file and that no earlier run wrote. A value an earlier run displaced
+// is carried on.
+func displaced(file *JSONFile, setting claudeSetting, before Record) (string, bool) {
+	raw, exists := file.Raw(setting.path...)
+	current, isString := file.String(setting.path...)
+
+	earlier, wrote := before.Values[setting.name]
+
+	mine := isString && (current == setting.value || wrote && current == earlier)
+	if exists && !mine {
+		return raw, true
 	}
 
-	return append(encoded, '\n'), nil
+	carried, was := before.Replaced[setting.name]
+
+	return carried, was
+}
+
+// leftovers finds the gateway's settings without a Record: a helper that
+// runs `aigw token`, and what was written together with it.
+func leftovers(file *JSONFile) map[string]string {
+	helper, isSet := file.String(claudeHelper)
+
+	command := strings.Trim(strings.TrimSuffix(helper, " token"), `'"`)
+	if !isSet || !strings.HasSuffix(helper, " token") || filepath.Base(command) != "aigw" {
+		return nil
+	}
+
+	values := map[string]string{claudeHelper: helper}
+
+	for _, setting := range claudeSettings("", "") {
+		if current, has := file.String(setting.path...); has {
+			values[setting.name] = current
+		}
+	}
+
+	return values
 }
 
 // pick writes the rows of Claude Code's model picker. A row for one of the
-// models is replaced. A row an earlier run wrote for a model that is gone
-// leaves. Every other row stays, the person's own included. The rows carry
-// only fields Claude Code documents, because it drops a row it can't parse.
-func pick(settings document, models []Model, written []string) {
-	picker, _ := settings["modelPicker"].(map[string]any)
-	current, _ := picker["options"].([]any)
+// models keeps its place and gets the model's label and description. A row
+// an earlier run wrote for a model that is gone leaves. Every other row
+// stays, the person's own included.
+func pick(file *JSONFile, models []Model, written []string) {
+	options := []string{"modelPicker", "options"}
+	removed := unpick(file, options, models, written)
+	rows := map[string]int{}
 
-	if len(models) == 0 && len(current) == 0 {
-		return
+	for position := range file.Len(options...) {
+		if model, isSet := file.String(append(slices.Clone(options), strconv.Itoa(position), "model")...); isSet {
+			rows[model] = position
+		}
 	}
 
-	options := slices.DeleteFunc(slices.Clone(current), func(option any) bool {
-		entry, _ := option.(map[string]any)
-		name, _ := entry["model"].(string)
-
-		return slices.Contains(written, name) || slices.ContainsFunc(models, func(model Model) bool { return model.Name == name })
-	})
-
 	for _, model := range models {
-		entry := map[string]any{"model": model.Name}
+		position, listed := rows[model.Name]
+		if !listed {
+			file.Append(pickerRow{Model: model.Name, Label: model.Label, Description: model.Description}, options...)
+
+			continue
+		}
+
+		row := append(slices.Clone(options), strconv.Itoa(position))
 		if model.Label != "" {
-			entry["label"] = model.Label
+			file.Set(model.Label, append(slices.Clone(row), "label")...)
 		}
 
 		if model.Description != "" {
-			entry["description"] = model.Description
+			file.Set(model.Description, append(slices.Clone(row), "description")...)
 		}
-
-		options = append(options, entry)
 	}
 
-	if picker == nil {
-		picker = map[string]any{}
+	if !removed {
+		return
 	}
 
-	picker["options"] = options
-	if len(options) == 0 {
-		delete(picker, "options")
+	if file.Len(options...) == 0 {
+		file.Remove(options...)
 	}
 
-	settings["modelPicker"] = picker
-	if len(picker) == 0 {
-		delete(settings, "modelPicker")
+	if file.Len("modelPicker") == 0 {
+		file.Remove("modelPicker")
 	}
+}
+
+// unpick takes out the rows an earlier run wrote for models that are gone,
+// and reports whether there was one.
+func unpick(file *JSONFile, options []string, models []Model, written []string) bool {
+	removed := false
+
+	for position := file.Len(options...) - 1; position >= 0; position-- {
+		row := append(slices.Clone(options), strconv.Itoa(position))
+		model, _ := file.String(append(slices.Clone(row), "model")...)
+
+		if slices.Contains(written, model) && !slices.ContainsFunc(models, func(wanted Model) bool { return wanted.Name == model }) {
+			file.Remove(row...)
+
+			removed = true
+		}
+	}
+
+	return removed
 }
 
 // quote makes a path safe for the shell that runs Claude Code's helper.
 func quote(path string) string {
-	if !strings.ContainsAny(path, " \t'\"\\$`") {
+	if !strings.ContainsAny(path, " \t'\"\\$`&;()<>|*?~#") {
 		return path
 	}
 

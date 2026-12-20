@@ -1,0 +1,17 @@
+Show which changes the database has, and which it still needs
+
+Usage:
+  aigw migrate status [flags]
+
+Examples:
+  aigw migrate status
+  aigw migrate status --output json
+
+Flags:
+  -h, --help   help for status
+
+Global Flags:
+      --config string   configuration file, or
+                        gs://bucket/object#generation (AIGW_CONFIG, or
+                        aigw.yaml)
+  -o, --output string   output format: text or json (default "text")

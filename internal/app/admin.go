@@ -63,7 +63,7 @@ func (app *App) Admin(ctx context.Context, path string) humane.Error {
 	}
 	defer database.Close()
 
-	if currentErr := database.Current(ctx); currentErr != nil {
+	if currentErr := ready(ctx, settings, database); currentErr != nil {
 		return currentErr
 	}
 

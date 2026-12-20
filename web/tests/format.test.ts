@@ -73,6 +73,8 @@ const row = (day: string, model: string, costMicros: number) => ({
   key: { day, model },
   requests: 1,
   errors: 0,
+  upstreamErrors: 0,
+  failovers: 0,
   costMicros,
   durationMillis: 0,
   firstByteMillis: 0,

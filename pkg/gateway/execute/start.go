@@ -137,7 +137,7 @@ func (executor *Executor) begin(ctx context.Context, writer http.ResponseWriter,
 	case state.VerdictBlocked:
 		return started, &protocol.Failure{Status: http.StatusForbidden, Final: true, Problem: humane.New("Your account is blocked.", "Contact an administrator.")}
 	case state.VerdictBudget:
-		return started, budgetFailure(run, started, executor.clock())
+		return started, budgetFailure(run, started, executor.clock(), executor.budgets)
 	case state.VerdictBusy:
 		return started, &protocol.Failure{Status: http.StatusTooManyRequests, RetryAfter: 2 * time.Second,
 			Problem: humane.New("You have too many requests running at once.", "Wait until one of them has finished.")}
@@ -157,20 +157,30 @@ func fullFailure(run *run, started state.Started) *protocol.Failure {
 }
 
 // budgetFailure says which budget is used up and when it starts over.
-func budgetFailure(run *run, started state.Started, now time.Time) *protocol.Failure {
+func budgetFailure(run *run, started state.Started, now time.Time, budgets *budget.Book) *protocol.Failure {
 	used := started.Budgets[started.Exhausted]
 	advice := "Ask an administrator for more."
 
 	if used.End > 0 {
-		advice = fmt.Sprintf("It starts over in %s, on %s.", wait(time.Unix(used.End, 0).Sub(now)), time.Unix(used.End, 0).UTC().Format("Monday at 15:04 MST"))
+		advice = fmt.Sprintf("It starts over in %s, on %s.", wait(time.Unix(used.End, 0).Sub(now)), time.Unix(used.End, 0).In(budgets.Location(used.Name)).Format("Monday at 15:04 MST"))
 	}
 
-	problem := humane.New(fmt.Sprintf("Your budget %q is used up ($%.2f of $%.2f).", used.Name, used.Spent.Dollars(), used.Limit.Dollars()), advice)
+	problem := humane.New(fmt.Sprintf("Your budget %q is used up (%s of %s).", used.Name, money(used.Spent), money(used.Limit)), advice)
 	if run.start.Budgets[started.Exhausted].Limit == 0 && used.Granted == 0 {
 		problem = humane.New(fmt.Sprintf("Your budget %q doesn't allow %q.", used.Name, run.job.Request.Model), "Use another model or ask an administrator.")
 	}
 
 	return &protocol.Failure{Status: http.StatusTooManyRequests, Final: true, Budget: true, Problem: problem}
+}
+
+// money writes an amount for people. Below a cent it shows more digits,
+// because "$0.01 of $0.00" explains nothing.
+func money(amount cost.Micros) string {
+	if amount > 0 && amount < cost.Dollar/100 {
+		return fmt.Sprintf("$%.4f", amount.Dollars())
+	}
+
+	return fmt.Sprintf("$%.2f", amount.Dollars())
 }
 
 func wait(left time.Duration) string {

@@ -83,6 +83,7 @@ Otherwise remove `vercel-api-key` from `secrets`.
 
 ## Write the config
 
+[Write the configuration](configure.md) builds the file up from nothing, and the [reference](../reference/configuration.md) explains every key.
 Start from [`config.example.yaml`](../config.example.yaml) and add the addresses that `tofu output config_values` prints:
 
 ```yaml

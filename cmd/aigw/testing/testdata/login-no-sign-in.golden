@@ -1,0 +1,3 @@
+Error: http://gateway.test doesn't say how to sign in.
+  - Ask the gateway's operator to set `auth.cli`.
+  - Or pass `--issuer` and `--client-id` yourself.

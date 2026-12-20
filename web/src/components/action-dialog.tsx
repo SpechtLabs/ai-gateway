@@ -72,11 +72,11 @@ export function ActionDialog({
               submit(new FormData(event.currentTarget));
             }}
           >
-            <div className="space-y-3 text-muted-foreground [&_label]:text-foreground">{children}</div>
+            <div className="space-y-4">{children}</div>
             {error && <ErrorNote error={error} />}
             <DialogFooter>
               <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-              <Button type="submit" variant={danger ? "destructive" : "default"} disabled={busy}>
+              <Button type="submit" variant={danger ? "danger" : "default"} disabled={busy}>
                 {action}
               </Button>
             </DialogFooter>
@@ -91,9 +91,9 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   return (
     // biome-ignore lint/a11y/noLabelWithoutControl: the control is the child.
     <label className="grid gap-1.5">
-      <span className="font-medium">{label}</span>
+      <span className="font-semibold">{label}</span>
       {children}
-      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+      {hint && <span className="text-sm text-muted-foreground">{hint}</span>}
     </label>
   );
 }

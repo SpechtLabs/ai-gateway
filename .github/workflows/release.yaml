@@ -114,7 +114,7 @@ jobs:
       - name: Set up mise
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: go goreleaser node pnpm syft
+          install_args: go goreleaser bun syft
 
       # The checks of this run covered github.sha. A tag can point elsewhere:
       # a repair publishes an older tag, and when two pushes land close

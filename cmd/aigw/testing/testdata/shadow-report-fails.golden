@@ -1,4 +1,4 @@
 run_1 (v2): 200 compared, 197 identical, 1 dropped, 0 failed
-       3  cost      15 -> 18  e.g. req_a, req_b
+       3  cost      15 -> 18  e.g. 019b76da-a800-7a1a-8000-0000000000a1, 019b76da-a800-7b1b-8000-0000000000b1
 Error: 3 differences were not expected.
   - Look at the example requests above, or accept a type with `--accept`.

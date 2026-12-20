@@ -15,6 +15,27 @@ type Period struct {
 	End time.Time
 }
 
+// Location returns the timezone a budget counts its days in, which is also
+// the one to name times in for the people it limits. It is UTC for a budget
+// without one and for a name nobody configured.
+func (book *Book) Location(name string) *time.Location {
+	if book == nil {
+		return time.UTC
+	}
+
+	for _, budget := range book.budgets {
+		if budget.Name != name {
+			continue
+		}
+
+		if location, loadErr := time.LoadLocation(budget.Window.Timezone); loadErr == nil {
+			return location
+		}
+	}
+
+	return time.UTC
+}
+
 // Current returns the run of a fixed window that now is in. Calendar days
 // count in the window's timezone, so a day can have 23 or 25 hours.
 func Current(window config.Window, now time.Time) Period {

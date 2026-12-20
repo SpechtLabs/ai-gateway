@@ -12,9 +12,10 @@ func NewCommand(options ...Option) *cobra.Command {
 	cfg := newConfig(options...)
 
 	return &cobra.Command{
-		Use:   "serve",
-		Short: "Run the inference API",
-		Args:  cobra.NoArgs,
+		Use:     "serve",
+		Short:   "Run the inference API",
+		Example: "  aigw serve --config aigw.yaml\n  aigw serve --config gs://bucket/aigw.yaml#1766102400000000",
+		Args:    support.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			settings, loadErr := cfg.application.LoadConfig(cmd.Context(), support.ConfigPath(cmd))
 			if loadErr != nil {

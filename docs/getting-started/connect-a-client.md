@@ -4,8 +4,24 @@ order: 10
 icon: mdi:connection
 ---
 
-You need `aigw` on your machine and the address of the gateway.
-Two commands do the rest.
+This tutorial connects Claude Code and Codex on your machine to a gateway that someone runs for you.
+You need the address of that gateway, here `https://ai.example.com`, and the `aigw` binary.
+Two commands do the rest, and you never see an API key.
+
+## Get `aigw`
+
+A release will carry one archive per system, named `aigw_<version>_<os>_<arch>`, on the [releases page](https://github.com/SpechtLabs/ai-gateway/releases).
+No release has been published yet, so build the binary from the repository, which needs [mise](https://mise.jdx.dev):
+
+```bash
+git clone https://github.com/SpechtLabs/ai-gateway.git
+cd ai-gateway
+mise install
+mise run build
+```
+
+The result is `bin/aigw`.
+Put it somewhere on your `PATH` and leave it there: the coding agents call it by its absolute path every time they need a token.
 
 ## Sign in and set up
 
@@ -19,12 +35,11 @@ aigw setup
 
 `aigw setup` writes the gateway into `~/.claude/settings.json` and `~/.codex/config.toml`.
 It changes only its own entries and keeps each file as it was beside it, with the ending `.bak`.
-`aigw setup --print` shows what it would write and changes nothing.
-`aigw setup codex` sets up one program only.
-`aigw setup --remove` takes the gateway out of the files again and leaves everything else in them.
+`aigw setup --dry-run` shows the lines it would change and writes nothing.
+`aigw setup` connects the programs it finds on the machine. To connect one before its first start, name it: `aigw setup codex`.
+`aigw setup --remove` takes the gateway out of the files again, puts back what it replaced, such as your earlier `model_provider`, and leaves everything else in them.
 
-Start the program again and type `/model`.
-The list comes from the gateway each time, so nothing on your machine changes when your admin adds a model or your groups change.
+`aigw status` shows whether you are signed in, whether the gateway answers and which programs are connected, each with the command that fixes it.
 
 If the gateway doesn't say where to sign in, pass it yourself:
 
@@ -32,6 +47,19 @@ If the gateway doesn't say where to sign in, pass it yourself:
 aigw login --issuer https://login.example.com --client-id <client-id>
 aigw setup --gateway https://ai.example.com
 ```
+
+## Check that it works
+
+```console
+$ aigw token | cut -c1-12
+eyJhbGciOiJS
+$ curl -s https://ai.example.com/v1/models -H "Authorization: Bearer $(aigw token)"
+{"data":[{"id":"claude-sonnet-5-5","object":"model", ...
+```
+
+A token that starts with `eyJ` and a list of models mean that the sign-in and the gateway both work.
+Now start Claude Code or Codex again and type `/model`.
+The list comes from the gateway each time, so nothing on your machine changes when your admin adds a model or your groups change.
 
 The web UI has the same steps with your gateway's address filled in, on its **Connect** page.
 Its **Models** page shows every model, what it costs, where it runs, and whether you may use it.
@@ -42,7 +70,7 @@ You can also make these entries by hand.
 
 ### Claude Code
 
-`~/.claude/settings.json`, with the absolute path of `aigw`:
+`~/.claude/settings.json`, or `settings.json` in `CLAUDE_CONFIG_DIR` if you set that, with the absolute path of `aigw`:
 
 ```json
 {
@@ -63,7 +91,7 @@ Run it again when you want a new one of those in the picker, or pass `--other-mo
 
 ### Codex
 
-`~/.codex/config.toml`.
+`~/.codex/config.toml`, or `config.toml` in `CODEX_HOME` if you set that.
 Codex ignores these settings in the `.codex` directory of a project.
 
 ```toml
@@ -95,6 +123,7 @@ Set its base URL to the gateway, and pass the output of `aigw token` as the key.
 |---|---|---|
 | 401 | The token is missing or expired | Run `aigw login` |
 | 403 | Your groups don't include this model, a rule refused the request, or no provider can prove zero data retention | Read the message, it says which one |
-| 429 | Your budget is used up, or every provider is at its limit | The message says when the budget resets |
+| 429 | Your budget is used up, you have too many requests running at once, or every provider is at its limit | The message says which one, and when the budget starts over |
 
 Give your admin the `X-Aigw-Request-Id` of the answer if the message doesn't help.
+[Troubleshooting](../guides/troubleshooting.md) lists every message with its cause.

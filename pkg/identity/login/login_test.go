@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,33 +15,96 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/mockprovider"
 )
 
-// keychain is an in-memory keychain.
+// keychain is an in-memory keychain with the size limit of the strictest
+// operating system.
 type keychain struct {
-	mutex  sync.Mutex
-	secret string
+	mutex   sync.Mutex
+	secrets map[string]string
 }
 
-func (keychain *keychain) Get(string, string) (string, error) {
+// keychainLimit is what Windows takes for one entry.
+const keychainLimit = 2560
+
+func (keychain *keychain) Get(_, user string) (string, error) {
 	keychain.mutex.Lock()
 	defer keychain.mutex.Unlock()
 
-	if keychain.secret == "" {
+	secret, found := keychain.secrets[user]
+	if !found {
 		return "", keyring.ErrNotFound
 	}
 
-	return keychain.secret, nil
+	return secret, nil
 }
 
-func (keychain *keychain) Set(_, _, secret string) error {
+func (keychain *keychain) Set(_, user, secret string) error {
 	keychain.mutex.Lock()
 	defer keychain.mutex.Unlock()
 
-	keychain.secret = secret
+	if len(secret) > keychainLimit {
+		return keyring.ErrSetDataTooBig
+	}
+
+	if keychain.secrets == nil {
+		keychain.secrets = map[string]string{}
+	}
+
+	keychain.secrets[user] = secret
 
 	return nil
 }
 
-func (keychain *keychain) Delete(string, string) error { return nil }
+func (keychain *keychain) Delete(_, user string) error {
+	keychain.mutex.Lock()
+	defer keychain.mutex.Unlock()
+
+	if _, found := keychain.secrets[user]; !found {
+		return keyring.ErrNotFound
+	}
+
+	delete(keychain.secrets, user)
+
+	return nil
+}
+
+// The tokens of a large issuer with many roles are longer than one entry of
+// a keychain may be. The session is then spread over several, and a shorter
+// one that follows leaves nothing of it behind.
+func TestLongSession(t *testing.T) {
+	t.Parallel()
+
+	memory := &keychain{}
+	store := login.NewStore(t.TempDir(), login.WithKeychain(memory))
+
+	long := &login.Session{Token: strings.Repeat("t", 6000), RefreshToken: strings.Repeat("r", 3000), Gateway: "https://gateway.example.com"}
+	if saveErr := store.Save(long); saveErr != nil {
+		t.Fatal(saveErr)
+	}
+
+	if len(memory.secrets) < 5 {
+		t.Errorf("the session is in %d entries, want several", len(memory.secrets))
+	}
+
+	if gateway, _, loadErr := store.Addresses(); loadErr != nil || gateway != long.Gateway {
+		t.Errorf("gateway = %q, %v", gateway, loadErr)
+	}
+
+	if saveErr := store.Save(&login.Session{Token: "short", Gateway: "https://other.example.com"}); saveErr != nil {
+		t.Fatal(saveErr)
+	}
+
+	if gateway, _, loadErr := store.Addresses(); loadErr != nil || gateway != "https://other.example.com" || len(memory.secrets) != 1 {
+		t.Errorf("after a short session: gateway = %q, %v, %d entries", gateway, loadErr, len(memory.secrets))
+	}
+
+	if saveErr := store.Save(long); saveErr != nil {
+		t.Fatal(saveErr)
+	}
+
+	if deleteErr := store.Delete(); deleteErr != nil || len(memory.secrets) != 0 {
+		t.Errorf("after delete: %v, %d entries left", deleteErr, len(memory.secrets))
+	}
+}
 
 // The issuer accepts every refresh token once, like tsidp. Without the lock,
 // all but one of the programs that ask at once would lose the session.

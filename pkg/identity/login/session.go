@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,19 @@ const (
 
 	// lockRetry is the pause between attempts to get the lock.
 	lockRetry = 50 * time.Millisecond
+
+	// partSize is the most one keychain item holds. Windows takes 2,560
+	// bytes for an item, and the library for macOS about 3,000. A session
+	// with the tokens of a large issuer is longer, so it is spread over
+	// several items.
+	partSize = 1800
+
+	// partsPrefix starts the first item of a session that has several.
+	// The number of parts follows.
+	partsPrefix = "parts:"
+
+	// maxParts bounds a session at a size no issuer reaches.
+	maxParts = 64
 )
 
 // Session is a sign-in. It contains secrets: keep it in the keychain only.
@@ -121,8 +135,68 @@ func (store *Store) Save(session *Session) humane.Error {
 		return humane.Wrap(encodeErr, "The session could not be encoded.", "Report this as a bug.")
 	}
 
-	if setErr := store.keychain.Set(keyringService, keyringUser, string(encoded)); setErr != nil {
-		return humane.Wrap(setErr, "The session could not be saved in the keychain.", "Check that your keychain is unlocked.")
+	first, parts := string(encoded), []string(nil)
+	if len(encoded) > partSize {
+		parts = split(string(encoded), partSize)
+		first = partsPrefix + strconv.Itoa(len(parts))
+	}
+
+	if len(parts) > maxParts {
+		return humane.New("The issuer's tokens are too long for the keychain.", "Report this as a bug, and name your identity provider.")
+	}
+
+	// The parts come first, so that a reader never finds a count without
+	// them.
+	for index, part := range parts {
+		if setErr := store.keychain.Set(keyringService, partName(index+1), part); setErr != nil {
+			return saveFailed(setErr)
+		}
+	}
+
+	if setErr := store.keychain.Set(keyringService, keyringUser, first); setErr != nil {
+		return saveFailed(setErr)
+	}
+
+	return store.forget(len(parts) + 1)
+}
+
+// saveFailed explains why the keychain took nothing.
+func saveFailed(setErr error) humane.Error {
+	if errors.Is(setErr, keyring.ErrSetDataTooBig) {
+		return humane.Wrap(setErr, "The session is too long for one entry of the keychain.", "Report this as a bug, and name your operating system.")
+	}
+
+	return humane.Wrap(setErr, "The session could not be saved in the keychain.", "Check that your keychain is unlocked.")
+}
+
+// split cuts text into pieces of at most size bytes.
+func split(text string, size int) []string {
+	var parts []string
+	for len(text) > size {
+		parts = append(parts, text[:size])
+		text = text[size:]
+	}
+
+	return append(parts, text)
+}
+
+// partName is the keychain user of a part. Parts count from 1.
+func partName(number int) string {
+	return keyringUser + "." + strconv.Itoa(number)
+}
+
+// forget removes the parts from a number on, which an earlier and longer
+// session left behind.
+func (store *Store) forget(from int) humane.Error {
+	for number := from; number <= maxParts; number++ {
+		deleteErr := store.keychain.Delete(keyringService, partName(number))
+		if errors.Is(deleteErr, keyring.ErrNotFound) {
+			return nil
+		}
+
+		if deleteErr != nil {
+			return humane.Wrap(deleteErr, "The session could not be removed from the keychain.", "Check that your keychain is unlocked.")
+		}
 	}
 
 	return nil
@@ -134,7 +208,7 @@ func (store *Store) Delete() humane.Error {
 		return humane.Wrap(deleteErr, "The session could not be removed from the keychain.", "Check that your keychain is unlocked.")
 	}
 
-	return nil
+	return store.forget(1)
 }
 
 // Fresh returns a token that lasts at least a minute. Several programs can
@@ -184,12 +258,44 @@ func (store *Store) load() (*Session, humane.Error) {
 		return nil, humane.Wrap(getErr, "You are not signed in.", "Run `aigw login`.")
 	}
 
+	if count, isSplit := strings.CutPrefix(encoded, partsPrefix); isSplit {
+		joined, joinErr := store.join(count)
+		if joinErr != nil {
+			return nil, joinErr
+		}
+
+		encoded = joined
+	}
+
 	session := &Session{}
 	if decodeErr := json.Unmarshal([]byte(encoded), session); decodeErr != nil {
 		return nil, humane.Wrap(decodeErr, "The saved session is damaged.", "Run `aigw login` again.")
 	}
 
 	return session, nil
+}
+
+// join reads the parts of a session.
+func (store *Store) join(count string) (string, humane.Error) {
+	damaged := humane.New("The saved session is damaged.", "Run `aigw login` again.")
+
+	parts, countErr := strconv.Atoi(count)
+	if countErr != nil || parts < 1 || parts > maxParts {
+		return "", damaged
+	}
+
+	var joined strings.Builder
+
+	for number := 1; number <= parts; number++ {
+		part, getErr := store.keychain.Get(keyringService, partName(number))
+		if getErr != nil {
+			return "", damaged
+		}
+
+		joined.WriteString(part)
+	}
+
+	return joined.String(), nil
 }
 
 // refresh gets the next token.

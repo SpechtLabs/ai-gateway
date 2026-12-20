@@ -7,9 +7,14 @@ import "./globals.css";
 export default function GlobalError() {
   return (
     <html lang="en">
-      <body className="p-8">
-        <h1 className="text-xl font-semibold">The page stopped working</h1>
-        <p className="mt-2">Reload it. If it happens again, report what you did before.</p>
+      <body>
+        <div className="h-14 bg-band" />
+        <main className="mx-auto max-w-[90rem] px-4 py-12 sm:px-6 lg:px-10">
+          <h1 className="text-[2.5rem] leading-[1.1] font-extrabold">The page stopped working</h1>
+          <p className="mt-3 max-w-prose text-muted-foreground">
+            Load it again. If it happens again, tell the people who run the gateway what you did just before.
+          </p>
+        </main>
       </body>
     </html>
   );

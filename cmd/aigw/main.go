@@ -45,8 +45,8 @@ func run() int {
 	root.SetOut(os.Stdout)
 	root.SetErr(os.Stderr)
 
-	if executeErr := root.ExecuteContext(ctx); executeErr != nil {
-		return support.DisplayError(os.Stderr, executeErr)
+	if failed, executeErr := root.ExecuteContextC(ctx); executeErr != nil {
+		return support.DisplayError(os.Stderr, failed, executeErr)
 	}
 
 	return support.ExitOK

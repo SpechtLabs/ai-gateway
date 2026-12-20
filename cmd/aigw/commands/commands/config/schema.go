@@ -7,14 +7,16 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/spf13/cobra"
 
+	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
 	"github.com/spechtlabs/ai-gateway/pkg/config/schema"
 )
 
 func newSchemaCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "schema",
-		Short: "Print the JSON Schema of the configuration for editors",
-		Args:  cobra.NoArgs,
+		Use:     "schema",
+		Short:   "Print the JSON Schema of the configuration for editors",
+		Example: "  aigw config schema > aigw.schema.json",
+		Args:    support.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			content, encodeErr := json.MarshalIndent(schema.New(), "", "  ")
 			if encodeErr != nil {

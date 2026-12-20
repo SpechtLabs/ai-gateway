@@ -120,6 +120,10 @@ paths:
           in: query
           description: "Dimensions separated by commas: user, group, model, upstream, client, session, day, hour"
           schema: { type: string, default: model }
+        - name: top
+          in: query
+          description: "Keeps the rows of this many values of the first dimension, the most expensive ones, and adds the rest up in rows whose key for that dimension is empty. `others` then says how many values those rows stand for."
+          schema: { type: integer, minimum: 1, maximum: 1000 }
       responses:
         '200':
           description: "Totals"
@@ -348,6 +352,28 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/UpstreamList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/health:
+    get:
+      operationId: getHealth
+      summary: "How the providers did, in steps"
+      description: "Needs the viewer or admin role. Says for every provider and step how many requests ended there, whose failure the failed ones were, how many calls failed and were made up for, and how long the first byte took. Lists the failovers and every time the circuit breaker took a model out. Without a time it covers the last 24 hours; a span is at most 31 days. The numbers start when the gateway was updated to record them, and leave with the usage events after `store.keepEvents`."
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - name: stepSeconds
+          in: query
+          description: "The length of a bucket in whole minutes, from 60 to 86400. A span may have at most 1500 buckets. Without it, the gateway picks a step that gives up to 240."
+          schema: { type: integer, minimum: 60, maximum: 86400, multipleOf: 60 }
+      responses:
+        '200':
+          description: "The report"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthReport' }
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
@@ -616,8 +642,12 @@ components:
           description: "Status is the HTTP status the client received."
           type: integer
         error:
-          description: "Error is a short code of what went wrong, such as `budget`."
+          description: "Error is a short code of what went wrong, such as `upstream_timeout`."
           type: string
+        side:
+          description: "Side says whose failure it was: `provider`, `gateway`, `rule` or `request`. It is missing for a request that worked, and for requests from before the gateway recorded it."
+          type: string
+          enum: [provider, gateway, rule, request]
         firstByteMillis:
           description: "FirstByteMillis is the time until the provider answered."
           type: integer
@@ -629,6 +659,11 @@ components:
         attempts:
           description: "Attempts counts the calls to providers."
           type: integer
+        tried:
+          description: "Tried lists the calls to providers in order."
+          type: array
+          items:
+            $ref: '#/components/schemas/Attempt'
         usage:
           description: "Usage counts the tokens."
           $ref: '#/components/schemas/Usage'
@@ -678,7 +713,7 @@ components:
     UsageSummaryRow:
       description: "UsageSummaryRow is a total."
       type: object
-      required: [key, requests, errors, usage, costMicros, durationMillis, firstByteMillis]
+      required: [key, requests, errors, upstreamErrors, failovers, usage, costMicros, durationMillis, firstByteMillis]
       properties:
         key:
           description: "Key holds the value of every dimension that was grouped by."
@@ -691,6 +726,14 @@ components:
           format: int64
         errors:
           description: "Errors counts requests with a status of 400 or more."
+          type: integer
+          format: int64
+        upstreamErrors:
+          description: "UpstreamErrors counts the failed requests that a provider failed, and not the gateway or the client. They are part of Errors."
+          type: integer
+          format: int64
+        failovers:
+          description: "Failovers counts the requests that needed more than one provider."
           type: integer
           format: int64
         usage:
@@ -726,6 +769,9 @@ components:
           type: array
           items:
             type: string
+        others:
+          description: "Others is set when `top` cut the list: so many values of the first dimension are added up in the rows whose key for it is empty."
+          type: integer
         items:
           description: "Items are the rows, most expensive first; by time when day or hour is the first dimension."
           type: array
@@ -1055,6 +1101,203 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Upstream'
+    Attempt:
+      description: "Attempt is one call to a provider within a request."
+      type: object
+      required: [upstream, millis]
+      properties:
+        upstream:
+          description: "Upstream is the provider that was called."
+          type: string
+        kind:
+          description: "Kind is how the call failed: `rate_limit`, `server_error`, `timeout`, `auth`, or `stream` for an answer that broke off. It is missing when the provider answered."
+          type: string
+        status:
+          description: "Status is what the provider answered with, when it did."
+          type: integer
+        millis:
+          description: "Millis is the time until the first byte, or until the call failed."
+          type: integer
+          format: int64
+    HealthReport:
+      description: "HealthReport says how the providers did over a span of time."
+      type: object
+      required: [from, to, stepSeconds, buckets, failovers, breaks]
+      properties:
+        from:
+          description: "From is the first moment, rounded down to a step."
+          type: string
+          format: date-time
+        to:
+          description: "To is not included."
+          type: string
+          format: date-time
+        stepSeconds:
+          description: "StepSeconds is the length of a bucket. Buckets start at multiples of it since the Unix epoch."
+          type: integer
+          format: int64
+        buckets:
+          description: "Buckets holds one entry for each step and provider that had traffic, oldest first."
+          type: array
+          items:
+            $ref: '#/components/schemas/HealthBucket'
+        failovers:
+          description: "Failovers counts the requests that called more than one provider, most frequent first."
+          type: array
+          items:
+            $ref: '#/components/schemas/Failover'
+        breaks:
+          description: "Breaks lists the times a model was taken out at a provider, newest first, including the ones still open."
+          type: array
+          items:
+            $ref: '#/components/schemas/Break'
+    HealthBucket:
+      description: "HealthBucket is one step of one provider."
+      type: object
+      required: [start, upstream, requests, failed, attempts, failedAttempts, rescued, firstByteP50Millis, firstByteP95Millis]
+      properties:
+        start:
+          description: "Start is the beginning of the step."
+          type: string
+          format: date-time
+        upstream:
+          description: "Upstream is the provider. It is empty for requests the gateway ended before it called one."
+          type: string
+        requests:
+          description: "Requests counts the requests that ended here: answered here, or failed here as the last provider tried."
+          type: integer
+          format: int64
+        failed:
+          description: "Failed counts those of them with a status of 400 or more, by side."
+          $ref: '#/components/schemas/SideCounts'
+        attempts:
+          description: "Attempts counts the calls to this provider, including the ones another provider made up for."
+          type: integer
+          format: int64
+        failedAttempts:
+          description: "FailedAttempts counts the calls that failed, by kind."
+          $ref: '#/components/schemas/KindCounts'
+        rescued:
+          description: "Rescued counts failed calls whose request was answered after all, here or elsewhere."
+          type: integer
+          format: int64
+        firstByteP50Millis:
+          description: "FirstByteP50Millis is the median wait for the first byte of the calls that were answered, 0 without any. It is read from counts in slots of fixed width, so it is exact to about a fifth of its value."
+          type: integer
+          format: int64
+        firstByteP95Millis:
+          description: "FirstByteP95Millis is the wait that 19 of 20 answered calls stayed under."
+          type: integer
+          format: int64
+    SideCounts:
+      description: "SideCounts counts failed requests by whose failure it was."
+      type: object
+      required: [provider, gateway, rule, request]
+      properties:
+        provider:
+          description: "Provider counts the failures of providers."
+          type: integer
+          format: int64
+        gateway:
+          description: "Gateway counts the gateway's own failures."
+          type: integer
+          format: int64
+        rule:
+          description: "Rule counts the requests the gateway refused as it was set up to."
+          type: integer
+          format: int64
+        request:
+          description: "Request counts the requests no provider accepts, and clients that left."
+          type: integer
+          format: int64
+    KindCounts:
+      description: "KindCounts counts failed calls to a provider by kind."
+      type: object
+      properties:
+        rate_limit:
+          description: "RateLimit counts the calls the provider was too busy for."
+          type: integer
+          format: int64
+        server_error:
+          description: "ServerError counts errors inside the provider and broken connections."
+          type: integer
+          format: int64
+        timeout:
+          description: "Timeout counts the calls without a first byte in time."
+          type: integer
+          format: int64
+        auth:
+          description: "Auth counts the calls where the gateway's login was refused."
+          type: integer
+          format: int64
+        stream:
+          description: "Stream counts the answers that began and then broke off."
+          type: integer
+          format: int64
+    Failover:
+      description: "Failover counts requests of a model that went from one provider to another for the same reason."
+      type: object
+      required: [model, from, to, kind, requests, lostMillis]
+      properties:
+        model:
+          description: "Model is the configured name."
+          type: string
+        from:
+          description: "From is the provider that failed first."
+          type: string
+        to:
+          description: "To is the provider that answered. It is empty when none did."
+          type: string
+        kind:
+          description: "Kind is how the first provider failed."
+          type: string
+        requests:
+          description: "Requests counts them."
+          type: integer
+          format: int64
+        lostMillis:
+          description: "LostMillis adds up the time spent on calls that failed. Divide it by Requests for the average."
+          type: integer
+          format: int64
+    Break:
+      description: "Break is one time the circuit breaker took a model out at a provider."
+      type: object
+      required: [upstream, model, openedAt, kind, failures]
+      properties:
+        upstream:
+          description: "Upstream is the provider."
+          type: string
+        model:
+          description: "Model is the configured name of the request that tripped it."
+          type: string
+        openedAt:
+          description: "OpenedAt is when the model was taken out."
+          type: string
+          format: date-time
+        closedAt:
+          description: "ClosedAt is when requests went there again. It is missing while the model is still out."
+          type: string
+          format: date-time
+        until:
+          description: "Until is when the gateway tries again, while the model is out."
+          type: string
+          format: date-time
+        kind:
+          description: "Kind is the kind of failure that opened it."
+          type: string
+        failures:
+          description: "Failures is how many came in a row before it opened."
+          type: integer
+          format: int64
+        lastStatus:
+          description: "LastStatus is the HTTP status of the last failed call, when there was an answer."
+          type: integer
+        lastMessage:
+          description: "LastMessage is what the provider said, shortened and without secrets."
+          type: string
+        lastRequestId:
+          description: "LastRequestID is a request that failed this way, to look up."
+          type: string
     AuditEntry:
       description: "AuditEntry records what an admin did."
       type: object

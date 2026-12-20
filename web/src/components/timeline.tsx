@@ -32,7 +32,7 @@ export function Timeline({
 
   return (
     <div>
-      <ul className="mb-1.5 flex flex-wrap gap-x-4">
+      <ul className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
         {models.map((model) => (
           <li key={model}>
             <ModelName model={model} />
@@ -54,8 +54,8 @@ export function Timeline({
         ))}
       </div>
       <Axis scale={scale} />
-      <p className="mt-1 min-h-10 text-muted-foreground sm:min-h-5" aria-hidden>
-        {hovered ? <Summary event={hovered} /> : "Point at a request to read it, select it to open it below."}
+      <p className="mt-2 min-h-11 text-sm text-muted-foreground sm:min-h-5" aria-hidden>
+        {hovered ? <Summary event={hovered} /> : "Point at a bar to read the request, press it to open it below."}
       </p>
     </div>
   );
@@ -80,18 +80,18 @@ function LaneRow({
   onSelect: (event: UsageEvent) => void;
 }) {
   return (
-    <div className="relative border-t border-border py-1 first:border-foreground/30">
+    <div className="relative border-t border-border py-1.5 first:border-foreground">
       <div className="absolute inset-y-0 left-0 flex w-28 items-center pr-2 sm:w-52">
         {lane.agent && (
           <span aria-hidden className="relative mr-1.5 h-full w-3 shrink-0">
-            <span className={cn("absolute top-0 left-1 w-px bg-foreground/30", last ? "h-1/2" : "h-full")} />
-            <span className="absolute top-1/2 left-1 h-px w-2 bg-foreground/30" />
+            <span className={cn("absolute top-0 left-1 w-px bg-foreground", last ? "h-1/2" : "h-full")} />
+            <span className="absolute top-1/2 left-1 h-px w-2 bg-foreground" />
           </span>
         )}
         <span className="truncate" title={lane.agent || undefined}>
-          {lane.agent || <span className="font-semibold">main</span>}
+          {lane.agent || <span className="font-bold">The conversation</span>}
         </span>
-        <Money micros={lane.costMicros} className="ml-auto text-xs tabular-nums max-sm:hidden" />
+        <Money micros={lane.costMicros} className="ml-auto text-sm tabular-nums max-sm:hidden" />
       </div>
       {lane.rows.map((row) => (
         <div key={row[0].requestId} className="relative h-5">
@@ -149,8 +149,8 @@ function Block({
     >
       <span
         className={cn(
-          "relative mt-[3px] block h-3.5 overflow-hidden rounded-xs group-hover:brightness-110",
-          selected && "ring-2 ring-foreground ring-offset-1 ring-offset-background",
+          "relative mt-[2px] block h-4 overflow-hidden group-hover:brightness-110",
+          selected && "outline-2 outline-offset-1 outline-foreground",
         )}
       >
         <span className={cn("absolute inset-0", color, !failed && "opacity-40")} />
@@ -189,7 +189,7 @@ function Breaks({ scale }: { scale: TimeScale }) {
       {scale.breaks.map((pause) => (
         <div
           key={pause.from}
-          className="absolute inset-y-0 bg-muted/60"
+          className="absolute inset-y-0 bg-muted"
           style={{ left: `${pause.from * 100}%`, width: `${(pause.to - pause.from) * 100}%` }}
         />
       ))}
@@ -197,7 +197,7 @@ function Breaks({ scale }: { scale: TimeScale }) {
   );
 }
 
-const labelWidth = 44;
+const labelWidth = 48;
 
 /** The start of every stretch of work. Labels that would touch are left out. */
 function Axis({ scale }: { scale: TimeScale }) {
@@ -211,12 +211,12 @@ function Axis({ scale }: { scale: TimeScale }) {
       return true;
     });
   return (
-    <div className="relative h-5 border-t border-foreground/30" aria-hidden>
+    <div className="relative h-6 border-t border-foreground" aria-hidden>
       <div ref={frame} className={cn("absolute inset-y-0", inset)}>
         {ticks.map(({ start, x }) => (
           <span
             key={start}
-            className="absolute top-0 border-l border-foreground/30 pt-0.5 pl-1 text-xs text-muted-foreground tabular-nums"
+            className="absolute top-0 border-l border-foreground pt-1 pl-1.5 text-[0.8125rem] leading-none text-muted-foreground tabular-nums"
             style={{ left: x }}
           >
             {timeOfDay(start)}

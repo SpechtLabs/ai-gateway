@@ -37,6 +37,17 @@ func charged(stream int, request string, kind state.Kind, micros, difference cos
 	return state.Charged{ID: fmt.Sprintf("%d-0", stream), Difference: difference, Charges: []state.Charge{week}, Event: event}
 }
 
+// named returns the ID Postgres keeps for a request that a test names in
+// plain words.
+func named(name string) string {
+	return postgres.StoredID(name, noon)
+}
+
+// grantID returns the ID of the nth grant of a test.
+func grantID(number int) string {
+	return fmt.Sprintf("019b76da-a800-7000-8000-%012d", number)
+}
+
 func ingest(t *testing.T, database *postgres.Database, events ...state.Charged) {
 	t.Helper()
 
@@ -57,10 +68,6 @@ func read(t *testing.T, database *postgres.Database) books {
 	t.Helper()
 
 	var found books
-
-	if _, numberErr := database.Number(t.Context()); numberErr != nil {
-		t.Fatal(numberErr.Display())
-	}
 
 	events, eventErr := database.Events(t.Context(), store.EventFilter{Limit: 10_000})
 	if eventErr != nil {

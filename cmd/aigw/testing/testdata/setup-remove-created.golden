@@ -1,0 +1,3 @@
+Codex no longer uses the gateway.
+  removed  /home/eva/.codex/config.toml, which held nothing else
+  before   /home/eva/.codex/config.toml.bak

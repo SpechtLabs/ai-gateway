@@ -31,12 +31,9 @@ type Schema interface {
 // Worker is what the background jobs need.
 type Worker interface {
 	// Ingest stores usage events, all or none. Delivering one twice changes
-	// nothing.
+	// nothing. Each event gets a cursor. Cursors become visible in their own
+	// order, so a program that reads page by page can't skip an event.
 	Ingest(ctx context.Context, events []state.Charged) humane.Error
-
-	// Number gives stored events their cursors and returns how many got one.
-	// Cursors appear in their own order, so a poller can't skip an event.
-	Number(ctx context.Context) (int64, humane.Error)
 
 	// Restore returns what an empty Redis has to know.
 	Restore(ctx context.Context, now time.Time) (state.Restored, humane.Error)
@@ -44,6 +41,10 @@ type Worker interface {
 	// Maintain creates the partitions of the next days and removes usage
 	// events older than keep.
 	Maintain(ctx context.Context, now time.Time, keep time.Duration) humane.Error
+
+	// SaveBreaks stores times a model was taken out at an upstream. Storing
+	// one twice changes nothing.
+	SaveBreaks(ctx context.Context, breaks []state.Break) humane.Error
 
 	// SavePrices stores the current prices. One that changed ends the
 	// validity of the previous one. Models that are missing keep theirs.
@@ -66,6 +67,9 @@ type Reader interface {
 
 	// Summary returns totals.
 	Summary(ctx context.Context, filter SummaryFilter) ([]v1alpha1.UsageSummaryRow, humane.Error)
+
+	// Health returns how the providers did, in steps.
+	Health(ctx context.Context, filter HealthFilter) (v1alpha1.HealthReport, humane.Error)
 
 	// Sessions returns a page of sessions.
 	Sessions(ctx context.Context, filter SessionFilter) (v1alpha1.SessionList, humane.Error)

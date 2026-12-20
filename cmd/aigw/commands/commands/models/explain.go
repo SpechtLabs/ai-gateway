@@ -16,11 +16,16 @@ func newExplainCommand(opts *options) *cobra.Command {
 	var upstream string
 
 	cmd := &cobra.Command{
-		Use:     "explain <model>",
-		Short:   "Show where every value of a model comes from",
-		Example: "  aigw models explain gpt-5.6-sol --upstream foundry-se",
-		Args:    cobra.ExactArgs(1),
-		RunE:    func(cmd *cobra.Command, args []string) error { return runExplain(cmd, opts, args[0], upstream) },
+		Use:   "explain <model>",
+		Short: "Show where every value of a model comes from",
+		Long: "Show every value the gateway uses for a model, and where it comes from: the\n" +
+			"configuration, the lock file, or a default. It reads the configuration file.",
+		Example: "  aigw models explain gpt-5.6-sol --config aigw.yaml\n  aigw models explain gpt-5.6-sol --upstream foundry-se",
+		Args:    support.Args(1, 1, "the name of a model"),
+		ValidArgsFunction: func(cmd *cobra.Command, arguments []string, _ string) ([]string, cobra.ShellCompDirective) {
+			return configured(cmd, opts, arguments), cobra.ShellCompDirectiveNoFileComp
+		},
+		RunE: func(cmd *cobra.Command, args []string) error { return runExplain(cmd, opts, args[0], upstream) },
 	}
 
 	cmd.Flags().StringVar(&upstream, "upstream", "", "only this upstream")
@@ -49,7 +54,7 @@ func runExplain(cmd *cobra.Command, opts *options, model, upstream string) error
 
 	described := explain.Explain(written, locked, effective, model, upstream)
 	if len(described) == 0 {
-		return humane.New(fmt.Sprintf("No upstream offers %q.", model), "Run `aigw models get` for the list.")
+		return humane.New(fmt.Sprintf("No upstream offers %q.", model), "Run `aigw models get --config "+path+"` for the list.")
 	}
 
 	var text strings.Builder

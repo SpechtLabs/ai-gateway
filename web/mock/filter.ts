@@ -12,6 +12,8 @@ interface Span {
 type Value = null | boolean | number | string | Span | Date | Value[];
 type Scope = Record<string, Value>;
 type Node = (scope: Scope) => Value;
+/** The names that hold an ID: `user` and `session`. */
+const ids = new WeakSet<Node>();
 
 export class FilterError extends Error {}
 
@@ -46,11 +48,29 @@ export const properties: FilterProperty[] = [
   },
   { name: "groups", kind: "list", description: "The groups of the person", example: '"engineering" in groups' },
   { name: "session", kind: "text", description: "The ID of the conversation", example: 'session startswith "0199"' },
-  { name: "request", kind: "text", description: "The ID of the request", example: 'request == "req_ABC"' },
+  {
+    name: "request",
+    kind: "text",
+    description: "The ID of the request",
+    example: 'request == "019b76da-a800-7a1a-8000-0000000000a1"',
+  },
   { name: "endpoint", kind: "text", description: "The API the client used", example: 'endpoint == "responses"' },
   { name: "status", kind: "number", description: "The HTTP status of the answer", example: "status == 429" },
   { name: "error", kind: "bool", description: "Whether the request failed", example: 'error && upstream == "foundry"' },
-  { name: "attempts", kind: "number", description: "How many upstreams were tried", example: "attempts > 1" },
+  {
+    name: "error_code",
+    kind: "text",
+    description: "The short code of a failure",
+    example: 'error_code == "upstream_timeout"',
+  },
+  {
+    name: "side",
+    kind: "text",
+    description: "Whose failure it was: provider, gateway, rule or request",
+    example: 'side == "provider"',
+  },
+  { name: "attempts", kind: "number", description: "How many calls to providers it took", example: "attempts > 1" },
+  { name: "tried", kind: "list", description: "The providers that were called", example: '"bedrock" in tried' },
   { name: "cost", kind: "number", description: "The cost of the request in US dollars", example: "cost > 0.5" },
   { name: "duration", kind: "duration", description: "How long the request took", example: "duration > 2m" },
   { name: "first_byte", kind: "duration", description: "The wait for the first byte", example: "first_byte > 10s" },
@@ -145,6 +165,9 @@ function eventScope(event: UsageEvent): Scope {
     status: event.status,
     error: event.status >= 400,
     attempts: event.attempts ?? 1,
+    side: event.side ?? "",
+    error_code: event.error ?? "",
+    tried: event.tried?.map(({ upstream }) => upstream) ?? [],
     cost: event.costMicros / 1_000_000,
     duration: { millis: event.durationMillis },
     first_byte: { millis: event.firstByteMillis ?? 0 },
@@ -270,7 +293,9 @@ class Parser {
       throw new FilterError(`There is no property \`${name}\`.`);
     }
     this.uses.add(name);
-    return (scope) => scope[name] ?? null;
+    const node: Node = (scope) => scope[name] ?? null;
+    if (name === "user" || name === "session") ids.add(node);
+    return node;
   }
 }
 
@@ -299,15 +324,18 @@ function call(name: string, list: Node, now: number): Node {
 function binary(operator: string, left: Node, right: Node): Node {
   const exact = operator.endsWith("_cs");
   const fold = (value: Value) => (typeof value === "string" && !exact ? value.toLowerCase() : value);
+  // IDs have to hit an index in the gateway, so `==` and `!=` compare them as they are written.
+  const id = ids.has(left) || ids.has(right);
+  const whole = (value: Value) => (id ? value : fold(value));
   switch (operator.replace(/_cs$/, "")) {
     case "&&":
       return (scope) => truthy(left(scope)) && truthy(right(scope));
     case "||":
       return (scope) => truthy(left(scope)) || truthy(right(scope));
     case "==":
-      return (scope) => same(fold(left(scope)), fold(right(scope)));
+      return (scope) => same(whole(left(scope)), whole(right(scope)));
     case "!=":
-      return (scope) => !same(fold(left(scope)), fold(right(scope)));
+      return (scope) => !same(whole(left(scope)), whole(right(scope)));
     case ">":
       return (scope) => order(left(scope), right(scope)) > 0;
     case "<":

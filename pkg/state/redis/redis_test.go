@@ -242,6 +242,48 @@ func TestFailover(t *testing.T) {
 	}
 }
 
+// Taking a model out leaves a line for the worker, which stores the history.
+func TestBreaksAreRemembered(t *testing.T) {
+	store, clock, _ := newStore(t)
+
+	failure := state.Failure{
+		Upstream: "a", ModelID: "m", Model: "opus", Kind: state.FailureRateLimit, OpenAfter: 2, OpenFor: time.Minute,
+		Status: 429, Message: "Too many requests.", RequestID: "request-2",
+	}
+
+	for range 2 {
+		if failErr := store.Fail(t.Context(), failure); failErr != nil {
+			t.Fatal(failErr.Display())
+		}
+	}
+
+	breaks, readErr := store.Breaks(t.Context(), 10)
+	if readErr != nil {
+		t.Fatal(readErr.Display())
+	}
+
+	if len(breaks) != 1 {
+		t.Fatalf("breaks = %+v, want one: the first failure takes nothing out", breaks)
+	}
+
+	opened := time.Unix(clock.Now().Unix(), 0).UTC()
+	want := state.Break{
+		ID: breaks[0].ID, Upstream: "a", ModelID: "m", Model: "opus", OpenedAt: opened, Until: opened.Add(time.Minute),
+		Kind: state.FailureRateLimit, Failures: 2, Status: 429, Message: "Too many requests.", RequestID: "request-2",
+	}
+	if breaks[0] != want {
+		t.Errorf("break = %+v, want %+v", breaks[0], want)
+	}
+
+	if forgetErr := store.ForgetBreaks(t.Context(), []string{breaks[0].ID}); forgetErr != nil {
+		t.Fatal(forgetErr.Display())
+	}
+
+	if left, _ := store.Breaks(t.Context(), 10); len(left) != 0 {
+		t.Errorf("a stored break is still there: %+v", left)
+	}
+}
+
 // With everything out, trying one is better than refusing.
 func TestAllOut(t *testing.T) {
 	store, _, _ := newStore(t)

@@ -19,7 +19,7 @@ func NewCommand() *cobra.Command {
 		Short: "Write the gateway's dashboard for Grafana",
 	})
 
-	cmd.AddCommand(newGetCommand())
+	cmd.AddCommand(support.Everyday(newGetCommand())...)
 
 	return cmd
 }
@@ -33,10 +33,10 @@ func newGetCommand() *cobra.Command {
 		Long: "Print the dashboard of the gateway. It belongs to this version of aigw: its panels ask for the\n" +
 			"metrics this version exports. Import the result in Grafana, or provision it from a file.",
 		Example: "  aigw dashboard get > aigw-gateway.json",
-		Args:    cobra.NoArgs,
+		Args:    support.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if format != "grafana" {
-				return humane.New("The format "+format+" is not known.", "Use --format grafana.")
+				return support.Usage(fmt.Sprintf("The dashboard format %q is unknown.", format), "Use `--format grafana`, the only one so far.")
 			}
 
 			content, writeErr := dashboard.Grafana(dashboard.Gateway())
@@ -52,7 +52,9 @@ func newGetCommand() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&format, "format", "grafana", "The tool the dashboard is for. Only grafana so far")
+	_ = cmd.RegisterFlagCompletionFunc("format", cobra.FixedCompletions([]string{"grafana"}, cobra.ShellCompDirectiveNoFileComp))
+
+	cmd.Flags().StringVar(&format, "format", "grafana", "tool the dashboard is for: grafana, the only one so far")
 
 	return cmd
 }

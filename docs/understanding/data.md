@@ -1,0 +1,121 @@
+---
+title: What is logged and what never is
+order: 40
+icon: mdi:shield-lock
+---
+
+A gateway sees every prompt of an organization, which makes it the first place an auditor asks about.
+The short answer: the gateway records who asked which model for how many tokens at what cost, and it doesn't record what was said.
+This page gives the long answer, store by store.
+
+## Where data goes
+
+```mermaid
+flowchart LR
+  subgraph Request
+    M["Metadata: user, model,<br/>tokens, cost, status"]
+    X["Content: prompt, answer,<br/>tool arguments"]
+  end
+  M --> L[Logs]
+  M --> T[Traces]
+  M --> N[Metrics, without the user]
+  M --> R[(Redis)] --> PG[(Postgres)]
+  X --> P[The provider]
+  X -. "only with telemetry.content<br/>redacted or full" .-> T
+```
+
+Content travels to the provider and back to the client, through the memory of one replica.
+The request body is released once the first byte of the answer has reached the client.
+Nothing else in the gateway holds it.
+
+## What each store holds
+
+| Store | Holds | Never holds |
+|---|---|---|
+| Logs | One line per request: request ID, user ID and name, groups, client and version, session, model, upstream, the provider's request ID, status, tokens, cost, time to first byte, the names of dropped parameters, and what policies and secret detection reported | Prompts, answers, tool arguments, credentials of any kind, the values of dropped parameters |
+| Traces | The same facts as span attributes under `aigw.*`, with spans for each call to a provider and each search | Content, unless you set `telemetry.content` |
+| Metrics | Counts by model, upstream, status and program | Any user, session or request ID |
+| Redis | Spend per person and window, sessions with their upstream, quota pools, usage events until a worker stored them | Content |
+| Postgres | Users with their display name, usage events, sessions, hourly and daily totals, grants, blocks, prices, the audit log, shadow reports, and the last valid limits and policies | Content |
+
+The log also names people.
+That is why sending it away is a choice of its own: logs go to stderr, and leave through OTLP only with `OTEL_LOGS_EXPORTER=otlp`.
+
+Metrics carry no user for a second reason.
+Thousands of label values would overload the metrics store, and the usage API answers the question per person anyway.
+
+A secret that detection finds is reported as the name of its detector and the place it sat in, such as `github-token` and the field of the request body.
+The value appears nowhere, and a policy never sees it either.
+
+Usage events stay for `store.keepEvents`, 400 days by default.
+
+## Content in traces is a setting
+
+`telemetry.content` has three values.
+
+| Value | Traces contain |
+|---|---|
+| `none`, the default | Metadata only |
+| `redacted` | Prompts and answers after the removal of secrets, e-mail addresses, phone numbers and the names from the user's own token |
+| `full` | Everything |
+
+With `none`, the code that could read content for a trace is never asked for it, which is a stronger position than filtering it out afterwards.
+Redaction is a safety net and not a promise: it can't know the names of other people in a prompt, for example.
+
+For requests under a data policy with `retention: none`, the setting is ignored and nothing is recorded.
+
+## Zero data retention
+
+Some models are served under terms that let the provider keep prompts for weeks unless the account has an exception.
+Nothing in an answer reveals which case applied, so the gateway has to rule the bad case out before it sends the prompt.
+
+A data policy with `retention: none` allows only upstreams that prove they store nothing.
+The proof comes from the provider's own API, and a worker fetches it for each upstream once a minute:
+
+| Upstream | What counts as proof |
+|---|---|
+| Bedrock | The account's retention mode is `none` for the region and the endpoint, and Bedrock's own invocation logging is off |
+| Anthropic | The workspace API reports that nothing is stored. This needs `workspace` on the upstream |
+| Foundry | Azure reports content logging as off for the resource, and every deployment in it is one of OpenAI's models. Nothing can be asked about Claude on Foundry, so a resource that holds a Claude deployment never qualifies |
+| Vercel | Nothing is asked. The gateway demands zero data retention in every request that needs it, and Vercel refuses if no provider behind it qualifies. Model families that every provider behind Vercel retains are refused by the gateway itself |
+
+The rules that follow from "no proof means no":
+
+- If a provider reports another mode, its upstream is out at once. If the provider can't be asked, the last proof stays good for 10 minutes. A long outage of the workers therefore stops these models, which is the safe direction.
+- Every call passes the same gate: retries, failover, summaries at compaction and web search continuations. The code that calls a provider takes the retention decision as an argument and can't be called without one.
+- The rule follows the real model. An alias doesn't get around it, and neither does a second model that a request names as an advisor or a fallback.
+- Nothing is substituted. If no upstream qualifies, the client gets a 403 that says the prompt was not sent, and the gateway never picks another model by itself.
+- Request fields and tool types that the gateway doesn't know to work without storage are refused, because a new server-side tool may store what it sees. Once you have checked one with the provider, name it under `allow` of the data policy.
+- `store` is `false` in every request to OpenAI's formats, and stored responses are refused, for all models.
+
+Each usage event records the retention level of the upstream that served it and how that was proven.
+With the provider's request ID in the same event, you can show for any single call under which terms it ran.
+
+One gap remains.
+Between two checks, someone with admin rights at a provider could switch storage on, and calls would be stored until the next check: a minute as a rule, ten at most.
+On AWS a second lock closes it, since an account in mode `none` rejects the call itself and an organization policy can forbid changing the mode.
+`deploy/terraform/aws/organization` sets that policy up.
+
+`retention: efs` exists as a level for providers that store encrypted data in a bucket you own.
+No upstream can prove it yet, so a rule with `efs` refuses every request it matches.
+
+## Residency
+
+`dataPolicies` with `residency: eu` allow only upstreams marked `residency: eu`, for every call of the matching people or models.
+The mark is your statement about the upstream.
+`aigw config validate --online` checks it against the provider where it can: for a Bedrock inference profile it reads the regions the profile can route to, since the prefix of a profile ID is not a promise.
+
+## What a shadow run sees
+
+A candidate version in a [shadow run](../guides/rollout.md) receives copies of real requests, prompts included, because it has to make the same decisions.
+The prompts are in its memory while it works, as in the live version.
+The comparison it stores consists of metadata and hashes.
+A copy is accepted only from the gateway's own identity, and the candidate gets a store without write methods, so it can't charge anyone.
+
+## What the gateway can't promise
+
+A policy steers honest users.
+Client names and versions come from headers that anyone can set, so a rule about them is a guardrail and no security boundary; model access, budgets and data policies depend on the signed token alone.
+
+Secret detection searches for known shapes of keys.
+It finds an AWS key and misses a password in a sentence.

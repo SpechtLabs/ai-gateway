@@ -24,11 +24,30 @@ import (
 // one event that can't be stored would hold up all others.
 const maxText = 512
 
-// row is a usage event with its place in the Redis stream.
+// row is a usage event with its place in the Redis stream, and the cursor
+// it gets.
 type row struct {
 	state.Event
 	streamMillis int64
 	streamSeq    int64
+	cursor       int64
+}
+
+// delivery is one entry of the Redis stream.
+type delivery struct {
+	state.Charged
+	streamMillis int64
+	streamSeq    int64
+}
+
+// place identifies a delivery, like the primary key of `ingested`.
+type place struct {
+	millis, sequence int64
+	requestID        string
+}
+
+func (delivered delivery) place() place {
+	return place{millis: delivered.streamMillis, sequence: delivered.streamSeq, requestID: delivered.Event.RequestID}
 }
 
 // key identifies a request, like the primary key of the table.
@@ -56,40 +75,96 @@ func (stored row) replaces(other row) bool {
 // Ingest implements store.Worker.
 //
 // Two workers can store the same events, or two events of one request, at
-// the same moment. Every step therefore first claims its row: the insert of
-// the second worker waits until the first has committed, and then finds the
-// row. All steps touch rows in sorted order, so workers rarely deadlock, and
-// transact repeats the transaction if they do.
+// the same moment. Each transaction first takes the row that holds the last
+// cursor, so one stores after the other. That makes the order of the cursors
+// the order in which events become visible: a program that reads the usage
+// API page by page never sees number 7 before number 6 exists. A transaction
+// takes a few milliseconds, which is far more than the gateway needs.
 func (database *Database) Ingest(ctx context.Context, events []state.Charged) humane.Error {
 	if len(events) == 0 {
 		return nil
 	}
 
-	charged := make([]state.Charged, len(events))
-	days := make([]time.Time, len(events))
+	delivered := make([]delivery, len(events))
 
 	for index, event := range events {
-		charged[index] = clean(event)
-		days[index] = dayOf(charged[index].Event.StartedAt)
+		millis, sequence, parseErr := parseStreamID(event.ID)
+		if parseErr != nil {
+			return parseErr
+		}
+
+		delivered[index] = delivery{Charged: clean(event), streamMillis: millis, streamSeq: sequence}
 	}
 
-	slices.SortStableFunc(charged, func(left, right state.Charged) int { return cmp.Compare(left.ID, right.ID) })
+	slices.SortStableFunc(delivered, func(left, right delivery) int {
+		return cmp.Or(cmp.Compare(left.streamMillis, right.streamMillis), cmp.Compare(left.streamSeq, right.streamSeq))
+	})
 
-	if partitionErr := database.ensurePartitions(ctx, days); partitionErr != nil {
+	if partitionErr := database.prepare(ctx, delivered); partitionErr != nil {
 		return humane.Wrap(partitionErr, "The partitions for usage events could not be created.", "Check that the login owns the tables.", advice)
 	}
 
-	ingestErr := database.transact(ctx, func(transaction pgx.Tx) error { return save(ctx, transaction, charged) })
+	ingestErr := database.transact(ctx, func(transaction pgx.Tx) error { return save(ctx, transaction, delivered) })
 	if ingestErr != nil {
+		// A partition this replica counted on may be gone.
+		database.partitions.Clear()
+
 		return humane.Wrap(ingestErr, fmt.Sprintf("%d usage events could not be stored.", len(events)), "They stay in Redis and are tried again.", advice)
 	}
 
 	return nil
 }
 
+// prepare creates the partitions the events need. It remembers the ones it
+// has seen, so that it asks Postgres only when a new day begins.
+func (database *Database) prepare(ctx context.Context, delivered []delivery) error {
+	started, streamed := make([]time.Time, len(delivered)), make([]time.Time, len(delivered))
+	for index, event := range delivered {
+		started[index], streamed[index] = event.Event.StartedAt, time.UnixMilli(event.streamMillis)
+	}
+
+	needed := []struct {
+		series
+		times []time.Time
+	}{
+		{series: eventSeries, times: started}, {series: hourlySeries, times: started},
+		{series: dailySeries, times: started}, {series: ingestedSeries, times: streamed},
+	}
+
+	for _, split := range needed {
+		unknown := make([]time.Time, 0, 1)
+
+		for _, at := range split.times {
+			if _, known := database.partitions.Load(split.name(split.period.start(at))); !known {
+				unknown = append(unknown, at)
+			}
+		}
+
+		if len(unknown) == 0 {
+			continue
+		}
+
+		if ensureErr := database.ensure(ctx, split.series, unknown); ensureErr != nil {
+			return ensureErr
+		}
+
+		for _, at := range unknown {
+			database.partitions.Store(split.name(split.period.start(at)), true)
+		}
+	}
+
+	return nil
+}
+
 // save stores the events that are new.
-func save(ctx context.Context, transaction pgx.Tx, charged []state.Charged) error {
-	fresh, claimErr := claim(ctx, transaction, charged)
+func save(ctx context.Context, transaction pgx.Tx, delivered []delivery) error {
+	// Whoever holds this row is the only one who stores events.
+	var last int64
+	if lockErr := transaction.QueryRow(ctx, `SELECT last FROM cursors FOR UPDATE`).Scan(&last); lockErr != nil {
+		return lockErr
+	}
+
+	fresh, claimErr := claim(ctx, transaction, delivered)
 	if claimErr != nil || len(fresh) == 0 {
 		return claimErr
 	}
@@ -100,9 +175,13 @@ func save(ctx context.Context, transaction pgx.Tx, charged []state.Charged) erro
 		return chargeErr
 	}
 
-	rows, parseErr := newest(fresh)
-	if parseErr != nil {
-		return parseErr
+	rows := newest(fresh)
+	for index := range rows {
+		rows[index].cursor = last + int64(index) + 1
+	}
+
+	if _, raiseErr := transaction.Exec(ctx, `UPDATE cursors SET last = $1`, last+int64(len(rows))); raiseErr != nil {
+		return raiseErr
 	}
 
 	if userErr := saveUsers(ctx, transaction, rows); userErr != nil {
@@ -117,44 +196,46 @@ func save(ctx context.Context, transaction pgx.Tx, charged []state.Charged) erro
 	return saveTotals(ctx, transaction, changes)
 }
 
-// claim returns the events that weren't stored before.
-func claim(ctx context.Context, transaction pgx.Tx, charged []state.Charged) ([]state.Charged, error) {
-	streams, requests := make([]string, len(charged)), make([]string, len(charged))
-	for index, event := range charged {
-		streams[index], requests[index] = event.ID, event.Event.RequestID
+// claim returns the deliveries that weren't stored before.
+func claim(ctx context.Context, transaction pgx.Tx, delivered []delivery) ([]delivery, error) {
+	millis, sequences, requests := make([]int64, len(delivered)), make([]int64, len(delivered)), make([]string, len(delivered))
+	for index, event := range delivered {
+		millis[index], sequences[index], requests[index] = event.streamMillis, event.streamSeq, event.Event.RequestID
 	}
 
 	rows, queryErr := transaction.Query(ctx, `
-		INSERT INTO ingested (stream_id, request_id)
-		SELECT * FROM unnest($1::text[], $2::text[]) ORDER BY 1, 2
+		INSERT INTO ingested (stream_ms, stream_seq, request_id)
+		SELECT stream_ms, stream_seq, request::uuid
+		FROM unnest($1::bigint[], $2::bigint[], $3::text[]) AS delivered (stream_ms, stream_seq, request)
+		ORDER BY 1, 2, 3
 		ON CONFLICT DO NOTHING
-		RETURNING stream_id, request_id`, streams, requests)
+		RETURNING stream_ms, stream_seq, request_id::text`, millis, sequences, requests)
 	if queryErr != nil {
 		return nil, queryErr
 	}
 
-	claimed, collectErr := pgx.CollectRows(rows, func(found pgx.CollectableRow) ([2]string, error) {
-		var pair [2]string
+	claimed, collectErr := pgx.CollectRows(rows, func(found pgx.CollectableRow) (place, error) {
+		var stored place
 
-		scanErr := found.Scan(&pair[0], &pair[1])
+		scanErr := found.Scan(&stored.millis, &stored.sequence, &stored.requestID)
 
-		return pair, scanErr
+		return stored, scanErr
 	})
 	if collectErr != nil {
 		return nil, collectErr
 	}
 
-	left := map[[2]string]bool{}
-	for _, pair := range claimed {
-		left[pair] = true
+	left := map[place]bool{}
+	for _, stored := range claimed {
+		left[stored] = true
 	}
 
-	var fresh []state.Charged
+	var fresh []delivery
 
-	for _, event := range charged {
+	for _, event := range delivered {
 		// The same event twice in one batch counts once.
-		if pair := [2]string{event.ID, event.Event.RequestID}; left[pair] {
-			delete(left, pair)
+		if stored := event.place(); left[stored] {
+			delete(left, stored)
 
 			fresh = append(fresh, event)
 		}
@@ -163,7 +244,7 @@ func claim(ctx context.Context, transaction pgx.Tx, charged []state.Charged) ([]
 	return fresh, nil
 }
 
-func saveCharges(ctx context.Context, transaction pgx.Tx, fresh []state.Charged) error {
+func saveCharges(ctx context.Context, transaction pgx.Tx, fresh []delivery) error {
 	type window struct {
 		user   string
 		charge state.Charge
@@ -196,16 +277,11 @@ func saveCharges(ctx context.Context, transaction pgx.Tx, fresh []state.Charged)
 }
 
 // newest returns one event per request, sorted.
-func newest(fresh []state.Charged) ([]row, humane.Error) {
+func newest(fresh []delivery) []row {
 	best := map[key]row{}
 
 	for _, event := range fresh {
-		millis, sequence, parseErr := parseStreamID(event.ID)
-		if parseErr != nil {
-			return nil, parseErr
-		}
-
-		candidate := row{Event: event.Event, streamMillis: millis, streamSeq: sequence}
+		candidate := row{Event: event.Event, streamMillis: event.streamMillis, streamSeq: event.streamSeq}
 
 		if other, exists := best[candidate.key()]; !exists || candidate.replaces(other) {
 			best[candidate.key()] = candidate
@@ -214,7 +290,7 @@ func newest(fresh []state.Charged) ([]row, humane.Error) {
 
 	return slices.SortedFunc(maps.Values(best), func(left, right row) int {
 		return cmp.Or(left.StartedAt.Compare(right.StartedAt), cmp.Compare(left.RequestID, right.RequestID))
-	}), nil
+	})
 }
 
 // parseStreamID reads an ID of Redis, such as `1765990000000-3`.
@@ -327,39 +403,45 @@ func saveEvents(ctx context.Context, transaction pgx.Tx, rows []row) ([]change, 
 // lockEvent reads what totals need of a stored event, and keeps other
 // workers from changing it.
 func lockEvent(ctx context.Context, transaction pgx.Tx, wanted key) (row, error) {
-	var old row
+	var (
+		old   row
+		tried []byte
+	)
 
 	scanErr := transaction.QueryRow(ctx, `
-		SELECT started_at, request_id, stream_ms, stream_seq, kind, user_id, groups, client, session, model, upstream,
-		       status, duration_ms, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
-		       cache_write_1h_tokens, cost_micros
-		FROM usage_events WHERE started_at = $1 AND request_id = $2 FOR UPDATE`, time.UnixMicro(wanted.startedAt), wanted.requestID).
+		SELECT started_at, request_id::text, stream_ms, stream_seq, kind, user_id, groups, client, session, model, upstream,
+		       status, error, attempts, first_byte_ms, duration_ms, input_tokens, output_tokens, cache_read_tokens,
+		       cache_write_tokens, cache_write_1h_tokens, cost_micros, side, tried
+		FROM usage_events WHERE request_id = $1 AND started_at = $2 FOR UPDATE`, wanted.requestID, time.UnixMicro(wanted.startedAt)).
 		Scan(&old.StartedAt, &old.RequestID, &old.streamMillis, &old.streamSeq, &old.Kind, &old.User, &old.Groups, &old.Client, &old.Session,
-			&old.Model, &old.Upstream, &old.Status, &old.DurationMillis, &old.Usage.Input, &old.Usage.Output, &old.Usage.CacheRead,
-			&old.Usage.CacheWrite, &old.Usage.CacheWrite1h, &old.Cost)
+			&old.Model, &old.Upstream, &old.Status, &old.Error, &old.Attempts, &old.FirstByteMillis, &old.DurationMillis, &old.Usage.Input,
+			&old.Usage.Output, &old.Usage.CacheRead, &old.Usage.CacheWrite, &old.Usage.CacheWrite1h, &old.Cost, &old.Side, &tried)
+	if scanErr != nil {
+		return old, scanErr
+	}
 
-	return old, scanErr
+	return old, json.Unmarshal(tried, &old.Tried)
 }
 
 const insertEvent = `
 	INSERT INTO usage_events (
-		started_at, request_id, stream_ms, stream_seq, user_id, user_name, groups, client, client_version,
+		started_at, request_id, cursor, stream_ms, stream_seq, user_id, user_name, groups, client, client_version,
 		session, agent, endpoint, requested_model, model, upstream, model_id, upstream_request_id,
 		retention, proof, status, error, attempts, searches, first_byte_ms, duration_ms,
 		input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens,
-		web_searches, cost_micros, kind, findings)
+		web_searches, cost_micros, kind, findings, side, tried, tried_upstreams)
 	VALUES (
-		@started_at, @request_id, @stream_ms, @stream_seq, @user_id, @user_name, @groups, @client, @client_version,
+		@started_at, @request_id, @cursor, @stream_ms, @stream_seq, @user_id, @user_name, @groups, @client, @client_version,
 		@session, @agent, @endpoint, @requested_model, @model, @upstream, @model_id, @upstream_request_id,
 		@retention, @proof, @status, @error, @attempts, @searches, @first_byte_ms, @duration_ms,
 		@input_tokens, @output_tokens, @cache_read_tokens, @cache_write_tokens, @cache_write_1h_tokens,
-		@web_searches, @cost_micros, @kind, @findings)
-	ON CONFLICT (started_at, request_id) DO NOTHING`
+		@web_searches, @cost_micros, @kind, @findings, @side, @tried, @tried_upstreams)
+	ON CONFLICT (request_id, started_at) DO NOTHING`
 
-// updateEvent removes the cursor, so that pollers get the event again.
+// updateEvent gives the event a new cursor, so that pollers get it again.
 const updateEvent = `
 	UPDATE usage_events SET
-		cursor = NULL, stream_ms = @stream_ms, stream_seq = @stream_seq, user_id = @user_id, user_name = @user_name,
+		cursor = @cursor, stream_ms = @stream_ms, stream_seq = @stream_seq, user_id = @user_id, user_name = @user_name,
 		groups = @groups, client = @client, client_version = @client_version, session = @session, agent = @agent,
 		endpoint = @endpoint, requested_model = @requested_model, model = @model, upstream = @upstream,
 		model_id = @model_id, upstream_request_id = @upstream_request_id, retention = @retention, proof = @proof,
@@ -367,8 +449,9 @@ const updateEvent = `
 		first_byte_ms = @first_byte_ms, duration_ms = @duration_ms, input_tokens = @input_tokens,
 		output_tokens = @output_tokens, cache_read_tokens = @cache_read_tokens,
 		cache_write_tokens = @cache_write_tokens, cache_write_1h_tokens = @cache_write_1h_tokens,
-		web_searches = @web_searches, cost_micros = @cost_micros, kind = @kind, findings = @findings
-	WHERE started_at = @started_at AND request_id = @request_id`
+		web_searches = @web_searches, cost_micros = @cost_micros, kind = @kind, findings = @findings,
+		side = @side, tried = @tried, tried_upstreams = @tried_upstreams
+	WHERE request_id = @request_id AND started_at = @started_at`
 
 func eventArguments(event row) (pgx.NamedArgs, error) {
 	findings, encodeErr := json.Marshal(event.Findings)
@@ -376,8 +459,14 @@ func eventArguments(event row) (pgx.NamedArgs, error) {
 		return nil, encodeErr
 	}
 
+	tried, encodeErr := json.Marshal(event.Tried)
+	if encodeErr != nil {
+		return nil, encodeErr
+	}
+
 	return pgx.NamedArgs{
-		"started_at": event.StartedAt, "request_id": event.RequestID,
+		"side": string(event.Side), "tried": string(tried), "tried_upstreams": triedUpstreams(event.Tried),
+		"started_at": event.StartedAt, "request_id": event.RequestID, "cursor": event.cursor,
 		"stream_ms": event.streamMillis, "stream_seq": event.streamSeq,
 		userColumn: event.User, "user_name": event.UserName, "groups": event.Groups,
 		clientColumn: event.Client, "client_version": event.ClientVersion,
@@ -394,14 +483,28 @@ func eventArguments(event row) (pgx.NamedArgs, error) {
 	}, nil
 }
 
+// triedUpstreams lists the providers that were called, each once, for the
+// filter.
+func triedUpstreams(tried []state.Attempt) []string {
+	upstreams := make([]string, 0, len(tried))
+	for _, attempt := range tried {
+		if !slices.Contains(upstreams, attempt.Upstream) {
+			upstreams = append(upstreams, attempt.Upstream)
+		}
+	}
+
+	return upstreams
+}
+
 // clean makes texts storable: Postgres refuses zero bytes, and keeps times
 // in microseconds.
 func clean(charged state.Charged) state.Charged {
 	event := &charged.Event
 	event.StartedAt = event.StartedAt.UTC().Truncate(time.Microsecond)
+	event.RequestID = storedID(event.RequestID, event.StartedAt)
 
 	for _, field := range []*string{
-		&event.RequestID, &event.User, &event.UserName, &event.Client, &event.ClientVersion, &event.Session, &event.Agent,
+		&event.User, &event.UserName, &event.Client, &event.ClientVersion, &event.Session, &event.Agent,
 		&event.Endpoint, &event.RequestedModel, &event.Model, &event.Upstream, &event.ModelID, &event.UpstreamRequestID, &event.Proof, &event.Error,
 	} {
 		*field = cleanText(*field)
@@ -426,6 +529,16 @@ func clean(charged state.Charged) state.Charged {
 	}
 
 	event.Findings = findings
+	event.Side = state.Side(cleanText(string(event.Side)))
+
+	// Never nil, so that it is stored as a list.
+	tried := make([]state.Attempt, 0, min(len(event.Tried), state.MaxTried))
+	for _, attempt := range event.Tried[:cap(tried)] {
+		attempt.Upstream, attempt.Kind = cleanText(attempt.Upstream), state.FailureKind(cleanText(string(attempt.Kind)))
+		tried = append(tried, attempt)
+	}
+
+	event.Tried = tried
 
 	return charged
 }

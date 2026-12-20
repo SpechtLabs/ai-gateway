@@ -1,0 +1,3 @@
+Error: `aigw models` has no command "lst".
+  - Did you mean `aigw models get`?
+  - Run `aigw models --help` for the list.

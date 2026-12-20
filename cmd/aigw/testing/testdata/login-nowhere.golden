@@ -1,0 +1,3 @@
+Error: aigw doesn't know where to sign in.
+  - Pass the address of your gateway: `aigw login https://ai.example.com`. Your admin or the gateway's web UI has it.
+  - Or pass `--issuer` and `--client-id`, or set AIGW_LOGIN_ISSUER and AIGW_LOGIN_CLIENT_ID.

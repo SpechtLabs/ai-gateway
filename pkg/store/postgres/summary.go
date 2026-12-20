@@ -18,16 +18,25 @@ import (
 // over a part would look like the whole.
 const maxRows = 50_000
 
-// Both sources give the same columns.
+// Every source gives the same columns.
 const (
-	fromHours = `
-		SELECT hour AS at, user_id, groups, client, '' AS session, model, upstream, requests, errors, input_tokens,
-		       output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, cost_micros, duration_ms, first_byte_ms
-		FROM usage_hourly `
+	sourceColumns = `requests, errors, upstream_errors, failovers, input_tokens, output_tokens, cache_read_tokens,
+		cache_write_tokens, cache_write_1h_tokens, cost_micros, duration_ms, first_byte_ms`
+
+	// fromPersonal reads usage_hourly or usage_daily.
+	fromPersonal = `
+		SELECT %s AS at, user_id, groups, client, '' AS session, model, upstream, ` + sourceColumns + `
+		FROM %s `
+
+	fromModels = `
+		SELECT hour AS at, '' AS user_id, '{}'::text[] AS groups, client, '' AS session, model, upstream, ` + sourceColumns + `
+		FROM usage_hourly_models `
 
 	fromEvents = `
 		SELECT started_at AS at, user_id, groups, client, session, model, upstream, 1 AS requests,
-		       (status >= 400)::integer AS errors, input_tokens, output_tokens, cache_read_tokens,
+		       (status >= 400)::integer AS errors,
+		       (status >= 400 AND starts_with(error, '` + upstreamError + `'))::integer AS upstream_errors,
+		       (attempts > 1)::integer AS failovers, input_tokens, output_tokens, cache_read_tokens,
 		       cache_write_tokens, cache_write_1h_tokens, cost_micros, duration_ms, first_byte_ms
 		FROM usage_events `
 )
@@ -69,19 +78,12 @@ func (database *Database) Summary(ctx context.Context, filter store.SummaryFilte
 		columns[index] = fmt.Sprintf("%s AS dimension_%d", expression, index)
 	}
 
-	source, where, filterErr := fromEvents, (*conditions)(nil), humane.Error(nil)
-	if hoursSuffice(filter) {
-		source = fromHours
-		where, filterErr = hourConditions(filter.Scope)
-	} else {
-		where, filterErr = eventConditions(filter.Scope)
-	}
-
+	source, where, filterErr := sourceOf(filter)
 	if filterErr != nil {
 		return nil, filterErr
 	}
 
-	rows, queryErr := database.pool.Query(ctx, summarySQL(filter.GroupBy, columns, source+where.sql()), where.arguments...)
+	rows, queryErr := database.pool.Query(ctx, summarySQL(filter.GroupBy, columns, source), where.arguments...)
 	if queryErr != nil {
 		return nil, humane.Wrap(queryErr, "The usage could not be summed up.", advice)
 	}
@@ -126,9 +128,10 @@ func summarySQL(dimensions []store.Dimension, columns []string, source string) s
 	}
 
 	return fmt.Sprintf(`
-		SELECT %s requests, errors, input, output, cache_read, cache_write, cache_write_1h, cost, duration, first_byte, %s
+		SELECT %s requests, errors, upstream_errors, failovers, input, output, cache_read, cache_write, cache_write_1h, cost, duration, first_byte, %s
 		FROM (
-			SELECT %s sum(requests)::bigint AS requests, sum(errors)::bigint AS errors, sum(input_tokens)::bigint AS input,
+			SELECT %s sum(requests)::bigint AS requests, sum(errors)::bigint AS errors, sum(upstream_errors)::bigint AS upstream_errors,
+			       sum(failovers)::bigint AS failovers, sum(input_tokens)::bigint AS input,
 			       sum(output_tokens)::bigint AS output, sum(cache_read_tokens)::bigint AS cache_read,
 			       sum(cache_write_tokens)::bigint AS cache_write, sum(cache_write_1h_tokens)::bigint AS cache_write_1h,
 			       sum(cost_micros)::bigint AS cost, sum(duration_ms)::bigint AS duration, sum(first_byte_ms)::bigint AS first_byte
@@ -158,13 +161,13 @@ func scanSummary(found pgx.CollectableRow, dimensions []store.Dimension) (v1alph
 	)
 
 	values := make([]string, len(dimensions))
-	targets := make([]any, 0, len(dimensions)+11)
+	targets := make([]any, 0, len(dimensions)+13)
 
 	for index := range values {
 		targets = append(targets, &values[index])
 	}
 
-	targets = append(targets, &summary.Requests, &summary.Errors, &summary.Usage.Input, &summary.Usage.Output, &summary.Usage.CacheRead,
+	targets = append(targets, &summary.Requests, &summary.Errors, &summary.UpstreamErrors, &summary.Failovers, &summary.Usage.Input, &summary.Usage.Output, &summary.Usage.CacheRead,
 		&summary.Usage.CacheWrite, &summary.Usage.CacheWrite1h, &summary.CostMicros, &summary.DurationMillis, &summary.FirstByteMillis, &userName)
 
 	scanErr := found.Scan(targets...)
@@ -181,28 +184,51 @@ func scanSummary(found pgx.CollectableRow, dimensions []store.Dimension) (v1alph
 	return summary, scanErr
 }
 
-// hoursSuffice reports whether the hourly totals can answer. They are much
-// smaller than the events, and stay when old events are gone.
-func hoursSuffice(filter store.SummaryFilter) bool {
-	if slices.Contains(filter.GroupBy, store.DimensionSession) || !wholeHour(filter.From) || !wholeHour(filter.To) {
-		return false
+// sourceOf picks what answers a summary: the coarsest totals that keep apart
+// everything the question asks about, and the events themselves only when no
+// totals can answer. The totals are much smaller than the events, and stay
+// when old events are gone.
+func sourceOf(filter store.SummaryFilter) (string, *conditions, humane.Error) {
+	hours := slices.Contains(filter.GroupBy, store.DimensionHour)
+
+	switch {
+	case slices.Contains(filter.GroupBy, store.DimensionSession), !whole(filter.From, time.Hour), !whole(filter.To, time.Hour), !filter.Filter.Only(hourColumns()):
+		where, filterErr := eventConditions(filter.Scope)
+
+		return fromEvents + where.sql(), where, filterErr
+	case !personal(filter):
+		return totalsOf(fromModels, rollupModels.time, filter.Scope)
+	case !hours && whole(filter.From, rollupDaily.span) && whole(filter.To, rollupDaily.span):
+		return totalsOf(fmt.Sprintf(fromPersonal, rollupDaily.time, rollupDaily.table), rollupDaily.time, filter.Scope)
+	default:
+		return totalsOf(fmt.Sprintf(fromPersonal, rollupHourly.time, rollupHourly.table), rollupHourly.time, filter.Scope)
+	}
+}
+
+// personal reports whether a summary asks about single people or groups.
+func personal(filter store.SummaryFilter) bool {
+	if filter.User != "" || slices.Contains(filter.GroupBy, store.DimensionUser) || slices.Contains(filter.GroupBy, store.DimensionGroup) {
+		return true
 	}
 
-	return filter.Filter.Only(hourColumns())
+	return slices.Contains(filter.Filter.Uses(), "user") || slices.Contains(filter.Filter.Uses(), "groups")
 }
 
-func wholeHour(at time.Time) bool {
-	return at.Truncate(time.Hour).Equal(at)
+// whole reports whether a time is on the boundary of a span, in UTC.
+func whole(at time.Time, span time.Duration) bool {
+	return at.UTC().Truncate(span).Equal(at)
 }
 
-func hourConditions(scope store.Scope) (*conditions, humane.Error) {
+func totalsOf(source, moment string, scope store.Scope) (string, *conditions, humane.Error) {
 	where := &conditions{}
 
 	if scope.User != "" {
 		where.add("user_id = %s", scope.User)
 	}
 
-	where.addRange("hour", scope)
+	where.addRange(moment, scope)
 
-	return where, where.addFilter(scope.Filter, hourColumns())
+	filterErr := where.addFilter(scope.Filter, hourColumns())
+
+	return source + where.sql(), where, filterErr
 }

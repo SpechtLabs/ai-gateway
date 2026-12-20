@@ -93,6 +93,14 @@ type Jobs interface {
 	// Backlog returns how many events wait, and how old the oldest is.
 	Backlog(ctx context.Context) (int64, time.Duration, humane.Error)
 
+	// Breaks returns the oldest times a model was taken out that no worker
+	// has stored yet. Storing one twice must change nothing, since two
+	// workers can read the same ones.
+	Breaks(ctx context.Context, count int64) ([]Break, humane.Error)
+
+	// ForgetBreaks removes breaks that are stored.
+	ForgetBreaks(ctx context.Context, identifiers []string) humane.Error
+
 	// Lock gives a job to one worker at a time. It reports whether this
 	// worker has it, and renews it if so.
 	Lock(ctx context.Context, job, worker string, lease time.Duration) (bool, humane.Error)

@@ -25,10 +25,11 @@ type validation struct {
 func newValidateCommand(opts *options) *cobra.Command {
 	online := false
 	cmd := &cobra.Command{
-		Use:   "validate",
-		Short: "Check the configuration file and report every problem",
-		Args:  cobra.NoArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return runValidate(cmd, opts, online) },
+		Use:     "validate",
+		Short:   "Check the configuration file and report every problem",
+		Example: "  aigw config validate --config aigw.yaml\n  aigw config validate --online",
+		Args:    support.NoArgs,
+		RunE:    func(cmd *cobra.Command, _ []string) error { return runValidate(cmd, opts, online) },
 	}
 
 	cmd.Flags().BoolVar(&online, "online", false, "also ask the providers whether every model exists and where it runs")

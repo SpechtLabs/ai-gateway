@@ -53,6 +53,10 @@ func (app *App) Worker(ctx context.Context, path string) humane.Error {
 		}
 		defer database.Close()
 
+		if readyErr := ready(ctx, settings, database); readyErr != nil {
+			return readyErr
+		}
+
 		options = append(options, worker.WithDatabase(database))
 	}
 

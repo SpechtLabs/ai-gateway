@@ -1,0 +1,4 @@
+Error: `aigw shadow start` needs to know what to compare: a candidate or a directory of policies, and not both.
+  - Pass `--tag` with the name of a candidate in `shadow.candidates`.
+  - Or pass `--policies` with a directory of policies.
+  - Run `aigw shadow start --help` for examples.

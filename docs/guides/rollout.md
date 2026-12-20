@@ -31,6 +31,10 @@ The commands behind it, `aigw migrate` and `aigw shadow`, are tested in the loca
    export AIGW_TOKEN=<token>   # only in a pipeline
    ```
 
+A version that brings a migration runs it before the new replicas start.
+The old version keeps answering while it runs, also while it builds an index on a large table.
+[Run database migrations](database-migrations.md) says how to watch it and what to do when it stops.
+
 Policies and the file with user limits don't need a rollout.
 The gateway checks for a new version of the limits every minute, and keeps the old one if a row is invalid.
 
@@ -106,7 +110,7 @@ The default rollout takes about 1 hour and 40 minutes, so raise `timeout-minutes
    kubectl -n aigw delete job aigw-migrate --ignore-not-found
    kubectl kustomize <overlay> > aigw.yaml
    kubectl apply -f aigw.yaml -l app.kubernetes.io/component=migrate
-   kubectl -n aigw wait --for=condition=complete --timeout=30m job/aigw-migrate
+   kubectl -n aigw wait --for=condition=complete --timeout=24h job/aigw-migrate
    ```
 
 1. Apply the workers and wait, then apply the rest:

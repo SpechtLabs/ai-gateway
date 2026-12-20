@@ -1,6 +1,8 @@
 package anthropic
 
 import (
+	"cmp"
+
 	"github.com/tidwall/gjson"
 
 	"github.com/spechtlabs/ai-gateway/pkg/metering/cost"
@@ -10,9 +12,16 @@ import (
 
 // Meter reads the token usage out of a response while it passes through.
 type Meter struct {
-	usage      cost.Usage
+	usage cost.Usage
+
+	// model is the model that wrote the answer, and attempts are the calls
+	// behind it when the provider lists them.
+	model    string
+	attempts []protocol.Share
+
 	reported   bool
 	finished   bool
+	failed     string
 	deltaBytes int64
 	tap        *sse.Tap
 }
@@ -34,6 +43,8 @@ func (meter *Meter) Feed(chunk []byte) {
 
 // Whole takes a complete response that is not a stream.
 func (meter *Meter) Whole(body []byte) {
+	meter.name(gjson.GetBytes(body, "model"))
+
 	if usage := gjson.GetBytes(body, "usage"); usage.IsObject() {
 		meter.take(usage)
 		meter.finished = true
@@ -57,11 +68,38 @@ func (meter *Meter) Reported() bool {
 	return meter.reported
 }
 
+// Shares implements protocol.Meter. Anthropic lists the calls behind an
+// answer in `usage.iterations` when there was more than the one that wrote
+// it: a model that declined before a fallback took over, an advisor, a
+// compaction. The usage at the top level then covers the last call only.
+// https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback
+func (meter *Meter) Shares() []protocol.Share {
+	if len(meter.attempts) == 0 {
+		if meter.model == "" {
+			return nil
+		}
+
+		return []protocol.Share{{Model: meter.model, Usage: meter.usage}}
+	}
+
+	shares := make([]protocol.Share, len(meter.attempts))
+	copy(shares, meter.attempts)
+
+	// Searches are counted for the answer as a whole.
+	shares[len(shares)-1].Usage.WebSearches = meter.usage.WebSearches
+
+	return shares
+}
+
+// Failed implements protocol.Meter.
+func (meter *Meter) Failed() string { return meter.failed }
+
 func (meter *Meter) event(data []byte) {
 	event := gjson.ParseBytes(data)
 
 	switch event.Get("type").String() {
 	case "message_start":
+		meter.name(event.Get("message.model"))
 		meter.take(event.Get("message.usage"))
 	case "content_block_delta":
 		event.Get("delta").ForEach(func(key, value gjson.Result) bool {
@@ -75,6 +113,15 @@ func (meter *Meter) event(data []byte) {
 		meter.take(event.Get("usage"))
 	case "message_stop":
 		meter.finished = meter.reported
+	case "error":
+		meter.failed = cmp.Or(event.Get("error.type").String(), "error")
+	}
+}
+
+// name notes the model that writes the answer.
+func (meter *Meter) name(model gjson.Result) {
+	if model.Type == gjson.String {
+		meter.model = model.String()
 	}
 }
 
@@ -86,14 +133,30 @@ func (meter *Meter) take(usage gjson.Result) {
 
 	meter.reported = true
 
-	set(&meter.usage.Input, usage.Get("input_tokens"))
-	set(&meter.usage.Output, usage.Get("output_tokens"))
-	set(&meter.usage.CacheRead, usage.Get("cache_read_input_tokens"))
+	count(&meter.usage, usage)
 	set(&meter.usage.WebSearches, usage.Get("server_tool_use.web_search_requests"))
 
+	if listed := usage.Get("iterations"); listed.IsArray() {
+		meter.attempts = meter.attempts[:0]
+
+		for _, entry := range listed.Array() {
+			attempt := protocol.Share{Model: entry.Get("model").String()}
+			count(&attempt.Usage, entry)
+
+			meter.attempts = append(meter.attempts, attempt)
+		}
+	}
+}
+
+// count reads the token counts that are present.
+func count(into *cost.Usage, usage gjson.Result) {
+	set(&into.Input, usage.Get("input_tokens"))
+	set(&into.Output, usage.Get("output_tokens"))
+	set(&into.CacheRead, usage.Get("cache_read_input_tokens"))
+
 	if split := usage.Get("cache_creation"); split.IsObject() {
-		set(&meter.usage.CacheWrite, split.Get("ephemeral_5m_input_tokens"))
-		set(&meter.usage.CacheWrite1h, split.Get("ephemeral_1h_input_tokens"))
+		set(&into.CacheWrite, split.Get("ephemeral_5m_input_tokens"))
+		set(&into.CacheWrite1h, split.Get("ephemeral_1h_input_tokens"))
 
 		return
 	}
@@ -101,7 +164,7 @@ func (meter *Meter) take(usage gjson.Result) {
 	if total := usage.Get("cache_creation_input_tokens"); total.Type == gjson.Number {
 		// Without a split, whatever the one hour cache doesn't account for
 		// is in the five minute cache.
-		meter.usage.CacheWrite = max(0, total.Int()-meter.usage.CacheWrite1h)
+		into.CacheWrite = max(0, total.Int()-into.CacheWrite1h)
 	}
 }
 

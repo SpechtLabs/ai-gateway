@@ -19,10 +19,32 @@ type Worker struct {
 	// Restored is the answer to Restore.
 	Restored state.Restored
 
-	mutex    sync.Mutex
-	events   []state.Charged
-	prices   []store.Price
-	numbered int
+	mutex  sync.Mutex
+	events []state.Charged
+	prices []store.Price
+	breaks []state.Break
+}
+
+// SaveBreaks implements store.Worker.
+func (worker *Worker) SaveBreaks(_ context.Context, breaks []state.Break) humane.Error {
+	if worker.Problem != nil {
+		return worker.Problem
+	}
+
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	worker.breaks = append(worker.breaks, breaks...)
+
+	return nil
+}
+
+// Breaks returns what SaveBreaks got.
+func (worker *Worker) Breaks() []state.Break {
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	return append([]state.Break{}, worker.breaks...)
 }
 
 var _ store.Worker = (*Worker)(nil)
@@ -39,17 +61,6 @@ func (worker *Worker) Ingest(_ context.Context, events []state.Charged) humane.E
 	worker.events = append(worker.events, events...)
 
 	return nil
-}
-
-// Number implements store.Worker.
-func (worker *Worker) Number(context.Context) (int64, humane.Error) {
-	worker.mutex.Lock()
-	defer worker.mutex.Unlock()
-
-	added := len(worker.events) - worker.numbered
-	worker.numbered = len(worker.events)
-
-	return int64(added), worker.Problem
 }
 
 // Restore implements store.Worker.

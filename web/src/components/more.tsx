@@ -6,7 +6,7 @@ import type { Pages } from "@/lib/api/hooks";
 export function More<T>({ pages }: { pages: Pages<T> }) {
   if (!pages.more && !(pages.error && pages.items)) return null;
   return (
-    <div className="flex flex-col items-center gap-2 border-t p-3">
+    <div className="flex flex-col items-start gap-3 pt-4">
       {pages.error && pages.items && <ErrorNote error={pages.error} />}
       {pages.more && (
         <Button variant="outline" size="sm" onClick={pages.more} disabled={pages.loadingMore}>

@@ -15,7 +15,7 @@ func newDiffCommand(opts *options) *cobra.Command {
 		Use:     "diff <old configuration>",
 		Short:   "Show who gains or loses models, and what runs elsewhere",
 		Example: "  git show main:aigw.yaml > old.yaml && git show main:aigw.lock.yaml > old.lock.yaml\n  aigw config diff old.yaml",
-		Args:    cobra.ExactArgs(1),
+		Args:    support.Args(1, 1, "the older configuration file"),
 		RunE:    func(cmd *cobra.Command, args []string) error { return runDiff(cmd, opts, args[0]) },
 	}
 }

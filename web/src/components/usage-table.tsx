@@ -13,7 +13,7 @@ export function UsageTable({
   totals,
   name,
   href,
-  barClass = () => "bg-primary/70",
+  barClass = () => "bg-foreground",
   allMicros,
 }: {
   label: string;
@@ -29,7 +29,7 @@ export function UsageTable({
   return (
     <Table>
       <TableHeader>
-        <TableRow className="hover:bg-transparent">
+        <TableRow>
           <TableHead>{label}</TableHead>
           <TableHead className="w-2/5 max-md:hidden">
             <span className="sr-only">Cost as a bar</span>
@@ -40,13 +40,17 @@ export function UsageTable({
           </TableHead>
           <TableHead numeric>Requests</TableHead>
           <TableHead numeric className="max-sm:hidden">
-            Errors
+            Failed
           </TableHead>
           <TableHead numeric className="max-sm:hidden">
             Tokens
           </TableHead>
-          <TableHead numeric className="max-lg:hidden">
-            Cache hits
+          <TableHead
+            numeric
+            className="max-lg:hidden"
+            title="The share of the input that was read from a cache, which costs about a tenth"
+          >
+            Reused input
           </TableHead>
         </TableRow>
       </TableHeader>
@@ -55,7 +59,7 @@ export function UsageTable({
           <TableRow key={total.key}>
             <TableCell className="whitespace-nowrap">
               {href ? (
-                <Link href={href(total)} {...rowTarget} className="after:absolute after:inset-0">
+                <Link href={href(total)} {...rowTarget} className="font-semibold after:absolute after:inset-0">
                   {name(total)}
                 </Link>
               ) : (
@@ -65,7 +69,7 @@ export function UsageTable({
             <TableCell className="align-middle max-md:hidden">
               <div
                 aria-hidden
-                className={cn("h-2 min-w-px rounded-full", barClass(total))}
+                className={cn("h-2.5 min-w-0.5", barClass(total))}
                 style={{ width: `${(total.costMicros / highest) * 100}%` }}
               />
             </TableCell>

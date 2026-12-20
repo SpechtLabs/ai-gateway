@@ -98,6 +98,7 @@ func (config *Config) checkServices(found *problems) {
 	oneOf("webSearch.provider", config.WebSearch.Provider, "", "agentcore", "mock")
 	oneOf("webSearch.retention", config.WebSearch.Retention, RetentionNone, RetentionAny)
 	oneOf("store.postgres.tls", config.Store.Postgres.TLS, "disable", "require", "verify-full")
+	oneOf("store.postgres.migrate", string(config.Store.Postgres.Migrate), "", string(MigrateJob), string(MigrateAuto))
 
 	if config.WebSearch.Provider != "" && config.WebSearch.Gateway == "" {
 		found.addf("Set `webSearch.gateway` to the address of the search service.")

@@ -1,0 +1,3 @@
+Error: http://gateway.test offers you no model "gpt-0".
+  - Run `aigw models get` for the models you may use.
+  - If the model exists and you need it, ask your admin for access.

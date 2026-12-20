@@ -21,6 +21,8 @@ func columns() filter.Columns {
 		"duration":     {SQL: "duration_ms", Kind: filter.KindDuration},
 		"started":      {SQL: "started_at", Kind: filter.KindTime},
 		"session.cost": {SQL: "(session.cost_micros / 1000000.0)", Kind: filter.KindNumber},
+		"user":         {SQL: "user_id", Kind: filter.KindText, Exact: true},
+		"request":      {SQL: "request_id::text", Kind: filter.KindText, Exact: true, UUID: "request_id", Moment: "started_at"},
 	}
 }
 
@@ -34,6 +36,20 @@ func TestSQL(t *testing.T) {
 		wantArgs []any
 	}{
 		{name: "empty", text: "  ", want: ""},
+		// An ID is compared as it is written, so that an index finds it.
+		{name: "an ID", text: `user == "entra:Eva"`, want: `((user_id = $1::text))`, wantArgs: []any{"entra:Eva"}},
+		{name: "an ID on the right", text: `"entra:Eva" != user`, want: `(NOT (user_id = $1::text))`, wantArgs: []any{"entra:Eva"}},
+		{name: "part of an ID ignores case", text: `user contains "EVA"`, want: `(strpos(lower(user_id), lower($1::text)) > 0)`, wantArgs: []any{"EVA"}},
+		// The ID of a request names the hours to look in.
+		{
+			name: "a request", text: `request == "019B76DA-A800-7000-8000-000000000001"`,
+			want: `((request_id = $1::uuid AND started_at BETWEEN $2 AND $3))`,
+			wantArgs: []any{
+				"019b76da-a800-7000-8000-000000000001", time.Date(2025, 12, 31, 23, 0, 0, 0, time.UTC), time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC),
+			},
+		},
+		{name: "a request with an ID that is none", text: `request == "req_1"`, want: `((FALSE))`, wantArgs: []any{}},
+		{name: "a request among others", text: `model == "opus" && request == "req_1"`, want: `(((lower(model) = lower($1::text))) AND ((FALSE)))`, wantArgs: []any{"opus"}},
 		{name: "text ignores case", text: `model == "Opus"`, want: `((lower(model) = lower($1::text)))`, wantArgs: []any{"Opus"}},
 		{name: "not equal", text: `model != "opus"`, want: `(NOT (lower(model) = lower($1::text)))`, wantArgs: []any{"opus"}},
 		{name: "contains", text: `model contains "opus"`, want: `(strpos(lower(model), lower($1::text)) > 0)`, wantArgs: []any{"opus"}},
@@ -42,9 +58,9 @@ func TestSQL(t *testing.T) {
 		{name: "one of a list", text: `client in ["Codex", "zed"]`, want: `(lower(client) = ANY($1::text[]))`, wantArgs: []any{[]string{"codex", "zed"}}},
 		{name: "one of numbers", text: `status in [429, 529]`, want: `(status IN (429, 529))`},
 		{name: "member of a column", text: `"engineering" in groups`,
-			want: `(EXISTS (SELECT 1 FROM unnest(groups) AS item WHERE lower(item) = lower($1::text)))`, wantArgs: []any{"engineering"}},
+			want: `(lower(groups::text)::text[] @> ARRAY[lower($1::text)])`, wantArgs: []any{"engineering"}},
 		{name: "column contains", text: `groups contains "sales"`,
-			want: `(EXISTS (SELECT 1 FROM unnest(groups) AS item WHERE lower(item) = lower($1::text)))`, wantArgs: []any{"sales"}},
+			want: `(lower(groups::text)::text[] @> ARRAY[lower($1::text)])`, wantArgs: []any{"sales"}},
 		{name: "number", text: `cost > 1.5`, want: `((cost_micros / 1000000.0) > $1::double precision)`, wantArgs: []any{1.5}},
 		{name: "duration", text: `duration >= 1m30s`, want: `(duration_ms >= $1::bigint)`, wantArgs: []any{int64(90_000)}},
 		{name: "a flag", text: `error`, want: `(status >= 400)`},

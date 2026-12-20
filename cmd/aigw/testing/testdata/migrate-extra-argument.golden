@@ -1,0 +1,4 @@
+Error: `aigw migrate status` takes no argument, and got "now".
+  - Usage: aigw migrate status [flags]
+  - For example: `aigw migrate status`
+  - Run `aigw migrate status --help` for more.

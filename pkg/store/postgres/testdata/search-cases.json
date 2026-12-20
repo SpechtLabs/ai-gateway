@@ -1,7 +1,7 @@
 {
   "events": [
     {
-      "requestId": "req_A1",
+      "requestId": "01a22ee6-b000-7a1a-8000-0000000000a1",
       "startedAt": "2026-12-01T00:00:00Z",
       "user": "entra:11",
       "userName": "Eva Example",
@@ -18,7 +18,7 @@
       "costMicros": 600000
     },
     {
-      "requestId": "req_A2",
+      "requestId": "01a22eef-d7c0-7a2a-8000-0000000000a2",
       "startedAt": "2026-12-01T00:10:00Z",
       "user": "entra:11",
       "userName": "Eva Example",
@@ -35,7 +35,7 @@
       "costMicros": 500000
     },
     {
-      "requestId": "req_B1",
+      "requestId": "01a235c4-8000-7b1b-8000-0000000000b1",
       "startedAt": "2026-12-02T08:00:00Z",
       "user": "entra:22",
       "userName": "Max 100% Sample",
@@ -57,9 +57,9 @@
     {
       "filter": "",
       "events": [
-        "req_A1",
-        "req_A2",
-        "req_B1"
+        "01a22ee6-b000-7a1a-8000-0000000000a1",
+        "01a22eef-d7c0-7a2a-8000-0000000000a2",
+        "01a235c4-8000-7b1b-8000-0000000000b1"
       ],
       "sessions": [
         "s-one",
@@ -69,7 +69,7 @@
     {
       "filter": "model contains \"opus\"",
       "events": [
-        "req_A1"
+        "01a22ee6-b000-7a1a-8000-0000000000a1"
       ],
       "sessions": [
         "s-one"
@@ -78,8 +78,8 @@
     {
       "filter": "model contains \"opus-5\" || model contains \"SOL\"",
       "events": [
-        "req_A1",
-        "req_B1"
+        "01a22ee6-b000-7a1a-8000-0000000000a1",
+        "01a235c4-8000-7b1b-8000-0000000000b1"
       ],
       "sessions": [
         "s-one",
@@ -94,7 +94,7 @@
     {
       "filter": "model contains \"haiku\" && error",
       "events": [
-        "req_A2"
+        "01a22eef-d7c0-7a2a-8000-0000000000a2"
       ],
       "sessions": [
         "s-one"
@@ -103,8 +103,8 @@
     {
       "filter": "!error",
       "events": [
-        "req_A1",
-        "req_B1"
+        "01a22ee6-b000-7a1a-8000-0000000000a1",
+        "01a235c4-8000-7b1b-8000-0000000000b1"
       ],
       "sessions": [
         "s-one",
@@ -114,7 +114,7 @@
     {
       "filter": "status == 429",
       "events": [
-        "req_A2"
+        "01a22eef-d7c0-7a2a-8000-0000000000a2"
       ],
       "sessions": [
         "s-one"
@@ -123,7 +123,7 @@
     {
       "filter": "status in [429, 529]",
       "events": [
-        "req_A2"
+        "01a22eef-d7c0-7a2a-8000-0000000000a2"
       ],
       "sessions": [
         "s-one"
@@ -132,7 +132,7 @@
     {
       "filter": "cost > 0.9",
       "events": [
-        "req_B1"
+        "01a235c4-8000-7b1b-8000-0000000000b1"
       ],
       "sessions": [
         "s-two"
@@ -178,8 +178,8 @@
     {
       "filter": "\"engineering\" in groups",
       "events": [
-        "req_A1",
-        "req_A2"
+        "01a22ee6-b000-7a1a-8000-0000000000a1",
+        "01a22eef-d7c0-7a2a-8000-0000000000a2"
       ],
       "sessions": [
         "s-one"
@@ -188,7 +188,7 @@
     {
       "filter": "groups contains \"SALES\"",
       "events": [
-        "req_B1"
+        "01a235c4-8000-7b1b-8000-0000000000b1"
       ],
       "sessions": [
         "s-two"
@@ -197,9 +197,9 @@
     {
       "filter": "user_name contains \"eva\" || user contains \"22\"",
       "events": [
-        "req_A1",
-        "req_A2",
-        "req_B1"
+        "01a22ee6-b000-7a1a-8000-0000000000a1",
+        "01a22eef-d7c0-7a2a-8000-0000000000a2",
+        "01a235c4-8000-7b1b-8000-0000000000b1"
       ],
       "sessions": [
         "s-one",
@@ -209,7 +209,7 @@
     {
       "filter": "user_name contains \"0% s\"",
       "events": [
-        "req_B1"
+        "01a235c4-8000-7b1b-8000-0000000000b1"
       ],
       "sessions": [
         "s-two"
@@ -223,8 +223,8 @@
     {
       "filter": "user_name like \"e?a*\"",
       "events": [
-        "req_A1",
-        "req_A2"
+        "01a22ee6-b000-7a1a-8000-0000000000a1",
+        "01a22eef-d7c0-7a2a-8000-0000000000a2"
       ],
       "sessions": [
         "s-one"
@@ -233,8 +233,8 @@
     {
       "filter": "started >= datetime(\"2026-12-01T00:05:00Z\")",
       "events": [
-        "req_A2",
-        "req_B1"
+        "01a22eef-d7c0-7a2a-8000-0000000000a2",
+        "01a235c4-8000-7b1b-8000-0000000000b1"
       ],
       "sessions": [
         "s-one",
@@ -251,16 +251,16 @@
     {
       "filter": "started < datetime(\"2026-12-01\") + 5m",
       "events": [
-        "req_A1"
+        "01a22ee6-b000-7a1a-8000-0000000000a1"
       ],
       "sessions": [
         "s-one"
       ]
     },
     {
-      "filter": "request == \"req_a2\"",
+      "filter": "request == \"01A22EEF-D7C0-7A2A-8000-0000000000A2\"",
       "events": [
-        "req_A2"
+        "01a22eef-d7c0-7a2a-8000-0000000000a2"
       ],
       "sessions": [
         "s-one"
@@ -269,7 +269,7 @@
     {
       "filter": "session == \"s-two\"",
       "events": [
-        "req_B1"
+        "01a235c4-8000-7b1b-8000-0000000000b1"
       ],
       "sessions": [
         "s-two"
@@ -278,7 +278,7 @@
     {
       "filter": "client in [\"codex\", \"zed\"]",
       "events": [
-        "req_B1"
+        "01a235c4-8000-7b1b-8000-0000000000b1"
       ],
       "sessions": [
         "s-two"
@@ -287,7 +287,7 @@
     {
       "filter": "upstream startswith \"foundry\" && requested_model endswith \"5-5\"",
       "events": [
-        "req_A2"
+        "01a22eef-d7c0-7a2a-8000-0000000000a2"
       ],
       "sessions": [
         "s-one"
@@ -296,7 +296,7 @@
     {
       "filter": "duration >= 1m && !(upstream != \"bedrock\")",
       "events": [
-        "req_A1"
+        "01a22ee6-b000-7a1a-8000-0000000000a1"
       ],
       "sessions": [
         "s-one"
@@ -304,6 +304,11 @@
     },
     {
       "filter": "model == \"'; DROP TABLE usage_events; --\"",
+      "events": [],
+      "sessions": []
+    },
+    {
+      "filter": "request == \"not-an-id\"",
       "events": [],
       "sessions": []
     }

@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/id"
 	"github.com/spechtlabs/ai-gateway/pkg/store"
 )
 
@@ -77,14 +79,14 @@ func audit(ctx context.Context, transaction pgx.Tx, entry v1alpha1.AuditEntry) e
 		details = map[string]string{}
 	}
 
-	_, insertErr := transaction.Exec(ctx, `INSERT INTO audit_log (at, actor, action, target, details) VALUES ($1, $2, $3, $4, $5)`,
-		entry.At, entry.Actor, entry.Action, entry.Target, details)
+	_, insertErr := transaction.Exec(ctx, `INSERT INTO audit_log (at, id, actor, action, target, details) VALUES ($1, $2, $3, $4, $5, $6)`,
+		entry.At, id.New(), entry.Actor, entry.Action, entry.Target, details)
 
 	return insertErr
 }
 
 const selectGrant = `
-	SELECT id, user_id, budget, amount_micros, window_start, window_end, reason, created_by, created_at
+	SELECT id::text, user_id, budget, amount_micros, window_start, window_end, reason, created_by, created_at
 	FROM grants WHERE revoked_at IS NULL `
 
 func scanGrant(found pgx.CollectableRow) (store.Grant, error) {
@@ -100,6 +102,11 @@ func scanGrant(found pgx.CollectableRow) (store.Grant, error) {
 // because apply changes something outside of Postgres. The lock on the row
 // keeps two admins from taking the same money back twice.
 func (database *Database) RevokeGrant(ctx context.Context, identifier string, entry v1alpha1.AuditEntry, apply func(store.Grant) humane.Error) humane.Error {
+	// Postgres would refuse a text that is no UUID with an error of its own.
+	if !id.Valid(identifier) {
+		return notFound("There is no such grant.", "Reload the list. Somebody else may have removed it.")
+	}
+
 	var applyErr humane.Error
 
 	revokeErr := pgx.BeginFunc(ctx, database.pool, func(transaction pgx.Tx) error {
@@ -168,9 +175,9 @@ func (database *Database) Grants(ctx context.Context) ([]v1alpha1.Grant, humane.
 	return grants, nil
 }
 
-// Audit implements store.Reader.
+// Audit implements store.Reader. The newest entry comes first.
 func (database *Database) Audit(ctx context.Context, page string) (v1alpha1.AuditList, humane.Error) {
-	after, pageErr := decodePage(page, 1)
+	after, pageErr := decodePage(page, 2)
 	if pageErr != nil {
 		return v1alpha1.AuditList{}, pageErr
 	}
@@ -178,36 +185,29 @@ func (database *Database) Audit(ctx context.Context, page string) (v1alpha1.Audi
 	where := &conditions{}
 
 	if after != nil {
-		number, parseErr := strconv.ParseInt(after[0], 10, 64)
-		if parseErr != nil {
+		if _, parseErr := time.Parse(time.RFC3339Nano, after[0]); parseErr != nil || !id.Valid(after[1]) {
 			return v1alpha1.AuditList{}, invalidPage()
 		}
 
-		where.add(`id < %s`, number)
+		where.add(`(at, id) < (%s::text::timestamptz, %s::text::uuid)`, after[0], after[1])
 	}
 
-	var last int64
-
-	rows, queryErr := database.pool.Query(ctx, `SELECT id, at, actor, action, target, details FROM audit_log `+where.sql()+
-		fmt.Sprintf(` ORDER BY id DESC LIMIT %d`, pageSize+1), where.arguments...)
+	rows, queryErr := database.pool.Query(ctx, `SELECT id::text, at, actor, action, target, details FROM audit_log `+where.sql()+
+		fmt.Sprintf(` ORDER BY at DESC, id DESC LIMIT %d`, pageSize+1), where.arguments...)
 	if queryErr != nil {
 		return v1alpha1.AuditList{}, humane.Wrap(queryErr, "The audit log could not be read.", advice)
 	}
 
-	list := v1alpha1.AuditList{Items: []v1alpha1.AuditEntry{}}
+	var identifiers []string
 
 	entries, collectErr := pgx.CollectRows(rows, func(found pgx.CollectableRow) (v1alpha1.AuditEntry, error) {
 		var (
 			entry      v1alpha1.AuditEntry
-			identifier int64
+			identifier string
 		)
 
 		scanErr := found.Scan(&identifier, &entry.At, &entry.Actor, &entry.Action, &entry.Target, &entry.Details)
-
-		if len(list.Items) < pageSize {
-			list.Items = append(list.Items, entry)
-			last = identifier
-		}
+		identifiers = append(identifiers, identifier)
 
 		return entry, scanErr
 	})
@@ -215,11 +215,13 @@ func (database *Database) Audit(ctx context.Context, page string) (v1alpha1.Audi
 		return v1alpha1.AuditList{}, humane.Wrap(collectErr, "The audit log could not be read.", advice)
 	}
 
-	if len(entries) > pageSize {
-		list.NextPage = encodePage(strconv.FormatInt(last, 10))
+	if len(entries) <= pageSize {
+		return v1alpha1.AuditList{Items: entries}, nil
 	}
 
-	return list, nil
+	last := entries[pageSize-1]
+
+	return v1alpha1.AuditList{Items: entries[:pageSize], NextPage: encodePage(last.At.UTC().Format(time.RFC3339Nano), identifiers[pageSize-1])}, nil
 }
 
 // ShadowReports implements store.Reader.

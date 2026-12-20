@@ -34,13 +34,16 @@ type connections struct {
 	secrets   *resolver.Resolver
 	connector *connect.Connector
 	files     *remote.Reader
+
+	// version is the release of this program.
+	version string
 }
 
 func (app *App) newConnections(settings *config.Config) *connections {
 	account := newAccount()
 	secrets := resolver.New(app.lookup, account)
 
-	return &connections{account: account, secrets: secrets, connector: connect.New(secrets, account, settings.Development), files: newReader(account)}
+	return &connections{account: account, secrets: secrets, connector: connect.New(secrets, account, settings.Development, connect.WithFirstByteTimeout(settings.Failover.Timeout)), files: newReader(account), version: app.build.Version}
 }
 
 // password returns a secret that is read for every new connection. An empty

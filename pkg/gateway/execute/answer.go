@@ -15,6 +15,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/codecs"
 	"github.com/spechtlabs/ai-gateway/pkg/provider"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
 const (
@@ -66,8 +67,10 @@ func (executor *Executor) answer(ctx, client context.Context, writer http.Respon
 
 	if copyErr != nil {
 		executor.logger.Ctx(client).Warn("response broke off", zap.String("request_id", run.job.RequestID), zap.String("upstream", run.event.Upstream),
-			zap.Bool("client_gone", client.Err() != nil), zap.NamedError("cause", rootCause(copyErr)))
+			zap.Bool("client_gone", client.Err() != nil), zap.String("reported", meter.Failed()), zap.NamedError("cause", rootCause(copyErr)))
 	}
+
+	executor.judge(ctx, run, meter.Failed(), copyErr != nil && client.Err() == nil)
 
 	if len(run.metered) == 0 {
 		run.charge(candidate, meter, size, client.Err() != nil)
@@ -81,6 +84,27 @@ func (executor *Executor) answer(ctx, client context.Context, writer http.Respon
 
 	run.event.Searches = run.answered.Searches()
 	run.bill.total += executor.search.searchCost(run.event.Searches)
+}
+
+// judge records an answer that failed after it began. The client already
+// has the status 200 then, so the provider's word inside the stream and a
+// stream that ended early are all that tells it from a good one. A client
+// that left on its own is no failure of the provider.
+func (executor *Executor) judge(ctx context.Context, run *run, reported string, brokeOff bool) {
+	if reported == "" && !brokeOff {
+		return
+	}
+
+	kind := "stream_" + reported
+	if reported == "" {
+		kind = "stream_broke_off"
+	}
+
+	run.healthy = false
+	run.event.Status, run.event.Error = http.StatusBadGateway, upstreamCode+kind
+	run.retag(state.FailureStream)
+
+	executor.metrics.UpstreamError(ctx, run.event.Upstream, kind)
 }
 
 // free gives up the conversation, unless a later step needs it.
@@ -135,7 +159,10 @@ func (passing *passing) stream() error {
 			return nil
 		}
 
-		passing.breakOff()
+		// The provider's own error already tells the client what happened.
+		if passing.meter.Failed() == "" {
+			passing.breakOff()
+		}
 
 		return humane.Wrap(readErr, "The upstream's stream broke off.", "Check the provider's status page.")
 	}

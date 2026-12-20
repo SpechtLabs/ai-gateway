@@ -1,0 +1,50 @@
+aigw is an AI gateway: one endpoint for many AI providers, with your company's
+sign-in, budgets and data rules. This one program is for the people who use a
+gateway and for those who run one.
+
+Usage:
+  aigw [flags]
+  aigw [command]
+
+Examples:
+  Sign in, connect your coding agents, and check that it worked:
+
+    aigw login https://ai.example.com
+    aigw setup
+    aigw status
+
+Use a gateway:
+  login       Sign in through the browser
+  logout      Sign out and remove the session from the keychain
+  models      List the models you may use, or look at how they are configured
+  setup       Connect Claude Code and Codex to the gateway
+  status      Check the sign-in, the gateway and the connected programs
+  token       Print a fresh token for the gateway
+  usage       Show usage, or import it from a log
+
+Operate a gateway:
+  config      Work with the configuration file
+  dashboard   Write the gateway's dashboard for Grafana
+  policy      Check, test and evaluate Sigil policies
+  shadow      Compare a candidate with the live gateway on real requests
+
+Run a gateway:
+  admin       Serve the web UI and the usage API
+  migrate     Bring the database up to date, before a new version starts
+  serve       Run the inference API
+  worker      Run the background jobs
+
+Additional Commands:
+  completion  Generate the autocompletion script for the specified shell
+  help        Help about any command
+  version     Show the version of aigw
+
+Flags:
+      --config string   configuration file, or
+                        gs://bucket/object#generation (AIGW_CONFIG, or
+                        aigw.yaml)
+  -h, --help            help for aigw
+  -o, --output string   output format: text or json (default "text")
+  -v, --version         version for aigw
+
+Use "aigw [command] --help" for more information about a command.

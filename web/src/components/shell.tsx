@@ -1,24 +1,15 @@
 "use client";
 
-import { ChevronsUpDown, Keyboard, LogOut, Monitor, Moon, Search, Sun, Waypoints } from "lucide-react";
+import { ChevronDown, Keyboard, LogOut, Menu, Monitor, Moon, Search, Sun, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Fragment, type ReactNode, Suspense, useState } from "react";
+import { type ReactNode, Suspense, useState } from "react";
 import { openPalette, Palette } from "@/components/palette";
 import { MeProvider, useMe } from "@/components/session-context";
 import { openShortcuts, Shortcuts } from "@/components/shortcuts";
 import { Empty, ErrorNote, Loading } from "@/components/states";
 import { Toaster } from "@/components/toast";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb";
-import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,58 +22,46 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
-import { Separator } from "@/components/ui/separator";
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarProvider,
-  SidebarRail,
-  SidebarTrigger,
-} from "@/components/ui/sidebar";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { mutate } from "@/lib/api/client";
-import { basePath, destinations, groups, isCurrent, signedOutPath } from "@/lib/navigation";
+import { basePath, type Destination, destinations, groups, isCurrent, signedOutPath } from "@/lib/navigation";
 import { applyTheme, currentTheme, type Theme } from "@/lib/theme";
+import { cn } from "@/lib/utils";
+
+/** The width of the band's content and of the page below it. */
+const column = "mx-auto w-full max-w-[90rem] px-4 sm:px-6 lg:px-10";
 
 export function Shell({ children }: { children: ReactNode }) {
   // Loading anything on this page would sign the person in again.
-  if (usePathname() === signedOutPath) return <main className="p-8">{children}</main>;
+  if (usePathname() === signedOutPath) {
+    return (
+      <>
+        <div className="bg-band text-band-foreground">
+          <div className={cn(column, "flex h-14 items-center")}>
+            <Wordmark />
+          </div>
+        </div>
+        <main className={cn(column, "py-12")}>{children}</main>
+      </>
+    );
+  }
 
   return (
     <MeProvider>
-      <TooltipProvider>
-        <a
-          href="#main"
-          className="sr-only z-50 rounded-md bg-primary px-3 py-1.5 text-primary-foreground focus:not-sr-only focus:absolute focus:top-2 focus:left-2"
-        >
-          Skip to content
-        </a>
-        <SidebarProvider>
-          <Navigation />
-          <SidebarInset className="min-w-0 bg-page">
-            <TopBar />
-            <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 outline-none md:px-6 lg:px-8">
-              <div className="mx-auto flex max-w-[88rem] flex-col gap-6">
-                <Suspense fallback={<Loading />}>
-                  <Guarded>{children}</Guarded>
-                </Suspense>
-              </div>
-            </main>
-          </SidebarInset>
-        </SidebarProvider>
-        <Shortcuts />
-        <Palette />
-        <Toaster />
-      </TooltipProvider>
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-sm bg-signal px-3 py-1.5 font-semibold text-signal-foreground focus:not-sr-only focus:absolute focus:top-2 focus:left-2"
+      >
+        Skip to content
+      </a>
+      <Band />
+      <main id="main" tabIndex={-1} className={cn(column, "flex flex-col gap-10 pt-8 pb-20 outline-none")}>
+        <Suspense fallback={<Loading />}>
+          <Guarded>{children}</Guarded>
+        </Suspense>
+      </main>
+      <Shortcuts />
+      <Palette />
+      <Toaster />
     </MeProvider>
   );
 }
@@ -97,81 +76,167 @@ function Guarded({ children }: { children: ReactNode }) {
   if (me.canView) return children;
   return (
     <Empty title="This page is for viewers and admins">
-      Your own usage is in <Link href="/">Overview</Link>. An admin can give you the viewer role.
+      What you spent yourself is on the <Link href="/">overview</Link>. An admin of the gateway can make you a viewer.
     </Empty>
   );
 }
 
-function Navigation() {
-  const path = usePathname();
-  const me = useMe();
+/** The ring is the sign for a station where lines meet. */
+function Wordmark() {
   return (
-    <Sidebar collapsible="icon">
-      <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton size="lg" render={<Link href="/" />}>
-              <span className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-                <Waypoints aria-hidden className="size-4" />
-              </span>
-              <span className="grid flex-1 text-left leading-tight">
-                <span className="truncate font-display text-base font-semibold">AI gateway</span>
-                <span className="truncate text-xs text-sidebar-foreground/60">Models, usage and budgets</span>
-              </span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarHeader>
-      <SidebarContent>
-        <nav aria-label="Main">
-          {groups.map((group) => {
-            const list = destinations.filter((destination) => destination.group === group);
-            if (list.some(({ admin }) => admin) && !me.canView) return null;
-            return (
-              <SidebarGroup key={group}>
-                <SidebarGroupLabel>{group}</SidebarGroupLabel>
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    {list.map((destination) => {
-                      const current = isCurrent(destination, path);
-                      return (
-                        <SidebarMenuItem key={destination.href}>
-                          <SidebarMenuButton
-                            isActive={current}
-                            tooltip={destination.label}
-                            render={<Link href={destination.href} aria-current={current ? "page" : undefined} />}
-                          >
-                            <destination.icon aria-hidden />
-                            <span>{destination.label}</span>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      );
-                    })}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            );
-          })}
-        </nav>
-      </SidebarContent>
-      <SidebarFooter>
-        <Account />
-      </SidebarFooter>
-      <SidebarRail />
-    </Sidebar>
+    <Link href="/" className="flex shrink-0 items-center gap-2.5 rounded-sm text-lg leading-none font-extrabold">
+      <svg aria-hidden viewBox="0 0 20 20" className="size-5">
+        <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="4" />
+      </svg>
+      <span className="pt-0.5">AI gateway</span>
+    </Link>
   );
 }
 
-function initials(name: string): string {
-  const words = name.split(/[\s@._:-]+/).filter(Boolean);
-  return ((words[0]?.[0] ?? "?") + (words[1]?.[0] ?? "")).toUpperCase();
+const plate =
+  "inline-flex h-8 items-center rounded-sm px-2.5 font-semibold whitespace-nowrap hover:bg-white/15 aria-[current=page]:bg-signal aria-[current=page]:text-signal-foreground";
+
+function BandLink({ destination, path, className }: { destination: Destination; path: string; className?: string }) {
+  const current = isCurrent(destination, path);
+  return (
+    <Link href={destination.href} aria-current={current ? "page" : undefined} className={cn(plate, className)}>
+      <span className="pt-0.5">{destination.label}</span>
+    </Link>
+  );
+}
+
+/**
+ * The sign above every page. Its first line holds the pages everyone has and
+ * stays in view; viewers and admins get a second line that scrolls away.
+ */
+function Band() {
+  const path = usePathname();
+  const me = useMe();
+  const own = destinations.filter(({ admin }) => !admin);
+  const shared = groups.filter((group) => group !== "You");
+
+  return (
+    <>
+      <header className="sticky top-0 z-30 bg-band text-band-foreground">
+        <div className={cn(column, "flex h-14 items-center gap-4 lg:gap-8")}>
+          <Wordmark />
+          <nav aria-label="Main" className="flex gap-1 max-lg:hidden">
+            {own.map((destination) => (
+              <BandLink key={destination.href} destination={destination} path={path} />
+            ))}
+          </nav>
+          <div className="ml-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="Find a page or a model"
+              onClick={openPalette}
+              className="flex h-8 items-center gap-2 rounded-sm border border-band-rule px-2.5 text-sm text-band-muted hover:border-band-muted hover:text-band-foreground xl:w-52"
+            >
+              <Search aria-hidden className="size-4" />
+              <span className="pt-0.5 max-sm:hidden">Find</span>
+              <Kbd className="ml-auto max-xl:hidden">Ctrl K</Kbd>
+            </button>
+            <Account />
+            <Directory />
+          </div>
+        </div>
+      </header>
+      {me.canView && (
+        <nav aria-label="Organization and platform" className="bg-band text-band-foreground max-lg:hidden">
+          <div className={cn(column, "flex h-11 items-center gap-8 border-t border-band-rule text-sm")}>
+            {shared.map((group) => (
+              <div key={group} className="flex items-center gap-1">
+                <span className="mr-2 pt-0.5 text-band-muted">{group}</span>
+                {destinations
+                  .filter((destination) => destination.group === group)
+                  .map((destination) => (
+                    <BandLink key={destination.href} destination={destination} path={path} className="h-7" />
+                  ))}
+              </div>
+            ))}
+          </div>
+        </nav>
+      )}
+    </>
+  );
+}
+
+/** On a small screen the whole band folds into one list. */
+function Directory() {
+  const path = usePathname();
+  const me = useMe();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex h-8 items-center gap-2 rounded-sm bg-band-foreground px-2.5 text-sm font-semibold text-band lg:hidden"
+      >
+        <Menu aria-hidden className="size-4" />
+        <span className="pt-0.5">Menu</span>
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent
+          showCloseButton={false}
+          className="top-0 left-0 block h-svh max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none border-0 bg-band p-0 text-band-foreground sm:max-w-none"
+        >
+          <div className={cn(column, "flex h-14 items-center justify-between")}>
+            <DialogTitle className="text-lg font-extrabold">Where to</DialogTitle>
+            <DialogDescription className="sr-only">Every page you can open.</DialogDescription>
+            <DialogClose className="flex h-8 items-center gap-2 rounded-sm bg-band-foreground px-2.5 text-sm font-semibold text-band">
+              <X aria-hidden className="size-4" />
+              <span className="pt-0.5">Close</span>
+            </DialogClose>
+          </div>
+          <nav aria-label="All pages" className={cn(column, "pb-10")}>
+            {groups.map((group) => {
+              const list = destinations.filter((destination) => destination.group === group);
+              if (list.some(({ admin }) => admin) && !me.canView) return null;
+              return (
+                <div key={group} className="border-t border-band-rule py-4">
+                  <p className="mb-1 text-sm text-band-muted">{group}</p>
+                  <ul>
+                    {list.map((destination) => {
+                      const current = isCurrent(destination, path);
+                      return (
+                        <li key={destination.href}>
+                          <Link
+                            href={destination.href}
+                            aria-current={current ? "page" : undefined}
+                            onClick={() => setOpen(false)}
+                            className="-mx-2 flex items-baseline gap-3 rounded-sm px-2 py-1.5 aria-[current=page]:bg-signal aria-[current=page]:text-signal-foreground"
+                          >
+                            <span className="text-2xl leading-tight font-extrabold">{destination.label}</span>
+                            <span className={cn("truncate text-sm", !current && "text-band-muted")}>
+                              {destination.about}
+                            </span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })}
+          </nav>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
 }
 
 const themeChoices: { value: Theme; label: string; icon: typeof Sun }[] = [
-  { value: "system", label: "System", icon: Monitor },
+  { value: "system", label: "Like the system", icon: Monitor },
   { value: "light", label: "Light", icon: Sun },
   { value: "dark", label: "Dark", icon: Moon },
 ];
+
+const roles = {
+  user: "You see your own spending.",
+  viewer: "You see everyone's spending.",
+  admin: "You see everyone's spending and can change budgets and access.",
+};
 
 function Account() {
   const me = useMe();
@@ -180,117 +245,61 @@ function Account() {
   const name = me.data?.name || me.data?.user || "Signed in";
 
   return (
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <DropdownMenu onOpenChange={(open) => open && setTheme(currentTheme())}>
-          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" aria-label={`Account of ${name}`} />}>
-            <Avatar className="size-8 rounded-lg">
-              <AvatarFallback className="rounded-lg bg-sidebar-accent text-sidebar-accent-foreground">
-                {initials(name)}
-              </AvatarFallback>
-            </Avatar>
-            <span className="grid flex-1 text-left leading-tight">
-              <span className="truncate font-medium" title={me.data?.user}>
-                {name}
-              </span>
-              <span className="truncate text-xs text-sidebar-foreground/60" title={me.data?.groups.join(", ")}>
-                {me.data?.role ?? "Loading"}
-              </span>
-            </span>
-            <ChevronsUpDown aria-hidden className="ml-auto size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side="top" align="start" className="min-w-56">
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>Theme</DropdownMenuLabel>
-              <DropdownMenuRadioGroup
-                value={theme}
-                onValueChange={(next: Theme) => {
-                  applyTheme(next);
-                  setTheme(next);
-                }}
-              >
-                {themeChoices.map(({ value, label, icon: Icon }) => (
-                  <DropdownMenuRadioItem key={value} value={value}>
-                    <Icon aria-hidden />
-                    {label}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={openShortcuts}>
-              <Keyboard aria-hidden />
-              Keys and filters
-              <Kbd className="ml-auto">?</Kbd>
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={signOut}>
-              <LogOut aria-hidden />
-              Sign out
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </SidebarMenuItem>
-    </SidebarMenu>
-  );
-}
-
-function TopBar() {
-  const path = usePathname();
-  const current = destinations.find((destination) => isCurrent(destination, path));
-  const detail = current && path !== current.href && path !== `${current.href}/`;
-
-  return (
-    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur">
-      <SidebarTrigger className="-ml-1" />
-      <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
-      <Breadcrumb className="min-w-0">
-        <BreadcrumbList className="flex-nowrap">
-          {current && (
-            <Fragment>
-              <BreadcrumbItem className="max-sm:hidden">{current.group}</BreadcrumbItem>
-              <BreadcrumbSeparator className="max-sm:hidden" />
-              <BreadcrumbItem>
-                {detail ? (
-                  <BreadcrumbLink render={<Link href={current.href} />}>{current.label}</BreadcrumbLink>
-                ) : (
-                  <BreadcrumbPage>{current.label}</BreadcrumbPage>
-                )}
-              </BreadcrumbItem>
-              {detail && (
-                <Fragment>
-                  <BreadcrumbSeparator />
-                  <BreadcrumbItem>
-                    <BreadcrumbPage>Details</BreadcrumbPage>
-                  </BreadcrumbItem>
-                </Fragment>
+    <DropdownMenu onOpenChange={(open) => open && setTheme(currentTheme())}>
+      <DropdownMenuTrigger
+        aria-label={`Account of ${name}`}
+        className="flex h-8 max-w-48 items-center gap-1.5 rounded-sm px-2 text-sm font-semibold hover:bg-white/15 aria-expanded:bg-white/15"
+      >
+        <span className="truncate pt-0.5 max-sm:sr-only">{name}</span>
+        <span aria-hidden className="pt-0.5 sm:hidden">
+          You
+        </span>
+        <ChevronDown aria-hidden className="size-4 shrink-0" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-72">
+        {me.data && (
+          <>
+            <div className="px-2 py-1.5">
+              <p className="font-bold">{name}</p>
+              <p className="text-sm text-muted-foreground">{roles[me.data.role]}</p>
+              {me.data.groups.length > 0 && (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Your groups: <span className="text-popover-foreground">{me.data.groups.join(", ")}</span>
+                </p>
               )}
-            </Fragment>
-          )}
-        </BreadcrumbList>
-      </Breadcrumb>
-      <div className="ml-auto flex items-center gap-1">
-        <Button
-          variant="outline"
-          size="sm"
-          className="text-muted-foreground sm:w-56 sm:justify-start"
-          aria-label="Jump to a page or a model"
-          onClick={openPalette}
-        >
-          <Search aria-hidden />
-          <span className="max-sm:hidden">Jump to…</span>
-          <Kbd className="ml-auto max-sm:hidden">Ctrl K</Kbd>
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Keys and filters"
-          title="Keys and filters"
-          onClick={openShortcuts}
-        >
+            </div>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Colors</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={theme}
+            onValueChange={(next: Theme) => {
+              applyTheme(next);
+              setTheme(next);
+            }}
+          >
+            {themeChoices.map(({ value, label, icon: Icon }) => (
+              <DropdownMenuRadioItem key={value} value={value}>
+                <Icon aria-hidden />
+                {label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={openShortcuts}>
           <Keyboard aria-hidden />
-        </Button>
-      </div>
-    </header>
+          Keys and filters
+          <Kbd className="ml-auto">?</Kbd>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={signOut}>
+          <LogOut aria-hidden />
+          Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

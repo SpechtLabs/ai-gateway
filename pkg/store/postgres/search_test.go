@@ -41,14 +41,6 @@ func refused(storeErr error) bool {
 	return isInvalid
 }
 
-func number(t *testing.T, database *postgres.Database) {
-	t.Helper()
-
-	if _, numberErr := database.Number(t.Context()); numberErr != nil {
-		t.Fatal(numberErr.Display())
-	}
-}
-
 // The filters run against a real Postgres, because only that shows whether
 // the conditions mean what the filter says.
 func TestSearchCases(t *testing.T) {
@@ -83,8 +75,6 @@ func TestSearchCases(t *testing.T) {
 			stored.Upstream, stored.Status, stored.DurationMillis = event.Upstream, event.Status, event.DurationMillis
 		}))
 	}
-
-	number(t, database)
 
 	for _, tc := range shared.Match {
 		t.Run(tc.Filter, func(t *testing.T) {

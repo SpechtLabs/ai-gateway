@@ -17,7 +17,7 @@ func newImportCommand(opts *options) *cobra.Command {
 			"If it dies before Redis returns, this command reads them from the log. Importing\n" +
 			"the same log twice changes nothing.",
 		Example: "  gcloud logging read 'jsonPayload.settlement:*' --format json | aigw usage import",
-		Args:    cobra.NoArgs,
+		Args:    support.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			settings, loadErr := opts.application.LoadConfig(cmd.Context(), support.ConfigPath(cmd))
 			if loadErr != nil {

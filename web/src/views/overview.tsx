@@ -1,11 +1,12 @@
 "use client";
 
-import { Wallet } from "lucide-react";
+import Link from "next/link";
 import { Attention, notices } from "@/components/attention";
-import { Budgets } from "@/components/budgets";
+import { Budgets, budgetAnswer } from "@/components/budgets";
 import { RangePicker, SpendOverTime } from "@/components/spend";
 import { Empty, PageHeader, Result, Section } from "@/components/states";
-import { UsageStats } from "@/components/stats";
+import { SpendSentence } from "@/components/summary";
+import { buttonVariants } from "@/components/ui/button";
 import { UsageTable } from "@/components/usage-table";
 import { ModelName } from "@/components/values";
 import { withParams } from "@/lib/api/client";
@@ -42,24 +43,28 @@ export function OverviewView() {
   const models = useApi<ModelList>("/api/v1/models", budgetRefresh);
   const pace = dailyPace(recent.data?.items ?? [], now);
 
+  // The page is named after its answer: the most pressing thing about the person's money.
+  const answer = budgets.data && budgetAnswer(budgets.data.items, now, recent.data ? pace : undefined);
+  const others = notices(
+    budgets.data?.items ?? [],
+    models.data?.items ?? [],
+    recent.data?.items ?? [],
+    pace,
+    now,
+  ).filter(({ id }) => id !== `budget-${answer?.budget}`);
+
   return (
     <>
-      <PageHeader title="Overview" description="Your budgets, and what you spent through the gateway.">
-        <RangePicker value={rangeValue} onChange={setRange} />
-      </PageHeader>
+      <PageHeader title={answer?.title ?? "Overview"} lead={answer?.lead} />
 
-      <Attention
-        items={notices(budgets.data?.items ?? [], models.data?.items ?? [], recent.data?.items ?? [], pace, now)}
-      />
+      <Attention items={others} />
 
       <Result from={budgets} rows={3}>
         {({ items }) =>
-          items.length ? (
-            <Budgets budgets={items} now={now} pace={recent.data ? pace : undefined} />
-          ) : (
-            <Empty icon={Wallet} title="No budget applies to you">
-              Your requests aren't limited by cost.
-            </Empty>
+          items.length > 0 && (
+            <Section title="Your budgets" description="A budget is the most you can spend in a stretch of time.">
+              <Budgets budgets={items} now={now} pace={recent.data ? pace : undefined} />
+            </Section>
           )
         }
       </Result>
@@ -68,9 +73,13 @@ export function OverviewView() {
         {(summary) =>
           summary.items.length ? (
             <>
-              <UsageStats rows={summary.items} before={previous.data?.items} days={range.days} />
-              <SpendOverTime summary={summary} />
-              <Section title="By model" description="Open a row to see its requests." flush>
+              <SpendOverTime title="What you spent" summary={summary}>
+                <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
+                  <SpendSentence rows={summary.items} before={previous.data?.items} days={range.days} />
+                  <RangePicker value={rangeValue} onChange={setRange} />
+                </div>
+              </SpendOverTime>
+              <Section title="By model" description="Open a row to see the requests behind it.">
                 <UsageTable
                   label="Model"
                   totals={sumBy(summary.items, (row) => row.key.model)}
@@ -81,9 +90,18 @@ export function OverviewView() {
               </Section>
             </>
           ) : (
-            <Empty title="Nothing used in this time">
-              Choose a longer range, or send a request through the gateway. It shows up here a few seconds later.
-            </Empty>
+            <Section title="What you spent" aside={<RangePicker value={rangeValue} onChange={setRange} />}>
+              <Empty
+                title={range.days === 1 ? "Nothing yet today" : `Nothing in the last ${range.days} days`}
+                action={
+                  <Link href="/connect" className={buttonVariants()}>
+                    Set up Claude Code or Codex
+                  </Link>
+                }
+              >
+                Choose a longer time, or send a request through the gateway. It shows up here a few seconds later.
+              </Empty>
+            </Section>
           )
         }
       </Result>

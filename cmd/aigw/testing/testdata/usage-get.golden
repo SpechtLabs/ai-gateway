@@ -1,0 +1,4 @@
+MODEL            REQUESTS  ERRORS  COST
+claude-opus-5-5  120       2       $4.2119
+gpt-6.2-sol      30        0       $0.1301
+TOTAL            150       2       $4.3420

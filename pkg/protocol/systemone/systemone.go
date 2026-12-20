@@ -85,3 +85,9 @@ func (meter *Meter) Usage() (cost.Usage, bool) { return meter.usage, meter.repor
 
 // Reported implements protocol.Meter.
 func (meter *Meter) Reported() bool { return meter.reported }
+
+// Shares implements protocol.Meter. A decision has one model.
+func (*Meter) Shares() []protocol.Share { return nil }
+
+// Failed implements protocol.Meter. There are no streams.
+func (*Meter) Failed() string { return "" }

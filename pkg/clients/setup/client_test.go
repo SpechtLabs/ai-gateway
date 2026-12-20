@@ -1,8 +1,7 @@
 package setup_test
 
 import (
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,9 +16,14 @@ var (
 	}
 
 	plan = setup.Plan{Gateway: "https://ai.example.com/", Program: "/opt/tools/aigw", Models: others}
+
+	bare = setup.Plan{Gateway: plan.Gateway, Program: plan.Program}
+
+	nothing = func(string) (string, bool) { return "", false }
 )
 
-const codexTables = `[model_providers.aigw]
+const (
+	codexTables = `[model_providers.aigw]
 name = "AI gateway"
 base_url = "https://ai.example.com/v1"
 wire_api = "responses"
@@ -29,6 +33,78 @@ command = "/opt/tools/aigw"
 args = ["token"]
 refresh_interval_ms = 50000
 `
+
+	// claudeOwn is a file as a person keeps it: four spaces, their own
+	// order, an array in one line, a command with `&&`, a large number.
+	claudeOwn = `{
+    "theme": "dark",
+    "permissions": {"allow": ["Bash(ls && pwd)", "Read"]},
+    "env": {
+        "EDITOR": "hx"
+    },
+    "big": 12345678901234567890
+}
+`
+
+	claudeOwnApplied = `{
+    "theme": "dark",
+    "permissions": {"allow": ["Bash(ls && pwd)", "Read"]},
+    "env": {
+        "EDITOR": "hx",
+        "ANTHROPIC_BASE_URL": "https://ai.example.com",
+        "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "50000",
+        "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"
+    },
+    "big": 12345678901234567890,
+    "apiKeyHelper": "/opt/tools/aigw token"
+}
+`
+
+	claudeNew = `{
+  "apiKeyHelper": "/opt/tools/aigw token",
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://ai.example.com",
+    "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "50000",
+    "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"
+  },
+  "modelPicker": {
+    "options": [
+      {
+        "model": "gpt-6.2-sol",
+        "label": "GPT-6.2 Sol",
+        "description": "OpenAI's flagship."
+      },
+      {
+        "model": "glm-5.3",
+        "label": "GLM 5.3"
+      }
+    ]
+  }
+}
+`
+
+	// codexOwn has what trips an editor that looks at single lines: an
+	// array over several lines with a row that looks like a table, and a
+	// string over several lines with a line that looks like a setting.
+	codexOwn = `# my setup
+model = "gpt-6.2-sol"
+model_provider = "openai" # was this
+notify = [
+  ["say", "done"],
+]
+instructions = """
+model_provider = "not a setting"
+[model_providers.aigw]
+"""
+
+# tables
+[tui]
+theme = "dark"
+
+[model_providers.other]
+base_url = "https://other.example.com/v1"
+`
+)
 
 // TestApply holds the cases of every program. A new program adds rows here.
 func TestApply(t *testing.T) {
@@ -45,52 +121,41 @@ func TestApply(t *testing.T) {
 		want  []string
 		gone  []string
 	}{
-		{name: "claude: a new file", client: setup.ClaudeCode{}, plan: plan, want: []string{
-			`"apiKeyHelper": "/opt/tools/aigw token"`, `"ANTHROPIC_BASE_URL": "https://ai.example.com"`,
-			`"CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"`, `"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "50000"`,
-			`"model": "gpt-6.2-sol"`, `"label": "GPT-6.2 Sol"`, `"description": "OpenAI's flagship."`, `"model": "glm-5.3"`,
-		}, gone: []string{`"model": "claude-opus-5-5"`}},
-		{name: "claude: other settings stay", client: setup.ClaudeCode{}, plan: plan,
+		{name: "claude: a new file", client: setup.ClaudeCode{}, plan: plan, exact: claudeNew},
+		{name: "claude: the person's file stays byte for byte around the entries", client: setup.ClaudeCode{}, plan: bare, existing: claudeOwn, exact: claudeOwnApplied},
+		{name: "claude: Windows line ends and a byte order mark stay", client: setup.ClaudeCode{}, plan: bare,
+			existing: "\xef\xbb\xbf" + strings.ReplaceAll(claudeOwn, "\n", "\r\n"), exact: "\xef\xbb\xbf" + strings.ReplaceAll(claudeOwnApplied, "\n", "\r\n")},
+		{name: "claude: a file in one line stays in one line", client: setup.ClaudeCode{}, plan: bare,
 			existing: `{"theme":"dark","env":{"EDITOR":"hx","ANTHROPIC_BASE_URL":"https://old.example.com"},"apiKeyHelper":"old"}`,
-			want:     []string{`"theme": "dark"`, `"EDITOR": "hx"`, `"ANTHROPIC_BASE_URL": "https://ai.example.com"`}, gone: []string{"old"}},
+			exact:    `{"theme":"dark","env":{"EDITOR":"hx","ANTHROPIC_BASE_URL":"https://ai.example.com", "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "50000", "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"},"apiKeyHelper":"/opt/tools/aigw token"}`},
 		{name: "claude: a path with a space is quoted", client: setup.ClaudeCode{}, plan: setup.Plan{Gateway: "https://ai.example.com", Program: "/Users/Eva Example/bin/aigw"},
 			want: []string{`"apiKeyHelper": "'/Users/Eva Example/bin/aigw' token"`}, gone: []string{"modelPicker"}},
-		{name: "claude: a row of the same model is replaced and the person's stay", client: setup.ClaudeCode{}, plan: plan,
-			existing: `{"modelPicker":{"replaceBuiltInOptions":true,"options":[{"model":"mine","label":"Mine"},{"model":"glm-5.3","label":"an old label"}]}}`,
-			want:     []string{`"model": "mine"`, `"label": "GLM 5.3"`, `"replaceBuiltInOptions": true`}, gone: []string{"an old label"}},
+		{name: "claude: a row of the same model gets the label and keeps its place, and the person's stay", client: setup.ClaudeCode{}, plan: plan,
+			existing: `{"modelPicker":{"replaceBuiltInOptions":true,"options":[{"model":"glm-5.3","label":"an old label","behavesAs":"sonnet"},{"model":"mine","label":"Mine"}]}}`,
+			want:     []string{`{"model":"glm-5.3","label":"GLM 5.3","behavesAs":"sonnet"},{"model":"mine","label":"Mine"}, {"model":"gpt-6.2-sol"`, `"replaceBuiltInOptions":true`}, gone: []string{"an old label"}},
 		{name: "claude: a row of a model that is gone leaves", client: setup.ClaudeCode{}, plan: plan, before: setup.Record{Models: []string{"retired-1", "glm-5.3"}},
 			existing: `{"modelPicker":{"options":[{"model":"mine"},{"model":"retired-1","label":"Retired"},{"model":"glm-5.3"}]}}`,
-			want:     []string{`"model": "mine"`, `"model": "glm-5.3"`}, gone: []string{"retired-1"}},
-		{name: "claude: without models the rows of the last run leave", client: setup.ClaudeCode{}, plan: setup.Plan{Gateway: plan.Gateway, Program: plan.Program},
+			want:     []string{`{"model":"mine"},{"model":"glm-5.3", "label": "GLM 5.3"}`}, gone: []string{"retired-1"}},
+		{name: "claude: without models the rows of the last run leave", client: setup.ClaudeCode{}, plan: bare,
 			before: setup.Record{Models: []string{"glm-5.3"}}, existing: `{"modelPicker":{"options":[{"model":"mine"},{"model":"glm-5.3"}]}}`,
-			want: []string{`"model": "mine"`}, gone: []string{"glm-5.3"}},
+			want: []string{`"options":[{"model":"mine"}]`}, gone: []string{"glm-5.3"}},
+		{name: "claude: the last row of the last run takes the picker with it", client: setup.ClaudeCode{}, plan: bare,
+			before: setup.Record{Models: []string{"glm-5.3"}}, existing: "{\n  \"modelPicker\": {\n    \"options\": [\n      {\n        \"model\": \"glm-5.3\"\n      }\n    ]\n  }\n}\n",
+			gone: []string{"modelPicker"}},
 
 		{name: "codex: a new file", client: setup.Codex{}, plan: plan, exact: "model_provider = \"aigw\"\n\n" + codexTables},
-		{name: "codex: the person's settings and comments stay", client: setup.Codex{}, plan: plan, existing: `# my setup
-model = "gpt-6.2-sol"
-model_provider = "openai" # was this
-
-[tui]
-theme = "dark"
-
-[model_providers.other]
-base_url = "https://other.example.com/v1"
-`, exact: `# my setup
-model = "gpt-6.2-sol"
-model_provider = "aigw"
-
-[tui]
-theme = "dark"
-
-[model_providers.other]
-base_url = "https://other.example.com/v1"
-
-` + codexTables},
-		{name: "codex: an older entry is replaced, wherever it is", client: setup.Codex{}, plan: plan, existing: `model_provider = "aigw"
+		{name: "codex: the person's settings, comments and order stay", client: setup.Codex{}, plan: plan, existing: codexOwn,
+			exact: strings.Replace(codexOwn, `"openai" # was this`, `"aigw" # was this`, 1) + "\n" + codexTables},
+		{name: "codex: Windows line ends stay", client: setup.Codex{}, plan: plan, existing: strings.ReplaceAll(codexOwn, "\n", "\r\n"),
+			exact: strings.ReplaceAll(strings.Replace(codexOwn, `"openai" # was this`, `"aigw" # was this`, 1)+"\n"+codexTables, "\n", "\r\n")},
+		{name: "codex: a file that starts with a table gets the selection above it", client: setup.Codex{}, plan: plan, existing: "# mine\n\n[tui]\ntheme = \"dark\"\n",
+			exact: "# mine\nmodel_provider = \"aigw\"\n\n[tui]\ntheme = \"dark\"\n\n" + codexTables},
+		{name: "codex: an older entry is corrected where it stands, and what the person added to it stays", client: setup.Codex{}, plan: plan, existing: `model_provider = "aigw"
 
 [model_providers.aigw]
-base_url = "http://old.example.com/v1"
+base_url = "http://old.example.com/v1" # the gateway
 env_key = "OLD_KEY"
+request_max_retries = 4
 
 [model_providers.aigw.auth]
 command = "old"
@@ -100,11 +165,24 @@ trust_level = "trusted"
 model_provider = "kept, because it is in a table"
 `, exact: `model_provider = "aigw"
 
+[model_providers.aigw]
+base_url = "https://ai.example.com/v1" # the gateway
+request_max_retries = 4
+name = "AI gateway"
+wire_api = "responses"
+
+[model_providers.aigw.auth]
+command = "/opt/tools/aigw"
+args = ["token"]
+refresh_interval_ms = 50000
+
 [projects."/work"]
 trust_level = "trusted"
 model_provider = "kept, because it is in a table"
-
-` + codexTables},
+`},
+		{name: "codex: the table for sign-in goes below the gateway's table", client: setup.Codex{}, plan: plan,
+			existing: "[model_providers.aigw]\nname = \"AI gateway\"\n\n[tui]\ntheme = \"dark\"\n",
+			want:     []string{"wire_api = \"responses\"\n\n[model_providers.aigw.auth]\ncommand = \"/opt/tools/aigw\"\nargs = [\"token\"]\nrefresh_interval_ms = 50000\n\n[tui]"}},
 	}
 
 	for _, tc := range cases {
@@ -137,9 +215,35 @@ model_provider = "kept, because it is in a table"
 			}
 		})
 	}
+}
 
-	if _, _, applyErr := (setup.ClaudeCode{}).Apply([]byte("{broken"), plan, setup.Record{}); applyErr == nil {
-		t.Error("a broken file was overwritten")
+// TestApplyRefuses holds the files no program may write over.
+func TestApplyRefuses(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		client   setup.Client
+		existing string
+		problem  string
+	}{
+		{name: "claude: broken JSON", client: setup.ClaudeCode{}, existing: "{broken", problem: "isn't valid JSON"},
+		{name: "claude: a comment, which Claude Code refuses too", client: setup.ClaudeCode{}, existing: "{\n  // mine\n}", problem: "isn't valid JSON"},
+		{name: "claude: a list", client: setup.ClaudeCode{}, existing: "[]", problem: "doesn't hold a JSON object"},
+		{name: "codex: broken TOML", client: setup.Codex{}, existing: "model = \n", problem: "isn't valid TOML"},
+		{name: "codex: the gateway as an inline table", client: setup.Codex{}, existing: "[model_providers]\naigw = { base_url = \"https://old.example.com/v1\" }\n", problem: "doesn't fit"},
+		{name: "codex: the gateway with dotted keys", client: setup.Codex{}, existing: "model_providers.aigw.auth.command = \"old\"\n\n[tui]\ntheme = \"dark\"\n", problem: "doesn't fit"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			written, _, applyErr := tc.client.Apply([]byte(tc.existing), plan, setup.Record{})
+			if applyErr == nil || written != nil || !strings.Contains(applyErr.Display(), tc.problem) || len(applyErr.Advice()) == 0 {
+				t.Errorf("Apply() = %q, %v, want an error with advice about %q", written, applyErr, tc.problem)
+			}
+		})
 	}
 }
 
@@ -155,24 +259,37 @@ func TestRemove(t *testing.T) {
 		own string
 		// edit changes the file after Apply, as a person might.
 		edit func(string) string
-		want []string
-		gone []string
+		// lost runs Remove without the Record.
+		lost bool
+		// exact is the whole file after Remove. Without it and without
+		// want, the file has to be the person's again.
+		exact string
+		want  []string
+		gone  []string
 	}{
-		{name: "claude: back to the person's file", client: setup.ClaudeCode{},
+		{name: "claude: back to the person's file", client: setup.ClaudeCode{}, own: claudeOwn},
+		{name: "claude: back to the person's file with a model picker", client: setup.ClaudeCode{},
 			own: "{\n  \"env\": {\n    \"EDITOR\": \"hx\"\n  },\n  \"modelPicker\": {\n    \"options\": [\n      {\n        \"model\": \"mine\"\n      }\n    ]\n  },\n  \"theme\": \"dark\"\n}\n"},
-		{name: "claude: nothing of the person's, nothing left", client: setup.ClaudeCode{}, own: "", want: []string{"{}"}},
+		{name: "claude: what the gateway replaced comes back", client: setup.ClaudeCode{},
+			own: "{\n  \"apiKeyHelper\": \"~/bin/other-helper\",\n  \"env\": {\n    \"ANTHROPIC_BASE_URL\": \"https://other.example.com\"\n  }\n}\n"},
+		{name: "claude: nothing of the person's, nothing left", client: setup.ClaudeCode{}, own: "", exact: "{}\n"},
 		{name: "claude: a value the person changed afterwards stays", client: setup.ClaudeCode{}, own: "",
 			edit: func(file string) string {
 				return strings.Replace(file, "https://ai.example.com", "https://mine.example.com", 1)
 			},
 			want: []string{`"ANTHROPIC_BASE_URL": "https://mine.example.com"`}, gone: []string{"apiKeyHelper", "gpt-6.2-sol"}},
-		{name: "codex: back to the person's file", client: setup.Codex{}, own: "# my setup\nmodel = \"gpt-6.2-sol\"\n\n[tui]\ntheme = \"dark\"\n"},
+		{name: "claude: without the Record the helper and its settings still leave", client: setup.ClaudeCode{}, own: "{\n  \"theme\": \"dark\"\n}\n", lost: true,
+			want: []string{`"theme": "dark"`}, gone: []string{"apiKeyHelper", "ANTHROPIC_BASE_URL", "env"}},
+		{name: "codex: back to the person's file", client: setup.Codex{}, own: codexOwn},
+		{name: "codex: back to the person's file with Windows line ends", client: setup.Codex{}, own: strings.ReplaceAll(codexOwn, "\n", "\r\n")},
 		{name: "codex: nothing of the person's, nothing left", client: setup.Codex{}, own: ""},
 		{name: "codex: another provider the person chose afterwards stays", client: setup.Codex{}, own: "",
 			edit: func(file string) string {
 				return strings.Replace(file, `model_provider = "aigw"`, `model_provider = "other"`, 1)
 			},
-			want: []string{`model_provider = "other"`}, gone: []string{"model_providers.aigw"}},
+			exact: "model_provider = \"other\"\n"},
+		{name: "codex: without the Record the tables and the selection still leave", client: setup.Codex{}, own: codexOwn, lost: true,
+			exact: strings.Replace(codexOwn, "model_provider = \"openai\" # was this\n", "", 1)},
 	}
 
 	for _, tc := range cases {
@@ -189,13 +306,22 @@ func TestRemove(t *testing.T) {
 				file = tc.edit(file)
 			}
 
+			if tc.lost {
+				record = setup.Record{}
+			}
+
 			removed, removeErr := tc.client.Remove([]byte(file), record)
 			if removeErr != nil {
 				t.Fatal(removeErr.Display())
 			}
 
-			if tc.edit == nil && len(tc.want) == 0 && string(removed) != tc.own {
-				t.Errorf("got\n%s\nwant the file as it was\n%s", removed, tc.own)
+			exact := tc.exact
+			if exact == "" && len(tc.want) == 0 {
+				exact = tc.own
+			}
+
+			if len(tc.want) == 0 && string(removed) != exact {
+				t.Errorf("got\n%s\nwant\n%s", removed, exact)
 			}
 
 			for _, want := range tc.want {
@@ -213,63 +339,106 @@ func TestRemove(t *testing.T) {
 	}
 }
 
-// TestMachine checks the part every program shares: paths, the dry run, the
-// copy of the file as it was, the mode, and the Records.
-func TestMachine(t *testing.T) {
+// TestEveryClient holds every listed program to the contract of Client. It
+// knows no program by name, so a new one is checked without a new test.
+func TestEveryClient(t *testing.T) {
 	t.Parallel()
 
 	for _, client := range setup.Clients() {
 		t.Run(client.Name(), func(t *testing.T) {
 			t.Parallel()
 
-			home := t.TempDir()
-			machine := setup.Machine{Home: home, Lookup: func(string) (string, bool) { return "", false }, State: filepath.Join(home, "state", "setup.json")}
-			path := client.Path(home, machine.Lookup)
-
-			if !strings.HasPrefix(path, home) {
-				t.Fatalf("the path %s is outside of the home directory", path)
+			first, record, applyErr := client.Apply(nil, plan, setup.Record{})
+			if applyErr != nil || len(first) == 0 {
+				t.Fatalf("Apply(nothing) = %q, %v", first, applyErr)
 			}
 
-			dry, dryErr := machine.Update(client, plan, true)
-			if _, statErr := os.Stat(path); dryErr != nil || !dry.Changed || dry.Content == "" || statErr == nil {
-				t.Fatalf("a dry run = %+v, %v, file exists: %t", dry, dryErr, statErr == nil)
+			if !strings.Contains(string(first), "ai.example.com") || !strings.Contains(string(first), plan.Program) {
+				t.Errorf("the file names neither the gateway nor the program:\n%s", first)
 			}
 
-			first, firstErr := machine.Update(client, plan, false)
-			if firstErr != nil || !first.Changed || first.Backup != "" {
-				t.Fatalf("the first run = %+v, %v", first, firstErr)
+			if again, same, _ := client.Apply(first, plan, record); string(again) != string(first) || len(same.Replaced) != 0 {
+				t.Errorf("a second Apply changed the file, or says it replaced something: %+v\n%s", same, again)
 			}
 
-			if second, secondErr := machine.Update(client, plan, false); secondErr != nil || second.Changed {
-				t.Errorf("the second run = %+v, %v", second, secondErr)
+			windows := strings.ReplaceAll(string(first), "\n", "\r\n")
+			if kept, _, _ := client.Apply([]byte(windows), plan, record); string(kept) != windows {
+				t.Errorf("Apply changed a file with Windows line ends:\n%q", kept)
 			}
 
-			moved := setup.Plan{Gateway: "https://other.example.com", Program: plan.Program}
-			third, thirdErr := machine.Update(client, moved, false)
+			moved := setup.Plan{Gateway: "https://other.example.com", Program: "/elsewhere/aigw"}
 
-			kept, _ := os.ReadFile(third.Backup)
-			now, _ := os.ReadFile(path)
-
-			if thirdErr != nil || !third.Changed || !strings.Contains(string(kept), "ai.example.com") || !strings.Contains(string(now), "other.example.com") {
-				t.Errorf("a changed plan = %+v, %v", third, thirdErr)
+			second, later, moveErr := client.Apply(first, moved, record)
+			if moveErr != nil || strings.Contains(string(second), "ai.example.com") || strings.Contains(string(second), plan.Program) || len(later.Replaced) != 0 {
+				t.Errorf("Apply with another gateway = %+v, %v\n%s", later, moveErr, second)
 			}
 
-			// The second plan has no models, so the rows of the first are gone.
-			if strings.Contains(string(now), "gpt-6.2-sol") {
-				t.Errorf("an entry of the first run is still in\n%s", now)
+			for name, removes := range map[string]setup.Record{"with the Record": later, "without the Record": {}} {
+				removed, removeErr := client.Remove(second, removes)
+				if removeErr != nil || strings.Contains(string(removed), "example.com") || strings.Contains(string(removed), "aigw") {
+					t.Errorf("Remove %s left the gateway in the file: %v\n%s", name, removeErr, removed)
+				}
 			}
 
-			if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
-				t.Errorf("%s has the mode %v", path, info.Mode().Perm())
+			if gone, removeErr := client.Remove(nil, setup.Record{}); removeErr != nil || strings.Contains(string(gone), "aigw") {
+				t.Errorf("Remove(nothing) = %q, %v", gone, removeErr)
 			}
 
-			removed, removeErr := machine.Remove(client, false)
-			if removeErr != nil || !removed.Changed || strings.Contains(removed.Content, "other.example.com") {
-				t.Errorf("remove = %+v, %v", removed, removeErr)
+			if written, _, brokenErr := client.Apply([]byte("\x00{[=\n"), plan, setup.Record{}); brokenErr == nil || written != nil || len(brokenErr.Advice()) == 0 {
+				t.Errorf("Apply(a broken file) = %q, %v, want an error with advice", written, brokenErr)
 			}
 
-			if _, statErr := os.Stat(machine.State); statErr == nil {
-				t.Error("the Records are still there after the last file was cleaned")
+			for _, warning := range client.Check(first, plan, nothing) {
+				if !strings.HasSuffix(warning, ".") || !strings.Contains(warning, ". ") {
+					t.Errorf("the warning %q doesn't say what to do", warning)
+				}
+			}
+		})
+	}
+}
+
+func TestCheck(t *testing.T) {
+	t.Parallel()
+
+	shell := func(names ...string) setup.Lookup {
+		return func(name string) (string, bool) {
+			if slices.Contains(names, name) {
+				return "x", true
+			}
+
+			return "", false
+		}
+	}
+
+	cases := []struct {
+		name    string
+		client  setup.Client
+		written string
+		plan    setup.Plan
+		lookup  setup.Lookup
+		want    []string
+	}{
+		{name: "claude: nothing in the way", client: setup.ClaudeCode{}, written: claudeNew, plan: plan, lookup: nothing},
+		{name: "claude: a key in the shell", client: setup.ClaudeCode{}, written: claudeNew, plan: plan, lookup: shell("ANTHROPIC_API_KEY"), want: []string{"ANTHROPIC_API_KEY is set in this shell"}},
+		{name: "claude: a token in the settings and a cloud in the shell", client: setup.ClaudeCode{}, plan: plan, lookup: shell("CLAUDE_CODE_USE_BEDROCK"),
+			written: `{"env": {"ANTHROPIC_AUTH_TOKEN": "sk-old"}}`, want: []string{"ANTHROPIC_AUTH_TOKEN is set under `env`", "CLAUDE_CODE_USE_BEDROCK is set in this shell"}},
+		{name: "codex: HTTPS", client: setup.Codex{}, plan: plan, lookup: nothing},
+		{name: "codex: no HTTPS", client: setup.Codex{}, plan: setup.Plan{Gateway: "http://localhost:8080"}, lookup: nothing, want: []string{"only over HTTPS"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			warnings := tc.client.Check([]byte(tc.written), tc.plan, tc.lookup)
+			if len(warnings) != len(tc.want) {
+				t.Fatalf("Check() = %q, want %d warnings", warnings, len(tc.want))
+			}
+
+			for position, want := range tc.want {
+				if !strings.Contains(warnings[position], want) {
+					t.Errorf("warning %d = %q, want it to contain %q", position, warnings[position], want)
+				}
 			}
 		})
 	}
@@ -279,16 +448,15 @@ func TestPaths(t *testing.T) {
 	t.Parallel()
 
 	moved := func(name string) (string, bool) { return "/moved/" + name, true }
-	stays := func(string) (string, bool) { return "", false }
 
 	cases := []struct {
 		client setup.Client
 		lookup setup.Lookup
 		want   string
 	}{
-		{client: setup.ClaudeCode{}, lookup: stays, want: "/home/eva/.claude/settings.json"},
+		{client: setup.ClaudeCode{}, lookup: nothing, want: "/home/eva/.claude/settings.json"},
 		{client: setup.ClaudeCode{}, lookup: moved, want: "/moved/CLAUDE_CONFIG_DIR/settings.json"},
-		{client: setup.Codex{}, lookup: stays, want: "/home/eva/.codex/config.toml"},
+		{client: setup.Codex{}, lookup: nothing, want: "/home/eva/.codex/config.toml"},
 		{client: setup.Codex{}, lookup: moved, want: "/moved/CODEX_HOME/config.toml"},
 	}
 
@@ -328,5 +496,33 @@ func TestFound(t *testing.T) {
 		if got := setup.Found(name); got != want {
 			t.Errorf("Found(%q) = %t", name, got)
 		}
+	}
+}
+
+func TestDiff(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name   string
+		before string
+		after  string
+		want   string
+	}{
+		{name: "the same", before: "a\nb\n", after: "a\nb\n", want: ""},
+		{name: "a new file", before: "", after: "a\nb\n", want: "+ a\n+ b"},
+		{name: "a file that empties", before: "a\n", after: "", want: "- a"},
+		{name: "a line changes far from the others", before: "1\n2\n3\n4\n5\n6\n7\n8\n", after: "1\n2\n3\n4\n5\n6\nseven\n8\n", want: "  ...\n  5\n  6\n- 7\n+ seven\n  8"},
+		{name: "two places", before: "1\n2\n3\n4\n5\n6\n7\n8\n9\n", after: "one\n2\n3\n4\n5\n6\n7\n8\n9\n10\n", want: "- 1\n+ one\n  2\n  3\n  ...\n  8\n  9\n+ 10"},
+		{name: "line ends alone are no change of a line", before: "a\r\nb\r\n", after: "a\r\nb\r\nc\r\n", want: "  a\n  b\n+ c"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := setup.Diff(tc.before, tc.after); got != tc.want {
+				t.Errorf("Diff() =\n%s\nwant\n%s", got, tc.want)
+			}
+		})
 	}
 }

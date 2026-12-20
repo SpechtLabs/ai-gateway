@@ -5,15 +5,13 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ActionDialog, Field } from "@/components/action-dialog";
 import { Budgets } from "@/components/budgets";
+import { CopyButton } from "@/components/copy";
 import { GrantTable } from "@/components/grant-table";
-import { Fact, Facts } from "@/components/request-table";
 import { useMe } from "@/components/session-context";
 import { RangePicker, SpendOverTime } from "@/components/spend";
 import { Empty, PageHeader, Result, Section } from "@/components/states";
-import { UsageStats } from "@/components/stats";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { SpendSentence } from "@/components/summary";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
@@ -35,8 +33,8 @@ export function UserView() {
   const id = useSearchParams().get("id");
   if (!id) {
     return (
-      <Empty title="The link names no user">
-        Open one from the <Link href="/admin/users">list of users</Link>.
+      <Empty title="This link names no person">
+        Open one from the <Link href="/admin/users">list of people</Link>.
       </Empty>
     );
   }
@@ -62,22 +60,21 @@ function Detail({ id }: { id: string }) {
 
   return (
     <>
-      <PageHeader title={user?.name || "User"} description={<span className="font-mono break-all">{id}</span>}>
-        <Button
-          variant="outline"
-          size="sm"
-          nativeButton={false}
-          render={<Link href={sessionsHref(equals("user", id), "all")} />}
-        >
-          Sessions
+      <PageHeader
+        back={{ href: "/admin/users", label: "People" }}
+        title={user?.name || "A person without a name"}
+        description={
+          <>
+            Signs in as <code className="font-mono text-sm break-all text-foreground">{id}</code>
+            <CopyButton text={id} what="the ID" className="align-middle" />
+          </>
+        }
+      >
+        <Button variant="outline" nativeButton={false} render={<Link href={sessionsHref(equals("user", id), "all")} />}>
+          Their sessions
         </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          nativeButton={false}
-          render={<Link href={searchHref(equals("user", id), "all")} />}
-        >
-          Requests
+        <Button variant="outline" nativeButton={false} render={<Link href={searchHref(equals("user", id), "all")} />}>
+          Their requests
         </Button>
         {isAdmin && user && (
           <div className="flex gap-2">
@@ -102,11 +99,19 @@ function Detail({ id }: { id: string }) {
 
       <Result from={budgets} rows={3}>
         {({ items }) =>
-          items.length ? <Budgets budgets={items} now={now} /> : <Empty title="No budget applies to this user" />
+          items.length ? (
+            <Section title="Budgets">
+              <Budgets budgets={items} now={now} />
+            </Section>
+          ) : (
+            <Section title="Budgets">
+              <Empty title="No budget applies to this person">Their requests aren't limited by cost.</Empty>
+            </Section>
+          )
         }
       </Result>
       {grants.data && own.length > 0 && (
-        <Section title="Grants" description="Extra money on top of a budget, until its window ends." flush>
+        <Section title="Grants" description="Extra money on top of a budget, until that budget starts again.">
           <GrantTable
             grants={own}
             now={now}
@@ -118,17 +123,17 @@ function Detail({ id }: { id: string }) {
         </Section>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold tracking-tight">Usage</h2>
-        <RangePicker value={rangeValue} onChange={setRange} />
-      </div>
       <Result from={usage} rows={8}>
         {(summary) =>
           summary.items.length ? (
             <>
-              <UsageStats rows={summary.items} days={range.days} />
-              <SpendOverTime summary={summary} />
-              <Section title="By model" description="Open a row to see its requests." flush>
+              <SpendOverTime title="What they spent" summary={summary}>
+                <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
+                  <SpendSentence rows={summary.items} days={range.days} who={user?.name || "this person"} />
+                  <RangePicker value={rangeValue} onChange={setRange} />
+                </div>
+              </SpendOverTime>
+              <Section title="By model" description="Open a row to see the requests behind it.">
                 <UsageTable
                   label="Model"
                   totals={sumBy(summary.items, (row) => row.key.model)}
@@ -141,7 +146,9 @@ function Detail({ id }: { id: string }) {
               </Section>
             </>
           ) : (
-            <Empty title="Nothing used in this time">Choose a longer range.</Empty>
+            <Section title="What they spent" aside={<RangePicker value={rangeValue} onChange={setRange} />}>
+              <Empty title="Nothing in this time">Choose a longer time.</Empty>
+            </Section>
           )
         }
       </Result>
@@ -153,26 +160,32 @@ function About({ user, now }: { user: User; now: number }) {
   return (
     <>
       {user.blocked && (
-        <Alert variant="destructive">
-          <Ban aria-hidden />
-          <AlertTitle>Blocked</AlertTitle>
-          <AlertDescription>{user.blockReason}</AlertDescription>
-        </Alert>
+        <div className="grid max-w-3xl grid-cols-[auto_minmax(0,1fr)] gap-x-3 rounded-sm bg-critical-wash p-4">
+          <Ban aria-hidden className="mt-0.5 size-5 text-critical" />
+          <div>
+            <p className="font-bold">Blocked: the gateway refuses every request of this person</p>
+            <p>The reason given: {user.blockReason || "none"}</p>
+          </div>
+        </div>
       )}
-      <Card size="sm">
-        <CardContent>
-          <Facts>
-            <Fact name="Groups">{user.groups.join(", ") || "none"}</Fact>
-            <Fact name="Seen">
-              first <Moment time={user.firstSeen} now={now} />, last <Moment time={user.lastSeen} now={now} />
-            </Fact>
-            <Fact name="Estimated">
-              {count(user.estimatedRequests)} requests in 7 days
-              {user.estimatedRequests > 0 && ". Their cost is an estimate, because the client hung up early."}
-            </Fact>
-          </Facts>
-        </CardContent>
-      </Card>
+      <dl className="grid max-w-3xl grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-1">
+        <dt className="text-muted-foreground">Groups</dt>
+        <dd>{user.groups.join(", ") || "none"}</dd>
+        <dt className="text-muted-foreground">First seen</dt>
+        <dd>
+          <Moment time={user.firstSeen} now={now} />
+        </dd>
+        <dt className="text-muted-foreground">Last seen</dt>
+        <dd>
+          <Moment time={user.lastSeen} now={now} />
+        </dd>
+        <dt className="text-muted-foreground">Estimated costs</dt>
+        <dd>
+          {user.estimatedRequests === 0
+            ? "None in the last 7 days"
+            : `${count(user.estimatedRequests)} requests in the last 7 days were cut off before the provider counted them, so their cost is an estimate.`}
+        </dd>
+      </dl>
     </>
   );
 }
@@ -204,7 +217,7 @@ function BlockDialog({ user, path, onDone }: { user: User; path: string; onDone:
       onDone={onDone}
     >
       <p>Their next request is refused, even with a valid token. Requests that are running finish.</p>
-      <Field label="Reason" hint="Goes into the audit log and is shown on this page.">
+      <Field label="Why" hint="Goes into the audit log and is shown on this page.">
         <Textarea name="reason" required />
       </Field>
     </ActionDialog>
@@ -214,9 +227,9 @@ function BlockDialog({ user, path, onDone }: { user: User; path: string; onDone:
 function GrantDialog({ user, budgets, onDone }: { user: string; budgets: Budget[]; onDone: () => void }) {
   return (
     <ActionDialog
-      trigger="Add a grant"
-      title="Add a grant"
-      action="Add the grant"
+      trigger="Give a grant"
+      title="Give a grant"
+      action="Give the grant"
       run={async (form) => {
         const amountMicros = dollarsToMicros(String(form.get("amount")));
         if (!amountMicros) throw new ApiError(0, "The amount isn't valid.", ["Enter dollars, such as 50 or 12.50."]);
@@ -229,7 +242,7 @@ function GrantDialog({ user, budgets, onDone }: { user: string; budgets: Budget[
       }}
       onDone={onDone}
     >
-      <p>Extra money on top of the limit, until the budget's window ends.</p>
+      <p>Extra money on top of the limit. It ends when the budget starts again.</p>
       <Field label="Budget">
         <NativeSelect name="budget" className="w-full">
           {budgets.map((budget) => (
@@ -240,7 +253,7 @@ function GrantDialog({ user, budgets, onDone }: { user: string; budgets: Budget[
       <Field label="Dollars">
         <Input name="amount" inputMode="decimal" autoComplete="off" required placeholder="50" />
       </Field>
-      <Field label="Reason" hint="Goes into the audit log.">
+      <Field label="Why" hint="Goes into the audit log.">
         <Textarea name="reason" required />
       </Field>
     </ActionDialog>

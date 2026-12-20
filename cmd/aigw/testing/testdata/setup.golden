@@ -1,0 +1,9 @@
+Claude Code now uses http://gateway.test.
+  changed  /home/eva/.claude/settings.json
+  before   /home/eva/.claude/settings.json.bak
+Codex now uses http://gateway.test.
+  changed  /home/eva/.codex/config.toml
+  before   /home/eva/.codex/config.toml.bak
+  warning  Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.
+
+Start the programs again, then pick a model with `/model`. `aigw status` checks the connection.

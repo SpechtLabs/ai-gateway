@@ -1,0 +1,6 @@
+Sign-in      you are not signed in
+Gateway      not known
+Claude Code  not connected
+Codex        not connected
+Error: aigw isn't ready to use yet.
+  - Sign in: `aigw login https://ai.example.com`, with the address of your gateway.

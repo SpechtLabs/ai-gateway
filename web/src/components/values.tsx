@@ -35,10 +35,10 @@ export function CacheHit({ usage }: { usage: Usage }) {
   return (
     <span
       className="inline-flex items-baseline gap-2"
-      title={`${count(usage.cacheRead)} of ${count(inputTokens(usage))} input tokens came from a cache`}
+      title={`${count(usage.cacheRead)} of ${count(inputTokens(usage))} input tokens were read from a cache, which costs about a tenth`}
     >
-      <span className="hidden h-1 w-10 self-center overflow-hidden rounded-xs bg-muted lg:block" aria-hidden>
-        <span className="block h-full bg-foreground/70" style={{ width: `${rate * 100}%` }} />
+      <span className="hidden h-1.5 w-10 self-center bg-border lg:block" aria-hidden>
+        <span className="block h-full bg-foreground" style={{ width: `${rate * 100}%` }} />
       </span>
       <span className="min-w-8 text-right">{percent(rate)}</span>
     </span>
@@ -63,7 +63,7 @@ export function ModelSwatch({ model }: { model: string }) {
     <span
       aria-hidden
       title={line.label}
-      className={cn("mr-1.5 inline-block size-2 shrink-0 rounded-xs", backgroundClass[line.slot])}
+      className={cn("mr-2 inline-block size-2.5 shrink-0 rounded-full", backgroundClass[line.slot])}
     />
   );
 }
@@ -78,13 +78,31 @@ export function ModelName({ model }: { model: string }) {
 }
 
 export function Status({ status, error }: { status: number; error?: string }) {
-  if (status < 400) return <span className="text-muted-foreground">{status}</span>;
+  if (status < 400) {
+    return (
+      <span className="text-muted-foreground" title={`Status ${status}`}>
+        OK
+      </span>
+    );
+  }
   return (
     <Badge variant="critical">
       <TriangleAlert aria-hidden />
       {status}
       {error ? ` ${error}` : ""}
     </Badge>
+  );
+}
+
+/** The disc of a model's line, as large as a heading needs it. */
+export function LineDisc({ model, className }: { model: string; className?: string }) {
+  const line = modelLine(model);
+  return (
+    <span
+      aria-hidden
+      title={line.label}
+      className={cn("inline-block shrink-0 rounded-full", backgroundClass[line.slot], className)}
+    />
   );
 }
 

@@ -2,7 +2,6 @@ package adminapi
 
 import (
 	"context"
-	"crypto/rand"
 	"fmt"
 	"net/http"
 	"slices"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
+	"github.com/spechtlabs/ai-gateway/pkg/id"
 	"github.com/spechtlabs/ai-gateway/pkg/shadow"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
@@ -118,7 +118,7 @@ func (handler *Handler) startShadow(ctx context.Context, request call) (reply, h
 	}
 
 	run := v1alpha1.ShadowRun{
-		ID: "shadow_" + rand.Text(), Tag: order.Tag, Mode: shadow.ModeReplay, SamplePercent: order.SamplePercent,
+		ID: id.New(), Tag: order.Tag, Mode: shadow.ModeReplay, SamplePercent: order.SamplePercent,
 		StartedBy: request.principal.ID, StartedAt: now, EndsAt: now.Add(time.Duration(order.DurationSeconds) * time.Second),
 	}
 	entry := handler.entry(request, "shadow.start", run.Tag, map[string]string{

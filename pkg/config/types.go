@@ -542,6 +542,12 @@ type DataPolicy struct {
 
 	// Residency is where data has to stay, such as `eu`.
 	Residency string `mapstructure:"residency"`
+
+	// Allow names request fields and tool types that you have checked to
+	// work with zero data retention, in addition to the ones the gateway
+	// knows. Patterns such as `web_search_*` work. With it, a new feature
+	// of a provider needs a line of configuration and no new release.
+	Allow []string `mapstructure:"allow"`
 }
 
 // ModelAccess decides who may use which model groups.
@@ -665,7 +671,24 @@ type Postgres struct {
 	// Members are the logins that act as the owner. `aigw migrate` grants
 	// them the role.
 	Members []string `mapstructure:"members"`
+
+	// Migrate says who brings the tables up to date. With `job`, which is
+	// the default, only `aigw migrate` does, and the other roles refuse to
+	// start on tables that are too old. With `auto`, the admin and worker
+	// roles do it themselves when they start.
+	Migrate MigrateMode `mapstructure:"migrate"`
 }
+
+// MigrateMode says who brings the tables of the database up to date.
+type MigrateMode string
+
+const (
+	// MigrateJob leaves it to `aigw migrate`.
+	MigrateJob MigrateMode = "job"
+
+	// MigrateAuto lets the admin and worker roles do it when they start.
+	MigrateAuto MigrateMode = "auto"
+)
 
 // Failover says when a request moves to the next upstream.
 type Failover struct {

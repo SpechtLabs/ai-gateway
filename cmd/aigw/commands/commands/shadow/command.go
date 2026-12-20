@@ -19,7 +19,7 @@ func NewCommand(optionFunctions ...Option) *cobra.Command {
 
 	cmd := support.Structural(&cobra.Command{Use: "shadow", Short: "Compare a candidate with the live gateway on real requests"})
 	support.AddAddressFlag(cmd)
-	cmd.AddCommand(newStartCommand(opts), newReportCommand(opts), newStopCommand(opts))
+	cmd.AddCommand(support.Everyday(newStartCommand(opts), newReportCommand(opts), newStopCommand(opts))...)
 
 	return cmd
 }

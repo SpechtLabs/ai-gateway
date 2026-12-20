@@ -1,0 +1,16 @@
+# squawk reads the migrations in pkg/store/postgres/migrations and names the
+# statements that would hold up a running gateway. `mise run lint:sql` runs it.
+pg_version = "18.0"
+
+# The runner applies each migration in one transaction, unless the file says
+# `-- aigw:no-transaction`.
+assume_in_transaction = true
+
+excluded_rules = [
+  # The runner sets lock_timeout for every migration, and tries again when a
+  # table stays busy. statement_timeout is off on purpose: a backfill may take
+  # long, and holds no lock that stops requests.
+  "require-timeout-settings",
+  # A status code and a number of attempts fit into 32 bits for good.
+  "prefer-bigint-over-int",
+]

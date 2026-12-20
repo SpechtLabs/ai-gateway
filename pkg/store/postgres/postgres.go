@@ -1,13 +1,13 @@
 // Package postgres implements pkg/store with plain SQL.
 //
 //	postgres.go    the connection
-//	migrate.go     brings the tables up to date
+//	migrate.go     brings the tables up to date, with the package schema
 //	owner.go       lets several logins share the tables
 //	migrations/    the changes, in order
-//	partitions.go  one partition of usage events per day
+//	partitions.go  the tables that are split by day or by month
 //	ingest.go      stores usage events exactly once
-//	totals.go      what an event adds to sessions and hourly totals
-//	cursor.go      numbers stored events for pollers
+//	totals.go      what an event adds to the totals and the sessions
+//	identity.go    the IDs of requests as Postgres keeps them
 //	restore.go     what an empty Redis has to know
 //	admin.go       blocks, grants, the audit log and shadow runs
 //	documents.go   prices and published documents
@@ -21,6 +21,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -83,6 +84,12 @@ type Database struct {
 
 	owner   string
 	members []string
+
+	binary   string
+	progress func(message string)
+
+	// partitions are the names of the partitions this replica has seen.
+	partitions sync.Map
 }
 
 var (
@@ -100,6 +107,19 @@ type options struct {
 	password       Password
 	dialer         Dialer
 	sessionBudgets []string
+	binary         string
+	progress       func(message string)
+}
+
+// WithBinary names the version of the program. A migration records which
+// version ran it.
+func WithBinary(version string) Option {
+	return func(settings *options) { settings.binary = version }
+}
+
+// WithProgress takes a line for every step of a migration.
+func WithProgress(progress func(message string)) Option {
+	return func(settings *options) { settings.progress = progress }
 }
 
 // WithPassword sets where passwords come from.
@@ -121,7 +141,10 @@ func WithSessionBudgets(names []string) Option {
 // Open prepares the connection. It connects on first use, so it only fails
 // when the settings are wrong.
 func Open(ctx context.Context, settings Settings, opts ...Option) (*Database, humane.Error) {
-	chosen := &options{password: func(context.Context) (string, humane.Error) { return "", nil }}
+	chosen := &options{
+		password: func(context.Context) (string, humane.Error) { return "", nil },
+		binary:   "unknown", progress: func(string) {},
+	}
 	for _, option := range opts {
 		option(chosen)
 	}
@@ -161,7 +184,10 @@ func Open(ctx context.Context, settings Settings, opts ...Option) (*Database, hu
 		return nil, humane.Wrap(poolErr, "The connection to Postgres could not be prepared.", "Check `store.postgres` in the configuration.")
 	}
 
-	return &Database{pool: pool, sessionBudgets: chosen.sessionBudgets, owner: settings.Owner, members: settings.Members}, nil
+	return &Database{
+		pool: pool, sessionBudgets: chosen.sessionBudgets, owner: settings.Owner, members: settings.Members,
+		binary: chosen.binary, progress: chosen.progress,
+	}, nil
 }
 
 // address writes the settings the way pgx reads them.

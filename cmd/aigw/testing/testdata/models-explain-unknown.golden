@@ -1,2 +1,2 @@
 Error: No upstream offers "gpt-0".
-  - Run `aigw models get` for the list.
+  - Run `aigw models get --config ../../../deploy/local/aigw.yaml` for the list.

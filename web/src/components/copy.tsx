@@ -40,8 +40,8 @@ export function CopyButton({
   return (
     <Button
       type="button"
-      variant={children ? "outline" : "ghost"}
-      size={children ? "sm" : "icon-sm"}
+      variant="ghost"
+      size={children ? "xs" : "icon-xs"}
       className={cn(!children && "text-muted-foreground", className)}
       aria-label={children ? undefined : `Copy ${what}`}
       title={children ? undefined : `Copy ${what}`}
@@ -52,7 +52,7 @@ export function CopyButton({
       }}
     >
       <Icon aria-hidden />
-      {children}
+      {children && (done ? "Copied" : children)}
     </Button>
   );
 }
@@ -60,15 +60,17 @@ export function CopyButton({
 /** Text to paste somewhere else: a command, a file or a request. */
 export function Code({ text, what, label }: { text: string; what: string; label?: string }) {
   return (
-    <figure className="overflow-hidden rounded-lg border bg-muted/50">
-      <figcaption className="flex items-center justify-between gap-2 border-b bg-muted/60 py-1 pr-1 pl-3 text-xs text-muted-foreground">
-        <span className="truncate font-mono">{label ?? what}</span>
-        <CopyButton text={text} what={what} />
+    <figure className="rounded-sm bg-muted">
+      <figcaption className="flex items-center justify-between gap-2 pt-1.5 pr-1.5 pl-4 text-sm text-muted-foreground">
+        <span className="truncate">{label ?? what}</span>
+        <CopyButton text={text} what={what}>
+          Copy
+        </CopyButton>
       </figcaption>
       <pre
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a long line scrolls, and keys must reach it.
         tabIndex={0}
-        className="overflow-x-auto p-3 font-mono text-[0.8125rem] leading-relaxed outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="overflow-x-auto px-4 pt-1 pb-4 font-mono text-sm leading-relaxed focus-visible:outline-offset-[-3px] focus-visible:shadow-none"
       >
         <code>{text}</code>
       </pre>

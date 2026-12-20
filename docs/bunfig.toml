@@ -1,0 +1,5 @@
+# bun installs the packages and runs every script of the documentation website.
+
+[run]
+# Tools that ask for node, such as vuepress, run on bun as well.
+bun = true

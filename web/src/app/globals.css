@@ -1,66 +1,55 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@fontsource-variable/bricolage-grotesque";
-@import "@fontsource-variable/ibm-plex-sans";
-@import "@fontsource/ibm-plex-mono/400.css";
-@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource-variable/overpass";
+@import "@fontsource-variable/overpass-mono";
 
 @custom-variant dark (&:is([data-theme="dark"] *, [data-theme="dark"]));
-/* Base UI says which way tabs and separators run in one attribute. */
+/* Base UI says which way tabs run in one attribute. */
 @custom-variant data-horizontal (&[data-orientation="horizontal"]);
 @custom-variant data-vertical (&[data-orientation="vertical"]);
 
 /*
- * The tokens of shadcn/ui with the gateway's own values. Ink navy carries the
- * navigation in both themes, ultramarine marks what can be pressed, and the
- * page is a cool paper. The other colors belong to the data: the line a model
- * is part of, and states that need attention.
+ * The look comes from public signs: a black band that says where you are,
+ * black type on white enamel, and color only for the line a model belongs to
+ * or a state that needs someone. Yellow marks the current page and the
+ * keyboard focus, and nothing else.
  */
 :root {
   color-scheme: light;
-  --radius: 0.625rem;
+  --radius: 0.1875rem;
 
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.21 0.035 264);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.035 264);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.21 0.035 264);
-  --primary: oklch(0.46 0.21 266);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.955 0.012 262);
-  --secondary-foreground: oklch(0.25 0.05 264);
-  --muted: oklch(0.96 0.008 262);
-  --muted-foreground: oklch(0.47 0.025 262);
-  --accent: oklch(0.95 0.018 264);
-  --accent-foreground: oklch(0.25 0.06 264);
-  --destructive: oklch(0.55 0.22 27);
-  --border: oklch(0.9 0.012 262);
-  --input: oklch(0.88 0.014 262);
-  --ring: oklch(0.6 0.16 266);
+  --background: #ffffff;
+  --foreground: #141414;
+  --popover: #ffffff;
+  --popover-foreground: #141414;
+  --primary: #141414;
+  --primary-foreground: #ffffff;
+  --muted: #f0f0ed;
+  --muted-foreground: #575753;
+  --accent: #f0f0ed;
+  --accent-foreground: #141414;
+  --destructive: #b4231f;
+  --border: #d9d9d4;
+  --input: #85857f;
 
-  --sidebar: oklch(0.2 0.05 266);
-  --sidebar-foreground: oklch(0.94 0.012 262);
-  --sidebar-primary: oklch(0.62 0.19 266);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.29 0.075 266);
-  --sidebar-accent-foreground: oklch(0.99 0 0);
-  --sidebar-border: oklch(1 0 0 / 9%);
-  --sidebar-ring: oklch(0.7 0.14 266);
-
-  --page: oklch(0.972 0.008 262);
+  --band: #141414;
+  --band-foreground: #ffffff;
+  --band-muted: #b9b9b3;
+  --band-rule: #3a3a3a;
+  --signal: #ffd60a;
+  --signal-foreground: #141414;
 
   --good: #0a7a2a;
   --warning: #8a5300;
   --critical: #b4231f;
   --good-fill: #1f9d48;
-  --warning-fill: #f5a50b;
-  --critical-fill: #dc3c3d;
+  --warning-fill: #e8930c;
+  --critical-fill: #d1302b;
   --good-wash: #e6f5ea;
   --warning-wash: #fdf1d6;
   --critical-wash: #fbe7e5;
 
-  /* Checked with the palette validator against the card in both modes. */
+  /* Checked with the palette validator against white and black. */
   --series-1: #257de0;
   --series-2: #f47230;
   --series-3: #00b894;
@@ -74,35 +63,22 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --background: oklch(0.17 0.025 266);
-  --foreground: oklch(0.95 0.01 262);
-  --card: oklch(0.215 0.03 266);
-  --card-foreground: oklch(0.95 0.01 262);
-  --popover: oklch(0.235 0.033 266);
-  --popover-foreground: oklch(0.95 0.01 262);
-  --primary: oklch(0.7 0.15 266);
-  --primary-foreground: oklch(0.16 0.04 266);
-  --secondary: oklch(0.28 0.035 266);
-  --secondary-foreground: oklch(0.95 0.01 262);
-  --muted: oklch(0.27 0.03 266);
-  --muted-foreground: oklch(0.73 0.025 262);
-  --accent: oklch(0.29 0.045 266);
-  --accent-foreground: oklch(0.97 0.01 262);
-  --destructive: oklch(0.74 0.17 22);
-  --border: oklch(1 0 0 / 11%);
-  --input: oklch(1 0 0 / 16%);
-  --ring: oklch(0.62 0.14 266);
+  --background: #141414;
+  --foreground: #f3f3f0;
+  --popover: #1f1f1f;
+  --popover-foreground: #f3f3f0;
+  --primary: #f3f3f0;
+  --primary-foreground: #141414;
+  --muted: #242424;
+  --muted-foreground: #a9a9a3;
+  --accent: #2a2a2a;
+  --accent-foreground: #f3f3f0;
+  --destructive: #ff8f88;
+  --border: #383838;
+  --input: #7d7d77;
 
-  --sidebar: oklch(0.135 0.028 266);
-  --sidebar-foreground: oklch(0.94 0.012 262);
-  --sidebar-primary: oklch(0.66 0.17 266);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.26 0.06 266);
-  --sidebar-accent-foreground: oklch(0.99 0 0);
-  --sidebar-border: oklch(1 0 0 / 9%);
-  --sidebar-ring: oklch(0.62 0.14 266);
-
-  --page: oklch(0.17 0.025 266);
+  --band: #0a0a0a;
+  --band-rule: #383838;
 
   --good: #53c556;
   --warning: #f5b945;
@@ -124,14 +100,10 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
@@ -139,16 +111,12 @@
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-page: var(--page);
+  --color-band: var(--band);
+  --color-band-foreground: var(--band-foreground);
+  --color-band-muted: var(--band-muted);
+  --color-band-rule: var(--band-rule);
+  --color-signal: var(--signal);
+  --color-signal-foreground: var(--signal-foreground);
 
   --color-good: var(--good);
   --color-warning: var(--warning);
@@ -168,48 +136,104 @@
   --color-series-7: var(--series-7);
   --color-series-8: var(--series-8);
 
-  --font-sans: "IBM Plex Sans Variable", system-ui, sans-serif;
-  --font-display: "Bricolage Grotesque Variable", "IBM Plex Sans Variable", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-sans: "Overpass Variable", system-ui, sans-serif;
+  --font-mono: "Overpass Mono Variable", ui-monospace, monospace;
 
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --radius-xs: 1px;
+  --radius-sm: var(--radius);
+  --radius-md: var(--radius);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-xl: calc(var(--radius) * 2);
+
+  /* Reading size. Tables and controls are one step smaller. */
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.5;
 }
 
 @layer base {
   * {
     border-color: var(--border);
-    outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+
+  /* Text people copy must show every letter on its own: "ffl" as one glyph
+     in a scope or a model name reads as a typo. */
+  code,
+  pre,
+  kbd,
+  .font-mono {
+    font-variant-ligatures: none;
   }
 
   html {
-    background: var(--page);
-    scrollbar-color: var(--ring) transparent;
+    background: var(--background);
+    scrollbar-color: var(--input) transparent;
   }
 
   body {
-    background: var(--page);
+    background: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
-    font-size: 0.875rem;
-    line-height: 1.25rem;
+    font-size: var(--text-base);
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 
   h1,
-  h2 {
-    font-family: var(--font-display);
-    letter-spacing: -0.01em;
+  h2,
+  h3 {
+    text-wrap: balance;
   }
+
   button:not(:disabled),
   select,
   summary {
     cursor: pointer;
+  }
+
+  /*
+   * One focus mark for everything: yellow, with a line in the color of the
+   * text around it, so that it shows on white, on black and on the band.
+   */
+  :focus-visible {
+    outline: 3px solid var(--signal);
+    outline-offset: 1px;
+    box-shadow: 0 0 0 6px var(--foreground);
+  }
+
+  /* Text fields are marked by their own frame instead. */
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    box-shadow: none;
+  }
+
+  ::selection {
+    background: var(--signal);
+    color: var(--signal-foreground);
+  }
+}
+
+@layer components {
+  /* A link in running text. Navigation and table rows style their own. */
+  .link {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+
+  .link:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  /* What a limit has left at the pace of the last days: stripes, because it hasn't happened yet. */
+  .hatched {
+    background-image: repeating-linear-gradient(-45deg, var(--foreground) 0 1.5px, transparent 1.5px 5px);
+  }
+
+  /* A call to a provider that failed and was made up for: the color of a provider's failure, in stripes. */
+  .hatched-warning {
+    background-image: repeating-linear-gradient(-45deg, var(--warning-fill) 0 2px, transparent 2px 4px);
   }
 }
 

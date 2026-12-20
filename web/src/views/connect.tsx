@@ -1,11 +1,9 @@
 "use client";
 
-import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Code, CopyButton } from "@/components/copy";
 import { PageHeader, Result, Section } from "@/components/states";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useApi } from "@/lib/api/hooks";
@@ -21,7 +19,7 @@ export function ConnectView() {
     <>
       <PageHeader
         title="Connect"
-        description="Point your tools at the gateway. After two commands, Claude Code and Codex ask it which models you may use."
+        description="Point your tools at the gateway. After two commands, Claude Code and Codex ask it which models you can use, and nothing on your computer holds a key."
       />
       <Result from={connect} rows={8}>
         {(discovery) => {
@@ -30,15 +28,12 @@ export function ConnectView() {
             models.data?.items.find(({ auto }) => !auto) ?? { name: "claude-sonnet-5-5", formats: ["messages"] };
           return (
             <>
-              <Section
-                title="Set up this machine"
-                description="Once per machine. Nothing here holds a key: you sign in with your own account."
-              >
-                <ol className="space-y-5">
+              <Section title="Set up this computer" description="You do this once on each computer you work on.">
+                <ol className="max-w-3xl space-y-8">
                   <Step number={1} title="Get the aigw command">
                     <p className="text-muted-foreground">
-                      It is one file. Download it for your system from the gateway's releases, or ask your platform team
-                      where they keep it, and put it on your PATH.
+                      It is one file. Download it for your system from the gateway's releases, or ask the people who run
+                      the gateway where they keep it, and put it where your terminal finds commands.
                     </p>
                   </Step>
                   <Step number={2} title="Sign in">
@@ -49,14 +44,13 @@ export function ConnectView() {
                         : "Your browser opens and you sign in as usual."}
                     </p>
                     {!discovery.signIn && (
-                      <Alert>
-                        <TriangleAlert aria-hidden />
-                        <AlertTitle>This gateway doesn't say where to sign in</AlertTitle>
-                        <AlertDescription>
-                          Add --issuer and --client-id to the command, with the values of your identity provider. An
+                      <div className="rounded-sm bg-warning-wash p-4">
+                        <p className="font-bold">This gateway doesn't say where to sign in</p>
+                        <p>
+                          Add --issuer and --client-id to the command, with the values of the place you sign in at. An
                           operator can spare everyone this by setting auth.cli in the configuration.
-                        </AlertDescription>
-                      </Alert>
+                        </p>
+                      </div>
                     )}
                   </Step>
                   <Step number={3} title="Connect your coding agents">
@@ -79,14 +73,14 @@ export function ConnectView() {
                     <TabsTrigger value="claude">Claude Code</TabsTrigger>
                     <TabsTrigger value="codex">Codex</TabsTrigger>
                   </TabsList>
-                  <TabsContent value="claude" className="space-y-2">
+                  <TabsContent value="claude" className="space-y-3">
                     <Code text={claudeSettings(gateway)} what="the settings" label="~/.claude/settings.json" />
                     <p className="text-muted-foreground">
                       Claude Code finds the Claude models by itself. It ignores other names in the gateway's list, so
                       setup adds those to its model picker one by one.
                     </p>
                   </TabsContent>
-                  <TabsContent value="codex" className="space-y-2">
+                  <TabsContent value="codex" className="space-y-3">
                     <Code text={codexConfig(gateway)} what="the configuration" label="~/.codex/config.toml" />
                     <p className="text-muted-foreground">
                       Codex reads every model from the gateway, with the one your operator made the default on top. It
@@ -102,28 +96,28 @@ export function ConnectView() {
                   <>
                     Any SDK works when you give it the gateway's address and a token from{" "}
                     <code className="font-mono">aigw token</code>. Pick a model on the{" "}
-                    <Link href="/models" className="underline underline-offset-4">
+                    <Link href="/models" className="link text-foreground">
                       Models
                     </Link>{" "}
                     page.
                   </>
                 }
               >
-                <div className="space-y-4">
+                <div className="space-y-6">
                   <Table>
                     <TableHeader>
-                      <TableRow className="hover:bg-transparent">
-                        <TableHead className="pl-0">Format</TableHead>
+                      <TableRow>
+                        <TableHead>Format</TableHead>
                         <TableHead>Address</TableHead>
                         <TableHead className="max-md:hidden">For</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {(discovery.formats ?? []).map((format) => (
-                        <TableRow key={format} className="hover:bg-transparent">
-                          <TableCell className="pl-0">{formatNames[format]?.label ?? format}</TableCell>
+                        <TableRow key={format}>
+                          <TableCell className="font-semibold">{formatNames[format]?.label ?? format}</TableCell>
                           <TableCell>
-                            <code className="font-mono text-xs">
+                            <code className="font-mono text-sm">
                               {gateway}
                               {formatNames[format]?.path ?? ""}
                             </code>
@@ -155,9 +149,9 @@ export function ConnectView() {
 
               <Section
                 title="For other tools"
-                description="What a program needs to sign in by itself. The gateway serves the addresses and the sign-in at /.well-known/ai-gateway, and nothing else, to programs that haven't signed in yet."
+                description="What a program needs to sign in by itself. Programs that haven't signed in yet can read these values at /.well-known/ai-gateway, and nothing else."
               >
-                <dl className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-x-4 gap-y-1.5">
+                <dl className="grid max-w-3xl grid-cols-[8rem_minmax(0,1fr)] items-center gap-x-4 gap-y-1">
                   <Value name="Gateway" text={gateway} />
                   {discovery.signIn && (
                     <>
@@ -184,15 +178,12 @@ export function ConnectView() {
 
 function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {
   return (
-    <li className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3">
-      <span
-        aria-hidden
-        className="flex size-7 items-center justify-center rounded-full bg-primary font-display text-sm font-semibold text-primary-foreground"
-      >
+    <li className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 sm:grid-cols-[3.5rem_minmax(0,1fr)]">
+      <span aria-hidden className="text-5xl leading-[0.85] font-extrabold tabular-nums sm:text-6xl">
         {number}
       </span>
-      <div className="min-w-0 space-y-2">
-        <h3 className="pt-0.5 font-medium">{title}</h3>
+      <div className="min-w-0 space-y-3">
+        <h3 className="text-lg leading-tight font-bold">{title}</h3>
         {children}
       </div>
     </li>
@@ -204,7 +195,7 @@ function Value({ name, text, plain = false }: { name: string; text: string; plai
     <>
       <dt className="text-muted-foreground">{name}</dt>
       <dd className="flex min-w-0 items-center gap-1">
-        {plain ? text : <code className="truncate font-mono text-[0.8125rem]">{text}</code>}
+        {plain ? text : <code className="truncate font-mono text-sm">{text}</code>}
         {!plain && <CopyButton text={text} what={`the ${name.toLowerCase()}`} />}
       </dd>
     </>

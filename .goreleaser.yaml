@@ -6,8 +6,8 @@ before:
   hooks:
     - go mod tidy -diff
     # The binary embeds the built web UI.
-    - pnpm --dir web install --frozen-lockfile
-    - pnpm --dir web run build
+    - bun install --cwd web --frozen-lockfile
+    - bun run --cwd web build
 
 builds:
   - id: aigw

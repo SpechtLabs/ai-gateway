@@ -189,7 +189,61 @@ const (
 
 	// FailureAuth is a refused login.
 	FailureAuth FailureKind = "auth"
+
+	// FailureStream is an answer that began and then broke off, or carried
+	// the provider's error inside. It never takes a model out, because the
+	// circuit breaker only counts calls that got no answer.
+	FailureStream FailureKind = "stream"
 )
+
+// Side says whose a failed request is.
+type Side string
+
+// The sides.
+const (
+	// SideProvider is a provider that didn't answer, answered with its own
+	// error, was too busy, or broke off in the middle of an answer.
+	SideProvider Side = "provider"
+
+	// SideGateway is the gateway itself: an error inside it, or its own
+	// login at a provider was refused.
+	SideGateway Side = "gateway"
+
+	// SideRule is the gateway saying no as it was set up to: a budget, a
+	// policy, a quota.
+	SideRule Side = "rule"
+
+	// SideRequest is a request nobody can answer, or a client that left.
+	SideRequest Side = "request"
+)
+
+// firstErrorStatus is the first HTTP status that means an error.
+const firstErrorStatus = 400
+
+// MaxTried is how many calls to providers an event lists. Retries are
+// bounded by the configuration, so more than this is a mistake there.
+const MaxTried = 16
+
+// Attempt is one call to a provider within a request.
+type Attempt struct {
+	// Upstream is the configured name.
+	Upstream string `json:"upstream"`
+
+	// Kind is how the call failed. It is empty when the provider answered,
+	// also with an error that is the request's own, such as a 400.
+	Kind FailureKind `json:"kind,omitempty"`
+
+	// Status is what the provider answered with, when it did.
+	Status int `json:"status,omitempty"`
+
+	// Millis is the time until the first byte, or until the call failed.
+	Millis int64 `json:"millis"`
+}
+
+// Failed reports whether the call didn't lead to an answer.
+func (attempt Attempt) Failed() bool {
+	return attempt.Kind != "" || attempt.Status >= firstErrorStatus
+}
 
 // Failure is an error of an upstream.
 type Failure struct {
@@ -202,6 +256,19 @@ type Failure struct {
 	// Kind is the kind of error.
 	Kind FailureKind
 
+	// Model is the configured name, for the history of the breaker.
+	Model string
+
+	// Status is what the provider answered with, 0 without an answer.
+	Status int
+
+	// Message is what the provider said, shortened and without secrets or
+	// anything a request contained.
+	Message string
+
+	// RequestID is the request that failed.
+	RequestID string
+
 	// OpenAfter is how many in a row take the model out. 0 never does.
 	OpenAfter int64
 
@@ -211,6 +278,43 @@ type Failure struct {
 	// LowerQuota is set when a 429 came although the pool had room. The
 	// gateway then trusts the pool's limit less for some minutes.
 	LowerQuota bool
+}
+
+// Break is one time a model was taken out at an upstream.
+type Break struct {
+	// ID orders the breaks and names one for Forget.
+	ID string `json:"-"`
+
+	// Upstream is the configured name.
+	Upstream string `json:"upstream"`
+
+	// ModelID is the string the provider receives.
+	ModelID string `json:"modelId"`
+
+	// Model is the configured name of the request that tripped it.
+	Model string `json:"model"`
+
+	// OpenedAt is when the model was taken out.
+	OpenedAt time.Time `json:"openedAt"`
+
+	// Until is when it is tried again.
+	Until time.Time `json:"until"`
+
+	// Kind is the kind of failure that did it.
+	Kind FailureKind `json:"kind"`
+
+	// Failures is how many of that kind came in a row.
+	Failures int64 `json:"failures"`
+
+	// Status is what the provider last answered with, 0 without an answer.
+	Status int `json:"status"`
+
+	// Message is what the provider last said, shortened and without
+	// secrets.
+	Message string `json:"message"`
+
+	// RequestID is the last request that failed that way.
+	RequestID string `json:"requestId"`
 }
 
 // Kind says how sure a cost is.
@@ -327,8 +431,15 @@ type Event struct {
 	// Error is a short code of what went wrong.
 	Error string `json:"error,omitempty"`
 
+	// Side says whose failure it was. It is empty for a request that
+	// worked.
+	Side Side `json:"side,omitempty"`
+
 	// Attempts counts the calls to providers.
 	Attempts int `json:"attempts,omitempty"`
+
+	// Tried lists the calls to providers in order, at most MaxTried.
+	Tried []Attempt `json:"tried,omitempty"`
 
 	// Searches counts web searches the gateway ran.
 	Searches int `json:"searches,omitempty"`

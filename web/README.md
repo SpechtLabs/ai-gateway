@@ -16,9 +16,8 @@ It is a Next.js app that is exported as static files and embedded into the `aigw
 The layout:
 
 - `src/app` holds one small file per address, `src/views` the pages behind them, `src/components` the parts they share.
-- `src/components/ui` holds shadcn components on Base UI, restyled and kept as our own source.
+- `src/components/ui` holds the small parts, such as buttons and tables, on [Base UI](https://base-ui.com). They are our own source: change them in place.
 - `src/lib` holds code without any markup: formatting, the filter helpers, the API client.
-- `src/components/ui` holds the [shadcn/ui](https://ui.shadcn.com) components (style `base-nova`, on Base UI). Add one with `pnpm dlx shadcn@latest add <name>`.
 - `mock` implements the API below with invented data.
 - `embed.go`, `handler.go` and `asset.go` serve the export.
 
@@ -32,13 +31,39 @@ Set a cookie in the browser's console, for example `document.cookie = "mock_role
 | `mock_empty=1`                        | No data                                    |
 | `mock_fail=/api/v1/sessions`          | Paths that start like this answer with 503 |
 | `mock_delay=2000`                     | Every answer takes this many milliseconds  |
+| `mock_without=/api/v1/health`         | Paths that start like this answer with 404 |
+
+### How it looks, and why
+
+The UI borrows from public signs: a black band on top that says where you are, heavy rules that start a section, large plain words, and color only where it carries meaning.
+
+- **A page answers first.** Its heading or first sentence says the thing people came for, such as "Your weekly budget is used up". Numbers stand inside sentences, not in rows of tiles.
+- **No cards.** A section starts with a 2px rule and a heading. Rows are divided by hairlines. Boxes with a tint are for notices only.
+- **Ink for the interface, color for data.** A color means a model line, or a state that needs attention. A state always has an icon or a word as well.
+- **Colors belong to a model line**, not to a rank. `src/lib/model-lines.ts` assigns them. Their order was checked for color blindness.
+- **Yellow means "you are here".** It marks the current page in the band and the keyboard focus, and nothing else.
+- **One typeface.** Overpass sets everything. Overpass Mono is for text people copy: commands, IDs and addresses. Both are under the SIL Open Font License and come from the `@fontsource-variable` packages, so the build bundles them.
+- **Plain words.** Provider, not upstream. Person, not user. Reused input, not cache hits. An error says what happened and what to do. An empty list says what would fill it.
 
 ### Rules for changes
 
 - **No inline styles in the exported HTML.** The Content-Security-Policy allows none, and the build fails if it finds one. A `style` attribute that React sets after loading is fine.
 - **No files from other hosts**, such as fonts. The policy blocks them.
-- **Gray and ink for the interface, color for data.** A color means a model line, or a state that needs attention. A state always has an icon or a word as well.
-- **Colors belong to a model line**, not to a rank. `src/lib/model-lines.ts` assigns them. Their order was checked for color blindness.
+- **Look at it.** With `mise run web:dev` running, `bun scripts/shots.ts <directory>` saves every page in light and dark at desktop and phone width. A second argument limits it to names that contain it, such as `models-phone`. It needs `pnpm exec playwright install chromium` once.
+
+### Charts
+
+The charts are drawn by hand in SVG. The numbers behind each one are computed in `src/lib` without any markup, so they have tests.
+
+- **Where the money went** (`src/lib/flow.ts`, `src/components/flow.tsx`) is a Sankey diagram. No band is thinner than three pixels, and a band that is drawn thicker than it is has dashes and is counted below the chart. The square-root and logarithmic heights say "Not to scale" themselves. Names are ordered so that bands cross as little as possible, and the arrow keys follow the money from a name to a band to the next name.
+- **Who spent it, and on what** (`src/lib/sunburst.ts`, `src/components/sunburst.tsx`) is a sunburst. Its rings have the same area, so a slice is as large as its share in every ring. Slices too narrow to point at fold into one striped slice that opens. The list beside it is the legend and carries the numbers.
+- **What failed, and on whose side** (`src/lib/health.ts`, `src/components/health.tsx`) is a timetable with a row for each provider. A time without requests is a dash, never a healthy bar.
+
+Every chart has the same numbers as a table or a list, and every mark leads to the requests behind it.
+
+### Where the Providers page gets its numbers
+
+`GET /api/v1/health` answers what failed and on whose side, and the filter names `side`, `error_code` and `tried` lead from a mark to the requests behind it. The mock serves the same from `mock/health.ts`. Against a gateway from before the endpoint existed, which answers 404, the page shows the provider list without the timetable.
 
 ## How it is served
 

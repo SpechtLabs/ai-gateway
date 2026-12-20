@@ -1,13 +1,12 @@
 # Builds both binaries into one small image. The local stack picks the binary
 # with `entrypoint`.
-FROM node:26.15.0-alpine AS web
+FROM oven/bun:1.4.5-alpine AS web
 WORKDIR /src/web
-RUN npm install --global pnpm@12.29.0
-COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
-RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
+COPY web/package.json web/bun.lock web/bunfig.toml ./
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile
 COPY api /src/api
 COPY web ./
-RUN pnpm run build
+RUN bun run build
 
 FROM golang:1.27.5 AS build
 WORKDIR /src

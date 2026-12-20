@@ -2,7 +2,6 @@ package adminapi
 
 import (
 	"context"
-	"crypto/rand"
 	"fmt"
 	"net/http"
 	"slices"
@@ -14,6 +13,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/id"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/budget"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/cost"
@@ -126,7 +126,7 @@ func (handler *Handler) addGrant(ctx context.Context, request call) (reply, huma
 	}
 
 	grant := store.Grant{
-		ID: "grant_" + rand.Text(), User: order.User, Budget: order.Budget, AmountMicros: order.AmountMicros, Reason: order.Reason,
+		ID: id.New(), User: order.User, Budget: order.Budget, AmountMicros: order.AmountMicros, Reason: order.Reason,
 		CreatedBy: request.principal.ID, CreatedAt: now, ExpiresAt: end.UTC(), WindowStart: start.UTC(),
 	}
 	entry := handler.entry(request, "grant.create", order.User, map[string]string{

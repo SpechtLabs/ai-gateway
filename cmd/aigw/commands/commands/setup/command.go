@@ -4,7 +4,6 @@ package setup
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,45 +12,59 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
-	"github.com/spechtlabs/ai-gateway/pkg/client/gateway"
 	"github.com/spechtlabs/ai-gateway/pkg/clients/setup"
-	"github.com/spechtlabs/ai-gateway/pkg/identity/login"
 )
-
-const envGateway = "AIGW_GATEWAY"
 
 // flags are what the person chose.
 type flags struct {
 	gateway string
-	print   bool
+	dryRun  bool
 	others  bool
 	remove  bool
+}
+
+// outcome is what happened for one program.
+type outcome struct {
+	setup.Result
+
+	// Skipped is set for a program that isn't on the machine and that the
+	// person didn't name.
+	Skipped bool `json:"skipped,omitempty"`
+
+	// Changes are the lines a dry run would change.
+	Changes string `json:"diff,omitempty"`
 }
 
 // NewCommand returns the `aigw setup` command.
 func NewCommand(options ...Option) *cobra.Command {
 	cfg := newConfig(options...)
-
-	var chosen flags
-
+	chosen := &flags{}
 	programs := strings.Join(setup.Titles(), " and ")
 
 	cmd := &cobra.Command{
 		Use:   "setup [" + strings.Join(setup.Names(), "|") + "]...",
 		Short: "Connect " + programs + " to the gateway",
-		Long: "Write the gateway into the configuration of " + programs + ".\n\n" +
-			"The files get the gateway's address and `aigw token` as the way to sign in.\n" +
-			"The programs then ask the gateway which models you may use, so nothing\n" +
-			"here needs to change when the models do. Everything else in the files stays,\n" +
-			"and the file as it was is kept beside it with the ending `.bak`.\n\n" +
-			"Without a name, every program is set up. `--remove` takes the gateway out\n" +
-			"again and leaves the rest of the files alone.",
-		Example:   "  aigw login https://ai.example.com && aigw setup\n  aigw setup codex --print\n  aigw setup --remove",
+		Long: "Write the gateway into the settings of " + programs + ".\n\n" +
+			"Each file gets the gateway's address and `aigw token` as the way to sign in.\n" +
+			"The programs then ask the gateway which models you may use, so nothing here\n" +
+			"needs to change when the models do.\n\n" +
+			"Only the gateway's entries change. Everything else in a file stays as you\n" +
+			"wrote it, and the file as it was is kept beside it with the ending `.bak`.\n" +
+			"`--dry-run` shows the lines that would change and writes nothing. With\n" +
+			"`--gateway` it works before you have signed in.\n\n" +
+			"Without a name, every program found on this machine is connected. Name one to\n" +
+			"connect it alone, or before you start it for the first time. `--remove` takes\n" +
+			"the gateway out again and puts back what it replaced.",
+		Example: "  aigw login https://ai.example.com && aigw setup\n" +
+			"  aigw setup --dry-run\n" +
+			"  aigw setup codex\n" +
+			"  aigw setup --remove",
 		ValidArgs: setup.Names(),
 		Args: func(_ *cobra.Command, arguments []string) error {
 			for _, name := range arguments {
 				if _, known := setup.Find(name); !known {
-					return humane.New(fmt.Sprintf("`aigw setup` doesn't know the program %q.", name), "Use one of: "+strings.Join(setup.Names(), ", ")+".")
+					return support.Usage(fmt.Sprintf("`aigw setup` doesn't know the program %q.", name),
+						"Use one of: "+strings.Join(setup.Names(), ", ")+".", "For another program, see \"Other programs\" in the documentation: any tool for the Anthropic or OpenAI API works with `aigw token`.")
 				}
 			}
 
@@ -62,21 +75,20 @@ func NewCommand(options ...Option) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&chosen.gateway, "gateway", "", "address of the gateway, if not the one you signed in for ("+envGateway+")")
-	cmd.Flags().BoolVar(&chosen.print, "print", false, "show what would be written and change nothing")
+	cmd.Flags().StringVar(&chosen.gateway, "gateway", "", "address of the gateway, if not the one you signed in for ("+support.EnvGateway+")")
+	cmd.Flags().BoolVarP(&chosen.dryRun, "dry-run", "n", false, "show the lines that would change and write nothing")
 	cmd.Flags().BoolVar(&chosen.others, "other-models", true, "add models a program doesn't find by itself to its model picker by name")
-	cmd.Flags().BoolVar(&chosen.remove, "remove", false, "take the gateway out of the files again")
+	cmd.Flags().BoolVar(&chosen.remove, "remove", false, "take the gateway out of the files and put back what it replaced")
+
+	// The first releases called the dry run `--print`.
+	cmd.Flags().BoolVar(&chosen.dryRun, "print", false, "show the lines that would change and write nothing")
+	_ = cmd.Flags().MarkDeprecated("print", "use --dry-run")
 
 	return cmd
 }
 
-func run(cmd *cobra.Command, cfg *config, chosen flags, names []string) error {
-	clients := setup.Clients()
-	if len(names) > 0 {
-		clients = slices.DeleteFunc(clients, func(client setup.Client) bool { return !slices.Contains(names, client.Name()) })
-	}
-
-	machine, machineErr := machineOf(cfg)
+func run(cmd *cobra.Command, cfg *config, chosen *flags, names []string) error {
+	machine, machineErr := support.Machine(cfg.application.Lookup)
 	if machineErr != nil {
 		return machineErr
 	}
@@ -92,142 +104,174 @@ func run(cmd *cobra.Command, cfg *config, chosen flags, names []string) error {
 		plan = planned
 	}
 
-	results := make([]setup.Result, 0, len(clients))
+	outcomes := make([]outcome, 0, len(setup.Clients()))
 
-	for _, client := range clients {
-		result, changeErr := change(machine, client, plan, chosen)
+	for _, client := range setup.Clients() {
+		if len(names) > 0 && !slices.Contains(names, client.Name()) {
+			continue
+		}
+
+		result, changeErr := change(cmd, machine, client, plan, chosen, len(names) > 0)
 		if changeErr != nil {
 			return changeErr
 		}
 
-		results = append(results, result)
+		outcomes = append(outcomes, result)
 	}
 
-	if emitErr := support.Emit(cmd, results, describe(results, plan, chosen)); emitErr != nil {
+	if !slices.ContainsFunc(outcomes, func(result outcome) bool { return !result.Skipped }) {
+		return humane.New("None of "+strings.Join(setup.Titles(), ", ")+" was found on this machine.",
+			"Install one and start it once, then run the command again.",
+			"Or name the one to connect before its first start, such as `aigw setup "+setup.Names()[0]+"`.")
+	}
+
+	if emitErr := support.Emit(cmd, outcomes, describe(outcomes, plan, chosen)); emitErr != nil {
 		return emitErr
 	}
 
 	return nil
 }
 
-func change(machine setup.Machine, client setup.Client, plan setup.Plan, chosen flags) (setup.Result, humane.Error) {
+// change runs the command for one program. A program that isn't on the
+// machine is skipped, unless the person named it.
+func change(cmd *cobra.Command, machine setup.Machine, client setup.Client, plan setup.Plan, chosen *flags, named bool) (outcome, humane.Error) {
+	if !named && !machine.Installed(client) {
+		skipped := outcome{Skipped: true}
+		skipped.Client, skipped.Title, skipped.Path = client.Name(), client.Title(), client.Path(machine.Home, machine.Lookup)
+
+		return skipped, nil
+	}
+
 	if chosen.remove {
-		return machine.Remove(client, chosen.print)
+		result, removeErr := machine.Remove(cmd.Context(), client, chosen.dryRun)
+
+		return outcome{Result: result, Changes: changes(result, chosen)}, removeErr
 	}
 
-	return machine.Update(client, plan, chosen.print)
+	result, updateErr := machine.Update(cmd.Context(), client, plan, chosen.dryRun)
+
+	return outcome{Result: result, Changes: changes(result, chosen)}, updateErr
 }
 
-// machineOf says where the person's files are.
-func machineOf(cfg *config) (setup.Machine, humane.Error) {
-	home, homeErr := os.UserHomeDir()
-	if homeErr != nil {
-		return setup.Machine{}, humane.Wrap(homeErr, "Your home directory is unknown.", "Set HOME.")
+func changes(result setup.Result, chosen *flags) string {
+	if !chosen.dryRun {
+		return ""
 	}
 
-	settings, settingsErr := os.UserConfigDir()
-	if settingsErr != nil {
-		return setup.Machine{}, humane.Wrap(settingsErr, "The directory for settings is unknown.", "Set HOME.")
-	}
-
-	return setup.Machine{Home: home, Lookup: cfg.application.Lookup, State: filepath.Join(settings, "aigw", "setup.json")}, nil
-}
-
-// gatewayOf finds the gateway: the flag, the variable, or the one the person
-// signed in for.
-func gatewayOf(cfg *config, chosen flags, store *login.Store) (*gateway.Client, humane.Error) {
-	address := chosen.gateway
-	if address == "" {
-		address, _ = cfg.application.Lookup(envGateway)
-	}
-
-	if address == "" {
-		remembered, _, sessionErr := store.Addresses()
-		if sessionErr != nil {
-			return nil, sessionErr
-		}
-
-		address = remembered
-	}
-
-	if address == "" {
-		return nil, humane.New("The address of the gateway is unknown.", "Sign in with `aigw login https://ai.example.com`, which remembers it.", "Or pass `--gateway`.")
-	}
-
-	return gateway.New(address)
+	return result.Diff()
 }
 
 // planFor collects what to write: the gateway, the path of this program,
 // and the models the person may use.
-func planFor(cmd *cobra.Command, cfg *config, chosen flags) (setup.Plan, humane.Error) {
-	store, storeErr := support.SessionStore()
+func planFor(cmd *cobra.Command, cfg *config, chosen *flags) (setup.Plan, humane.Error) {
+	store, storeErr := cfg.sessions()
 	if storeErr != nil {
 		return setup.Plan{}, storeErr
 	}
 
-	client, clientErr := gatewayOf(cfg, chosen, store)
+	client, clientErr := support.NeedGateway(chosen.gateway, cfg.application.Lookup, store)
 	if clientErr != nil {
 		return setup.Plan{}, clientErr
 	}
 
-	plan := setup.Plan{Gateway: client.Address()}
+	token := ""
 
-	program, programErr := os.Executable()
-	if programErr != nil {
-		return plan, humane.Wrap(programErr, "The path of `aigw` is unknown.", "Run it by its full path.")
-	}
+	if chosen.others {
+		fresh, freshErr := store.Fresh(cmd.Context())
 
-	if resolved, resolveErr := filepath.EvalSymlinks(program); resolveErr == nil {
-		program = resolved
-	}
-
-	plan.Program = program
-
-	if !chosen.others {
-		return plan, nil
-	}
-
-	token, tokenErr := store.Fresh(cmd.Context())
-	if tokenErr != nil {
-		return plan, tokenErr
-	}
-
-	models, modelsErr := client.Models(cmd.Context(), token)
-	if modelsErr != nil {
-		return plan, modelsErr
-	}
-
-	for _, model := range models {
-		plan.Models = append(plan.Models, setup.Model{Name: model.ID, Label: model.DisplayName, Description: model.Description})
-	}
-
-	return plan, nil
-}
-
-// describe says in words what happened, or shows the files for `--print`.
-func describe(results []setup.Result, plan setup.Plan, chosen flags) string {
-	var text strings.Builder
-
-	for _, result := range results {
 		switch {
-		case chosen.print:
-			fmt.Fprintf(&text, "# %s\n%s\n", result.Path, result.Content)
-		case !result.Changed && chosen.remove:
-			fmt.Fprintf(&text, "%s has nothing of the gateway: %s\n", result.Title, result.Path)
-		case !result.Changed:
-			fmt.Fprintf(&text, "%s is already set up: %s\n", result.Title, result.Path)
-		case chosen.remove:
-			fmt.Fprintf(&text, "%s no longer uses the gateway: %s (the file as it was: %s)\n", result.Title, result.Path, result.Backup)
-		case result.Backup != "":
-			fmt.Fprintf(&text, "%s now uses %s: %s (the file as it was: %s)\n", result.Title, plan.Gateway, result.Path, result.Backup)
+		case freshErr == nil:
+			token = fresh
+		case chosen.dryRun && !chosen.remove:
+			// A preview is for people who have no account yet, too.
+			support.Note(cmd, "You are not signed in, so the rows for the model picker are left out of this preview.")
 		default:
-			fmt.Fprintf(&text, "%s now uses %s: %s\n", result.Title, plan.Gateway, result.Path)
+			return setup.Plan{}, freshErr
 		}
 	}
 
-	if !chosen.print && !chosen.remove {
-		text.WriteString("Start the program again, and pick a model with `/model`.")
+	return support.Plan(cmd.Context(), client, token)
+}
+
+// describe says in words what happened to every program, and what to do
+// next.
+func describe(outcomes []outcome, plan setup.Plan, chosen *flags) string {
+	var text strings.Builder
+
+	changed := false
+
+	for _, result := range outcomes {
+		changed = changed || result.Changed
+
+		switch {
+		case result.Skipped:
+			fmt.Fprintf(&text, "%s isn't on this machine: there is no %s.\n  `aigw setup %s` connects it anyway, before its first start.\n", result.Title, filepath.Dir(result.Path), result.Client)
+		case chosen.dryRun:
+			text.WriteString(preview(result))
+		case chosen.remove:
+			text.WriteString(removed(result))
+		default:
+			text.WriteString(connected(result, plan))
+		}
+
+		for _, warning := range result.Warnings {
+			fmt.Fprintf(&text, "  warning  %s\n", warning)
+		}
+	}
+
+	switch {
+	case chosen.dryRun && changed:
+		text.WriteString("\nNothing was written. Run the command without `--dry-run` to make the changes.")
+	case chosen.dryRun:
+		text.WriteString("\nNothing would change.")
+	case !chosen.remove && changed:
+		text.WriteString("\nStart the programs again, then pick a model with `/model`. `aigw status` checks the connection.")
+	case !chosen.remove:
+		text.WriteString("\nNothing had to change. `aigw status` checks the connection.")
 	}
 
 	return strings.TrimRight(text.String(), "\n")
+}
+
+// connected describes a program after a run that connects it.
+func connected(result outcome, plan setup.Plan) string {
+	if !result.Changed {
+		return fmt.Sprintf("%s already uses %s.\n  file     %s\n", result.Title, plan.Gateway, file(result))
+	}
+
+	if result.Backup == "" {
+		return fmt.Sprintf("%s now uses %s.\n  wrote    %s\n", result.Title, plan.Gateway, file(result))
+	}
+
+	return fmt.Sprintf("%s now uses %s.\n  changed  %s\n  before   %s\n", result.Title, plan.Gateway, file(result), result.Backup)
+}
+
+// removed describes a program after a run with `--remove`.
+func removed(result outcome) string {
+	switch {
+	case !result.Changed:
+		return fmt.Sprintf("%s has no gateway in its settings.\n  file     %s\n", result.Title, file(result))
+	case result.Removed:
+		return fmt.Sprintf("%s no longer uses the gateway.\n  removed  %s, which held nothing else\n  before   %s\n", result.Title, file(result), result.Backup)
+	default:
+		return fmt.Sprintf("%s no longer uses the gateway.\n  changed  %s\n  before   %s\n", result.Title, file(result), result.Backup)
+	}
+}
+
+// preview describes what a run without `--dry-run` would do to a program.
+func preview(result outcome) string {
+	if !result.Changed {
+		return fmt.Sprintf("%s: %s would stay as it is.\n", result.Title, file(result))
+	}
+
+	return fmt.Sprintf("%s: %s would change:\n%s\n", result.Title, file(result), result.Changes)
+}
+
+// file names the file of a result, and the file behind it for a link.
+func file(result outcome) string {
+	if result.Target == "" {
+		return result.Path
+	}
+
+	return result.Path + " (a link to " + result.Target + ")"
 }

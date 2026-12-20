@@ -1,0 +1,21 @@
+Flag --print has been deprecated, use --dry-run
+Codex: /home/eva/.codex/config.toml would change:
+  # mine
+- model_provider = "openai"
++ model_provider = "aigw"
+  
+  [tui]
+  theme = "dark"
++ 
++ [model_providers.aigw]
++ name = "AI gateway"
++ base_url = "http://gateway.test/v1"
++ wire_api = "responses"
++ 
++ [model_providers.aigw.auth]
++ command = "/usr/local/bin/aigw"
++ args = ["token"]
++ refresh_interval_ms = 50000
+  warning  Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.
+
+Nothing was written. Run the command without `--dry-run` to make the changes.

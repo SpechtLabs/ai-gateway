@@ -26,8 +26,8 @@ export function GrantTable({
   return (
     <Table>
       <TableHeader>
-        <TableRow className="hover:bg-transparent">
-          {showUser && <TableHead>User</TableHead>}
+        <TableRow>
+          {showUser && <TableHead>Person</TableHead>}
           <TableHead>Budget</TableHead>
           <TableHead numeric>Amount</TableHead>
           <TableHead>Reason</TableHead>
@@ -46,7 +46,7 @@ export function GrantTable({
           <TableRow key={grant.id}>
             {showUser && (
               <TableCell>
-                <Link href={userHref(grant.user)} {...rowTarget} className="after:absolute after:inset-0">
+                <Link href={userHref(grant.user)} {...rowTarget} className="font-semibold after:absolute after:inset-0">
                   <ShortId id={grant.user} />
                 </Link>
               </TableCell>
@@ -68,9 +68,9 @@ export function GrantTable({
             {isAdmin && (
               <TableCell className="text-right">
                 <ActionDialog
-                  trigger="Revoke"
-                  title="Revoke the grant"
-                  action="Revoke"
+                  trigger="Take back"
+                  title="Take back the grant"
+                  action="Take it back"
                   danger
                   run={() => mutate("DELETE", `/api/v1/grants/${encodeURIComponent(grant.id)}`)}
                   onDone={onChange}

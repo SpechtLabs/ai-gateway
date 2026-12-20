@@ -94,7 +94,7 @@ func readMap(ctx context.Context, transaction pgx.Tx, query string) (map[string]
 func dailyTotals(ctx context.Context, transaction pgx.Tx, now time.Time) (map[string]cost.Micros, error) {
 	rows, queryErr := transaction.Query(ctx, `
 		SELECT to_char(hour AT TIME ZONE 'UTC', 'YYYY-MM-DD'), sum(cost_micros)::bigint
-		FROM usage_hourly WHERE hour >= $1 GROUP BY 1`, dayOf(now).AddDate(0, 0, -restoredDays))
+		FROM usage_hourly_models WHERE hour >= $1 GROUP BY 1`, dayOf(now).AddDate(0, 0, -restoredDays))
 	if queryErr != nil {
 		return nil, queryErr
 	}

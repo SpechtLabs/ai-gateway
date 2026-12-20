@@ -249,6 +249,11 @@ redis.call('EXPIRE', key, 600)
 if count < arg.openAfter then return 0 end
 redis.call('DEL', key)
 redis.call('SET', breaker(arg), arg.kind, 'EX', int(arg.openFor))
+-- The history, for a worker to store. It is capped, so that it can't grow
+-- without a worker. A replica of an older version sends less.
+redis.call('XADD', 'aigw:breaks', 'MAXLEN', '~', '10000', '*', 'upstream', arg.upstream, 'modelId', arg.modelId,
+  'model', arg.model or '', 'kind', arg.kind, 'failures', int(count), 'openedAt', int(now), 'until', int(now + arg.openFor),
+  'status', int(arg.status or 0), 'message', arg.message or '', 'requestId', arg.requestId or '')
 return 1`)
 }
 

@@ -2,6 +2,7 @@
 
 `mise run dev:up` builds the image and starts this stack.
 Every port is bound to your machine only, because the mock issuer signs a token for anyone.
+If you haven't run it yet, the [quickstart](getting-started/quickstart.md) gets you to a first request; this page is the reference for everything else the stack can show.
 
 | Service | Address | Is |
 |---|---|---|
@@ -9,7 +10,7 @@ Every port is bound to your machine only, because the mock issuer signs a token 
 | `serve` | through the gateway | The inference API |
 | `candidate` | none | One more `serve`, which only gets copies of requests during a shadow run |
 | `worker` | none | Two replicas that collect ZDR proofs, settle the requests of dead replicas and store usage |
-| `admin` | `http://localhost:8082` | The web UI and the usage API |
+| `admin` | `http://localhost:8082`, and through the gateway under `/ui/`, `/api/` and `/auth/` | The web UI and the usage API |
 | `migrate` | none | Brings the database up to date and ends |
 | `mock` | `http://localhost:9000` | Three fake providers, a fake OIDC issuer and a fake web search |
 | `redis` | `localhost:6380` | Valkey with the shared state |
@@ -62,9 +63,9 @@ The GPT models run at two others, `localhost:9000/bedrock/control/...` and `loca
 
 ## See the features work
 
-- **Failover.** `curl -X PUT localhost:9000/bedrock/control/behavior -d '{"status":503}'` takes the first GPT provider down. Requests for `gpt-6.1-sol` then go to the second one, also in the middle of a session.
+- **Failover.** `curl -X PUT localhost:9000/bedrock/control/behavior -d '{"status":503}'` takes the first GPT provider down. Requests for `gpt-6.1-sol` then go to the second one, also in the middle of a session. `curl -X POST localhost:9000/control/reset` brings it back. [How failover keeps a session alive](understanding/failover.md) explains what you see.
 - **Quota.** `mock-bedrock` has 400,000 tokens per minute. Above 80% new sessions go to `mock-foundry`.
-- **Budgets.** The user `tiny` has $0.0001 a week, from `deploy/local/limits.csv`. Once that is spent, they get status 429.
+- **Budgets.** The user `tiny` has $0.0001 a week, from `deploy/local/limits.csv`. Once that is spent, which takes a handful of requests, they get status 429 with the time the budget starts over.
 - **Secrets.** A private key in a prompt stops the request, and a GitHub token is replaced by a placeholder. The rules are in `deploy/local/policies`.
 - **Web search.** The mock can't search, so the gateway answers Claude Code's search tool itself. `curl localhost:9000/control/searches` shows the queries.
 
@@ -163,9 +164,8 @@ Copy the two key lines from `deploy/.env.example` to `deploy/.env`, fill in what
 Claude models then go to Anthropic if its key is set, then to Vercel, then to the mock.
 If one fails, the next one takes over, so an answer with the mock's sentence means that the real ones didn't work.
 
-Fable needs a proof that the provider stores nothing.
-Anthropic's API only gives one for a `workspace`, which the local config doesn't set, so Fable skips Anthropic.
-It does go to Vercel if that key is set, because the gateway demands zero data retention there in every request.
+Fable needs a proof that the provider stores nothing, and with these keys it still runs on the mock only.
+Anthropic's API gives a proof for a `workspace`, which the local config doesn't set, and no provider behind Vercel serves Fable without storing it, so the gateway skips both.
 The log line of each request names the `upstream` that served it.
 
 ## Watch the traffic
@@ -179,6 +179,7 @@ A click on a trace shows where the time of that request went, and a log line lin
 
 The dashboard is empty until the gateway has traffic.
 Use a coding agent through the gateway, or run the end-to-end tests with `mise run e2e`.
+[Watch the gateway](guides/observe.md) describes the rows and how to get from a panel to one request.
 
 The file Grafana shows is `deploy/dashboards/aigw-gateway.json`.
 Don't edit it: the panels are described in `pkg/dashboard`, and `mise run dashboards` writes the file again.
@@ -188,9 +189,10 @@ Don't edit it: the panels are described in `pkg/dashboard`, and `mise run dashbo
 The response header `X-Aigw-Request-Id` is also in the logs:
 
 ```bash
-docker compose -f deploy/compose.yaml logs serve | grep req_
+docker compose -f deploy/compose.yaml logs serve | grep 019b76da-a800-79dd-84e4-61268c8034f5
 ```
 
 Prompts and answers are in neither the logs nor the traces.
-The same lines are in Grafana under Explore, Loki, where `{service_name="aigw"} |= "req_..."` finds a request on every replica at once.
+The same lines are in Grafana under Explore, Loki, where `{service_name="aigw"} |= "019b76da-a800-79dd-84e4-61268c8034f5"` finds a request on every replica at once.
 For a refused token, the line `token refused` has the `cause`.
+[Troubleshooting](guides/troubleshooting.md) lists every refusal by its status and message.

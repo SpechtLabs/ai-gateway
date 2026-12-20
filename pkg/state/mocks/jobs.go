@@ -3,12 +3,14 @@ package mocks
 import (
 	"context"
 	"maps"
+	"slices"
 	"sync"
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
+	"github.com/spechtlabs/ai-gateway/pkg/metering/cost"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
@@ -23,8 +25,14 @@ type Jobs struct {
 	// Waiting are the events Events returns until they are acknowledged.
 	Waiting []state.Charged
 
+	// Broken are the breaks Breaks returns until they are forgotten.
+	Broken []state.Break
+
 	// Busy makes Lock fail, as if another worker had the job.
 	Busy bool
+
+	// Totals is what everyone spent, by day.
+	Totals map[string]cost.Micros
 
 	mutex     sync.Mutex
 	documents map[string]state.Document
@@ -37,6 +45,24 @@ var (
 	_ state.Jobs    = (*Jobs)(nil)
 	_ state.Replica = (*Jobs)(nil)
 )
+
+// Breaks implements state.Jobs.
+func (jobs *Jobs) Breaks(_ context.Context, count int64) ([]state.Break, humane.Error) {
+	jobs.mutex.Lock()
+	defer jobs.mutex.Unlock()
+
+	return append([]state.Break{}, jobs.Broken[:min(int(count), len(jobs.Broken))]...), nil
+}
+
+// ForgetBreaks implements state.Jobs.
+func (jobs *Jobs) ForgetBreaks(_ context.Context, identifiers []string) humane.Error {
+	jobs.mutex.Lock()
+	defer jobs.mutex.Unlock()
+
+	jobs.Broken = slices.DeleteFunc(jobs.Broken, func(taken state.Break) bool { return slices.Contains(identifiers, taken.ID) })
+
+	return nil
+}
 
 // Settled returns the settlements.
 func (jobs *Jobs) Settled() []state.Settlement {
@@ -131,7 +157,7 @@ func (jobs *Jobs) Snapshot(context.Context) (state.Snapshot, humane.Error) {
 	jobs.mutex.Lock()
 	defer jobs.mutex.Unlock()
 
-	current := state.Snapshot{Versions: map[string]string{}}
+	current := state.Snapshot{Versions: map[string]string{}, Totals: maps.Clone(jobs.Totals)}
 	for name, document := range jobs.documents {
 		current.Versions[name] = document.Version
 	}

@@ -10,7 +10,6 @@ package endpoint
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"net"
 	"net/http"
@@ -28,6 +27,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/clients/codex"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
+	"github.com/spechtlabs/ai-gateway/pkg/id"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
@@ -285,9 +285,10 @@ func (handler *Handler) refuse(writer http.ResponseWriter, request *http.Request
 	codec.WriteError(writer, failure)
 }
 
-// newRequestID picks an ID and tells the client.
+// newRequestID picks an ID and tells the client. The ID starts with the
+// time, which tells the search where to look for the request later.
 func newRequestID(writer http.ResponseWriter) string {
-	identifier := "req_" + rand.Text()
+	identifier := id.New()
 	writer.Header().Set(requestIDHeader, identifier)
 
 	return identifier

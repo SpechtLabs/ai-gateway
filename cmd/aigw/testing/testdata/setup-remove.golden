@@ -1,0 +1,6 @@
+Claude Code no longer uses the gateway.
+  changed  /home/eva/.claude/settings.json
+  before   /home/eva/.claude/settings.json.bak
+Codex no longer uses the gateway.
+  changed  /home/eva/.codex/config.toml
+  before   /home/eva/.codex/config.toml.bak

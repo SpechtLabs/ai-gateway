@@ -19,6 +19,9 @@ type Reader struct {
 	// EventsFunc replaces the answer to Events, which is empty otherwise.
 	EventsFunc func(filter store.EventFilter) ([]v1alpha1.UsageEvent, humane.Error)
 
+	// HealthFunc replaces the answer to Health, which is empty otherwise.
+	HealthFunc func(filter store.HealthFilter) (v1alpha1.HealthReport, humane.Error)
+
 	// SummaryFunc replaces the answer to Summary, which is empty otherwise.
 	SummaryFunc func(filter store.SummaryFilter) ([]v1alpha1.UsageSummaryRow, humane.Error)
 
@@ -59,6 +62,15 @@ func (reader *Reader) Summary(_ context.Context, filter store.SummaryFilter) ([]
 	}
 
 	return []v1alpha1.UsageSummaryRow{}, reader.Problem
+}
+
+// Health implements store.Reader.
+func (reader *Reader) Health(_ context.Context, filter store.HealthFilter) (v1alpha1.HealthReport, humane.Error) {
+	if reader.HealthFunc != nil && reader.Problem == nil {
+		return reader.HealthFunc(filter)
+	}
+
+	return v1alpha1.HealthReport{Buckets: []v1alpha1.HealthBucket{}, Failovers: []v1alpha1.Failover{}, Breaks: []v1alpha1.Break{}}, reader.Problem
 }
 
 // Sessions implements store.Reader.

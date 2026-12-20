@@ -138,11 +138,6 @@ func TestOwnUsageOnly(t *testing.T) {
 		t.Fatal(ingestErr.Display())
 	}
 
-	// The last event corrected the second, so there are two.
-	if _, numberErr := database.Number(t.Context()); numberErr != nil {
-		t.Fatal(numberErr.Display())
-	}
-
 	paths := []string{
 		"/api/v1/usage/events", "/api/v1/usage/events?q=user+%3D%3D+%22user-2%22", "/api/v1/usage/events?order=desc&cursor=99", "/api/v1/usage/events?scope=all",
 		"/api/v1/usage/summary?groupBy=user", "/api/v1/usage/summary?groupBy=user&q=user+%3D%3D+%22user-2%22", "/api/v1/usage/summary?groupBy=day,user,session",

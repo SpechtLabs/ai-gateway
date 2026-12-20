@@ -26,11 +26,12 @@ import (
 )
 
 const (
-	numberInterval   = time.Second
+	ingestInterval   = time.Second
 	documentInterval = time.Minute
 	priceInterval    = time.Hour
 	maintainInterval = time.Hour
 	watchInterval    = 15 * time.Second
+	breakInterval    = 5 * time.Second
 )
 
 // Database is what the jobs need from Postgres.
@@ -138,9 +139,9 @@ func (worker *Worker) Run(ctx context.Context) {
 
 	if worker.database != nil {
 		loop("maintain the database", maintainInterval, worker.maintain)
-		loop("number events", numberInterval, worker.number)
+		loop("store the history of the upstreams", breakInterval, worker.StoreBreaks)
 		// Ingest waits for events itself.
-		loop("store usage events", numberInterval, worker.ingestAll)
+		loop("store usage events", ingestInterval, worker.ingestAll)
 	}
 
 	running.Wait()

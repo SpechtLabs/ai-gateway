@@ -1,0 +1,5 @@
+Codex now uses http://gateway.test.
+  wrote    /home/eva/.codex/config.toml
+  warning  Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.
+
+Start the programs again, then pick a model with `/model`. `aigw status` checks the connection.

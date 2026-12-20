@@ -1,9 +1,9 @@
 package endpoint
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -59,7 +59,11 @@ func (bodies *bodies) read(writer http.ResponseWriter, request *http.Request) ([
 	controller := http.NewResponseController(writer)
 	_ = controller.SetReadDeadline(bodies.clock().Add(bodyTimeout))
 
-	body, readErr := io.ReadAll(http.MaxBytesReader(writer, request.Body, bodies.single))
+	// The announced length is reserved already, so one piece of memory of
+	// that size holds the body. Growing step by step takes twice as much.
+	buffer := bytes.NewBuffer(make([]byte, 0, max(request.ContentLength, 0)+bytes.MinRead))
+	_, readErr := buffer.ReadFrom(http.MaxBytesReader(writer, request.Body, bodies.single))
+	body := buffer.Bytes()
 	_ = controller.SetReadDeadline(time.Time{})
 
 	if readErr != nil {

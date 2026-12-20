@@ -1,2 +1,2 @@
-Error: The format kibana is not known.
-  - Use --format grafana.
+Error: The dashboard format "kibana" is unknown.
+  - Use `--format grafana`, the only one so far.

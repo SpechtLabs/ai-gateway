@@ -500,10 +500,6 @@ func TestLines(t *testing.T) {
 		}
 	}
 
-	if _, numberErr := database.Number(t.Context()); numberErr != nil {
-		t.Fatal(numberErr.Display())
-	}
-
 	status, body := send(t, test.handler, "user-1", http.MethodGet, "/api/v1/usage/events", "", func(header http.Header) { header.Set("Accept", "application/x-ndjson") })
 	lines := strings.Split(strings.TrimSpace(body), "\n")
 

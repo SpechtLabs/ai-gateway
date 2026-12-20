@@ -1,0 +1,10 @@
+# bun installs the packages and runs every script of the web UI.
+
+[install]
+# A new package gets its exact version written into package.json.
+exact = true
+
+[run]
+# Tools that ask for node, such as next and vitest, run on bun as well, so the
+# web UI needs no second runtime.
+bun = true

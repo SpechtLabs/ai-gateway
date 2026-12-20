@@ -1,30 +1,23 @@
 package shadow
 
-import (
-	"github.com/spf13/cobra"
-
-	humane "github.com/sierrasoftworks/humane-errors-go"
-
-	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
-	"github.com/spechtlabs/ai-gateway/pkg/client/admin"
-)
+import "github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
 
 // options holds the collaborators shared by every verb.
 type options struct {
-	client func(cmd *cobra.Command) (*admin.Client, humane.Error)
+	client support.AdminClients
 }
 
 // Option configures the shadow subject.
 type Option func(*options)
 
 // WithClient replaces how the admin API is found.
-func WithClient(client func(cmd *cobra.Command) (*admin.Client, humane.Error)) Option {
+func WithClient(client support.AdminClients) Option {
 	return func(options *options) { options.client = client }
 }
 
 // resolveOptions applies the options over the production defaults.
 func resolveOptions(optionFunctions []Option) *options {
-	resolved := &options{client: support.AdminClient}
+	resolved := &options{client: support.AdminClient(support.SessionStore)}
 
 	for _, optionFunction := range optionFunctions {
 		optionFunction(resolved)
