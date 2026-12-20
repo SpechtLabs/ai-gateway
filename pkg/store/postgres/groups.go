@@ -38,15 +38,15 @@ const (
 		UNION ALL SELECT external_id FROM directory_groups WHERE external_id <> ''
 		UNION ALL SELECT id::text FROM directory_groups WHERE external_id = ''`
 
-	// selectTokenGroups reads the groups of tokens. A person's groups hold
+	// selectRoleGroups reads the groups of tokens. A person's groups hold
 	// their provisioned groups too, which are left out here.
-	selectTokenGroups = `
+	selectRoleGroups = `
 		SELECT '` + tokenPrefix + `' || carried, '', carried, 'token', count(*), NULL::timestamptz
 		FROM users, unnest(users.groups) AS carried
 		WHERE carried NOT IN (` + provisionedNames + `) `
 
 	// groupsList reads every group, sorted by name.
-	groupsList = `SELECT * FROM (` + selectGroups + ` UNION ALL ` + selectTokenGroups + ` GROUP BY carried) AS found (id, external_id, name)
+	groupsList = `SELECT * FROM (` + selectGroups + ` UNION ALL ` + selectRoleGroups + ` GROUP BY carried) AS found (id, external_id, name)
 		ORDER BY lower(name) COLLATE "C", id COLLATE "C"`
 
 	// groupByAnyName ends selectGroups for one group. The gateway's own ID
@@ -55,11 +55,11 @@ const (
 		WHERE $1 <> '' AND (directory_groups.id::text = $1 OR external_id = $1 OR display_name = $1)
 		ORDER BY directory_groups.id::text = $1 DESC, external_id = $1 DESC LIMIT 1`
 
-	// tokenGroupByName ends selectTokenGroups for one group.
-	tokenGroupByName = ` AND carried = $1 GROUP BY carried`
+	// roleGroupByName ends selectRoleGroups for one group.
+	roleGroupByName = ` AND carried = $1 GROUP BY carried`
 
-	// tokenPeople reads the people whose last token had a group.
-	tokenPeople = `
+	// rolePeople reads the people whose last token had a group.
+	rolePeople = `
 		SELECT users.id, users.name, true FROM users WHERE users.groups @> ARRAY[$1::text]
 		ORDER BY lower(users.name) COLLATE "C", users.id COLLATE "C" LIMIT $2`
 
@@ -151,7 +151,7 @@ func findGroup(ctx context.Context, transaction pgx.Tx, identifier string) (v1al
 		}
 	}
 
-	rows, queryErr := transaction.Query(ctx, selectTokenGroups+tokenGroupByName, name)
+	rows, queryErr := transaction.Query(ctx, selectRoleGroups+roleGroupByName, name)
 	if queryErr != nil {
 		return v1alpha1.Group{}, queryErr
 	}
@@ -161,7 +161,7 @@ func findGroup(ctx context.Context, transaction pgx.Tx, identifier string) (v1al
 
 // peopleOf returns the members of a group, sorted by name.
 func peopleOf(ctx context.Context, transaction pgx.Tx, group v1alpha1.Group) ([]v1alpha1.GroupMember, error) {
-	query, argument := tokenPeople, group.Name
+	query, argument := rolePeople, group.Name
 	if group.Source == v1alpha1.GroupSourceSCIM {
 		query, argument = provisionedPeople, group.ID
 	}

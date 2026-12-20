@@ -180,11 +180,12 @@ func TestAllShowsWhoWasProvisioned(t *testing.T) { //nolint:paralleltest // It s
 	group := create("Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"engineers","externalId":"9f6c1b1e-0000-4000-8000-000000000001",
 		"members":[{"value":"`+eva+`"}]}`)
 
-	// Eva sends a request, and only then the identity provider sends Grace,
-	// which is also what tells the gateway that Eva and its user are one.
-	running.answers(t, bearer, http.StatusOK, "")
-
 	grace := create("Users", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"grace","displayName":"Grace H.","externalId":"object-grace","active":true}`)
+
+	// Eva sends her first request after everything the identity provider
+	// sent, so nothing but the list itself can find out that she and the
+	// provisioned user are one.
+	running.answers(t, bearer, http.StatusOK, "")
 
 	last := ""
 
@@ -218,6 +219,15 @@ func TestAllShowsWhoWasProvisioned(t *testing.T) { //nolint:paralleltest // It s
 	if strings.Contains(last, `"id":"scim:`+eva) {
 		t.Errorf("Eva is listed twice: %s", last)
 	}
+
+	// From her first appearance in the list on she is there once: the wait
+	// is for the worker to store the request, not for the directory.
+	running.eventually(t, "Eva's request is stored", func() bool {
+		_, answer := running.get(t, "/api/v1/users?q=eva", admin)
+		last = answer
+
+		return strings.Contains(answer, `"id":"mock:eva"`)
+	})
 
 	sees("someone who never signed in can be read", "/api/v1/users/scim:"+grace, `"source":"scim"`)
 	sees("the group says who uses it", "/api/v1/groups",

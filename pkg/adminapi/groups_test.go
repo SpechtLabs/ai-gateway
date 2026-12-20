@@ -1,6 +1,7 @@
 package adminapi
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -205,6 +206,64 @@ func TestGroupWarnings(t *testing.T) {
 				if strings.Contains(warnings, unwanted) {
 					t.Errorf("the warnings have %q:\n%s", unwanted, warnings)
 				}
+			}
+		})
+	}
+}
+
+// linker records what it is asked to match.
+type linker struct {
+	asked   []string
+	problem humane.Error
+}
+
+func (fake *linker) LinkDirectory(_ context.Context, issuer string) humane.Error {
+	fake.asked = append(fake.asked, issuer)
+
+	return fake.problem
+}
+
+// With SCIM, a list matches the provisioned users to the people who sent
+// requests before it answers, and answers all the same if that fails.
+func TestListsMatchProvisionedUsersFirst(t *testing.T) {
+	t.Parallel()
+
+	paths := []string{"/api/v1/users", "/api/v1/users/entra:user-1", "/api/v1/groups", "/api/v1/groups/0191"}
+
+	cases := []struct {
+		name    string
+		linker  *linker
+		problem humane.Error
+		want    int
+	}{
+		{name: "without SCIM nothing is matched"},
+		{name: "with SCIM every list asks once", linker: &linker{}, want: 1},
+		{name: "a failure to match is no failure of the list", linker: &linker{problem: away()}, want: 1},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			test := groupWorld(nil)
+			if tc.linker != nil {
+				WithProvisioning(tc.linker, "entra")(test.handler)
+			} else {
+				tc.linker = &linker{}
+			}
+
+			for place, path := range paths {
+				if status, body := send(t, test.handler, "viewer-1", http.MethodGet, path, "", nil); status != http.StatusOK {
+					t.Errorf("%s = %d %s", path, status, body)
+				}
+
+				if len(tc.linker.asked) != tc.want*(place+1) {
+					t.Errorf("after %s the store was asked to match %d times, want %d", path, len(tc.linker.asked), tc.want*(place+1))
+				}
+			}
+
+			if slices.ContainsFunc(tc.linker.asked, func(issuer string) bool { return issuer != "entra" }) {
+				t.Errorf("issuers = %v, want entra", tc.linker.asked)
 			}
 		})
 	}

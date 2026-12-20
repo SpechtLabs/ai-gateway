@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
+	"go.uber.org/zap"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
@@ -83,7 +84,21 @@ func (handler *Handler) usedBy(group v1alpha1.Group) []string {
 	return append([]string{}, slices.Compact(places)...)
 }
 
+// link matches provisioned users to the people who sent requests. A list
+// is still right without it, only someone can be in it twice for a minute.
+func (handler *Handler) link(ctx context.Context) {
+	if handler.linker == nil {
+		return
+	}
+
+	if linkErr := handler.linker.LinkDirectory(ctx, handler.issuer); linkErr != nil {
+		handler.logger.Ctx(ctx).Warn("provisioned users were not matched before a list", zap.Error(linkErr))
+	}
+}
+
 func (handler *Handler) groups(ctx context.Context, _ call) (reply, humane.Error) {
+	handler.link(ctx)
+
 	groups, groupsErr := handler.store.Groups(ctx)
 	if groupsErr != nil {
 		return nil, groupsErr
@@ -100,6 +115,8 @@ func (handler *Handler) groups(ctx context.Context, _ call) (reply, humane.Error
 }
 
 func (handler *Handler) group(ctx context.Context, request call) (reply, humane.Error) {
+	handler.link(ctx)
+
 	detail, groupErr := handler.store.Group(ctx, request.PathValue("id"))
 	if groupErr != nil {
 		return nil, groupErr

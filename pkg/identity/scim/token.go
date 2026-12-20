@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -132,6 +134,38 @@ func peer(request *http.Request) string {
 	}
 
 	return host
+}
+
+// forwardedHeader is where proxies write the addresses they saw.
+const forwardedHeader = "X-Forwarded-For"
+
+// Forwarded returns what names the sender of a request behind proxies that
+// add this many addresses to the end of X-Forwarded-For: the first address
+// they added, which is the one the outermost proxy saw. Everything in front
+// of it came from the sender and is never read. With 0 the header is never
+// read at all and the sender is the peer. A header with fewer addresses
+// than that, or with something that is no address in that place, did not
+// come through the proxies, and the sender is the peer then too.
+func Forwarded(trusted int) func(request *http.Request) string {
+	if trusted <= 0 {
+		return peer
+	}
+
+	return func(request *http.Request) string {
+		// Several lines of the header are one list.
+		addresses := strings.Split(strings.Join(request.Header.Values(forwardedHeader), ","), ",")
+
+		if len(addresses) < trusted {
+			return peer(request)
+		}
+
+		sender, parseErr := netip.ParseAddr(strings.TrimSpace(addresses[len(addresses)-trusted]))
+		if parseErr != nil {
+			return peer(request)
+		}
+
+		return sender.Unmap().String()
+	}
 }
 
 // token answers TokenPath. Every answer leaves an entry in the audit log,

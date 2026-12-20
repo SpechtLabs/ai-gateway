@@ -25,7 +25,10 @@ output "config_values" {
     "state.redis.tls"     = true
     # On Kubernetes, the file that holds valkey_ca_certificates and a file or
     # secret that holds database_ca_certificate.
-    "state.redis.ca"          = one(module.cloudrun[*].valkey_ca_reference)
+    "state.redis.ca" = one(module.cloudrun[*].valkey_ca_reference)
+    # The instance takes IAM sign-in only, so there is no password to keep.
+    "state.redis.password"    = "gcp-iam://"
+    "store.postgres.password" = "gcp-iam://"
     "store.postgres.address"  = module.database.address
     "store.postgres.tls"      = "verify-ca"
     "store.postgres.ca"       = one(module.cloudrun[*].database_ca_reference)

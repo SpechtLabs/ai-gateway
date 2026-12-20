@@ -14,10 +14,14 @@ import (
 func (handler *Handler) users(ctx context.Context, request call) (reply, humane.Error) {
 	parameters := request.URL.Query()
 
+	handler.link(ctx)
+
 	return handler.store.Users(ctx, store.UserFilter{Text: parameters.Get("q"), Page: parameters.Get("page"), Now: handler.clock()})
 }
 
 func (handler *Handler) user(ctx context.Context, request call) (reply, humane.Error) {
+	handler.link(ctx)
+
 	return handler.store.User(ctx, request.PathValue("id"), handler.clock())
 }
 

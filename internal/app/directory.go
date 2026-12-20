@@ -62,6 +62,17 @@ func (known provisioned) show(view *adminapi.ConfigView, settings *config.Config
 	}
 }
 
+// listsProvisioned makes the lists of the admin API show a person the
+// identity provider sent and who sent a request as one user. Without SCIM
+// it changes nothing.
+func listsProvisioned(settings *config.Config, database adminapi.Linker) adminapi.Option {
+	if !settings.SCIM.Enabled() {
+		return func(*adminapi.Handler) {}
+	}
+
+	return adminapi.WithProvisioning(database, settings.SCIM.Issuer)
+}
+
 // newProvisioned returns the verifier a role uses, with the directory
 // applied when SCIM is on.
 func newProvisioned(settings *config.Config, tokens identity.Verifier) (identity.Verifier, provisioned) {
@@ -137,7 +148,7 @@ func (connections *connections) newSCIM(ctx context.Context, settings *config.Co
 
 	publisher := directory.NewPublisher(database, shared, settings.SCIM.Issuer, signals.Logger)
 	server := scim.New(database, access, scim.WithLogger(signals.Logger), scim.WithChanged(publisher.Changed),
-		scim.WithStrictMembers(settings.SCIM.Members == "strict"))
+		scim.WithStrictMembers(settings.SCIM.Members == "strict"), scim.WithSource(scim.Forwarded(settings.SCIM.TrustedProxies)))
 
 	go publisher.Follow(ctx)
 

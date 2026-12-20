@@ -690,15 +690,33 @@ func links() []string {
 	}
 }
 
+func link(ctx context.Context, transaction pgx.Tx, issuer string) error {
+	for _, statement := range links() {
+		if _, linkErr := transaction.Exec(ctx, statement, issuer+":"); linkErr != nil {
+			return linkErr
+		}
+	}
+
+	return nil
+}
+
+// LinkDirectory implements store.Directory.
+func (database *Database) LinkDirectory(ctx context.Context, issuer string) humane.Error {
+	linkErr := database.transact(ctx, func(transaction pgx.Tx) error { return link(ctx, transaction, issuer) })
+	if linkErr != nil {
+		return humane.Wrap(linkErr, "The provisioned users could not be matched to the people who sent requests.", advice)
+	}
+
+	return nil
+}
+
 // PublishedDirectory implements store.Directory.
 func (database *Database) PublishedDirectory(ctx context.Context, issuer string) (directory.Document, humane.Error) {
 	var document directory.Document
 
 	readErr := database.transact(ctx, func(transaction pgx.Tx) error {
-		for _, link := range links() {
-			if _, linkErr := transaction.Exec(ctx, link, issuer+":"); linkErr != nil {
-				return linkErr
-			}
+		if linkErr := link(ctx, transaction, issuer); linkErr != nil {
+			return linkErr
 		}
 
 		places, groupsErr := publishedGroups(ctx, transaction, &document)

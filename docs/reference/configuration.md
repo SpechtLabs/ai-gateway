@@ -230,6 +230,7 @@ It is on when `issuer` is set, and then needs at least one of `federation`, `tok
 |---|---|---|
 | `issuer` | string | Name of the issuer in `auth.issuers` whose users arrive by SCIM |
 | `members` | string | What happens to a group member the identity provider names before it sent the user. `lenient`, the default, keeps the member until the user arrives. `strict` refuses the request |
+| `trustedProxies` | number | How many addresses your own proxies add to the end of `X-Forwarded-For`. The address in front of them is the sender of a token request, for the limit and the audit log of `/scim/v2/oauth/token`. `0`, the default, never reads the header and takes the address the connection comes from |
 | `tokens` | list | References to static bearer tokens. At most two, so that one can be replaced without a gap |
 | `issuers` | list | Issuers whose signed tokens are accepted as they are, with the keys of `auth.issuers[]` above. `name` and `audiences` are required, and `userClaim` isn't needed. An issuer of Microsoft Entra has to have the ID of your tenant in its address, because [every tenant sends the same audience](../guides/provision-users-and-groups.md#the-token-entra-issues-itself) |
 | `federation.issuer` | string | The exact `iss` claim of the assertion the identity provider signs. Setting it turns the federation on, with the token endpoint `/scim/v2/oauth/token` |

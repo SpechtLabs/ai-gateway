@@ -188,6 +188,12 @@ type Directory interface {
 	// DeleteDirectoryGroup removes a group and its memberships.
 	DeleteDirectoryGroup(ctx context.Context, identifier string, entry v1alpha1.AuditEntry) humane.Error
 
+	// LinkDirectory finds out which provisioned users are people of that
+	// issuer who sent requests, and remembers it. PublishedDirectory does
+	// the same before it reads. A list of users asks for it too, so that
+	// someone who just sent their first request is one user and not two.
+	LinkDirectory(ctx context.Context, issuer string) humane.Error
+
 	// RecordDirectoryAccess stores an entry of the audit log for something
 	// that changed no user and no group, such as a token for the SCIM
 	// server that was handed out or refused.

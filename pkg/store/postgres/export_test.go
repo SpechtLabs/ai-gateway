@@ -46,7 +46,7 @@ func PeopleQuestions(now time.Time, unlinked string) []Question {
 	since := now.Add(-estimatedFor)
 	page := fmt.Sprintf(` ORDER BY lower(name) COLLATE "C", id COLLATE "C" LIMIT %d`, pageSize+1)
 
-	questions := []Question{
+	return []Question{
 		{Name: "a page of users", SQL: fmt.Sprintf(selectPeople, "true", "true", page), Arguments: []any{since}},
 		{Name: "a search for users", Arguments: []any{since, "person12"},
 			SQL: fmt.Sprintf(selectPeople, "true", "true", `WHERE strpos(lower(id || ' ' || name || ' ' || user_name || ' ' || external_id || ' ' || email), lower($2)) > 0`+page)},
@@ -55,15 +55,13 @@ func PeopleQuestions(now time.Time, unlinked string) []Question {
 			SQL: fmt.Sprintf(selectPeople, `users.id = (SELECT user_id FROM directory_users WHERE id = $2::uuid AND user_id <> '' AND NOT placeholder)`, `id = $2::uuid`, "")},
 		{Name: "every group", SQL: groupsList},
 		{Name: "one provisioned group", SQL: selectGroups + groupByAnyName, Arguments: []any{"Group 7"}},
-		{Name: "one group of tokens", SQL: selectTokenGroups + tokenGroupByName, Arguments: []any{"role.7"}},
+		{Name: "one group of tokens", SQL: selectRoleGroups + roleGroupByName, Arguments: []any{"role.7"}},
 		{Name: "the people of a provisioned group", SQL: provisionedPeople, Arguments: []any{unlinked, maxPeople}},
-		{Name: "the people of a group of tokens", SQL: tokenPeople, Arguments: []any{"role.7", maxPeople}},
+		{Name: "the people of a group of tokens", SQL: rolePeople, Arguments: []any{"role.7", maxPeople}},
 		{Name: "names nobody has", SQL: unusedGroups, Arguments: []any{[]string{"Group 3", "role.2", "sales", "group-object-9", "another"}}},
+		{Name: "link by external ID", SQL: links()[0], Arguments: []any{"entra:"}},
+		{Name: "link by ID as user name", SQL: links()[1], Arguments: []any{"entra:"}},
+		{Name: "link by sign-in name", SQL: links()[2], Arguments: []any{"entra:"}},
+		{Name: "link by email", SQL: links()[3], Arguments: []any{"entra:"}},
 	}
-
-	for place, link := range links() {
-		questions = append(questions, Question{Name: fmt.Sprintf("link %d", place+1), SQL: link, Arguments: []any{"entra:"}})
-	}
-
-	return questions
 }

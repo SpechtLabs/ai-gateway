@@ -180,6 +180,10 @@ func (config *Config) checkProvisioning(found *problems) {
 		found.addf("Give `scim.tokens` one reference, or two while you replace one. An empty one is not allowed.")
 	}
 
+	if scim.TrustedProxies < 0 || scim.TrustedProxies > maxTrustedProxies {
+		found.addf("Set `scim.trustedProxies` to a number from 0 to %d, not %d. It counts the addresses your own proxies add to `X-Forwarded-For`.", maxTrustedProxies, scim.TrustedProxies)
+	}
+
 	config.checkSCIMIssuers(found)
 	config.checkFederation(found)
 }
@@ -240,6 +244,10 @@ func namesTenant(issuer string) bool {
 
 	return tenantID.MatchString(first)
 }
+
+// maxTrustedProxies bounds `scim.trustedProxies`. Nobody has more proxies
+// in a row, and a typing mistake should not pass.
+const maxTrustedProxies = 8
 
 // maxSCIMTokens is how many static tokens work at once: the old one and the
 // new one.

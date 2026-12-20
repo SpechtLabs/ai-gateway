@@ -296,3 +296,62 @@ func TestRecordDirectoryAccess(t *testing.T) {
 		t.Errorf("entry = %+v", got)
 	}
 }
+
+// Someone the identity provider sent who then sends a request is two users
+// until the two are matched, and one from then on. Matching is by the rule
+// of the directory, so a person of another issuer with the same name stays
+// someone else.
+func TestLinkDirectoryMakesOneUser(t *testing.T) {
+	t.Parallel()
+
+	settings, password := postgrestest.Empty(t)
+
+	database, openErr := postgres.Open(t.Context(), settings, password)
+	if openErr != nil {
+		t.Fatal(openErr.Display())
+	}
+
+	t.Cleanup(database.Close)
+
+	if migrateErr := database.Migrate(t.Context()); migrateErr != nil {
+		t.Fatal(migrateErr.Display())
+	}
+
+	sent := mustUser(t, database, person("ada@example.com", "object-ada"))
+
+	raw := postgrestest.Connect(t, settings)
+	if _, insertErr := raw.Exec(t.Context(), `INSERT INTO users (id, name, first_seen, last_seen) VALUES
+		('entra:object-ada', 'ada@example.com', now(), now()), ('github:ada@example.com', 'ada@example.com', now(), now())`); insertErr != nil {
+		t.Fatal(insertErr)
+	}
+
+	ids := func() []string {
+		t.Helper()
+
+		list, listErr := database.Users(t.Context(), store.UserFilter{Now: time.Now()})
+		if listErr != nil {
+			t.Fatal(listErr.Display())
+		}
+
+		found := make([]string, 0, len(list.Items))
+		for _, user := range list.Items {
+			found = append(found, user.ID+" "+string(user.Source))
+		}
+
+		return found
+	}
+
+	if got, want := ids(), []string{"entra:object-ada signIn", "github:ada@example.com signIn", "scim:" + sent.ID + " scim"}; !slices.Equal(got, want) {
+		t.Fatalf("before: %v, want %v", got, want)
+	}
+
+	for range 2 {
+		if linkErr := database.LinkDirectory(t.Context(), "entra"); linkErr != nil {
+			t.Fatal(linkErr.Display())
+		}
+	}
+
+	if got, want := ids(), []string{"entra:object-ada both", "github:ada@example.com signIn"}; !slices.Equal(got, want) {
+		t.Errorf("after: %v, want %v", got, want)
+	}
+}

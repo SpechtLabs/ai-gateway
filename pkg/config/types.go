@@ -251,6 +251,15 @@ type SCIM struct {
 	// user arrives. `strict` refuses the request.
 	Members string `mapstructure:"members"`
 
+	// TrustedProxies is how many addresses your own proxies add to the end
+	// of the `X-Forwarded-For` header before a request reaches the gateway.
+	// The address in front of them is then taken as the sender of a token
+	// request, for the limit and the audit log. With 0, the default, the
+	// header is never read and the sender is the address the connection
+	// comes from. A number that is too high lets a sender choose its own
+	// address, so count what your proxies really add.
+	TrustedProxies int `mapstructure:"trustedProxies"`
+
 	// Tokens are references to static bearer tokens, such as
 	// `gcp-sm://project/aigw-scim-token`. Two at once let you replace one
 	// without a moment in which neither works.

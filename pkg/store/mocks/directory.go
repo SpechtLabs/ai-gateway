@@ -469,6 +469,13 @@ func (kept *Directory) DeleteDirectoryGroup(_ context.Context, identifier string
 	return nil
 }
 
+// LinkDirectory implements store.Directory. It only records the call.
+func (kept *Directory) LinkDirectory(context.Context, string) humane.Error {
+	defer kept.mutex.Unlock()
+
+	return kept.begin("LinkDirectory")
+}
+
 // RecordDirectoryAccess implements store.Directory.
 func (kept *Directory) RecordDirectoryAccess(ctx context.Context, entry v1alpha1.AuditEntry) humane.Error {
 	if problem := kept.begin("RecordDirectoryAccess"); problem != nil {

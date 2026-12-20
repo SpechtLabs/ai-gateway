@@ -43,6 +43,14 @@ type Store interface {
 	store.Writer
 }
 
+// Linker matches the users an identity provider sent to the people who
+// sent requests. store.Directory has this method.
+type Linker interface {
+	// LinkDirectory remembers which provisioned users of the issuer are
+	// people who sent requests.
+	LinkDirectory(ctx context.Context, issuer string) humane.Error
+}
+
 // Callers says who sent a request. session.Manager has this method.
 type Callers interface {
 	// Authenticate returns the caller.
@@ -103,6 +111,9 @@ type Handler struct {
 	budgets Budgets
 	catalog Catalog
 
+	linker Linker
+	issuer string
+
 	adminGroups  []string
 	viewerGroups []string
 	support      *v1alpha1.Support
@@ -130,6 +141,14 @@ type Option func(*Handler)
 // nobody can.
 func WithAdminGroups(groups []string) Option {
 	return func(handler *Handler) { handler.adminGroups = groups }
+}
+
+// WithProvisioning says that an identity provider sends the users of this
+// issuer by SCIM. The lists of users and groups then match them to the
+// people who sent requests before they answer, by the rule the directory
+// uses, so that nobody is listed twice.
+func WithProvisioning(linker Linker, issuer string) Option {
+	return func(handler *Handler) { handler.linker, handler.issuer = linker, issuer }
 }
 
 // WithViewerGroups names the groups that may read everyone's usage.

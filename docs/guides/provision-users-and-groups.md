@@ -90,7 +90,11 @@ An entry names the address the request came from and the client ID, and never th
 
 The token URL answers each source ten requests a minute that it refuses and ten that get a token, and turns away the rest with status 429 and one entry `scim.token.limit`.
 The two are counted apart, so that somebody without a valid assertion can't use up what Entra needs.
-A source is the address the connection comes from, which behind a load balancer is the load balancer: all callers then share the two counts.
+A source is the address the connection comes from, which behind a load balancer is the load balancer, so that all callers share the two counts.
+`scim.trustedProxies` tells the gateway how many addresses your proxies add to the end of `X-Forwarded-For`; it then takes the address in front of them, which is the one your outermost proxy saw.
+Count what your proxies add and no more: with a number that is too high, a sender writes its own address into the header and gets a fresh limit with every request.
+A proxy that adds one address counts as 1, and a load balancer that adds the sender's address and its own counts as 2.
+With 0, the default, the gateway never reads the header.
 
 ### A static bearer token
 

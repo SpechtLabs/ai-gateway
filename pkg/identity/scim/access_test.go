@@ -410,3 +410,46 @@ func TestNoCredential(t *testing.T) {
 		t.Errorf("the token endpoint without federation = %d", recorder.Code)
 	}
 }
+
+// The sender of a request is the address in front of the ones the proxies
+// added, and never one the sender wrote itself.
+func TestForwarded(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		trusted int
+		headers []string
+		want    string
+	}{
+		{name: "no proxies, no header", want: "198.51.100.9"},
+		{name: "no proxies, and a header somebody wrote", headers: []string{"203.0.113.5"}, want: "198.51.100.9"},
+		{name: "one proxy", trusted: 1, headers: []string{"203.0.113.5"}, want: "203.0.113.5"},
+		{name: "one proxy, and the sender wrote an address in front", trusted: 1, headers: []string{"10.0.0.1, 203.0.113.5"}, want: "203.0.113.5"},
+		{name: "a load balancer that adds the sender and itself", trusted: 2, headers: []string{"10.0.0.1,203.0.113.5,192.0.2.80"}, want: "203.0.113.5"},
+		{name: "the same in two header lines", trusted: 2, headers: []string{"10.0.0.1, 203.0.113.5", "192.0.2.80"}, want: "203.0.113.5"},
+		{name: "an IPv6 address", trusted: 1, headers: []string{" 2001:db8::7 "}, want: "2001:db8::7"},
+		{name: "an IPv4 address in IPv6 form", trusted: 1, headers: []string{"::ffff:203.0.113.5"}, want: "203.0.113.5"},
+		{name: "a request that came around the proxies", trusted: 2, headers: []string{"203.0.113.5"}, want: "198.51.100.9"},
+		{name: "no header behind proxies", trusted: 2, want: "198.51.100.9"},
+		{name: "something that is no address", trusted: 1, headers: []string{"203.0.113.5, scim:federation"}, want: "198.51.100.9"},
+		{name: "an empty place", trusted: 1, headers: []string{"203.0.113.5,"}, want: "198.51.100.9"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, scim.TokenPath, nil)
+			request.RemoteAddr = "198.51.100.9:4431"
+
+			for _, line := range tc.headers {
+				request.Header.Add("X-Forwarded-For", line)
+			}
+
+			if got := scim.Forwarded(tc.trusted)(request); got != tc.want {
+				t.Errorf("sender = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
