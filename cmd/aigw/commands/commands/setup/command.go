@@ -51,6 +51,9 @@ func NewCommand(options ...Option) *cobra.Command {
 			"Claude Code and Codex ask the gateway which models you may use. The others\n" +
 			"get the list written into their file, so run the command again when your\n" +
 			"models change; `aigw status` says when a file is behind.\n\n" +
+			"Each program also sends the header `" + setup.SetupHeader + "` with the version of this\n" +
+			"aigw, by which your admin can ask for a setup that is new enough. A file that\n" +
+			"differs in that version alone counts as up to date.\n\n" +
 			"Only the gateway's entries change. Everything else in a file stays as you\n" +
 			"wrote it, comments included, and the file as it was is kept beside it with\n" +
 			"the ending `.bak`. `--dry-run` shows the lines that would change and writes\n" +
@@ -224,7 +227,7 @@ func planFor(cmd *cobra.Command, cfg *config, chosen *flags) (setup.Plan, humane
 		}
 	}
 
-	return support.Plan(cmd.Context(), client, token)
+	return support.Plan(cmd.Context(), client, token, cfg.application.Build().Version)
 }
 
 // describe says in words what happened to every program, and what to do

@@ -194,9 +194,20 @@ func (merge *merge) add(facts Facts, origin string) {
 	merge.number(&entry.Quota.TokensPerMinute, facts.Quota.TokensPerMinute, FieldTokens, from)
 	merge.number(&entry.Quota.OutputWeight, facts.Quota.OutputWeight, FieldOutputWeight, from)
 
-	if entry.Capabilities.WebSearch == nil && facts.Capabilities.WebSearch != nil {
-		entry.Capabilities.WebSearch = facts.Capabilities.WebSearch
-		entry.Origins[FieldWebSearch] = from(FieldWebSearch)
+	for _, ability := range []struct {
+		field        string
+		known, found **bool
+	}{
+		{FieldWebSearch, &entry.Capabilities.WebSearch, &facts.Capabilities.WebSearch},
+		{FieldVision, &entry.Capabilities.Vision, &facts.Capabilities.Vision},
+		{FieldPDF, &entry.Capabilities.PDF, &facts.Capabilities.PDF},
+		{FieldTools, &entry.Capabilities.Tools, &facts.Capabilities.Tools},
+		{FieldReasoning, &entry.Capabilities.Reasoning, &facts.Capabilities.Reasoning},
+	} {
+		if *ability.known == nil && *ability.found != nil {
+			*ability.known = *ability.found
+			entry.Origins[ability.field] = from(ability.field)
+		}
 	}
 
 	if len(entry.Regions) == 0 && len(facts.Regions) > 0 {

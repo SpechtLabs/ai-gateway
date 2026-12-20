@@ -1,0 +1,21 @@
+Claude Code: /home/eva/.claude/settings.json would change:
+  ...
+      "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "50000",
+      "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
+-     "ANTHROPIC_CUSTOM_HEADERS": "X-Aigw-Setup: aigw/1.1.0"
++     "ANTHROPIC_CUSTOM_HEADERS": "X-Aigw-Setup: aigw/1.2.3"
+    },
+-   "apiKeyHelper": "/usr/local/bin/aigw token"
++   "apiKeyHelper": "/usr/local/bin/aigw token",
++   "modelPicker": {
++     "options": [
++       {
++         "model": "gpt-6.2-sol",
++         "label": "GPT-6.2 Sol",
++         "description": "OpenAI's flagship for coding."
++       }
++     ]
++   }
+  }
+
+Nothing was written. Run the command without `--dry-run` to make the changes.

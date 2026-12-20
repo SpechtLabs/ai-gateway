@@ -6,7 +6,8 @@ Claude Code: /home/eva/.claude/settings.json would change:
 +     "EDITOR": "hx",
 +     "ANTHROPIC_BASE_URL": "http://gateway.test",
 +     "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "50000",
-+     "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"
++     "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
++     "ANTHROPIC_CUSTOM_HEADERS": "X-Aigw-Setup: aigw/1.2.3"
 +   },
 +   "apiKeyHelper": "/usr/local/bin/aigw token",
 +   "modelPicker": {
@@ -36,6 +37,9 @@ Codex: /home/eva/.codex/config.toml would change:
 + command = "/usr/local/bin/aigw"
 + args = ["token"]
 + refresh_interval_ms = 50000
++ 
++ [model_providers.aigw.http_headers]
++ X-Aigw-Setup = "aigw/1.2.3"
   note     Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.
 Not on this machine: OpenCode (opencode), Kilo Code (kilo), Pi (pi), Zed (zed).
   `aigw setup <name>` connects one anyway, before its first start.

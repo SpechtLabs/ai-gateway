@@ -9,7 +9,7 @@ It first gets copies of real requests, then a growing share of the users, and th
 `deploy/cloudrun/rollout.sh` does this on Cloud Run.
 
 ::: warning Not tested on Google Cloud
-No test in the repository runs the script, and nobody has run it against Google Cloud; `shellcheck` is all that checks it.
+`deploy/cloudrun/rollout_test.sh` runs the script against programs that only record how they were called: it checks the order of the steps, the way back when the canary fails or its error rate can't be read, and the refusal of an image without a digest. Nobody has run the script against Google Cloud.
 The commands behind it, `aigw migrate` and `aigw shadow`, are tested in the local stack.
 :::
 

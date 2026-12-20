@@ -24,6 +24,13 @@ const (
 	claudeLifetime  = "CLAUDE_CODE_API_KEY_HELPER_TTL_MS"
 	claudeDiscovery = "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY"
 
+	// claudeHeaders holds the headers Claude Code adds to its requests, a
+	// line `Name: Value` for each.
+	claudeHeaders = "ANTHROPIC_CUSTOM_HEADERS"
+
+	// claudeEnv is the member with the variables Claude Code starts with.
+	claudeEnv = "env"
+
 	claudeTitle = "Claude Code's settings file"
 )
 
@@ -83,11 +90,13 @@ func (ClaudeCode) Apply(existing []byte, plan Plan, before Record) ([]byte, Reco
 		after.Values[setting.name] = setting.value
 	}
 
+	claudeSend(file, plan)
+
 	// A credential under `env` is what a setup for another gateway leaves
 	// behind. Claude Code would send it in place of the sign-in, so it
 	// goes, and Remove puts it back.
 	for _, credential := range claudeCredentials {
-		raw, exists := file.Raw("env", credential)
+		raw, exists := file.Raw(claudeEnv, credential)
 		if !exists {
 			raw, exists = before.Replaced[credential]
 		}
@@ -102,7 +111,7 @@ func (ClaudeCode) Apply(existing []byte, plan Plan, before Record) ([]byte, Reco
 
 		after.Replaced[credential] = raw
 
-		file.Remove("env", credential)
+		file.Remove(claudeEnv, credential)
 	}
 
 	others := slices.DeleteFunc(slices.Clone(plan.Models), func(model Model) bool { return Found(model.Name) })
@@ -127,7 +136,10 @@ func (ClaudeCode) Remove(existing []byte, before Record) ([]byte, humane.Error) 
 		values = leftovers(file)
 	}
 
-	environment := file.Len("env")
+	environment := file.Len(claudeEnv)
+
+	// The header is the gateway's by its name, with or without a Record.
+	claudeLine(file, "")
 
 	for _, setting := range claudeSettings("", "") {
 		wrote, known := values[setting.name]
@@ -145,17 +157,17 @@ func (ClaudeCode) Remove(existing []byte, before Record) ([]byte, humane.Error) 
 	}
 
 	for _, credential := range claudeCredentials {
-		if _, isSet := file.Raw("env", credential); isSet {
+		if _, isSet := file.Raw(claudeEnv, credential); isSet {
 			continue
 		}
 
 		if raw, replaced := before.Replaced[credential]; replaced {
-			file.SetRaw(raw, "env", credential)
+			file.SetRaw(raw, claudeEnv, credential)
 		}
 	}
 
-	if environment > 0 && file.Len("env") == 0 {
-		file.Remove("env")
+	if environment > 0 && file.Len(claudeEnv) == 0 {
+		file.Remove(claudeEnv)
 	}
 
 	pick(file, nil, before.Models)
@@ -196,10 +208,60 @@ func (ClaudeCode) Check(_ []byte, plan Plan, lookup Lookup) []Finding {
 func claudeSettings(program, gateway string) []claudeSetting {
 	return []claudeSetting{
 		{name: claudeHelper, path: []string{claudeHelper}, value: quote(program) + " token"},
-		{name: claudeAddress, path: []string{"env", claudeAddress}, value: strings.TrimSuffix(gateway, "/")},
-		{name: claudeLifetime, path: []string{"env", claudeLifetime}, value: fmt.Sprint(tokenLifetime)},
+		{name: claudeAddress, path: []string{claudeEnv, claudeAddress}, value: strings.TrimSuffix(gateway, "/")},
+		{name: claudeLifetime, path: []string{claudeEnv, claudeLifetime}, value: fmt.Sprint(tokenLifetime)},
 		// Claude Code asks the gateway for its models only with this.
-		{name: claudeDiscovery, path: []string{"env", claudeDiscovery}, value: "1"},
+		{name: claudeDiscovery, path: []string{claudeEnv, claudeDiscovery}, value: "1"},
+	}
+}
+
+// claudeSend makes Claude Code send SetupHeader, for a plan with a version.
+func claudeSend(file *JSONFile, plan Plan) {
+	if value := plan.header(); value != "" {
+		claudeLine(file, SetupHeader+": "+value)
+	}
+}
+
+// claudeLine keeps the line for SetupHeader among the headers Claude Code
+// sends, and takes it out for an empty line. The lines a person wrote stay,
+// in their order. The value is a string in JSON with a line break between
+// the headers, as Claude Code's documentation of the variable says.
+func claudeLine(file *JSONFile, line string) {
+	path := []string{claudeEnv, claudeHeaders}
+
+	current, isSet := file.String(path...)
+	if !isSet {
+		if _, other := file.Raw(path...); other {
+			return
+		}
+	}
+
+	var lines []string
+
+	placed := line == ""
+
+	for written := range strings.SplitSeq(current, "\n") {
+		name, _, _ := strings.Cut(written, ":")
+
+		switch {
+		case strings.TrimSpace(written) == "":
+		case !strings.EqualFold(strings.TrimSpace(name), SetupHeader):
+			lines = append(lines, written)
+		case !placed:
+			lines, placed = append(lines, line), true
+		}
+	}
+
+	if !placed {
+		lines = append(lines, line)
+	}
+
+	switch joined := strings.Join(lines, "\n"); joined {
+	case current:
+	case "":
+		file.Remove(path...)
+	default:
+		file.Set(joined, path...)
 	}
 }
 

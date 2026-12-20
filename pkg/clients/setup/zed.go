@@ -75,6 +75,8 @@ func (Zed) Apply(existing []byte, plan Plan, before Record) ([]byte, Record, hum
 
 	file.Set(strings.TrimSuffix(plan.Gateway, "/")+openAIPath, append(entry, "api_url")...)
 
+	sendHeader(file, plan, append(entry, "custom_headers")...)
+
 	// Zed refuses a provider without the list, even an empty one.
 	if _, listed := file.Raw(append(entry, "available_models")...); !listed {
 		file.Set([]string{}, append(entry, "available_models")...)

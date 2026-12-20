@@ -101,10 +101,10 @@ func Program() (string, humane.Error) {
 	return running, nil
 }
 
-// Plan collects what `aigw setup` writes: the gateway, the path of this
+// Plan collects what `aigw setup` writes: the gateway, the version and path of this
 // program, and with a token the models the person may use.
-func Plan(ctx context.Context, client *gateway.Client, token string) (setup.Plan, humane.Error) {
-	plan := setup.Plan{Gateway: client.Address()}
+func Plan(ctx context.Context, client *gateway.Client, token, version string) (setup.Plan, humane.Error) {
+	plan := setup.Plan{Gateway: client.Address(), Version: version}
 
 	program, programErr := Program()
 	if programErr != nil {

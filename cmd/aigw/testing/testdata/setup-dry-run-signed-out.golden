@@ -8,7 +8,8 @@ Claude Code: /home/eva/.claude/settings.json would change:
 +     "EDITOR": "hx",
 +     "ANTHROPIC_BASE_URL": "https://ai.example.com",
 +     "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "50000",
-+     "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"
++     "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
++     "ANTHROPIC_CUSTOM_HEADERS": "X-Aigw-Setup: aigw/1.2.3"
 +   },
 +   "apiKeyHelper": "/usr/local/bin/aigw token"
   }

@@ -56,6 +56,19 @@ run "cloud_run" {
   }
 }
 
+run "one_address" {
+  command = plan
+
+  variables {
+    domains = { api = "ai.example.com" }
+  }
+
+  assert {
+    condition     = length(output.dns_authorizations) == 1
+    error_message = "Without a host name for admin there is one certificate."
+  }
+}
+
 run "kubernetes" {
   command = plan
 

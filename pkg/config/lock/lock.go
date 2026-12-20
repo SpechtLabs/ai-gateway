@@ -200,8 +200,16 @@ func fill(entry *config.UpstreamModel, locked Model, discount config.Percent) {
 		entry.Formats = locked.Formats
 	}
 
-	if entry.Capabilities.WebSearch == nil {
-		entry.Capabilities.WebSearch = locked.Capabilities.WebSearch
+	for _, ability := range []struct{ configured, locked **bool }{
+		{&entry.Capabilities.WebSearch, &locked.Capabilities.WebSearch},
+		{&entry.Capabilities.Vision, &locked.Capabilities.Vision},
+		{&entry.Capabilities.PDF, &locked.Capabilities.PDF},
+		{&entry.Capabilities.Tools, &locked.Capabilities.Tools},
+		{&entry.Capabilities.Reasoning, &locked.Capabilities.Reasoning},
+	} {
+		if *ability.configured == nil {
+			*ability.configured = *ability.locked
+		}
 	}
 
 	setNumber(&entry.Limits.ContextWindow, locked.Limits.ContextWindow)

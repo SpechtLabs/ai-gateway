@@ -77,6 +77,7 @@ With `-o json`, `problems` and `notes` list the two kinds, and each program carr
 `--gateway <address>` checks another gateway.
 A program that is on the machine and not connected is a problem while none is connected, and a note once another one is.
 A program whose model list is behind the gateway's is `connected, but not up to date`, which `aigw setup` fixes.
+A file that an older `aigw` wrote and that differs in nothing but the version in its `X-Aigw-Setup` header is connected.
 
 ### `aigw setup [program]...`
 
@@ -104,7 +105,10 @@ A program that isn't on the machine is skipped unless you name it.
 Under each program the command lists what it noticed beside the file: a `problem` keeps the program from using the gateway, such as `ANTHROPIC_API_KEY` in your shell, and a `note` doesn't.
 A key for another gateway in Claude Code's settings is taken out, said once, and put back by `--remove`.
 The diff of `--dry-run` hides the value of every line that holds a credential, and so does `content` with `-o json`, which is the rest of the file word for word: a key another tool keeps there shows as `<hidden>`, so the output can go into a log.
-What is hidden is the value of a key whose name ends in `token`, `key`, `secret` or `password`; a value that only names a variable or a command, such as `{env:AIGW_API_KEY}`, stays readable.
+What is hidden is the value of a key whose name ends in `token`, `key`, `secret`, `password`, `authorization` or `headers`; a value that only names a variable or a command, such as `{env:AIGW_API_KEY}`, stays readable, and so does a line of headers that holds nothing but the gateway's own.
+
+Every program gets the header `X-Aigw-Setup: aigw/<version>` with the version of this `aigw`, which [an admin's policy can ask for](../getting-started/connect-a-client.md#the-version-of-the-setup).
+When that version is all that differs from what the command would write, it writes the new one, keeps the copy of the file as it was before, and reports the file as unchanged: `changed` is `false` and `refreshed` is `true` with `-o json`.
 
 ### `aigw run [--] program [argument]...`
 

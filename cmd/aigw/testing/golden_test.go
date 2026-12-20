@@ -92,6 +92,13 @@ func adminRole(t *testing.T) string {
 	return server.URL
 }
 
+// release is the version of the aigw under test, and earlierRelease the
+// one a person had before they updated.
+const (
+	release        = "1.2.3"
+	earlierRelease = "1.1.0"
+)
+
 // person is who the session of the tests belongs to.
 const person = "eva@example.com"
 
@@ -152,6 +159,9 @@ type world struct {
 	store    *login.Store
 	variable map[string]string
 
+	// version is the version of the aigw that runs.
+	version string
+
 	// watch sees everything the command prints, while it prints.
 	watch func(printed string)
 }
@@ -194,6 +204,7 @@ func newWorld(t *testing.T, gateway string, signedIn bool) *world {
 		home:     home,
 		store:    login.NewStore(filepath.Join(home, ".cache"), login.WithKeychain(&memory{secrets: map[string]string{}})),
 		variable: map[string]string{"XDG_CONFIG_HOME": filepath.Join(home, ".config"), "XDG_CACHE_HOME": filepath.Join(home, ".cache")},
+		version:  release,
 	}
 
 	if signedIn {
@@ -259,7 +270,7 @@ func (world *world) run(t *testing.T, browser func(ctx context.Context, address 
 	printed := &bytes.Buffer{}
 	root := commands.NewRoot(
 		commands.WithApp(app.New(
-			app.WithBuild(app.Build{Version: "1.2.3", Commit: "abcdef", Date: "2026-12-01"}),
+			app.WithBuild(app.Build{Version: world.version, Commit: "abcdef", Date: "2026-12-01"}),
 			app.WithEnvironment(func(name string) (string, bool) {
 				value, set := world.variable[name]
 
@@ -358,7 +369,9 @@ func TestGolden(t *testing.T) {
 		// variables are set in the environment.
 		variables map[string]string
 		// before are commands that ran earlier on the machine.
-		before   [][]string
+		before [][]string
+		// older runs the commands of before with the release before this one.
+		older    bool
 		args     []string
 		wantExit int
 	}{
@@ -451,6 +464,10 @@ func TestGolden(t *testing.T) {
 		{name: "setup-agents-again", agents: true, before: [][]string{{"setup"}}, args: []string{"setup"}},
 		{name: "setup-agents-remove", agents: true, before: [][]string{{"setup"}}, args: []string{"setup", "--remove", "--dry-run"}},
 		{name: "setup-agents-started", agents: true, variables: map[string]string{"AIGW_API_KEY": "set-by-aigw-run"}, args: []string{"setup", "kilo", "zed"}},
+		{name: "setup-by-older-aigw", programs: true, agents: true, older: true, before: [][]string{{"setup"}}, args: []string{"setup"}},
+		{name: "setup-by-older-aigw-dry-run", programs: true, older: true, before: [][]string{{"setup"}}, args: []string{"setup", "--dry-run"}},
+		{name: "setup-by-older-aigw-json", programs: true, older: true, before: [][]string{{"setup"}}, args: []string{"setup", "codex", "-o", "json"}},
+		{name: "setup-by-older-aigw-and-more", programs: true, older: true, before: [][]string{{"setup", "--other-models=false"}}, args: []string{"setup", "claude-code", "--dry-run"}},
 		{name: "setup-env", args: []string{"setup", "--env"}},
 		{name: "setup-env-fish", variables: map[string]string{"SHELL": "/usr/bin/fish"}, args: []string{"setup", "--env", "--gateway", "https://ai.example.com"}},
 		{name: "setup-env-json", args: []string{"setup", "--env", "-o", "json"}},
@@ -473,6 +490,7 @@ func TestGolden(t *testing.T) {
 
 		{name: "status-agents", agents: true, before: [][]string{{"setup"}}, args: []string{"status"}},
 		{name: "status-agents-one-left-out", agents: true, before: [][]string{{"setup", "pi", "opencode"}}, args: []string{"status"}},
+		{name: "status-set-up-by-older-aigw", programs: true, agents: true, older: true, before: [][]string{{"setup"}}, args: []string{"status"}},
 		{name: "status-help", args: []string{"status", "--help"}},
 		{name: "status-signed-out", signedOut: true, programs: true, args: []string{"status"}, wantExit: 1},
 		{name: "status-not-connected", programs: true, args: []string{"status"}, wantExit: 1},
@@ -531,11 +549,17 @@ func TestGolden(t *testing.T) {
 
 			maps.Copy(machine.variable, tc.variables)
 
+			if tc.older {
+				machine.version = earlierRelease
+			}
+
 			for _, earlier := range tc.before {
 				if output, exit := machine.run(t, noBrowser, earlier...); exit != support.ExitOK {
 					t.Fatalf("aigw %s failed:\n%s", strings.Join(earlier, " "), output)
 				}
 			}
+
+			machine.version = release
 
 			output, exit := machine.run(t, noBrowser, tc.args...)
 			if exit != tc.wantExit {

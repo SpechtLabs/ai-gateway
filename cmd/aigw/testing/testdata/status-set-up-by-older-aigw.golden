@@ -1,0 +1,13 @@
+Sign-in      signed in as eva@example.com
+Gateway      http://gateway.test answers, with 2 models for you
+Claude Code  connected: /home/eva/.claude/settings.json
+Codex        connected: /home/eva/.codex/config.toml
+OpenCode     connected: /home/eva/.config/opencode/opencode.json
+Kilo Code    connected: /home/eva/.config/kilo/kilo.jsonc
+Pi           connected: /home/eva/.pi/agent/models.json
+Zed          connected: /home/eva/.config/zed/settings.json
+Note: Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.
+Note: OpenCode runs `aigw token` for its token from version 2.6 on. `opencode --version` shows yours; update an older one, or take the entries out again with `aigw setup opencode --remove`.
+Note: Kilo Code can't run a command for its token, so it reads the token from AIGW_API_KEY when it starts. Start it with `aigw run -- kilo`, which sets the variable, and again when the token has run out, which the gateway answers with 401. In VS Code, start the editor the same way: `aigw run -- code`.
+Note: Zed can't run a command for its token, so it reads the token from AIGW_API_KEY when it starts. Start it with `aigw run -- zed`, which sets the variable, and again when the token has run out, which the gateway answers with 401. Quit Zed first: a window that is open keeps the environment it started with.
+Note: The gateway doesn't say how large the context window of gpt-6.2-sol is, and Zed needs a number, so the file says 128000. Correct `max_tokens` in the file if you know better; `aigw setup` keeps your number.

@@ -132,7 +132,7 @@ func (executor *Executor) next(ctx context.Context, run *run, tried []string, fa
 	return next, true
 }
 
-// report counts a failure, which can take the upstream out.
+// report records a failure, which can take the upstream out.
 func (executor *Executor) report(ctx context.Context, run *run, candidate decide.Candidate, failed outcome) {
 	target := candidate.Target
 
@@ -141,10 +141,18 @@ func (executor *Executor) report(ctx context.Context, run *run, candidate decide
 		zap.String("model_id", target.ModelID), zap.String("kind", string(failed.kind)), zap.Int("status", failed.status),
 		zap.String("upstream_request_id", failed.requestID), zap.NamedError("cause", rootCause(failed.err)))
 
+	// An upstream without failover fails fast and has nowhere else to send
+	// its requests, so a pause would only turn the provider's own answer
+	// into the gateway's. Its failures are recorded and never counted.
+	openAfter := pick(executor.failover.OpenAfter, failed.kind)
+	if target.NoFailover {
+		openAfter = 0
+	}
+
 	failErr := executor.store.Fail(ctx, state.Failure{
 		Upstream: target.Upstream, ModelID: target.ModelID, Kind: failed.kind,
 		Model: run.event.Model, Status: failed.status, Message: said(failed), RequestID: run.job.RequestID,
-		OpenAfter: pick(executor.failover.OpenAfter, failed.kind), OpenFor: executor.failover.OpenFor,
+		OpenAfter: openAfter, OpenFor: executor.failover.OpenFor,
 		LowerQuota: failed.kind == state.FailureRateLimit && target.Quota != nil,
 	})
 	if failErr != nil {

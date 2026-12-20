@@ -152,11 +152,17 @@ variable "subnet_cidr" {
 }
 
 variable "domains" {
-  description = "Public host names. `admin` serves the web UI and the usage API."
+  description = "Public host names. `api` is the address of the gateway. `admin` serves the web UI and the usage API on a host name of its own; without it, the API host serves both, and `/ui/`, `/api/` and `/auth/` go to the admin role."
   type = object({
     api   = string
-    admin = string
+    admin = optional(string)
   })
+}
+
+variable "migrate_timeout" {
+  description = "How long the migrate job may run, in seconds with the unit `s`. A day is the most Cloud Run allows for a job. An index on a table of hundreds of gigabytes takes hours."
+  type        = string
+  default     = "86400s"
 }
 
 variable "admin_allowed_cidrs" {

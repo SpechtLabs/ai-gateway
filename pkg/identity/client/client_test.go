@@ -74,18 +74,18 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name:   "opencode",
-			header: map[string]string{"User-Agent": "opencode/2.6.4", "X-Session-Id": "s4", "X-Opencode-Session-Id": "s5"},
+			header: map[string]string{"User-Agent": "opencode/latest/2.6.4/cli", "X-Session-Id": "s4", "X-Opencode-Session-Id": "s5"},
 			want:   client.Info{Name: "opencode", Version: "2.6.4", Session: "s5"},
 		},
 		{
 			name:   "kilo, started by another session",
-			header: map[string]string{"User-Agent": "Kilo-Code/7.10.0", "X-Session-Id": "s6", "X-Parent-Session-Id": "s0"},
+			header: map[string]string{"User-Agent": "Kilo-Code/7.10.0 ai-sdk/provider-utils/4.0.33 runtime/bun/1.4.4", "X-Session-Id": "s6", "X-Parent-Session-Id": "s0"},
 			want:   client.Info{Name: "kilo", Version: "7.10.0", Session: "s6"},
 		},
 		{
 			name:   "pi",
-			header: map[string]string{"User-Agent": "pi/1.10.0"},
-			want:   client.Info{Name: "pi", Version: "1.10.0"},
+			header: map[string]string{"User-Agent": "pi/1.10.0 (darwin; node/v26.15.0; arm64)", "Session_id": "s7", "X-Session-Affinity": "s7"},
+			want:   client.Info{Name: "pi", Version: "1.10.0", Session: "s7"},
 		},
 		{
 			name:   "zed",
@@ -104,8 +104,8 @@ func TestDetect(t *testing.T) {
 		},
 		{
 			name:   "set up by a build of aigw with its commit",
-			header: map[string]string{"X-Aigw-Setup": "aigw/1.4.0+a1b2c3"},
-			want:   client.Info{SetupTool: "aigw", SetupVersion: "1.4.0+a1b2c3"},
+			header: map[string]string{"X-Aigw-Setup": "aigw/1.4.0-dev+a1b2c3"},
+			want:   client.Info{SetupTool: "aigw", SetupVersion: "1.4.0-dev+a1b2c3"},
 		},
 		{
 			name:   "the gateway's own header wins",

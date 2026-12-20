@@ -24,7 +24,10 @@ const (
 
 	codexTable = "model_providers." + provider
 	codexAuth  = codexTable + ".auth"
-	codexTitle = "Codex's configuration file"
+
+	// codexHeaders is the table of headers Codex sends to a provider.
+	codexHeaders = "http_headers"
+	codexTitle   = "Codex's configuration file"
 )
 
 // codexResult is what the file has to say once Apply is done.
@@ -85,6 +88,12 @@ func (Codex) Apply(existing []byte, plan Plan, before Record) ([]byte, Record, h
 	file.Set(codexAuth, "command", TOMLString(plan.Program))
 	file.Set(codexAuth, "args", `["token"]`)
 	file.Set(codexAuth, "refresh_interval_ms", fmt.Sprint(tokenLifetime))
+
+	// A person who wrote the headers on one line keeps them as they are:
+	// the gateway works without its header.
+	if _, inline := file.Value(codexTable, codexHeaders); !inline && plan.header() != "" {
+		file.Set(codexTable+"."+codexHeaders, SetupHeader, TOMLString(plan.header()))
+	}
 
 	if checkErr := codexChecked(file, address, plan.Program); checkErr != nil {
 		return nil, before, checkErr

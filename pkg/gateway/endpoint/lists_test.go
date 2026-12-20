@@ -20,6 +20,8 @@ func listing() *fleet {
 	return newFleet(nil, nil, func(settings *config.Config) {
 		large := priced("claude-opus-5-5", "vendor/opus")
 		large.Limits = config.Limits{ContextWindow: 1_000_000, MaxOutput: 128_000}
+		// What the catalog found at the provider, as the lock file has it.
+		large.Capabilities = config.Capabilities{Vision: &yes, PDF: &yes, Tools: &yes, Reasoning: &yes}
 		large.Price.Tiers = []config.Tier{{AboveInputTokens: 200_000, Input: &dear, Output: &dear, CacheRead: &cheap, CacheWrite: &dear}}
 
 		small := priced("small", "vendor/small")

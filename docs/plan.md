@@ -388,7 +388,7 @@ The router prefers an upstream that speaks the client's format. Translation is t
 
 **Anthropic does not need an API key.** It supports federation from Google service accounts. I recommend that, with a key as a config option (D2).
 
-**Short-lived tokens need care.** LiteLLM mixes up Azure tokens for GPT and for Claude, because its cache ignores the scope, and its cached clients keep tokens past their expiry ([#41251](https://github.com/BerriAI/litellm/issues/41251)). The same rules apply here to every provider:
+**Short-lived tokens need care.** LiteLLM mixes up Azure tokens for GPT and for Claude, because its cache ignores the scope, and its cached clients keep tokens past their expiry. The same rules apply here to every provider:
 
 - The cache key contains the identity, tenant, audience and scope. GPT and Claude on Foundry get separate tokens.
 - Clients never hold a token. They ask for the current one on every request.
@@ -484,7 +484,7 @@ Each usage event records the retention level and the proof behind it, so you can
 
 **Sub-agent messages can avoid encryption altogether (D22).** Codex marks the `message` parameter of its sub-agent tools with `encrypted: true`. The provider then returns that argument encrypted, and Codex passes it on to the other agent as an `agent_message`. The ciphertext therefore ends up in two places: the parent's tool call and the receiver's history. I propose that the gateway removes the marker from the tool definition and sets `encrypted_function_args: []` on the returned call. Codex's source treats exactly that value as a plaintext message, and its own tests use it. Two effects to accept: the messages are readable in Codex's local history, and our secret redaction can see them too.
 
-**GPT failover is a main reason to replace LiteLLM.** After a move between providers, each sub-agent failed on its first request, and the parent chat failed for good once it received a sub-agent message ([#58081](https://github.com/BerriAI/litellm/issues/58081)). LiteLLM looks for encrypted content only at the top level of an item and strips only reasoning. Its open fix ([#58090](https://github.com/BerriAI/litellm/pull/58090)) covers nested content and compaction. It doesn't mention encrypted tool call arguments, and it drops compaction items with nothing in their place.
+**GPT failover is a main reason to replace LiteLLM.** After a move between providers, each sub-agent failed on its first request, and the parent chat failed for good once it received a sub-agent message. LiteLLM looks for encrypted content only at the top level of an item and strips only reasoning. Its open fix ([#58090](https://github.com/BerriAI/litellm/pull/58090)) covers nested content and compaction. It doesn't mention encrypted tool call arguments, and it drops compaction items with nothing in their place.
 
 The gateway guards against the whole class:
 

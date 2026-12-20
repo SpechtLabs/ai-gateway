@@ -42,6 +42,9 @@
 //     took out without writing one in its place, such as the key for
 //     another gateway, is in Replaced under a name that Values lacks; the
 //     person is told once, and Remove puts it back too.
+//   - Apply also makes the program send SetupHeader with every request, with
+//     the value `plan.header()`, in the place the program has for a header
+//     of the person's choosing. TestEveryClient holds it to that.
 //   - Check returns Findings about things Apply leaves alone: a Problem
 //     keeps the program from using the gateway, such as a variable in the
 //     person's shell that the program prefers, and a Note is worth knowing
@@ -80,6 +83,12 @@ type Plan struct {
 	// gateway's list by itself ignores them, or uses them for what its own
 	// discovery leaves out.
 	Models []Model
+
+	// Version is the version of `aigw` that writes the file. The programs
+	// send it with every request, in the header SetupHeader, so that an
+	// operator's policy can ask for a setup that is new enough. Without a
+	// version no header is written.
+	Version string
 }
 
 // Model is a model the person may use.
@@ -115,6 +124,10 @@ type Record struct {
 	// Created is set by Machine when the file didn't exist before the first
 	// run, so that Remove can take an empty file away again.
 	Created bool `json:"created,omitempty"`
+
+	// Version is set by Machine to the Plan's version the run wrote. A file
+	// that differs from a newer Plan in nothing but this is up to date.
+	Version string `json:"version,omitempty"`
 }
 
 // Client is a coding agent that `aigw setup` connects to the gateway.

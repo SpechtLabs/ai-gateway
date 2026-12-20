@@ -1,5 +1,5 @@
 output "load_balancer_ip" {
-  description = "Point both host names here."
+  description = "Point the host names here."
   value       = one(module.loadbalancer[*].ip_address)
 }
 

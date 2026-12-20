@@ -305,6 +305,38 @@ Claude Code and Codex that you run inside Zed as external agents read their own 
 Zed wants the size of the context window for every model, in `max_tokens`.
 Where the gateway names none, `aigw setup` writes 128000 and says so; correct the number in the file if you know better, and later runs keep yours.
 
+### The version of the setup
+
+`aigw setup` also makes each program send the header `X-Aigw-Setup` with every request, with the version of the `aigw` that wrote the file, as in `X-Aigw-Setup: aigw/1.2.3`.
+The gateway records it next to the program's own name and version, and your admin can refuse a setup that is too old, which is how a fix in `aigw setup` reaches everyone.
+A build that is no release sends `aigw/0.0.0-dev`.
+
+| Program | Where the header is |
+| --- | --- |
+| Claude Code | `env.ANTHROPIC_CUSTOM_HEADERS`, as a line `X-Aigw-Setup: aigw/1.2.3` next to the lines of your own |
+| Codex | the table `[model_providers.aigw.http_headers]` |
+| OpenCode | `providers.aigw.headers` |
+| Kilo Code | `provider.aigw.options.headers` |
+| Pi | `providers.aigw.headers` |
+| Zed | `language_models.openai_compatible.aigw.custom_headers` |
+
+A new `aigw` doesn't make you run the setup again.
+`aigw status` calls a file connected when the version in this header is all that differs, and the next `aigw setup` writes the new version without listing the file as changed.
+If your admin does ask for a newer setup, the gateway refuses the request and says so: update `aigw`, run `aigw setup` and start the program again.
+
+An admin asks for a version in the request policy.
+This rule lets builds between releases through and refuses a setup older than 1.2.0:
+
+```sigil
+let development = setup.version like "*-dev" or setup.version like "*-dev.*"
+
+when setup.tool == "aigw" and not development and older_than(setup.version, "1.2.0") {
+  deny(reason: setup_too_old, message: "Update aigw, run `aigw setup`, then start a new session.")
+}
+```
+
+[Guardrails become policies](../guides/migrate-from-litellm.md#guardrails-become-policies) has the rest of such a policy, with the rule for a program that was set up by hand and sends no header.
+
 ## Other programs
 
 Any program or SDK for the Anthropic or the OpenAI API works.

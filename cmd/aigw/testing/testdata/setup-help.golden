@@ -10,6 +10,10 @@ Claude Code and Codex ask the gateway which models you may use. The others
 get the list written into their file, so run the command again when your
 models change; `aigw status` says when a file is behind.
 
+Each program also sends the header `X-Aigw-Setup` with the version of this
+aigw, by which your admin can ask for a setup that is new enough. A file that
+differs in that version alone counts as up to date.
+
 Only the gateway's entries change. Everything else in a file stays as you
 wrote it, comments included, and the file as it was is kept beside it with
 the ending `.bak`. `--dry-run` shows the lines that would change and writes

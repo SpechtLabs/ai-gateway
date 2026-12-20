@@ -1,0 +1,7 @@
+Claude Code: /home/eva/.claude/settings.json would stay as it is.
+Codex: /home/eva/.codex/config.toml would stay as it is.
+  note     Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.
+Not on this machine: OpenCode (opencode), Kilo Code (kilo), Pi (pi), Zed (zed).
+  `aigw setup <name>` connects one anyway, before its first start.
+
+Nothing would change.

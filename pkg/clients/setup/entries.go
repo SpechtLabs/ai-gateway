@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 const (
@@ -22,7 +23,41 @@ const (
 
 	// openAIPath is where the gateway speaks the OpenAI API.
 	openAIPath = "/v1"
+
+	// SetupHeader is the header in which a program says what wrote its
+	// settings, as `aigw/1.2.3`. The gateway reads it as the setup tool and
+	// its version, and an operator's policy can refuse a version that is
+	// too old.
+	SetupHeader = "X-Aigw-Setup"
+
+	// setupTool is the name of this program in SetupHeader.
+	setupTool = "aigw"
 )
+
+// header is the value of SetupHeader for the plan, and empty for a plan
+// without a version. The gateway takes versions as three numbers with more
+// after a `-` or `+`. A build that is no release has only a word for its
+// version, such as `dev`, and sends `0.0.0-dev`.
+func (plan Plan) header() string {
+	version := strings.TrimPrefix(strings.TrimSpace(plan.Version), "v")
+
+	switch {
+	case version == "":
+		return ""
+	case version[0] < '0' || version[0] > '9':
+		version = "0.0.0-" + version
+	}
+
+	return setupTool + "/" + version
+}
+
+// sendHeader writes SetupHeader into the object a program keeps its extra
+// headers in. Whatever else a person put there stays.
+func sendHeader(file *JSONFile, plan Plan, headers ...string) {
+	if value := plan.header(); value != "" {
+		file.Set(value, append(slices.Clone(headers), SetupHeader)...)
+	}
+}
 
 // Starter is a Client whose program can't run a command for its token. It
 // reads the token from a variable of its environment, once, so the person

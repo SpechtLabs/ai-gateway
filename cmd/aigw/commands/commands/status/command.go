@@ -150,7 +150,7 @@ func run(cmd *cobra.Command, cfg *config, named string) error {
 		return clientErr
 	}
 
-	plan := found.ask(cmd.Context(), client, token)
+	plan := found.ask(cmd.Context(), client, token, cfg.application.Build().Version)
 
 	for _, program := range setup.Clients() {
 		found.Clients = append(found.Clients, found.look(cmd.Context(), machine, program, plan))
@@ -173,7 +173,7 @@ func run(cmd *cobra.Command, cfg *config, named string) error {
 
 // ask finds out whether the gateway answers and what `aigw setup` would
 // write for it. Without a plan the programs can't be compared.
-func (found *report) ask(ctx context.Context, client *gateway.Client, token string) *setup.Plan {
+func (found *report) ask(ctx context.Context, client *gateway.Client, token, version string) *setup.Plan {
 	if client == nil {
 		found.Gateway.problem = "not known"
 
@@ -199,7 +199,7 @@ func (found *report) ask(ctx context.Context, client *gateway.Client, token stri
 		return nil
 	}
 
-	plan, planErr := support.Plan(ctx, client, token)
+	plan, planErr := support.Plan(ctx, client, token, version)
 	if planErr != nil {
 		found.Gateway.problem = "doesn't answer"
 		found.Problems = append(found.Problems, planErr.Error()+" "+strings.Join(planErr.Advice(), " "))

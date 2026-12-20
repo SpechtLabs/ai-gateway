@@ -91,7 +91,7 @@ server:
   publicURL: "https://ai.example.com"
 
 admin:
-  publicURL: "https://ai-admin.example.com"
+  publicURL: "https://ai-admin.example.com"   # leave out if `domains` has no `admin`
 
 state:
   redis: { address: "<state.redis.address>", tls: true }
@@ -161,6 +161,16 @@ echo "gs://$BUCKET/config.yaml#$GENERATION"
 
 Terraform ignores later changes to the image and the config.
 [Roll out a new version](rollout.md) describes how to change them.
+
+## One host name or two
+
+With `admin` in `domains`, the web UI and the usage API have a host name of their own, which `admin_allowed_cidrs` can keep inside your network while the API stays open to pipelines.
+
+Without it, one host name serves everything: the load balancer sends `/ui/`, `/api/` and `/auth/` to the admin role and every other path to the gateway.
+People then open `https://ai.example.com/ui/`, and `aigw login https://ai.example.com` finds the sign-in there.
+Leave `admin.publicURL` out of the config in that case.
+
+On Kubernetes, the ingress you bring needs the same three path rules.
 
 ## Limit who can reach it
 

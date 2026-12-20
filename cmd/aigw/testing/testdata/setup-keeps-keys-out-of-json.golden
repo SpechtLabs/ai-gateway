@@ -5,7 +5,7 @@
     "path": "/home/eva/.claude/settings.json",
     "changed": true,
     "backup": "/home/eva/.claude/settings.json.bak",
-    "content": "{\n  \"env\": {\n    \"GITHUB_TOKEN\": \"<hidden>\",\n    \"ANTHROPIC_BASE_URL\": \"http://gateway.test\",\n    \"CLAUDE_CODE_API_KEY_HELPER_TTL_MS\": \"50000\",\n    \"CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY\": \"1\"\n  },\n  \"apiKeyHelper\": \"/usr/local/bin/aigw token\",\n  \"modelPicker\": {\n    \"options\": [\n      {\n        \"model\": \"gpt-6.2-sol\",\n        \"label\": \"GPT-6.2 Sol\",\n        \"description\": \"OpenAI's flagship for coding.\"\n      }\n    ]\n  }\n}\n"
+    "content": "{\n  \"env\": {\n    \"GITHUB_TOKEN\": \"<hidden>\",\n    \"ANTHROPIC_BASE_URL\": \"http://gateway.test\",\n    \"CLAUDE_CODE_API_KEY_HELPER_TTL_MS\": \"50000\",\n    \"CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY\": \"1\",\n    \"ANTHROPIC_CUSTOM_HEADERS\": \"X-Aigw-Setup: aigw/1.2.3\"\n  },\n  \"apiKeyHelper\": \"/usr/local/bin/aigw token\",\n  \"modelPicker\": {\n    \"options\": [\n      {\n        \"model\": \"gpt-6.2-sol\",\n        \"label\": \"GPT-6.2 Sol\",\n        \"description\": \"OpenAI's flagship for coding.\"\n      }\n    ]\n  }\n}\n"
   },
   {
     "client": "codex",

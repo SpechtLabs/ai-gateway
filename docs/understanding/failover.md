@@ -102,6 +102,7 @@ So a row without `closedAt` whose `until` has passed means that nobody has asked
 `aigw_failovers_total` counts each move with `from`, `to` and `reason`, and the log line `request moves to another upstream` names the request.
 
 An upstream with `failover: off` sends its errors straight to the client.
+Its failures show up in the health view and never pause it: with nowhere else to send a request, a pause would only replace the provider's answer with the gateway's.
 
 ## Parameters a model refuses
 
@@ -111,7 +112,10 @@ So the gateway leaves the effort out for a model that doesn't reason: `reasoning
 The client isn't told, as with LiteLLM's `drop_params`; the log line of the request lists the names of what went in `dropped`, and its span has them in `aigw.dropped`.
 
 Whether a model reasons is decided per upstream and model, because the same name can be one model here and another there.
-`capabilities.reasoning` in the upstream's model entry says it. Without it the gateway knows that GPT before 5 and Claude before 3.7 don't reason, and sends the effort to every other model as it came.
+`capabilities.reasoning` in the upstream's model entry says it.
+Without it the answer comes from the lock file: `aigw config resolve` reads what Anthropic's model list and Vercel's model list say about each model, and records where each fact came from.
+A model that neither describes keeps its effort, and the provider answers. Its 400 is better than a request the gateway changed on a guess.
+The one model family the gateway names itself is GPT-4.1, whose own page calls it non-reasoning.
 A model the gateway is wrong about answers with the provider's own 400, which names the parameter, and `capabilities.reasoning: false` or a `dropParams` rule settles it.
 
 ## When the provider answers with another model

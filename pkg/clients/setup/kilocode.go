@@ -69,6 +69,7 @@ func (KiloCode) Apply(existing []byte, plan Plan, before Record) ([]byte, Record
 	file.Set(gatewayTitle, append(entry, "name")...)
 	file.Set(strings.TrimSuffix(plan.Gateway, "/")+openAIPath, append(entry, "options", "baseURL")...)
 	file.Set(kiloKey, append(entry, "options", "apiKey")...)
+	sendHeader(file, plan, append(entry, "options", "headers")...)
 
 	after := Record{Values: map[string]string{recorded: provider}}
 	after.Models = modelMembers(file, append(entry, "models"), plan.Models, before.Models, limits("context", "output"))

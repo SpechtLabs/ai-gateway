@@ -65,8 +65,14 @@ type Result struct {
 	// Target is the file that was written, if Path is a link to it.
 	Target string `json:"target,omitempty"`
 
-	// Changed is false when the file already was as it should be.
+	// Changed is false when the file already was as it should be, the
+	// version of `aigw` in SetupHeader aside.
 	Changed bool `json:"changed"`
+
+	// Refreshed is set when the version in SetupHeader was all that
+	// differed. A run writes the new version without a word about it, and
+	// a dry run would.
+	Refreshed bool `json:"refreshed,omitempty"`
 
 	// Removed is set when the file is gone, because the gateway was all it
 	// held.
@@ -95,15 +101,16 @@ func (result Result) Diff() string {
 }
 
 // Hide replaces the value of every line of a settings file that holds a
-// credential, for output that people paste and pipelines log. A value that
-// names a variable or a command holds no credential and stays: it is what a
-// person adds by hand.
+// credential, for output that people paste and pipelines log. Headers
+// count, because a person's own often carry a key. A value that names a
+// variable or a command holds no credential and stays: it is what a person
+// adds by hand.
 func Hide(text string) string {
 	return secretValue.ReplaceAllStringFunc(text, func(pair string) string {
 		parts := secretValue.FindStringSubmatch(pair)
 
 		value := pair[len(parts[1]) : len(pair)-len(parts[2])]
-		if strings.HasPrefix(value, "{env:") || strings.HasPrefix(value, "!") || strings.HasPrefix(value, "$") {
+		if strings.HasPrefix(value, "{env:") || strings.HasPrefix(value, "!") || strings.HasPrefix(value, "$") || own.MatchString(value) {
 			return pair
 		}
 
@@ -113,14 +120,29 @@ func Hide(text string) string {
 
 // secretValue finds the value of a key whose name ends like a credential's,
 // in JSON and in TOML.
-var secretValue = regexp.MustCompile(`(?i)((?:token|key|secret|password)"?[ \t]*[:=][ \t]*")[^"\n]*(")`) //nolint:gochecknoglobals // A compiled pattern, never changed.
+var secretValue = regexp.MustCompile(`(?i)((?:token|key|secret|password|authorization|headers)"?[ \t]*[:=][ \t]*")[^"\n]*(")`) //nolint:gochecknoglobals // A compiled pattern, never changed.
+
+// own matches a value that holds SetupHeader and nothing else, which is
+// what this package writes where a program keeps its headers on one line.
+var own = regexp.MustCompile(`^` + SetupHeader + `: [0-9A-Za-z.+/-]+$`) //nolint:gochecknoglobals // A compiled pattern, never changed.
 
 // records is the content of the state file: a Record for each file.
 type records map[string]Record
 
-// edit changes the content of a file. It returns the Record to keep, or nil
-// to forget the file.
-type edit func(existing []byte, before Record) ([]byte, *Record, humane.Error)
+// edit changes the content of a file.
+type edit func(existing []byte, before Record) (edited, humane.Error)
+
+// edited is what an edit made of a file.
+type edited struct {
+	// content is what the file should hold.
+	content []byte
+
+	// record is the Record to keep, or nil to forget the file.
+	record *Record
+
+	// refresh says that the version in SetupHeader is all that differs.
+	refresh bool
+}
 
 // Update merges the plan into the file of one client. With dryRun it only
 // reports what it would write. The file as it was is kept beside it with
@@ -128,11 +150,12 @@ type edit func(existing []byte, before Record) ([]byte, *Record, humane.Error)
 func (machine Machine) Update(ctx context.Context, client Client, plan Plan, dryRun bool) (Result, humane.Error) {
 	var gone []string
 
-	result, changeErr := machine.change(ctx, client, dryRun, func(existing []byte, before Record) ([]byte, *Record, humane.Error) {
+	result, changeErr := machine.change(ctx, client, dryRun, func(existing []byte, before Record) (edited, humane.Error) {
 		written, after, applyErr := client.Apply(existing, plan, before)
 		gone = takenOut(before, after)
+		after.Version = plan.Version
 
-		return written, &after, applyErr
+		return edited{content: written, record: &after, refresh: applyErr == nil && onlyVersion(client, existing, plan, before)}, applyErr
 	})
 	if changeErr != nil {
 		return result, changeErr
@@ -146,6 +169,21 @@ func (machine Machine) Update(ctx context.Context, client Client, plan Plan, dry
 	result.Findings = append(result.Findings, client.Check([]byte(result.Content), plan, machine.Lookup)...)
 
 	return result, nil
+}
+
+// onlyVersion reports whether the file is what the plan asks for, written
+// by another version of `aigw`: the plan with the version of the last run
+// leaves the file as it is.
+func onlyVersion(client Client, existing []byte, plan Plan, before Record) bool {
+	if before.Version == "" || before.Version == plan.Version {
+		return false
+	}
+
+	plan.Version = before.Version
+
+	same, _, applyErr := client.Apply(existing, plan, before)
+
+	return applyErr == nil && bytes.Equal(same, existing)
 }
 
 // takenOut names the settings this run removed without writing one in
@@ -169,15 +207,15 @@ func takenOut(before, after Record) []string {
 // Remove takes out of the file of one client what Update wrote. A file
 // that Update created and that holds nothing else is deleted.
 func (machine Machine) Remove(ctx context.Context, client Client, dryRun bool) (Result, humane.Error) {
-	return machine.change(ctx, client, dryRun, func(existing []byte, before Record) ([]byte, *Record, humane.Error) {
+	return machine.change(ctx, client, dryRun, func(existing []byte, before Record) (edited, humane.Error) {
 		// A file that isn't there has nothing to take out, and stays away.
 		if len(existing) == 0 {
-			return existing, nil, nil
+			return edited{content: existing}, nil
 		}
 
 		written, removeErr := client.Remove(existing, before)
 
-		return written, nil, removeErr
+		return edited{content: written}, removeErr
 	})
 }
 
@@ -250,17 +288,22 @@ func (machine Machine) attempt(result *Result, target string, dryRun bool, chang
 
 	before, wasKnown := known[result.Path]
 
-	written, after, editErr := change(existing, before)
+	made, editErr := change(existing, before)
 	if editErr != nil {
 		return true, editErr
 	}
 
-	result.Changed, result.Content, result.before = !bytes.Equal(existing, written), string(written), existing
+	written, after := made.content, made.record
+	differs := !bytes.Equal(existing, written)
+
+	result.Changed, result.Refreshed = differs && !made.refresh, differs && made.refresh
+	result.Content, result.before = string(written), existing
+
 	if dryRun {
 		return true, nil
 	}
 
-	if result.Changed {
+	if differs {
 		if current, _, _ := read(target); !bytes.Equal(current, existing) {
 			return false, nil
 		}
@@ -291,7 +334,9 @@ func (result *Result) write(target string, mode fs.FileMode, forget bool) humane
 		return humane.New("The file "+target+" is read-only.", byHand, "Or make it writable with `chmod u+w`, then run the command again.")
 	}
 
-	if len(result.before) > 0 {
+	// A new version in SetupHeader is no reason to give up the copy of the
+	// file as it was before the gateway.
+	if len(result.before) > 0 && !result.Refreshed {
 		backup := result.Path + ".bak"
 		if backupErr := replace(backup, result.before, privateMode); backupErr != nil {
 			return backupErr

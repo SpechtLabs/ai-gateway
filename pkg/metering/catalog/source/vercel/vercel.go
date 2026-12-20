@@ -24,8 +24,14 @@ import (
 // modelsURL needs no login.
 const modelsURL = "https://ai-gateway.vercel.sh/v1/models"
 
-// tagWebSearch marks models whose provider runs web searches.
-const tagWebSearch = "web-search"
+// The tags Vercel puts on a model for what it can do. `web-search` marks
+// models whose provider runs web searches.
+const (
+	tagWebSearch = "web-search"
+	tagReasoning = "reasoning"
+	tagVision    = "vision"
+	tagToolUse   = "tool-use"
+)
 
 // tier is a rate from an input size on.
 type tier struct {
@@ -122,12 +128,21 @@ func (source *Source) Lookup(ctx context.Context, question catalog.Question) (ca
 		return catalog.Facts{}, nil
 	}
 
+	// Vercel tags what a model can do, so a tag that is missing from a
+	// model with tags means that it can't. A model without any tags says
+	// nothing.
 	searches := slices.Contains(found.Tags, tagWebSearch)
+	abilities := config.Capabilities{WebSearch: &searches}
+
+	if len(found.Tags) > 0 {
+		reasons, sees, calls := slices.Contains(found.Tags, tagReasoning), slices.Contains(found.Tags, tagVision), slices.Contains(found.Tags, tagToolUse)
+		abilities.Reasoning, abilities.Vision, abilities.Tools = &reasons, &sees, &calls
+	}
 
 	return catalog.Facts{
 		ID: found.ID, Price: source.price(found, question),
 		Limits:       config.Limits{ContextWindow: found.ContextWindow, MaxOutput: found.MaxTokens},
-		Capabilities: config.Capabilities{WebSearch: &searches}, Retires: date(found.DeprecatedAt),
+		Capabilities: abilities, Retires: date(found.DeprecatedAt),
 	}, nil
 }
 

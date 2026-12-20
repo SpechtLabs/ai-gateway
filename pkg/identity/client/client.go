@@ -95,6 +95,12 @@ func program(agent string) (string, string) {
 	product, _, _ := strings.Cut(agent, " ")
 	name, version, _ := strings.Cut(product, "/")
 
+	// OpenCode writes `opencode/latest/2.6.4/cli`: its channel, then the
+	// version, then how it was started.
+	if parts := strings.Split(version, "/"); len(parts) > 1 {
+		version = parts[1]
+	}
+
 	return renamed(strings.ToLower(name)), version
 }
 

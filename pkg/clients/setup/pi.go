@@ -64,6 +64,7 @@ func (Pi) Apply(existing []byte, plan Plan, before Record) ([]byte, Record, huma
 	// by which the gateway groups the requests of one conversation.
 	file.Set(true, append(entry, "compat", "sendSessionAffinityHeaders")...)
 	file.Set("openai", append(entry, "compat", "sessionAffinityFormat")...)
+	sendHeader(file, plan, append(entry, "headers")...)
 
 	after := Record{Values: map[string]string{recorded: provider}}
 	after.Models = modelRows(file, append(entry, "models"), "id", plan.Models, before.Models, func(model Model) []field {

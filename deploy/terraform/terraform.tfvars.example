@@ -4,7 +4,7 @@ region     = "europe-west4"
 
 domains = {
   api   = "ai.example.com"
-  admin = "ai-admin.example.com"
+  admin = "ai-admin.example.com" # leave out to serve the web UI under https://ai.example.com/ui/
 }
 
 # Filled in after the first apply of everything else. See

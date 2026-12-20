@@ -95,6 +95,22 @@ func TestMissingStaysMissing(t *testing.T) {
 		}
 	}
 
+	// A tag that is missing from a model with tags is a no. A model without
+	// tags says nothing, so nothing is taken out of a request to it.
+	abilities := func(model string) config.Capabilities {
+		facts, _ := source.Lookup(t.Context(), catalog.Question{Model: model})
+
+		return facts.Capabilities
+	}
+
+	if tagged := abilities("minimax-m2.5"); !*tagged.Reasoning || !*tagged.Tools || *tagged.Vision {
+		t.Errorf("minimax can %+v", tagged)
+	}
+
+	if bare := abilities("microsoft-decision-1"); bare.Reasoning != nil || bare.Tools != nil || bare.Vision != nil {
+		t.Errorf("a model without tags can %+v", bare)
+	}
+
 	broken := vercel.New(vercel.WithURL(server.URL + "/\x00"))
 	if _, lookupErr := broken.Lookup(t.Context(), catalog.Question{Model: "claude-opus-5-5"}); lookupErr == nil {
 		t.Error("an unreachable list is no error")

@@ -27,7 +27,7 @@ func busy(batch int) []state.Charged {
 
 	for index := range events {
 		number := batch*workerBatch + index
-		person := (number * 7919) % 3100
+		person := (number * 7919) % 5000
 		upstream := upstreams[number%len(upstreams)]
 
 		event := state.Event{
@@ -58,7 +58,7 @@ func busy(batch int) []state.Charged {
 // gives every event a number in the order it was stored, so the batches of
 // the two can't overlap, and this measures what that order costs.
 //
-// The result that counts is events/s. A day of 3,100 people is a few
+// The result that counts is events/s. A day of 5,000 people is a few
 // hundred thousand events, and the peak of such a day is far below a
 // hundred a second.
 func BenchmarkIngest(b *testing.B) {

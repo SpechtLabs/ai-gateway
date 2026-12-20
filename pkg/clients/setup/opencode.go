@@ -70,6 +70,8 @@ func (OpenCode) Apply(existing []byte, plan Plan, before Record) ([]byte, Record
 	file.Set(provider, append(entry, "identity")...)
 	file.Set(strings.TrimSuffix(plan.Gateway, "/")+openAIPath, append(entry, "settings", "baseURL")...)
 
+	sendHeader(file, plan, append(entry, "headers")...)
+
 	// A key next to the identity is never sent, and one that was written
 	// for another gateway shouldn't lie around.
 	file.Remove(append(entry, "settings", "apiKey")...)

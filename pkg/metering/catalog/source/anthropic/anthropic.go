@@ -37,11 +37,32 @@ type model struct {
 	RetiresAt    string `json:"retires_at"`
 	Capabilities struct {
 		ServerTools struct {
-			WebSearch *struct {
-				Supported bool `json:"supported"`
-			} `json:"web_search"`
+			WebSearch *supported `json:"web_search"`
 		} `json:"server_tools"`
+		ImageInput *supported `json:"image_input"`
+		PDFInput   *supported `json:"pdf_input"`
+		Thinking   *supported `json:"thinking"`
+		Effort     *supported `json:"effort"`
 	} `json:"capabilities"`
+}
+
+// supported is a leaf of the capability tree. The list has one for every
+// feature of every model, so a missing one means the list doesn't say.
+type supported struct {
+	Supported bool `json:"supported"`
+}
+
+// reasons says whether a model takes a reasoning effort in any form: as
+// `thinking` or as `output_config.effort`. Nil means the list doesn't say.
+func (found model) reasons() *bool {
+	thinking, effort := found.Capabilities.Thinking, found.Capabilities.Effort
+	if thinking == nil && effort == nil {
+		return nil
+	}
+
+	takes := (thinking != nil && thinking.Supported) || (effort != nil && effort.Supported)
+
+	return &takes
 }
 
 // Logins returns the login of an upstream by its configured name, or nil if
@@ -103,6 +124,16 @@ func (source *Source) Lookup(ctx context.Context, question catalog.Question) (ca
 	if search := found.Capabilities.ServerTools.WebSearch; search != nil {
 		facts.Capabilities.WebSearch = &search.Supported
 	}
+
+	if images := found.Capabilities.ImageInput; images != nil {
+		facts.Capabilities.Vision = &images.Supported
+	}
+
+	if files := found.Capabilities.PDFInput; files != nil {
+		facts.Capabilities.PDF = &files.Supported
+	}
+
+	facts.Capabilities.Reasoning = found.reasons()
 
 	return facts, nil
 }

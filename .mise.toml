@@ -273,6 +273,10 @@ run = "goreleaser release --snapshot --clean --skip=publish,sign"
 
 # --- everything --------------------------------------------------------------
 
+[tasks."test:rollout"]
+description = "Run the rollout script against fake programs"
+run = "deploy/cloudrun/rollout_test.sh"
+
 [tasks.check]
 description = "Run everything CI runs on a pull request, except the e2e suite"
-depends = ["fmt:check", "lint", "lint:md", "lint:sql", "lint:yaml", "lint:json", "lint:actions", "lint:terraform", "lint:kubernetes", "config:check", "test", "web:check", "docs:build", "release:check", "build"]
+depends = ["test:rollout", "fmt:check", "lint", "lint:md", "lint:sql", "lint:yaml", "lint:json", "lint:actions", "lint:terraform", "lint:kubernetes", "config:check", "test", "web:check", "docs:build", "release:check", "build"]

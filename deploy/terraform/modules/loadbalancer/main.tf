@@ -9,8 +9,20 @@ resource "google_compute_global_address" "this" {
 # --- Certificates ---------------------------------------------------------------
 
 # Proven by DNS, so the certificates exist before traffic moves here.
+locals {
+  # The host names that exist. Without one for admin, the API host serves the
+  # web UI as well.
+  hosts = { for role, host in var.domains : role => host if host != null && host != "" }
+  roles = toset(["api", "admin"])
+
+  one_address = !contains(keys(local.hosts), "admin")
+
+  # What the admin role answers. Everything else belongs to the gateway.
+  admin_paths = ["/ui", "/ui/*", "/api/*", "/auth/*"]
+}
+
 resource "google_certificate_manager_dns_authorization" "this" {
-  for_each = var.domains
+  for_each = local.hosts
 
   name   = "${var.name}-${each.key}"
   domain = each.value
@@ -18,7 +30,7 @@ resource "google_certificate_manager_dns_authorization" "this" {
 }
 
 resource "google_certificate_manager_certificate" "this" {
-  for_each = var.domains
+  for_each = local.hosts
 
   name   = "${var.name}-${each.key}"
   labels = var.labels
@@ -35,7 +47,7 @@ resource "google_certificate_manager_certificate_map" "this" {
 }
 
 resource "google_certificate_manager_certificate_map_entry" "this" {
-  for_each = var.domains
+  for_each = local.hosts
 
   name         = "${var.name}-${each.key}"
   map          = google_certificate_manager_certificate_map.this.name
@@ -64,7 +76,7 @@ locals {
 }
 
 resource "google_compute_security_policy" "this" {
-  for_each = var.domains
+  for_each = local.roles
 
   name = "${var.name}-${each.key}"
   type = "CLOUD_ARMOR"
@@ -156,7 +168,7 @@ resource "google_compute_security_policy" "this" {
 # --- Backends -------------------------------------------------------------------
 
 resource "google_compute_region_network_endpoint_group" "this" {
-  for_each = var.domains
+  for_each = local.roles
 
   name                  = "${var.name}-${each.key}"
   region                = var.region
@@ -170,7 +182,7 @@ resource "google_compute_region_network_endpoint_group" "this" {
 # The timeout can't be set for Cloud Run backends. It's 60 minutes, the same as
 # the limit of Cloud Run itself.
 resource "google_compute_backend_service" "this" {
-  for_each = var.domains
+  for_each = local.roles
 
   name                  = "${var.name}-${each.key}"
   load_balancing_scheme = "EXTERNAL_MANAGED"
@@ -192,23 +204,33 @@ resource "google_compute_url_map" "this" {
   name            = var.name
   default_service = google_compute_backend_service.this["api"].id # refuses other host names itself
 
-  # Other services that share the address of the API, such as a collector or
-  # a download page. They bring their own backend service and security policy.
+  # The API host has rules of its own when it serves the web UI as well, or
+  # when other services share its address, such as a collector or a download
+  # page. Those bring their own backend service and security policy.
   dynamic "host_rule" {
-    for_each = length(var.extra_paths) > 0 ? [1] : []
+    for_each = local.one_address || length(var.extra_paths) > 0 ? [1] : []
 
     content {
-      hosts        = [var.domains["api"]]
+      hosts        = [local.hosts["api"]]
       path_matcher = "api"
     }
   }
 
   dynamic "path_matcher" {
-    for_each = length(var.extra_paths) > 0 ? [1] : []
+    for_each = local.one_address || length(var.extra_paths) > 0 ? [1] : []
 
     content {
       name            = "api"
       default_service = google_compute_backend_service.this["api"].id
+
+      dynamic "path_rule" {
+        for_each = local.one_address ? [1] : []
+
+        content {
+          paths   = local.admin_paths
+          service = google_compute_backend_service.this["admin"].id
+        }
+      }
 
       dynamic "path_rule" {
         for_each = var.extra_paths
@@ -221,14 +243,22 @@ resource "google_compute_url_map" "this" {
     }
   }
 
-  host_rule {
-    hosts        = [var.domains["admin"]]
-    path_matcher = "admin"
+  dynamic "host_rule" {
+    for_each = local.one_address ? [] : [1]
+
+    content {
+      hosts        = [local.hosts["admin"]]
+      path_matcher = "admin"
+    }
   }
 
-  path_matcher {
-    name            = "admin"
-    default_service = google_compute_backend_service.this["admin"].id
+  dynamic "path_matcher" {
+    for_each = local.one_address ? [] : [1]
+
+    content {
+      name            = "admin"
+      default_service = google_compute_backend_service.this["admin"].id
+    }
   }
 }
 

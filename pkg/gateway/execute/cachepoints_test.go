@@ -21,27 +21,33 @@ func marked(t testing.TB, body string) string {
 	return string(object.Edit(cachePoints(object)...))
 }
 
-// unmarked takes the markers out again, and turns the text blocks that
-// stood for a plain string back into it.
+// unmarked takes the markers out again.
 func unmarked(body string) string {
-	body = strings.ReplaceAll(body, cacheMarker+`}]`, "\x00")
-	body = strings.ReplaceAll(body, cacheMarker, "")
+	return strings.ReplaceAll(body, cacheMarker, "")
+}
 
-	for {
-		end := strings.IndexByte(body, 0)
-		if end < 0 {
-			return body
+// blocks writes the plain strings of the system prompt and of the user's
+// turns as text blocks, which is all the markers change besides themselves.
+func blocks(body string) string {
+	for _, place := range []string{`"system":`, `{"role":"user","content":`} {
+		parts := strings.Split(body, place+`"`)
+		for index := 1; index < len(parts); index++ {
+			end := 0
+			for end < len(parts[index]) && parts[index][end] != '"' {
+				if parts[index][end] == '\\' {
+					end++
+				}
+
+				end++
+			}
+
+			parts[index] = `[{"type":"text","text":"` + parts[index][:end+1] + `}]` + parts[index][end+1:]
 		}
 
-		const opened = `[{"type":"text","text":`
-		if start := strings.LastIndex(body[:end], opened); start >= 0 && !strings.Contains(body[start+len(opened):end], `{"type"`) {
-			body = body[:start] + body[start+len(opened):end] + body[end+1:]
-
-			continue
-		}
-
-		body = body[:end] + "}]" + body[end+1:]
+		body = strings.Join(parts, place)
 	}
+
+	return body
 }
 
 func TestCachePoints(t *testing.T) {
@@ -99,6 +105,12 @@ func TestCachePoints(t *testing.T) {
 			body: `{"model":"m","messages":[{"role":"user","content":"a"},{"role":"assistant","content":"b"},{"role":"assistant","content":"c"}]}`,
 			want: `{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"a",` + marker + `}]},{"role":"assistant","content":"b"},{"role":"assistant","content":"c"}]}`,
 		},
+		{
+			name: "an earlier turn is a block as well, so that it stays one",
+			body: `{"model":"m","messages":[{"role":"user","content":"a"},{"role":"user","content":""},{"role":"assistant","content":"b"},{"role":"user","content":"c"},{"role":"user","content":"d"}]}`,
+			want: `{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"a"}]},{"role":"user","content":""},{"role":"assistant","content":"b"},` +
+				`{"role":"user","content":[{"type":"text","text":"c",` + marker + `}]},{"role":"user","content":[{"type":"text","text":"d",` + marker + `}]}]}`,
+		},
 	}
 
 	for _, tc := range cases {
@@ -128,16 +140,15 @@ func TestCachePoints(t *testing.T) {
 // make Claude refuse the request.
 //
 // The markers of the turns move on with the conversation, as they do when a
-// client sets them, and a turn that is a plain string is a text block only
-// while it carries one. The provider's cache goes by the content of the
-// prompt, which both forms share.
+// client sets them. Everything else stands still: without the markers, a
+// request is the beginning of the next one, byte for byte.
 func TestCachePointsFollowTheConversation(t *testing.T) {
 	t.Parallel()
 
 	head := `{"model":"m","max_tokens":10,"tools":[{"name":"read","input_schema":{"type":"object"}}],"system":"Be brief.","messages":[`
 	turns := []string{`{"role":"user","content":"Question 0, with \"quotes\" and a } brace."}`}
 
-	previous := ""
+	previous, before := "", ""
 
 	for round := range 12 {
 		body := head + strings.Join(turns, ",") + `]}`
@@ -147,20 +158,28 @@ func TestCachePointsFollowTheConversation(t *testing.T) {
 			t.Fatalf("round %d has %d markers", round, count)
 		}
 
-		if unmarked(got) != body {
-			t.Fatalf("round %d changed more than the markers:\n%s\n%s", round, body, unmarked(got))
+		if unmarked(got) != blocks(body) {
+			t.Fatalf("round %d changed more than the markers and the strings:\n%s\n%s", round, blocks(body), unmarked(got))
+		}
+
+		if again := marked(t, body); again != got {
+			t.Fatalf("round %d gives other bytes the second time", round)
+		}
+
+		if !strings.HasPrefix(unmarked(got), strings.TrimSuffix(previous, "]}")) {
+			t.Fatalf("round %d changed what round %d sent:\n%s\n%s", round, round-1, previous, unmarked(got))
 		}
 
 		// The turn the last request wrote to the cache is in this one
 		// byte for byte, marker included.
-		if written := strings.LastIndex(previous, cacheMarker); written >= 0 {
-			turn := previous[strings.LastIndex(previous[:written], `{"role":"user"`) : written+len(cacheMarker)]
+		if written := strings.LastIndex(before, cacheMarker); written >= 0 {
+			turn := before[strings.LastIndex(before[:written], `{"role":"user"`) : written+len(cacheMarker)]
 			if !strings.Contains(got, turn) {
 				t.Fatalf("round %d doesn't read what round %d wrote to the cache:\n%s\n%s", round, round-1, turn, got)
 			}
 		}
 
-		previous = got
+		previous, before = unmarked(got), got
 
 		// One round in three answers with a tool call, whose result is
 		// the next turn of the user.

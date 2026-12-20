@@ -20,13 +20,16 @@ const cacheMarker = `,"cache_control":{"type":"ephemeral"}`
 // Claude allows. The last turn is written for the next request, and the
 // one before is where the previous request wrote.
 //
-// Nothing else changes: each marker is inserted in front of a closing
-// brace, and a prompt that is a plain string becomes the one text block it
-// stands for, because a string has no place for a marker. The same
-// conversation gets the same bytes every time. A longer one differs from
-// the shorter one only in where the two markers of the turns stand, as it
-// does when the client sets them itself, and the provider's cache goes by
-// the content up to a marker.
+// Each marker is inserted in front of a closing brace. A plain string has
+// no place for one, so the system prompt and every turn of the user that is
+// a plain string become the one text block they stand for. That goes for
+// all of the user's turns and not only the two with a marker: a turn would
+// otherwise be a block in one request and a string again in a later one,
+// and nothing says that the provider's cache takes the two for the same.
+//
+// The same conversation gets the same bytes every time. Without the
+// markers, a request is the beginning of the next one byte for byte, and
+// the markers of the turns move along as they do when a client sets them.
 //
 // A request that mentions `cache_control` anywhere is left alone. That
 // includes one that only talks about it, which costs nothing but the
@@ -82,7 +85,7 @@ func markLast(list string) (string, bool) {
 func markContent(content gjson.Result) (string, bool) {
 	switch {
 	case content.Type == gjson.String && content.Str != "":
-		return `[{"type":"text","text":` + content.Raw + cacheMarker + `}]`, true
+		return blockOf(content, cacheMarker), true
 	case content.IsArray():
 		return markLast(content.Raw)
 	default:
@@ -90,7 +93,13 @@ func markContent(content gjson.Result) (string, bool) {
 	}
 }
 
-// markTurns marks the last two user turns of the messages.
+// blockOf writes a plain string as the text block it stands for.
+func blockOf(content gjson.Result, marker string) string {
+	return `[{"type":"text","text":` + content.Raw + marker + `}]`
+}
+
+// markTurns marks the last two user turns of the messages, and writes the
+// earlier ones that are plain strings as blocks.
 func markTurns(messages string) (string, bool) {
 	const perConversation = 2
 
@@ -113,7 +122,7 @@ func markTurns(messages string) (string, bool) {
 		return true
 	})
 
-	places = places[max(0, len(places)-perConversation):]
+	first := max(0, len(places)-perConversation)
 
 	var (
 		marked   strings.Builder
@@ -121,10 +130,15 @@ func markTurns(messages string) (string, bool) {
 		changed  bool
 	)
 
-	marked.Grow(len(messages) + perConversation*(len(cacheMarker)+len(`[{"type":"text","text":}]`)))
+	marked.Grow(len(messages) + perConversation*len(cacheMarker) + len(places)*len(`[{"type":"text","text":}]`))
 
-	for _, turn := range places {
+	for index, turn := range places {
 		content, placed := markContent(turn.content)
+
+		if index < first {
+			content, placed = blockOf(turn.content, ""), turn.content.Type == gjson.String && turn.content.Str != ""
+		}
+
 		if !placed {
 			continue
 		}

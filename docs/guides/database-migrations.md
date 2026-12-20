@@ -37,7 +37,7 @@ gcloud run jobs update aigw-migrate --region "$REGION" --image "$IMAGE"
 gcloud run jobs execute aigw-migrate --region "$REGION" --wait
 ```
 
-The job may run for 24 hours, which the variable `migrate_timeout` of the module `deploy/terraform/modules/cloudrun` changes.
+The job may run for 24 hours, which the Terraform variable `migrate_timeout` changes.
 
 On Kubernetes, the job is `deploy/kubernetes/base/migrate.yaml`:
 

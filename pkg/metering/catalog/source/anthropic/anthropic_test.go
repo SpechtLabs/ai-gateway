@@ -30,7 +30,10 @@ func TestLookup(t *testing.T) {
 		}
 
 		answer := `{"data":[{"id":"claude-opus-5-5","max_input_tokens":1000000,"max_tokens":128000,"retires_at":"2027-09-22T00:00:00Z",
-			"capabilities":{"server_tools":{"web_search":{"supported":true}}}}],"has_more":true,"last_id":"claude-opus-5-5"}`
+			"capabilities":{"server_tools":{"web_search":{"supported":true}},"image_input":{"supported":true},"pdf_input":{"supported":true},
+			"thinking":{"supported":true,"types":{"enabled":{"supported":false},"adaptive":{"supported":true}}},"effort":{"supported":true}}},
+			{"id":"claude-plain-1","max_input_tokens":200000,"max_tokens":4096,"retires_at":null,
+			"capabilities":{"image_input":{"supported":true},"pdf_input":{"supported":false},"thinking":{"supported":false},"effort":{"supported":false}}}],"has_more":true,"last_id":"claude-opus-5-5"}`
 		if request.URL.Query().Get("after_id") == "claude-opus-5-5" {
 			answer = `{"data":[{"id":"claude-haiku-4-5-20251001","max_input_tokens":200000,"max_tokens":64000,"retires_at":null}],"has_more":false}`
 		}
@@ -62,6 +65,22 @@ func TestLookup(t *testing.T) {
 
 	if haiku := ask("a", "claude-haiku-4-5"); haiku.ID != "claude-haiku-4-5-20251001" || haiku.Retires != "" || haiku.Capabilities.WebSearch != nil {
 		t.Errorf("haiku = %+v", haiku)
+	}
+
+	// What a model can do comes from the list, and nothing is said about a
+	// model whose entry has no capabilities.
+	opus, plain, haiku := ask("a", "claude-opus-5-5").Capabilities, ask("a", "claude-plain-1").Capabilities, ask("a", "claude-haiku-4-5").Capabilities
+
+	if opus.Reasoning == nil || !*opus.Reasoning || !*opus.Vision || !*opus.PDF {
+		t.Errorf("opus can %+v", opus)
+	}
+
+	if plain.Reasoning == nil || *plain.Reasoning || !*plain.Vision || *plain.PDF {
+		t.Errorf("the model without thinking can %+v", plain)
+	}
+
+	if haiku.Reasoning != nil || haiku.Vision != nil || haiku.PDF != nil {
+		t.Errorf("the model without capabilities can %+v", haiku)
 	}
 
 	for name, model := range map[string]string{"a": "claude-opus-9", "unknown": "claude-opus-5-5"} {

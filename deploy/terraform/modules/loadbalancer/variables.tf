@@ -14,8 +14,11 @@ variable "labels" {
 }
 
 variable "domains" {
-  description = "Host names: `api` and `admin`."
-  type        = map(string)
+  description = "Host names: `api`, and `admin` if the web UI has its own."
+  type = object({
+    api   = string
+    admin = optional(string)
+  })
 }
 
 variable "services" {

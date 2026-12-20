@@ -167,7 +167,7 @@ A map from a name of your choice to a place where models run.
 | `signing` | object | oracle | The API signing key of a user, in place of `apiKey`: `tenancy`, `user`, `fingerprint` and `privateKey` (a reference to the PEM) |
 | `residency` | string | all | Where the upstream processes data, such as `global`, `us` or `eu`. Data policies compare against it |
 | `discount` | share | all | A negotiated rate for every model here. It lowers the rates from the lock file, and never a `price` written in this file |
-| `failover` | string | all | `off` sends this upstream's errors straight to the client. Default: `on` |
+| `failover` | string | all | `off` sends this upstream's errors straight to the client, without a retry and without ever pausing the upstream. Default: `on` |
 | `betas` | string | all | Where the provider reads Anthropic's betas: `header` or `body`. Default: `body` for Bedrock's `runtime` endpoint, `header` otherwise. [What happens to them](api.md#betas) |
 | `promptCache.inject` | boolean | all | Adds cache points to Messages requests that set none. Default: `false`. It changes the bytes of those requests, so [roll it out in two steps](api.md#cache-points) |
 | `proofExpires` | date | all | When the provider's approval ends, such as `2027-06-30`. The gateway warns 90 days before |
@@ -213,9 +213,9 @@ Most entries are one line, because `aigw config resolve` writes the rest to the 
 | `quota.outputWeight` | number | How many tokens of quota one token of output uses |
 | `limits.contextWindow`, `limits.maxOutput` | number | Override the provider's values |
 | `capabilities.webSearch` | boolean | Whether the provider runs the web search tool itself |
-| `capabilities.vision`, `capabilities.pdf`, `capabilities.tools` | boolean | Whether the model takes images, PDF files and tools. They only change what the model lists say. Default: what the gateway knows about the model's family, and nothing for a model it doesn't know |
+| `capabilities.vision`, `capabilities.pdf`, `capabilities.tools` | boolean | Whether the model takes images, PDF files and tools. They only change what the model lists say. Default: what `aigw config resolve` found at the providers and wrote into the lock file, and nothing for a model no provider describes |
 | `promptCache.inject` | boolean | The same as on the upstream, for this model. It wins over the upstream's |
-| `capabilities.reasoning` | boolean | Whether the model takes a reasoning effort. With `false` the gateway leaves `reasoning`, `reasoning_effort`, `thinking` and `output_config.effort` out of requests to it and lists them in the usage event as `dropped`. Empty uses what is known about the model: GPT before 5 and Claude before 3.7 don't reason, and every other model gets the effort as the client sent it |
+| `capabilities.reasoning` | boolean | Whether the model takes a reasoning effort. With `false` the gateway leaves `reasoning`, `reasoning_effort`, `thinking` and `output_config.effort` out of requests to it and lists them in the usage event as `dropped`. Empty uses what `aigw config resolve` found at the providers. A model no provider describes gets the effort as it came, and the provider answers |
 
 ## `routes`
 

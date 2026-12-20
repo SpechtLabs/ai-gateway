@@ -1,0 +1,16 @@
+[
+  {
+    "client": "codex",
+    "title": "Codex",
+    "path": "/home/eva/.codex/config.toml",
+    "changed": false,
+    "refreshed": true,
+    "content": "# mine\nmodel_provider = \"aigw\"\n\n[tui]\ntheme = \"dark\"\n\n[model_providers.aigw]\nname = \"AI gateway\"\nbase_url = \"http://gateway.test/v1\"\nwire_api = \"responses\"\n\n[model_providers.aigw.auth]\ncommand = \"/usr/local/bin/aigw\"\nargs = [\"token\"]\nrefresh_interval_ms = 50000\n\n[model_providers.aigw.http_headers]\nX-Aigw-Setup = \"aigw/1.2.3\"\n",
+    "findings": [
+      {
+        "severity": "note",
+        "text": "Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`."
+      }
+    ]
+  }
+]

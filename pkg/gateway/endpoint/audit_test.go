@@ -82,18 +82,31 @@ func TestBusyWithoutFailover(t *testing.T) {
 		settings.Failover = config.Failover{Retries: config.FailureCounts{RateLimit: 3}, OpenAfter: config.FailureCounts{RateLimit: 5}}
 	})
 
-	got := fleet.post(t.Context(), "/v1/messages", prompt("opus", ""))
-	if got.Code != 429 || got.Body.String() != busy || got.Header().Get("Retry-After") != "7" {
-		t.Errorf("answer = %d %s with Retry-After %q, want the provider's own", got.Code, got.Body, got.Header().Get("Retry-After"))
+	// More refusals than it takes to pause an upstream with failover.
+	const requests = 7
+
+	for range requests {
+		got := fleet.post(t.Context(), "/v1/messages", prompt("opus", ""))
+		if got.Code != 429 || got.Body.String() != busy || got.Header().Get("Retry-After") != "7" {
+			t.Fatalf("answer = %d %s with Retry-After %q, want the provider's own", got.Code, got.Body, got.Header().Get("Retry-After"))
+		}
 	}
 
-	if a, b := len(fleet.a.Calls()), len(fleet.b.Calls()); a != 1 || b != 0 {
-		t.Errorf("a got %d calls and b %d, want one call", a, b)
+	if a, b := len(fleet.a.Calls()), len(fleet.b.Calls()); a != requests || b != 0 {
+		t.Errorf("a got %d calls and b %d, want one call for each request", a, b)
 	}
 
+	// Each failure is recorded for the health view, and none counts toward
+	// a pause.
 	failures := fleet.store.Failures()
-	if len(failures) != 1 || failures[0].Kind != state.FailureRateLimit || failures[0].OpenAfter != 5 {
-		t.Errorf("failures = %+v, want one rate limit that takes five to open", failures)
+	if len(failures) != requests {
+		t.Fatalf("%d failures were recorded, want %d", len(failures), requests)
+	}
+
+	for _, failure := range failures {
+		if failure.Kind != state.FailureRateLimit || failure.OpenAfter != 0 {
+			t.Errorf("failure = %+v, want a rate limit that never opens the breaker", failure)
+		}
 	}
 }
 

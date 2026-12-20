@@ -95,38 +95,35 @@ func foundryFormats(model string) []protocol.Format {
 	}
 }
 
-// unreasoning are the starts of the keys of models that refuse a reasoning
-// effort. OpenAI's models before GPT-5 that aren't o-series answer a request
-// with `reasoning.effort` with "Unsupported parameter", and Claude before
-// 3.7 knows no thinking. This list was written from memory of these pages
-// and not read off them on the date above; `capabilities.reasoning` in the
-// configuration corrects it.
-// https://platform.openai.com/docs/guides/reasoning
-// https://platform.claude.com/docs/en/build-with-claude/extended-thinking
+// unreasoning are the keys of models whose own page calls them
+// non-reasoning, which also stand for their sizes such as `-mini`. It is short on purpose: what a model takes comes from
+// the catalog, which asks the providers, and from `capabilities.reasoning`
+// in the configuration. Only a model that neither of them knows is looked
+// up here, and one that isn't here either keeps its effort.
+//
+// Read on 2026-12-20: the pages of GPT-4.1 and GPT-4.1 mini say "Smartest
+// non-reasoning model" and "low latency without a reasoning step". The
+// pages of GPT-4o, GPT-4, GPT-3.5 and of Claude before 3.7 say nothing
+// about reasoning, so they aren't listed, although they were here once.
+// https://developers.openai.com/api/docs/models/gpt-4.1
+// https://developers.openai.com/api/docs/models/gpt-4.1-mini
 func unreasoning() []string {
-	return []string{"gpt-3.5", "gpt-4-", "gpt-4o", "gpt-4.1", "gpt-4.5", "claude-3-haiku", "claude-3-opus", "claude-3-sonnet", "claude-3-5-"}
+	return []string{"gpt-4-1"}
 }
 
 // Reasons says whether a model takes a reasoning effort at an upstream. The
-// configuration wins. For a model nobody wrote down the answer is yes: the
-// effort goes on, and the provider says if it doesn't want it.
+// configuration wins, and it holds what the catalog found. For a model
+// nobody wrote down the answer is yes: the effort goes on, and the provider
+// says if it doesn't want it. Its 400 is better than a request that was
+// changed on a guess.
 func Reasons(entry config.UpstreamModel) bool {
 	if entry.Capabilities.Reasoning != nil {
 		return *entry.Capabilities.Reasoning
 	}
 
 	key := Key(entry.Model)
-	if key == "gpt-4" {
-		return false
-	}
 
-	for _, start := range unreasoning() {
-		if strings.HasPrefix(key, start) {
-			return false
-		}
-	}
-
-	return true
+	return !slices.ContainsFunc(unreasoning(), func(family string) bool { return key == family || strings.HasPrefix(key, family+"-") })
 }
 
 // Capabilities returns the features a model has at an upstream. Values in the
@@ -195,50 +192,19 @@ type Abilities struct {
 	Reasoning *bool
 }
 
-// beforePDF lists the Claude models from before PDF input.
-func beforePDF() []string {
-	return []string{"claude-3-haiku", "claude-3-opus", "claude-3-sonnet"}
-}
-
-// AbilitiesOf returns what a model can do at an upstream. The configuration
-// wins. Beyond it the gateway only speaks for Claude and for OpenAI's GPT
-// models, whose pages say it: every Claude model since 3 reads images and
-// calls tools, PDF input came with 3.5, and GPT reads images since 4o.
-// These lines were written from memory of those pages, as the list of
-// models that don't reason was. `capabilities` in the configuration corrects
-// them.
-// https://platform.claude.com/docs/en/build-with-claude/vision
-// https://platform.claude.com/docs/en/build-with-claude/pdf-support
-// https://platform.openai.com/docs/guides/images-vision
+// AbilitiesOf returns what a model can do at an upstream, for the model
+// lists. It is what the configuration says, which holds what the catalog
+// found at the providers. The gateway adds nothing of its own, except that
+// a model from the list above doesn't reason: a field it can't vouch for
+// stays out of the lists.
 func AbilitiesOf(entry config.UpstreamModel) Abilities {
-	yes, key := true, Key(entry.Model)
-
-	var found Abilities
-
-	switch {
-	case IsClaude(entry.Model):
-		found = Abilities{Vision: &yes, Tools: &yes}
-		if !slices.ContainsFunc(beforePDF(), func(start string) bool { return strings.HasPrefix(key, start) }) {
-			found.PDF = &yes
-		}
-	case IsGPT(entry.Model):
-		found = Abilities{Tools: &yes}
-		if key != "gpt-4" && !strings.HasPrefix(key, "gpt-3.5") && !strings.HasPrefix(key, "gpt-4-") {
-			found.Vision = &yes
-		}
+	found := Abilities{
+		Vision: entry.Capabilities.Vision, PDF: entry.Capabilities.PDF, Tools: entry.Capabilities.Tools, Reasoning: entry.Capabilities.Reasoning,
 	}
 
-	if found.Tools != nil || entry.Capabilities.Reasoning != nil {
-		reasons := Reasons(entry)
-		found.Reasoning = &reasons
-	}
-
-	for _, set := range []struct{ configured, known **bool }{
-		{&entry.Capabilities.Vision, &found.Vision}, {&entry.Capabilities.PDF, &found.PDF}, {&entry.Capabilities.Tools, &found.Tools},
-	} {
-		if *set.configured != nil {
-			*set.known = *set.configured
-		}
+	if found.Reasoning == nil && !Reasons(entry) {
+		no := false
+		found.Reasoning = &no
 	}
 
 	return found

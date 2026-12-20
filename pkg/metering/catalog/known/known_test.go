@@ -150,11 +150,14 @@ func TestReasons(t *testing.T) {
 	}{
 		{name: "a current GPT", model: "gpt-6.1-sol", want: true},
 		{name: "a current Claude", model: "claude-opus-5-5", want: true},
-		{name: "GPT-4.1", model: "gpt-4.1-mini", want: false},
-		{name: "GPT-4o", model: "gpt-4o", want: false},
-		{name: "GPT-4", model: "gpt-4", want: false},
-		{name: "an old Claude", model: "claude-3-5-haiku", want: false},
-		{name: "the first Claude that thinks", model: "claude-3-7-sonnet", want: true},
+		{name: "GPT-4.1, whose page calls it non-reasoning", model: "gpt-4.1", want: false},
+		{name: "a size of GPT-4.1", model: "gpt-4.1-mini", want: false},
+		{name: "a GPT-4 that only starts the same", model: "gpt-4-1106-preview", want: true},
+		// Their pages say nothing about reasoning, so the effort stays and
+		// the provider answers.
+		{name: "GPT-4o", model: "gpt-4o", want: true},
+		{name: "GPT-4", model: "gpt-4", want: true},
+		{name: "an old Claude", model: "claude-3-5-haiku", want: true},
 		{name: "a model nobody wrote down", model: "llama-4", want: true},
 		{name: "the configuration says no", model: "llama-4", says: &no, want: false},
 		{name: "the configuration says yes", model: "gpt-4o", says: &yes, want: true},

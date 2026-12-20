@@ -124,6 +124,7 @@ module "cloudrun" {
   service_accounts    = module.identity.emails
   valkey_ca           = module.valkey.ca_certificates
   deletion_protection = var.deletion_protection
+  migrate_timeout     = var.migrate_timeout
 
   depends_on = [module.storage, module.database]
 }

@@ -1,0 +1,42 @@
+# Baseline of the request path, taken on 2026-12-20 on the machine named below.
+# Compare a later run with benchstat, or line by line:
+#   go test -run ^$ -bench 'BenchmarkRequestPath|BenchmarkCachePoints' -benchmem -count 5 ./pkg/gateway/endpoint/ ./pkg/gateway/execute/
+# Numbers from another machine only compare with a baseline from that machine.
+goos: darwin
+goarch: arm64
+pkg: github.com/spechtlabs/ai-gateway/pkg/gateway/endpoint
+cpu: Apple M1 Max
+BenchmarkRequestPath/short-10         	    6331	    184271 ns/op	 199.07 MB/s	  176058 B/op	     550 allocs/op
+BenchmarkRequestPath/short-10         	    6307	    183504 ns/op	 199.90 MB/s	  176081 B/op	     550 allocs/op
+BenchmarkRequestPath/short-10         	    6174	    182970 ns/op	 200.49 MB/s	  175950 B/op	     550 allocs/op
+BenchmarkRequestPath/short-10         	    6229	    184142 ns/op	 199.21 MB/s	  176169 B/op	     550 allocs/op
+BenchmarkRequestPath/short-10         	    6397	    182157 ns/op	 201.38 MB/s	  175986 B/op	     550 allocs/op
+BenchmarkRequestPath/long-10          	     618	   1948252 ns/op	 234.08 MB/s	 1455948 B/op	     553 allocs/op
+BenchmarkRequestPath/long-10          	     632	   1905601 ns/op	 239.32 MB/s	 1455850 B/op	     553 allocs/op
+BenchmarkRequestPath/long-10          	     631	   1903720 ns/op	 239.55 MB/s	 1455854 B/op	     553 allocs/op
+BenchmarkRequestPath/long-10          	     630	   1926959 ns/op	 236.66 MB/s	 1455864 B/op	     553 allocs/op
+BenchmarkRequestPath/long-10          	     610	   2019475 ns/op	 225.82 MB/s	 1456023 B/op	     553 allocs/op
+BenchmarkRequestPath/moved-10         	    5587	    202881 ns/op	 180.81 MB/s	  184213 B/op	     601 allocs/op
+BenchmarkRequestPath/moved-10         	    5925	    198706 ns/op	 184.61 MB/s	  184567 B/op	     601 allocs/op
+BenchmarkRequestPath/moved-10         	    5446	    193188 ns/op	 189.88 MB/s	  183702 B/op	     601 allocs/op
+BenchmarkRequestPath/moved-10         	    5882	    187933 ns/op	 195.19 MB/s	  184633 B/op	     601 allocs/op
+BenchmarkRequestPath/moved-10         	    5928	    189117 ns/op	 193.97 MB/s	  184645 B/op	     601 allocs/op
+BenchmarkRequestPath/long_with_cache_markers-10         	     489	   2455917 ns/op	 185.69 MB/s	 1914792 B/op	     566 allocs/op
+BenchmarkRequestPath/long_with_cache_markers-10         	     499	   2429847 ns/op	 187.68 MB/s	 1914715 B/op	     566 allocs/op
+BenchmarkRequestPath/long_with_cache_markers-10         	     494	   2431369 ns/op	 187.57 MB/s	 1914748 B/op	     566 allocs/op
+BenchmarkRequestPath/long_with_cache_markers-10         	     496	   2449850 ns/op	 186.15 MB/s	 1914738 B/op	     566 allocs/op
+BenchmarkRequestPath/long_with_cache_markers-10         	     493	   2461259 ns/op	 185.29 MB/s	 1914770 B/op	     566 allocs/op
+BenchmarkRequestPath/long_with_betas_for_Bedrock-10     	     495	   2360848 ns/op	 193.17 MB/s	 2414009 B/op	     578 allocs/op
+BenchmarkRequestPath/long_with_betas_for_Bedrock-10     	     513	   2297440 ns/op	 198.50 MB/s	 2413899 B/op	     578 allocs/op
+BenchmarkRequestPath/long_with_betas_for_Bedrock-10     	     526	   2290395 ns/op	 199.11 MB/s	 2413808 B/op	     578 allocs/op
+BenchmarkRequestPath/long_with_betas_for_Bedrock-10     	     516	   2316412 ns/op	 196.87 MB/s	 2413876 B/op	     578 allocs/op
+BenchmarkRequestPath/long_with_betas_for_Bedrock-10     	     534	   2332164 ns/op	 195.54 MB/s	 2413758 B/op	     578 allocs/op
+goos: darwin
+goarch: arm64
+pkg: github.com/spechtlabs/ai-gateway/pkg/gateway/execute
+cpu: Apple M1 Max
+BenchmarkCachePoints-10    	    1245	   1010366 ns/op	 415.18 MB/s	  460334 B/op	      14 allocs/op
+BenchmarkCachePoints-10    	    1990	    576316 ns/op	 727.86 MB/s	  460322 B/op	      14 allocs/op
+BenchmarkCachePoints-10    	    2158	    543897 ns/op	 771.25 MB/s	  460323 B/op	      14 allocs/op
+BenchmarkCachePoints-10    	    2248	    543475 ns/op	 771.85 MB/s	  460323 B/op	      14 allocs/op
+BenchmarkCachePoints-10    	    2178	    536470 ns/op	 781.93 MB/s	  460325 B/op	      14 allocs/op
