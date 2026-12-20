@@ -48,12 +48,28 @@ Entra calls from Microsoft's networks and not from yours, so the load balancer n
 |---|---|---|
 | `/scim/v2/` and everything below it | `GET`, `POST`, `PUT`, `PATCH`, `DELETE` | The `AzureActiveDirectory` service tag |
 
-In the Terraform of [Deploy on Google Cloud](deploy-google-cloud.md), `scim = { enabled = true }` adds it.
-Entra accepts TLS 1.2 only and wants a certificate of a public authority, as the [security requirements of Microsoft's tutorial](https://learn.microsoft.com/entra/identity/app-provisioning/use-scim-to-provision-users-and-groups#security-requirements) list.
+In the Terraform of [Deploy on Google Cloud](deploy-google-cloud.md), `scim = { enabled = true }` adds it, and so does the module of [a trial beside your gateway](trial-beside-a-gateway.md), which hands you the backend service for a rule of your own load balancer.
+The rule gets a Cloud Armor policy of its own, which refuses a call without an `Authorization` header anywhere but at the token endpoint and limits the calls of one address.
+Cloud Armor doesn't know Azure's service tags, so the policy is open to every address until you list the ranges of the tag yourself:
+
+```hcl
+scim = {
+  enabled       = true
+  allowed_cidrs = ["203.0.113.0/24"]   # the ranges of AzureActiveDirectory, from Microsoft's published list
+}
+```
+
+Microsoft changes those ranges, so a list you set is a list you keep current.
+Without one, the credential of the next section is what keeps strangers out.
+
+The load balancer must offer TLS 1.2 and a certificate of a public authority, as the [security requirements of Microsoft's tutorial](https://learn.microsoft.com/entra/identity/app-provisioning/use-scim-to-provision-users-and-groups#security-requirements) say.
+The load balancer of the Terraform does: its SSL policy starts at TLS 1.2.
+With the trial module the load balancer is yours, so check its SSL policy.
 
 ## Choose how Entra authenticates
 
-The server accepts three kinds of credential. Use the first if your tenant offers it.
+The server accepts three kinds of credential.
+Use the first if your tenant offers it.
 
 ### Workload identity federation
 
@@ -170,6 +186,7 @@ Switch this on after the first full cycle, or everyone waits for it.
 | A group is deleted | `DELETE` | Nobody has the group any more |
 
 A rename is in the audit log as `scim.group.rename` with the old and the new name, and so is every other SCIM write, with the SCIM client as the actor.
+The actor is `scim:federation` for the federation, `scim:token-1` or `scim:token-2` for a static token by its place in `scim.tokens`, and `scim:` with the `name` of the issuer for a token Entra signed itself.
 Look there first when someone lost a model they had yesterday.
 
 A replica reads the directory from Redis every two seconds.
@@ -179,4 +196,4 @@ If it can't reach Redis, it keeps the last one for five minutes and then refuses
 
 - **Invalid credentials.** The answer to a wrong or missing credential is 401. Check that the secret in Entra and the reference in `scim.tokens` hold the same value, or the four federation values. The gateway's log line `scim request refused` names the reason and never the credential.
 - **Quarantine.** Entra quarantines an application that answers many requests with errors. The audit log and the gateway's logs show what was refused. After a fix, restart provisioning in Entra.
-- **Status 409 for a create.** A user with this `userName` or `externalId` exists, and so does a group with this `displayName`. Entra asks for the user by the matching attribute before it creates one, so a 409 means the matching attribute in Entra's mappings isn't one the gateway can filter by: use `userName` or `externalId` for users and `displayName` for groups.
+- **Status 409 for a create.** A user with this `userName` or `externalId` exists already, or a group with this `displayName` or `externalId`; upper and lower case make no difference to a name. Entra asks for the user by the matching attribute before it creates one, so a 409 means the matching attribute in Entra's mappings isn't one the gateway can filter by: use `userName` or `externalId` for users and `displayName` for groups.

@@ -590,9 +590,7 @@ Codex accepts only the Responses format, so Claude models in Codex always go thr
 - **Who gets in.** Turn on "Assignment required" for the app in Entra. Otherwise anyone in the tenant can sign in and gets the `default` models.
 - **Set up in Entra.** Assign the groups that contain the people directly. Don't rely on nested groups.
 - **Admin access** uses roles too: `admin` can block users, change budget grants and start shadow runs, `viewer` only reads.
-- **What we give up:** the gateway doesn't know people who never signed in.
-
-**SCIM can come later.** Groups reach the rest of the code through one interface, so SCIM would be a second source behind it, with no change to the config. Because users are keyed by object ID, it would find the existing records. Two lessons from LiteLLM's SCIM endpoint for that day: return `userName` exactly as Entra sent it, and answer a filter we can't read with a 400 instead of all users.
+- **What roles alone give up:** the gateway doesn't know people who never signed in. SCIM, below, fills that in.
 
 ### Users and groups from SCIM
 
@@ -600,7 +598,7 @@ Entra's provisioning service pushes users and groups to the gateway, so that a g
 The facts about Entra below are from Microsoft's [SCIM tutorial](https://learn.microsoft.com/entra/identity/app-provisioning/use-scim-to-provision-users-and-groups), its page on [known deviations](https://learn.microsoft.com/entra/identity/app-provisioning/application-provisioning-config-problem-scim-compatibility) and [how provisioning works](https://learn.microsoft.com/entra/identity/app-provisioning/how-provisioning-works).
 Nothing here was run against a real tenant yet.
 
-**The server.** SCIM 2.0 under `/scim/v2/`: `Users`, `Groups`, `ServiceProviderConfig`, `ResourceTypes`, `Schemas`, and `oauth/token` for the federation in D27. The `admin` role and `aigw all` serve it. The load balancer needs one rule for the prefix `/scim/v2/` with GET, POST, PUT, PATCH and DELETE, open to Microsoft's `AzureActiveDirectory` service tag, because the calls come from Microsoft's networks and not from yours.
+**The server.** SCIM 2.0 under `/scim/v2/`: `Users`, `Groups`, `ServiceProviderConfig`, `ResourceTypes`, `Schemas`, and `oauth/token` for the federation in D27. The `admin` role and `aigw all` serve it. The load balancer needs one rule for the prefix `/scim/v2/` with GET, POST, PUT, PATCH and DELETE, with a policy of its own, because the calls come from Microsoft's networks and not from yours. Cloud Armor can't follow Microsoft's `AzureActiveDirectory` service tag, whose ranges change every week, so by default the rule is open to every address, refuses a call without a credential before it reaches the gateway and limits floods. `scim.allowed_cidrs` narrows it for whoever keeps the ranges current.
 
 **What Entra sends, and what the server therefore accepts.**
 
@@ -620,7 +618,7 @@ Nothing here was run against a real tenant yet.
 
 **Who may sign in (D30).** `auth.users.create: signIn` is the default and keeps today's behavior. With `provisioned`, a valid token of a person SCIM didn't send is refused with 403 and `account_not_provisioned`. `auth.users.serviceAccounts` lists the IDs that are exempt: applications that sign in with client credentials, and CI. Issuers that SCIM doesn't cover are not affected.
 
-**No Postgres on the request path.** The admin role writes SCIM changes to Postgres and publishes the directory, a document of about 1 MB for 5,000 users, to Redis within a second or two; the worker publishes it again after a Redis that lost its data. Replicas load it like the limits file. A replica that can't reach Redis keeps the last directory for the 5 minutes of D9 and then refuses requests like everything else.
+**No Postgres on the request path.** The admin role writes SCIM changes to Postgres and publishes the directory, a document of about 750 kB for 5,000 users in 300 groups, to Redis within a second or two; the worker publishes it again after a Redis that lost its data. Replicas load it like the limits file. A replica that can't reach Redis keeps the last directory for the 5 minutes of D9 and then refuses requests like everything else.
 
 **Size.** Entra's first cycle sends one request per user, group and membership change, and its documented expectation for gallery apps is 25 requests a second. 5,000 users and a few hundred groups are then some ten thousand requests in a few minutes. Each is one small transaction; the directory is published at most once a second, not once per request.
 

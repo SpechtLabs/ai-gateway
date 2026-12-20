@@ -89,7 +89,7 @@ output "aigw_trial" {
 `subnet_cidr` must not overlap a network you will peer this one with.
 `security_policy` puts the trial behind the Cloud Armor policy of your load balancer, which is the simple way to keep it inside your network.
 
-`scim = { enabled = true }` adds a second backend service for `/scim/v2` and `/scim/v2/*`, in the output `scim_backend_service_id`, if your identity provider is to provision users and groups.
+`scim = { enabled = true }` adds a second backend service for `/scim/v2` and `/scim/v2/*`, in the output `scim_backend_service_id`, if your identity provider is to provision users and groups, as in [Provision users and groups with Entra](provision-users-and-groups.md).
 
 The service can't start before its config exists, and the config needs the addresses of the data stores.
 So the module works in two steps.

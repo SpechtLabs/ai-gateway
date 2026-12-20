@@ -133,7 +133,7 @@ The gateway never sends such a request to another model or to an upstream withou
 The identity provider disabled or deleted the account and told the gateway by SCIM.
 A new token doesn't help, so the client isn't asked to sign in again.
 The audit log has the entry, `scim.user.deactivate` or `scim.user.delete`, with the time and the SCIM client.
-Enable or assign the person again in the identity provider; the gateway follows with its next request, for Entra within about 40 minutes or at once with provisioning on demand.
+Enable or assign the person again in the identity provider; the gateway lets them in as soon as the identity provider tells it, which Entra does within about 40 minutes, or at once with provisioning on demand.
 
 ### `account_not_provisioned`
 

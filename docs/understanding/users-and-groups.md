@@ -54,13 +54,13 @@ An application that signs in with client credentials has no name claim, so only 
 
 ## How a change arrives
 
-The `admin` role answers SCIM, writes each change to Postgres with an entry in the audit log, and publishes the whole directory to Redis about a second later.
+The `admin` role answers SCIM, writes each change to Postgres with an entry in the audit log, and publishes the whole directory to Redis within about a second.
 For 5,000 users in 300 groups that document is about 750 kB.
 Replicas of `serve` and `admin` load it every two seconds, so a disabled account or a new membership applies within a few seconds of the identity provider's request, on every replica, without a new token.
 Entra itself runs a cycle about every 40 minutes, which is the larger part of the wait.
 
 No request reads Postgres for this.
-A lookup in the loaded directory takes well under a microsecond.
+A lookup in the loaded directory takes about a third of a microsecond on a laptop, in the benchmark next to the code.
 
 The cookie session of the web UI holds what the token said at sign-in and asks the directory again at every request, so a disabled person is out of the web UI as fast as out of the API.
 

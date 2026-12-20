@@ -30,11 +30,12 @@ With `development: true`, or with an upstream that names no `role` and no `clien
 
 ## Step 2: prepare the identity provider
 
-Groups reach the gateway as claims in the token.
-With Entra these are app roles, and only groups that contain people directly count.
+Groups reach the gateway as claims in the token, and with SCIM also from the identity provider itself.
+With Entra the claims are app roles, and in both cases only groups that contain people directly count.
 
 1. Run `aigw config validate`. It lists the groups your rules use.
 1. Create an app role for each of them, and assign your Entra groups. `deploy/terraform/azure` does both from `app_roles` and `role_groups`.
+1. For groups that should give access without an app role, set up [provisioning by SCIM](provision-users-and-groups.md). It can also wait until after step 3, because it needs the address of the deployment.
 1. Register `http://localhost:8765/callback` as a redirect address of the app, for `aigw login`, and allow the device code flow if people work on machines without a browser.
 
 **Check:** `aigw login` with a test account, then `GET /api/v1/me`, shows the groups you expect. Move the account to another Entra group, sign in again, and the answer follows. This is test S4.
