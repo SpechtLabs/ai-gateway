@@ -58,6 +58,9 @@ type Config struct {
 	// Auth says whose tokens the gateway accepts.
 	Auth Auth `mapstructure:"auth"`
 
+	// SCIM is the server an identity provider sends users and groups to.
+	SCIM SCIM `mapstructure:"scim"`
+
 	// Upstreams are the places models run, by name.
 	Upstreams map[string]Upstream `mapstructure:"upstreams"`
 
@@ -200,6 +203,9 @@ type Auth struct {
 	// ViewerGroups may read everyone's usage.
 	ViewerGroups []string `mapstructure:"viewerGroups"`
 
+	// Users says who becomes a user of the gateway.
+	Users Users `mapstructure:"users"`
+
 	// Login is the app people use to sign in to the web UI. What it leaves
 	// out comes from the first issuer and its first audience.
 	Login Login `mapstructure:"login"`
@@ -208,6 +214,86 @@ type Auth struct {
 	// to clients, so that they need nothing but the gateway's address. What
 	// it leaves out comes from `login`.
 	CLI ClientLogin `mapstructure:"cli"`
+}
+
+// Users says who becomes a user of the gateway.
+type Users struct {
+	// Create is `signIn` or `provisioned`. With `signIn`, the default,
+	// everyone with a valid token is a user from their first request. With
+	// `provisioned`, only people the identity provider sent by SCIM are, and
+	// a valid token of anyone else is refused with the code
+	// `account_not_provisioned`. It needs `scim`.
+	Create string `mapstructure:"create"`
+
+	// ServiceAccounts get in without being provisioned: applications that
+	// sign in with client credentials, and CI jobs. Each is a user ID such
+	// as `entra:<object ID>`, the ID without the issuer, or a sign-in name.
+	ServiceAccounts []string `mapstructure:"serviceAccounts"`
+}
+
+// SCIM is the server an identity provider sends users and groups to, under
+// `/scim/v2/` on the address of the `admin` role. It is on when `issuer` is
+// set, and then needs at least one of `tokens`, `issuers` and `federation`.
+type SCIM struct {
+	// Issuer is the name of the issuer in `auth.issuers` whose users arrive
+	// by SCIM. A provisioned user and a token of that issuer are the same
+	// person when the token's user ID is the SCIM `externalId` or
+	// `userName`, or when the sign-in name is the `userName` or the work
+	// email.
+	Issuer string `mapstructure:"issuer"`
+
+	// Members is `lenient` or `strict`. It says what happens to a member of
+	// a group that the identity provider names before it sent the user.
+	// `lenient`, the default, keeps the member and makes it a user when the
+	// user arrives. `strict` refuses the request.
+	Members string `mapstructure:"members"`
+
+	// Tokens are references to static bearer tokens, such as
+	// `gcp-sm://project/aigw-scim-token`. Two at once let you replace one
+	// without a moment in which neither works.
+	Tokens []string `mapstructure:"tokens"`
+
+	// Issuers accept signed tokens directly, such as the one Microsoft
+	// Entra sends when the secret field of the provisioning app is empty.
+	// Without a `userClaim`, the client is named after the `iss` claim.
+	Issuers []Issuer `mapstructure:"issuers"`
+
+	// Federation lets the identity provider trade a token it signed for a
+	// short-lived token of the gateway, so that neither side keeps a secret.
+	Federation Federation `mapstructure:"federation"`
+}
+
+// Enabled reports whether the SCIM server is on.
+func (scim SCIM) Enabled() bool {
+	return scim.Issuer != ""
+}
+
+// Federation is workload identity federation for SCIM: the identity
+// provider posts a signed token to `/scim/v2/oauth/token` and gets a token
+// for the SCIM requests that follow. It is on when `issuer` is set.
+type Federation struct {
+	// Issuer is the exact `iss` claim of the signed token, such as
+	// `https://login.microsoftonline.com/<tenant>/v2.0`.
+	Issuer string `mapstructure:"issuer"`
+
+	// JWKSURL is where the signing keys are. Without it, the gateway asks
+	// the issuer's discovery document.
+	JWKSURL string `mapstructure:"jwksURL"`
+
+	// Audience is the `aud` claim the signed token has to have.
+	Audience string `mapstructure:"audience"`
+
+	// AuthorizedParty is the `azp` claim the signed token has to have: the
+	// application that asked for it.
+	AuthorizedParty string `mapstructure:"authorizedParty"`
+
+	// ClientID is what the identity provider has to send as `client_id`.
+	// You choose it and enter it at the identity provider.
+	ClientID string `mapstructure:"clientID"`
+
+	// TokenLifetime is how long a token of the gateway works, between one
+	// and six hours. The default is one hour.
+	TokenLifetime time.Duration `mapstructure:"tokenLifetime"`
 }
 
 // ClientLogin is a public app at one of the issuers, for programs on

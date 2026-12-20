@@ -429,6 +429,13 @@ type Event struct {
 	// Agent is the subagent within the session.
 	Agent string `json:"agent,omitempty"`
 
+	// AgentName is what the program calls the subagent or its kind.
+	AgentName string `json:"agentName,omitempty"`
+
+	// AgentParent is the subagent that started this one. It is empty below
+	// the main agent.
+	AgentParent string `json:"agentParent,omitempty"`
+
 	// Endpoint is the API that was called.
 	Endpoint string `json:"endpoint"`
 
@@ -576,6 +583,10 @@ const (
 
 	// DocumentCandidatePolicies is a zip file with policies to try out.
 	DocumentCandidatePolicies = "candidate-policies"
+
+	// DocumentDirectory holds the users and groups an identity provider
+	// sent by SCIM.
+	DocumentDirectory = "directory"
 )
 
 // Document is something every replica loads.

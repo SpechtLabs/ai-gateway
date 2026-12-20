@@ -1,0 +1,182 @@
+---
+title: Provision users and groups with Entra
+order: 25
+icon: mdi:account-multiple-plus
+---
+
+Microsoft Entra can push users and groups to the gateway over SCIM.
+A group in Entra then gives access to models without a new app role, and without a change to the app registration people sign in with.
+This guide sets up the SCIM server, connects Entra's provisioning service to it, and says what a rename, a disabled account and a delete do.
+
+::: warning Nobody has run this against a tenant
+The server is tested with the request bodies Microsoft's documentation shows, and with the SCIM examples of the RFCs.
+No real Entra tenant has called it yet, and nobody has clicked through the federation setup of [step 2](#choose-how-entra-authenticates) against it.
+Use provisioning on demand for one user before you start a full cycle.
+:::
+
+## What you get
+
+- A user in the gateway for every person Entra assigns, before they sign in for the first time.
+- A gateway group for every Entra group you assign, with its direct members. `modelAccess`, budgets and policies see these groups next to the roles of the token.
+- An account that is disabled or deleted in Entra stops working at the gateway within seconds of Entra's request, also in sessions that are signed in.
+
+Signing in stays as it is.
+People still present the token of your existing app registration, and the roles in it still count.
+[Users and groups](../understanding/users-and-groups.md) explains how a token and a SCIM user are matched to one person.
+
+## Turn on the server
+
+The `admin` role and `aigw all` serve SCIM under `/scim/v2/` on their address.
+Set `scim.issuer` to the name of the issuer in `auth.issuers` whose people Entra provisions:
+
+```yaml
+scim:
+  issuer: entra
+  federation:
+    issuer: "https://login.microsoftonline.com/<tenant>/v2.0"
+    audience: "<application ID of the workload identity>"
+    authorizedParty: "<application ID of the provisioning client>"
+    clientID: aigw-scim
+```
+
+[`scim` in the configuration reference](../reference/configuration.md#scim) lists every key.
+The worker publishes the directory again after Redis lost its data, so it needs the same configuration.
+
+Entra calls from Microsoft's networks and not from yours, so the load balancer needs a rule of its own for this path:
+
+| Path | Methods | From |
+|---|---|---|
+| `/scim/v2/` and everything below it | `GET`, `POST`, `PUT`, `PATCH`, `DELETE` | The `AzureActiveDirectory` service tag |
+
+In the Terraform of [Deploy on Google Cloud](deploy-google-cloud.md), `scim = { enabled = true }` adds it.
+Entra accepts TLS 1.2 only and wants a certificate of a public authority, as the [security requirements of Microsoft's tutorial](https://learn.microsoft.com/entra/identity/app-provisioning/use-scim-to-provision-users-and-groups#security-requirements) list.
+
+## Choose how Entra authenticates
+
+The server accepts three kinds of credential. Use the first if your tenant offers it.
+
+### Workload identity federation
+
+Entra signs a short assertion, trades it at the gateway for a token that works for an hour, and sends that token with its SCIM requests.
+Neither side stores a secret.
+Microsoft describes the flow in [Workload Identity Federation for SCIM provisioning](https://github.com/AzureAD/SCIMReferenceCode/blob/master/Workload-Identity-Federation-for-SCIM-Provisioning.md).
+
+1. In Entra, create the enterprise application for provisioning, choose **Workload Identity Federation** as the authentication method, and register or select a workload identity.
+1. Entra shows four values. Copy them into `scim.federation`: the issuer into `issuer`, the audience into `audience`, and the authorized party into `authorizedParty`. Leave `jwksURL` empty, because the gateway finds the keys through the issuer.
+1. Choose a `clientID`. Any text works: Entra has to send the same one.
+1. Back in Entra, enter the client ID, the token URL `https://<admin address>/scim/v2/oauth/token` and the SCIM URL `https://<admin address>/scim/v2`, and test the connection.
+
+The gateway checks the signature, the issuer, the audience, the authorized party and the client ID, and refuses the exchange if one differs.
+The token it hands out is random, stored as a hash, and never logged.
+
+### A static bearer token
+
+```yaml
+scim:
+  issuer: entra
+  tokens: ["gcp-sm://<project>/aigw-scim-token"]
+```
+
+Create a long random value, for example with `openssl rand -base64 48`, store it as a secret, and paste the same value into the **Secret Token** field in Entra.
+To replace it, add the new secret as a second entry, change the value in Entra, and remove the old entry.
+Both work while both are listed.
+
+### The token Entra issues itself
+
+If the **Secret Token** field stays empty, Entra sends a token it signed itself.
+Microsoft's tutorial says this token "should only be used for testing", so use it for a first try and not for good.
+
+```yaml
+scim:
+  issuer: entra
+  issuers:
+    - name: entra-provisioning
+      issuer: "https://sts.windows.net/<tenant>/"
+      audiences: ["8adf8e6e-67b2-4cf2-a259-e3dc5476c621"]
+```
+
+The audience is the one Microsoft documents for every application that isn't from its gallery.
+It is the same for every tenant, so the issuer with your tenant's ID is what limits this to your tenant.
+
+## Set the attribute mappings
+
+Under **Provisioning**, **Attribute mapping**, Entra shows which of its attributes go into which SCIM attribute.
+The gateway matches a SCIM user to a signed-in person by two attributes, in this order:
+
+| SCIM attribute | Matches | Recommended source in Entra |
+|---|---|---|
+| `externalId` | The `oid` claim of the token | `objectId` |
+| `userName` | The `preferred_username` claim, without regard to case | `userPrincipalName` |
+
+Entra's usual mapping sends `userPrincipalName` as `userName` and `mailNickname` as `externalId`.
+That works: the person is matched by their sign-in name.
+Changing the source of `externalId` to `objectId` is the stronger match, because the object ID never changes and a sign-in name can.
+If you change a mapping later, Entra starts a new initial cycle, and the gateway keeps every user.
+
+For groups, keep `displayName`, `members` and `objectId` to `externalId`.
+The display name is what your rules use, and the object ID is the group's stable ID.
+
+## Assign people and start
+
+1. Under **Users and groups**, assign the groups whose members may use the gateway. Entra provisions direct members only: a group inside an assigned group doesn't bring its members.
+1. Give every assigned group a display name of its own. Entra allows two groups with one name, the gateway doesn't, and the second one gets status 409.
+1. Provision one user on demand and check the audit log of the gateway, `GET /api/v1/audit`: it has an entry `scim.user.create` with the SCIM client as the actor.
+1. Start provisioning. Entra runs a cycle about every 40 minutes, and the first one takes longer.
+
+`aadOptscim062020` in the tenant URL makes Entra send requests that follow the standard more closely.
+The server understands both forms, and provisioning on demand ignores the flag anyway, so set it or leave it.
+
+## Name groups in rules
+
+A member of a SCIM group has the group's display name and its Entra object ID among their groups.
+A rule can use either:
+
+```yaml
+modelAccess:
+  grants:
+    - { group: engineering, models: [general] }
+    - { group: "9f6c1b1e-52d0-4a6e-8d6a-0c2f6f0f6e11", models: [restricted] }   # stays right when the group is renamed
+```
+
+A token role and a SCIM group of the same name are the same group for every rule.
+
+## Let in only provisioned people
+
+By default everyone with a valid token is a user from their first request, as before.
+To let in only the people Entra sent:
+
+```yaml
+auth:
+  users:
+    create: provisioned
+    serviceAccounts: ["entra:<object ID of the application>"]
+```
+
+A valid token of anyone else gets status 403 with the code `account_not_provisioned`.
+Applications that sign in with client credentials are never provisioned by SCIM, so list them in `serviceAccounts`.
+Issuers other than `scim.issuer`, such as a CI system, aren't affected.
+
+Switch this on after the first full cycle, or everyone waits for it.
+
+## What a change in Entra does
+
+| In Entra | Entra sends | At the gateway |
+|---|---|---|
+| A person is unassigned, falls out of scope, or the account is disabled | `active: false` | Their next request gets 403 `account_deactivated`, also in a signed-in session. History and usage stay |
+| The account is enabled or assigned again | `active: true` | They get in again, with the groups they had |
+| The account is deleted for good, 30 days after it was deleted | `DELETE` | The same refusal. The user stays in history, marked as deleted, so that a token that is still valid doesn't bring them back |
+| A person joins or leaves a group | `PATCH` of the group's members | The group applies or stops applying within seconds, without a new sign-in |
+| A group is renamed | `PATCH` of `displayName` | Rules that use the old name stop matching. Rules that use the object ID go on |
+| A group is deleted | `DELETE` | Nobody has the group any more |
+
+A rename is in the audit log as `scim.group.rename` with the old and the new name, and so is every other SCIM write, with the SCIM client as the actor.
+Look there first when someone lost a model they had yesterday.
+
+A replica reads the directory from Redis every two seconds.
+If it can't reach Redis, it keeps the last one for five minutes and then refuses requests, as it does for budgets.
+
+## If Entra reports a problem
+
+- **Invalid credentials.** The answer to a wrong or missing credential is 401. Check that the secret in Entra and the reference in `scim.tokens` hold the same value, or the four federation values. The gateway's log line `scim request refused` names the reason and never the credential.
+- **Quarantine.** Entra quarantines an application that answers many requests with errors. The audit log and the gateway's logs show what was refused. After a fix, restart provisioning in Entra.
+- **Status 409 for a create.** A user with this `userName` or `externalId` exists, and so does a group with this `displayName`. Entra asks for the user by the matching attribute before it creates one, so a 409 means the matching attribute in Entra's mappings isn't one the gateway can filter by: use `userName` or `externalId` for users and `displayName` for groups.

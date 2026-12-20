@@ -95,6 +95,16 @@ The test fails when an answer takes more than two seconds.
 Everything the gateway names gets a UUID of version 7 from `pkg/id`: requests, grants, shadow runs, entries of the audit log.
 People keep the ID their identity provider gave them, as `issuer:subject`.
 
+## Users and groups from the identity provider
+
+Three small tables hold what an identity provider sent by SCIM: `directory_users`, `directory_groups` and `directory_members`.
+Each user and group keeps the resource as it was sent, in a `jsonb` column, because SCIM clients read back what they wrote, and next to it the few columns the gateway works with: the names, the external ID and the active flag.
+A deleted user stays as a row with `deleted_at`, so that history keeps a name and a token that is still valid doesn't bring the person back.
+
+No request reads these tables.
+The `admin` role turns them into one document and publishes it to Redis, as [Users and groups](users-and-groups.md#how-a-change-arrives) describes, and the `serve` role still has no login.
+For 5,000 users in 300 groups, reading and encoding that document takes about 130 ms on a laptop.
+
 ## Changing the tables
 
 A change is a numbered SQL file.

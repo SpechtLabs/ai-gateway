@@ -3,6 +3,8 @@
 //	identity.go  the Principal and the Verifier interface
 //	jwt/         verifies tokens of OIDC issuers
 //	client/      recognizes the client program and its session
+//	directory/   the users and groups an identity provider sent by SCIM
+//	scim/        the SCIM server the identity provider sends them to
 //	login/       signs a person in on the command line
 //	mocks/       a hand-written Verifier for tests
 package identity
@@ -18,6 +20,14 @@ import (
 // ErrIssuerUnreachable means that a token could not be checked at all. The
 // token may be fine, so the caller should try again instead of signing in.
 var ErrIssuerUnreachable = humane.New("The issuer can't be reached.", "Try again in a few seconds.")
+
+// ErrDeactivated means that the token is fine and the identity provider
+// disabled or deleted the account. Signing in again doesn't help.
+var ErrDeactivated = humane.New("The account is disabled.", "Ask an administrator to enable it in the identity provider.")
+
+// ErrNotProvisioned means that the token is fine and the identity provider
+// never sent the account, on a gateway that lets in only those it sent.
+var ErrNotProvisioned = humane.New("The account isn't provisioned.", "Ask an administrator to assign you to the gateway in the identity provider.")
 
 // Principal is an authenticated caller.
 type Principal struct {

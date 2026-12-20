@@ -172,6 +172,8 @@ Keep an old one for 90 days after it was last active, because a lost key loses c
 | `viewerGroups` | list | Groups that may read everyone's usage |
 | `login` | object | The app people sign in to the web UI with. What it leaves out comes from the first issuer and its first audience |
 | `cli` | object | The public app `aigw login` uses. What it leaves out comes from `login` |
+| `users.create` | string | `signIn` or `provisioned`. `signIn`, the default, makes everyone with a valid token a user at their first request. `provisioned` refuses a valid token of a person the identity provider didn't send by SCIM, with the code `account_not_provisioned`. It needs `scim` |
+| `users.serviceAccounts` | list | Callers that get in without being provisioned, such as applications with client credentials: a user ID like `entra:<object ID>`, the ID without the issuer, or a sign-in name |
 
 ### `auth.issuers[]`
 
@@ -200,6 +202,28 @@ Keep an old one for 90 days after it was last active, because a lost key loses c
 
 The gateway tells the client ID of `cli` to anyone who asks `/.well-known/ai-gateway`, so that app has to be a public client without a secret.
 It needs `http://localhost:8765/callback` as a redirect address, and the web UI's app needs `<admin address>/auth/callback`.
+
+## `scim`
+
+The server an identity provider sends users and groups to, under `/scim/v2/` on the address of the `admin` role and of `aigw all`.
+It is on when `issuer` is set, and then needs at least one of `federation`, `tokens` and `issuers`.
+[Provision users and groups with Entra](../guides/provision-users-and-groups.md) walks through it.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `issuer` | string | Name of the issuer in `auth.issuers` whose users arrive by SCIM |
+| `members` | string | What happens to a group member the identity provider names before it sent the user. `lenient`, the default, keeps the member until the user arrives. `strict` refuses the request |
+| `tokens` | list | References to static bearer tokens. At most two, so that one can be replaced without a gap |
+| `issuers` | list | Issuers whose signed tokens are accepted as they are, with the keys of `auth.issuers[]` above. `name` and `audiences` are required, and `userClaim` isn't needed |
+| `federation.issuer` | string | The exact `iss` claim of the assertion the identity provider signs. Setting it turns the federation on, with the token endpoint `/scim/v2/oauth/token` |
+| `federation.jwksURL` | string | Where the signing keys are. Empty asks the issuer's discovery document |
+| `federation.audience` | string | The `aud` claim the assertion has to have. Required |
+| `federation.authorizedParty` | string | The `azp` claim the assertion has to have. Required |
+| `federation.clientID` | string | What the identity provider sends as `client_id`. You choose it. Required |
+| `federation.tokenLifetime` | duration | How long a token of the gateway works, from `1h` to `6h`. Default: `1h` |
+
+The tokens the federation hands out are kept in Redis as hashes, so every replica of the `admin` role accepts them.
+The discovery documents (`ServiceProviderConfig`, `ResourceTypes`, `Schemas`) need a credential like everything else under the path.
 
 ## `upstreams`
 
@@ -330,7 +354,7 @@ No upstream qualifies for `efs` yet, so such a rule refuses every request it mat
 |---|---|---|
 | `modelAccess.restricted` | list | Model groups that only a grant by name opens, whatever else matches |
 | `modelAccess.default` | list | Model groups of people that no grant matches |
-| `modelAccess.grants[].group` | string | A group from the token |
+| `modelAccess.grants[].group` | string | A group from the token, or a SCIM group by its display name or its ID at the identity provider |
 | `modelAccess.grants[].user` | string | A user's ID or sign-in name, in place of a group |
 | `modelAccess.grants[].models` | list | Names of model groups. Grants add up |
 

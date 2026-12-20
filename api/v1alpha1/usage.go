@@ -55,6 +55,12 @@ type UsageEvent struct {
 	// Agent is the subagent within the session, if the client says so.
 	Agent string `json:"agent,omitempty"`
 
+	// AgentName is what the program calls the subagent or its kind, such as `review`. Most programs send none.
+	AgentName string `json:"agentName,omitempty"`
+
+	// AgentParent is the agent that started this subagent, as that one's `agent`. It is empty for a subagent of the main agent, and where the program doesn't say.
+	AgentParent string `json:"agentParent,omitempty"`
+
 	// Endpoint is the API that was called.
 	Endpoint string `json:"endpoint"`
 

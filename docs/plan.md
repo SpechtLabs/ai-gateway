@@ -580,9 +580,9 @@ Codex accepts only the Responses format, so Claude models in Codex always go thr
 
 **Web UI.** Authorization code flow with PKCE, handled by the Go server, with an HttpOnly session cookie. The Entra app uses a federated credential instead of a client secret.
 
-**Users.** The gateway creates a user record at the first valid request, keyed by the Entra object ID. Name and email are only for display and are updated from each new token. One-person limits in the config can use the object ID or the sign-in name.
+**Users.** A user record comes from the first valid request, from SCIM, or from both (D7, D23). The key is the Entra object ID in either case, so one person is one user. Name and email are only for display and are updated from each new token. One-person limits in the config can use the object ID or the sign-in name.
 
-**Groups are Entra app roles (D23).** The Entra app defines roles such as `engineering` or `security`, and your admins assign existing Entra groups to them. Entra writes the roles into the token. Model access, budgets, routes, retention rules and Sigil policies all read them from there. Wherever the config says `group`, it means such a role.
+**Groups are Entra app roles, SCIM groups, or both (D23).** A request sees the union. For roles, the Entra app defines roles such as `engineering` or `security`, and your admins assign existing Entra groups to them. Entra writes the roles into the token. Model access, budgets, routes, retention rules and Sigil policies all read them from there. Wherever the config says `group`, it means such a role.
 
 - **Why roles and not the `groups` claim.** Entra leaves groups out of the token for people in too many of them. Roles cover only this app.
 - **Changes arrive with the next token.** Entra's access tokens last 60 to 90 minutes. `maxTokenAge` rejects older ones, whatever their expiry says.
@@ -593,6 +593,36 @@ Codex accepts only the Responses format, so Claude models in Codex always go thr
 - **What we give up:** the gateway doesn't know people who never signed in.
 
 **SCIM can come later.** Groups reach the rest of the code through one interface, so SCIM would be a second source behind it, with no change to the config. Because users are keyed by object ID, it would find the existing records. Two lessons from LiteLLM's SCIM endpoint for that day: return `userName` exactly as Entra sent it, and answer a filter we can't read with a 400 instead of all users.
+
+### Users and groups from SCIM
+
+Entra's provisioning service pushes users and groups to the gateway, so that a group in Entra gives access to models without a new app role and without a change to the app registration (D23, D27 to D30).
+The facts about Entra below are from Microsoft's [SCIM tutorial](https://learn.microsoft.com/entra/identity/app-provisioning/use-scim-to-provision-users-and-groups), its page on [known deviations](https://learn.microsoft.com/entra/identity/app-provisioning/application-provisioning-config-problem-scim-compatibility) and [how provisioning works](https://learn.microsoft.com/entra/identity/app-provisioning/how-provisioning-works).
+Nothing here was run against a real tenant yet.
+
+**The server.** SCIM 2.0 under `/scim/v2/`: `Users`, `Groups`, `ServiceProviderConfig`, `ResourceTypes`, `Schemas`, and `oauth/token` for the federation in D27. The `admin` role and `aigw all` serve it. The load balancer needs one rule for the prefix `/scim/v2/` with GET, POST, PUT, PATCH and DELETE, open to Microsoft's `AzureActiveDirectory` service tag, because the calls come from Microsoft's networks and not from yours.
+
+**What Entra sends, and what the server therefore accepts.**
+
+- `op` as `Add`, `Replace` and `Remove`, or in lowercase with the `aadOptscim062020` flag. On-demand provisioning ignores the flag, so both forms arrive at the same server.
+- `active` as the text `"False"` or as a boolean.
+- Removing members as `path: "members"` with a list of values, which by the RFC alone would remove everyone, and as `members[value eq "…"]` with the flag. Only a remove without values and without a filter empties a group.
+- A replace without a path whose keys are dotted, such as `"name.givenName"`.
+- Unknown entries in `schemas`, explicit nulls, and `"$ref": null` in members.
+- Filters with `eq` and `and` only: `userName`, `externalId`, `emails[type eq "work"].value`, `displayName`. A filter that matches nobody answers 200 with an empty list, because Entra quarantines an app that answers 404 there.
+- A second create of the same user or group answers 409 with `uniqueness`. A group PATCH answers 204.
+
+**One person, one user (D28).** A SCIM user and a token belong to the same person when the token's object ID equals the SCIM `externalId` or `userName`, and otherwise when the token's sign-in name equals the SCIM `userName` or work email, compared without case. Entra's usual mapping sends the user principal name as `userName`, which is the `preferred_username` of the token; an admin can map `objectId` to `externalId` instead, which is the stronger match and the one the guide recommends. A replica makes this match itself for every request, from the published directory, so the order of "token first" and "SCIM first" makes no difference. The worker writes the link into Postgres for the API and the UI.
+
+**Groups (D29).** A SCIM group has the Entra object ID as its stable ID (`externalId`) and its display name. A member gets both as groups, next to the roles of the token, so a rule can name a group by name or by ID and nothing in the rules' code changes. A rename takes access away from rules that use the old name, so a rename is in the audit log, and the config warnings of the admin API, which the admin UI shows, list rules whose group is neither a SCIM group nor a role anyone signed in with. `aigw config validate` works on the file alone and can't know the groups. Entra doesn't flatten nested groups: only direct members of an assigned group arrive.
+
+**Active and deleted.** `active: false` refuses the person's next request on every replica within seconds, like a block, with the code `account_deactivated`. DELETE does the same and leaves a mark, so a token that is still valid doesn't create the person again; history and usage stay. Setting `active` back restores the person with their memberships. A new create with the same key after a DELETE restores the person under the ID they had, and Entra sends their memberships again.
+
+**Who may sign in (D30).** `auth.users.create: signIn` is the default and keeps today's behavior. With `provisioned`, a valid token of a person SCIM didn't send is refused with 403 and `account_not_provisioned`. `auth.users.serviceAccounts` lists the IDs that are exempt: applications that sign in with client credentials, and CI. Issuers that SCIM doesn't cover are not affected.
+
+**No Postgres on the request path.** The admin role writes SCIM changes to Postgres and publishes the directory, a document of about 1 MB for 5,000 users, to Redis within a second or two; the worker publishes it again after a Redis that lost its data. Replicas load it like the limits file. A replica that can't reach Redis keeps the last directory for the 5 minutes of D9 and then refuses requests like everything else.
+
+**Size.** Entra's first cycle sends one request per user, group and membership change, and its documented expectation for gallery apps is 25 requests a second. 5,000 users and a few hundred groups are then some ten thousand requests in a few minutes. Each is one small transaction; the directory is published at most once a second, not once per request.
 
 ### Model access
 
@@ -900,7 +930,7 @@ None has run yet: the code follows the providers' documentation where a test wou
 
 ## Decisions
 
-You settled D16, D20 and D23 yourself and accepted the rest of D1 to D25 as recommended. Only D26 is open, until M9.
+You settled D16, D20 and D23 yourself and accepted the rest of D1 to D25 as recommended. D23 was reversed later, which brought D27 to D30. Only D26 is open, until M9.
 
 | | Question | Decision or recommendation |
 |---|---|---|
@@ -910,7 +940,7 @@ You settled D16, D20 and D23 yourself and accepted the rest of D1 to D25 as reco
 | D4 | No message broker in v1? | Yes, Redis Streams |
 | D5 | Store prompts in the request log? | No. Metadata only |
 | D6 | Accept only `/v1/systemone`? | Yes. Add `/v1/decisions` on demand |
-| D7 | Unknown user with a valid JWT? | Create the record at first sign-in. Replaces the earlier answer, which depended on SCIM |
+| D7 | Unknown user with a valid JWT? | Create the record at first sign-in, by default. `auth.users.create: provisioned` refuses them instead, once SCIM provides the users (D30) |
 | D8 | Temporary budget grants in the UI? | Yes, with audit. Permanent limits stay in config |
 | D9 | Redis outage? | Continue 5 minutes, then block |
 | D10 | Static Next.js export in the Go binary? | Yes |
@@ -926,10 +956,14 @@ You settled D16, D20 and D23 yourself and accepted the rest of D1 to D25 as reco
 | D20 | Support Oracle Cloud? | Yes, at low priority, in the last milestone |
 | D21 | Keep the auto models? | Yes, with simple rules, after the core works |
 | D22 | Turn off encryption of Codex sub-agent messages? | Yes, if S1 confirms that both providers accept it. It removes the cause instead of repairing it |
-| D23 | Do we need SCIM? | Not now. Entra app roles in the token. SCIM can be added later |
+| D23 | Do we need SCIM? | Yes, reversed: users and groups arrive by SCIM, so that group access needs no new app role. Roles in the token keep working, and a request sees both |
 | D24 | Web server? | net/http. Gin would be fast enough but adds nothing here |
 | D25 | Separate roles for inference and for the UI and usage API? | Yes, same binary |
 | D26 | Cloud Run or Kubernetes? | Open until M9. The design works on both |
+| D27 | How does Entra authenticate to SCIM? | Three ways. Workload identity federation is the recommended one: Entra presents a signed assertion to `/scim/v2/oauth/token` and gets a token for an hour, and nothing secret is stored on either side. A static bearer token is the fallback, two at once for rotation. The token Entra issues when the secret field is empty also works (`https://sts.windows.net/<tenant>/`, audience `8adf8e6e-67b2-4cf2-a259-e3dc5476c621`), but Microsoft calls it "for testing" and "not recommended", so it isn't the default |
+| D28 | Two records for one person? | Never. Match by object ID first, then by sign-in name without case |
+| D29 | How do rules name a SCIM group? | By display name or by Entra object ID. A member has both |
+| D30 | A valid token of someone SCIM didn't provision? | Accepted by default. `auth.users.create: provisioned` refuses it, except for listed service accounts |
 
 ## Milestones
 

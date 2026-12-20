@@ -141,3 +141,113 @@ type UserFilter struct {
 	// Now is the end of the days EstimatedRequests counts.
 	Now time.Time
 }
+
+// DirectoryUser is a user an identity provider sent by SCIM.
+type DirectoryUser struct {
+	// ID is the ID the gateway gave, which SCIM calls `id`.
+	ID string
+
+	// ExternalID is the ID the identity provider chose to send.
+	ExternalID string
+
+	// UserName is the SCIM user name. No two users have the same one,
+	// whatever its case.
+	UserName string
+
+	// Email is the work address.
+	Email string
+
+	// DisplayName is for people.
+	DisplayName string
+
+	// Active is false when the identity provider disabled the user.
+	Active bool
+
+	// Linked is the ID of the user who sent requests, as `issuer:user`,
+	// once the two are known to be the same person.
+	Linked string
+
+	// Resource is the SCIM resource as a JSON object, with every attribute
+	// the identity provider sent, so that it gets back what it stored.
+	Resource []byte
+
+	// Created and Changed are the times of the first and the last write.
+	Created, Changed time.Time
+}
+
+// DirectoryGroup is a group an identity provider sent by SCIM.
+type DirectoryGroup struct {
+	// ID is the ID the gateway gave.
+	ID string
+
+	// ExternalID is the ID the identity provider has for the group. It
+	// stays when the group is renamed.
+	ExternalID string
+
+	// DisplayName is the name rules use. No two groups have the same one,
+	// whatever its case.
+	DisplayName string
+
+	// Resource is the SCIM resource as a JSON object, without the members.
+	Resource []byte
+
+	// Members are the users in the group, if they were asked for.
+	Members []DirectoryMember
+
+	// MemberCount is how many there are, asked for or not.
+	MemberCount int
+
+	// Created and Changed are the times of the first and the last write.
+	Created, Changed time.Time
+}
+
+// DirectoryMember is a user in a group.
+type DirectoryMember struct {
+	// ID is the DirectoryUser's ID.
+	ID string
+
+	// Name is their user name.
+	Name string
+}
+
+// DirectoryFilter chooses users or groups. What is set has to match, all of
+// it, without regard to case except for the IDs.
+type DirectoryFilter struct {
+	// ID is the gateway's ID.
+	ID string
+
+	// ExternalID is the identity provider's ID.
+	ExternalID string
+
+	// Name is the user name of a user or the display name of a group.
+	Name string
+
+	// Email is the work address of a user.
+	Email string
+
+	// Start is the place of the first result, counted from 1.
+	Start int
+
+	// Count is how many results to return at most.
+	Count int
+}
+
+// MemberChange is what a request does to the members of a group.
+type MemberChange struct {
+	// Replace removes everyone first.
+	Replace bool
+
+	// Add and Remove are IDs of users. Adding a member twice and removing
+	// one who isn't in the group change nothing.
+	Add, Remove []string
+
+	// Strict refuses to add a member the gateway doesn't know. Otherwise
+	// such a member is kept as a placeholder, and becomes a user when the
+	// identity provider sends one with that ID.
+	Strict bool
+}
+
+// Empty reports whether the change changes nothing.
+func (change MemberChange) Empty() bool {
+	return !change.Replace && len(change.Add) == 0 && len(change.Remove) == 0
+}

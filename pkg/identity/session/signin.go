@@ -194,6 +194,12 @@ func (manager *Manager) exchange(ctx context.Context, code string, started signI
 		return nobody, humane.New("The sign-in service sent a token for something else.", "Open the gateway again and sign in.")
 	}
 
+	// Someone whose account is disabled gets no session. The session keeps
+	// what the token said, and the directory is asked again at every use.
+	if _, applyErr := manager.apply(principal); applyErr != nil {
+		return nobody, applyErr
+	}
+
 	return principal, nil
 }
 

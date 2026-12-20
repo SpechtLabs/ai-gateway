@@ -57,6 +57,23 @@ auth:
       groups: [ci]
   adminGroups: [admin]
   viewerGroups: [viewer]
+  # `users.create: provisioned` lets in only people the identity provider
+  # sent by SCIM, and the listed service accounts. The default is `signIn`.
+  # users: { create: provisioned, serviceAccounts: ["entra:<object-id>"] }
+
+# --- Users and groups from the identity provider ----------------------------
+#
+# Microsoft Entra pushes users and groups to `/scim/v2/` on the admin
+# address, so that a rule can name an Entra group without an app role. See
+# docs/guides/provision-users-and-groups.md.
+# scim:
+#   issuer: entra
+#   federation:                          # no secret on either side
+#     issuer: "https://login.microsoftonline.com/<tenant>/v2.0"
+#     audience: "<workload-identity-app-id>"
+#     authorizedParty: "<provisioning-client-app-id>"
+#     clientID: aigw-scim
+#   # tokens: ["gcp-sm://<project>/aigw-scim-token"]   # a static token instead
 
 # --- Where models run -------------------------------------------------------
 

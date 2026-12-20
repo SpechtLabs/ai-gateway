@@ -274,6 +274,16 @@ func (handler *Handler) authenticate(request *http.Request) (identity.Principal,
 		return identity.Principal{}, &protocol.Failure{Status: http.StatusServiceUnavailable, Code: protocol.CodeSignInUnavailable, Problem: verifyErr}
 	}
 
+	// The token is fine and the account isn't. A new token wouldn't help,
+	// so the client must not be told to sign in.
+	if errors.Is(verifyErr, identity.ErrDeactivated) {
+		return identity.Principal{}, &protocol.Failure{Status: http.StatusForbidden, Final: true, Code: protocol.CodeDeactivated, Problem: verifyErr}
+	}
+
+	if errors.Is(verifyErr, identity.ErrNotProvisioned) {
+		return identity.Principal{}, &protocol.Failure{Status: http.StatusForbidden, Final: true, Code: protocol.CodeNotProvisioned, Problem: verifyErr}
+	}
+
 	return identity.Principal{}, &protocol.Failure{Status: http.StatusUnauthorized, Code: protocol.CodeSignIn, Problem: verifyErr}
 }
 

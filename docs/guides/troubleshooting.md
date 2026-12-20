@@ -62,6 +62,8 @@ The fields that clients of Anthropic and OpenAI already read, `error.type` and `
 | `policy_denied` | 403 | The organization's policy refused the request | [403](#status-403-refused-by-a-rule) |
 | `secret_in_prompt` | 403 | The prompt contains a secret | [403](#status-403-refused-by-a-rule) |
 | `account_blocked` | 403 | An admin blocked the account | [403](#status-403-refused-by-a-rule) |
+| `account_deactivated` | 403 | The identity provider disabled or deleted the account. A new token doesn't help | [403](#status-403-refused-by-a-rule) |
+| `account_not_provisioned` | 403 | The token is valid, the identity provider never sent this account, and the gateway lets in only accounts it sent | [403](#status-403-refused-by-a-rule) |
 | `budget_exhausted` | 429 | A budget is used up. Trying again before it starts over is pointless | [429](#status-429-budget-or-limit) |
 | `budget_excludes_model` | 429 | The person's budget for this model is zero | [429](#status-429-budget-or-limit) |
 | `too_many_requests` | 429 | The person has too many requests running at once | [429](#status-429-budget-or-limit) |
@@ -110,7 +112,9 @@ The message lists what they can use.
 If they should have it, add their group to a grant; if the group is right and the model is in a `restricted` model group, the grant has to name that model group.
 `aigw models get` shows who may use each model.
 
-A changed group at the identity provider arrives with the person's next token, so it can take as long as a token lives.
+A changed app role at the identity provider arrives with the person's next token, so it can take as long as a token lives.
+A changed membership of a SCIM group arrives when the identity provider sends it, for Entra within about 40 minutes, and then applies within seconds.
+If the person had the model yesterday, look for `scim.group.rename` in the audit log: a rule that names a group by its display name stops matching when the group gets another name.
 
 ### `"<model>" requires zero data retention, and no provider confirms it right now. Your prompt was not sent.`
 
@@ -123,6 +127,20 @@ The worker asks each provider what it stores, once a minute, and a proof is good
 
 The gateway never sends such a request to another model or to an upstream without proof.
 [What is logged and what never is](../understanding/data.md#zero-data-retention) explains why.
+
+### `account_deactivated`
+
+The identity provider disabled or deleted the account and told the gateway by SCIM.
+A new token doesn't help, so the client isn't asked to sign in again.
+The audit log has the entry, `scim.user.deactivate` or `scim.user.delete`, with the time and the SCIM client.
+Enable or assign the person again in the identity provider; the gateway follows with its next request, for Entra within about 40 minutes or at once with provisioning on demand.
+
+### `account_not_provisioned`
+
+The token is valid, `auth.users.create` is `provisioned`, and the identity provider never sent this person.
+Assign them to the provisioning application, directly or through a group they are a direct member of.
+For an application that signs in with client credentials, add its ID to `auth.users.serviceAccounts`.
+If this hits everyone, the first provisioning cycle hasn't finished, or the SCIM user's `userName` and `externalId` match neither the token's user claim nor its name claim: [Users and groups](../understanding/users-and-groups.md#one-person-one-user) says what has to be equal.
 
 ### `Your account is blocked.`
 

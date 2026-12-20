@@ -16,6 +16,7 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/identity/directory"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
@@ -125,4 +126,53 @@ type Writer interface {
 	// SaveShadowReport stores a run with its numbers. Only a change by an
 	// admin has an entry for the audit log.
 	SaveShadowReport(ctx context.Context, report v1alpha1.ShadowReport, entry *v1alpha1.AuditEntry) humane.Error
+}
+
+// Directory keeps the users and groups an identity provider sends by SCIM.
+// Every change is stored together with its entry in the audit log, or not at
+// all. The errors are NotFoundError, ConflictError and InvalidError where a
+// caller can do something about them.
+type Directory interface {
+	// CreateDirectoryUser stores a user and returns it with its ID. A
+	// deleted user or a placeholder with the same user name or external ID
+	// comes back as this user.
+	CreateDirectoryUser(ctx context.Context, user DirectoryUser, entry v1alpha1.AuditEntry) (DirectoryUser, humane.Error)
+
+	// DirectoryUser returns one user. Deleted users and placeholders don't
+	// exist for it.
+	DirectoryUser(ctx context.Context, identifier string) (DirectoryUser, humane.Error)
+
+	// DirectoryUsers returns the users a filter chooses, in a stable order,
+	// and how many there are in all.
+	DirectoryUsers(ctx context.Context, filter DirectoryFilter) ([]DirectoryUser, int, humane.Error)
+
+	// ChangeDirectoryUser reads a user, lets change work on it and stores
+	// the result, while nobody else can change the user. A change that
+	// returns no entry stores nothing.
+	ChangeDirectoryUser(ctx context.Context, identifier string, change func(DirectoryUser) (DirectoryUser, *v1alpha1.AuditEntry, humane.Error)) (DirectoryUser, humane.Error)
+
+	// DeleteDirectoryUser takes a user out of every group and marks them as
+	// deleted.
+	DeleteDirectoryUser(ctx context.Context, identifier string, entry v1alpha1.AuditEntry) humane.Error
+
+	// CreateDirectoryGroup stores a group without members.
+	CreateDirectoryGroup(ctx context.Context, group DirectoryGroup, entry v1alpha1.AuditEntry) (DirectoryGroup, humane.Error)
+
+	// DirectoryGroup returns one group, with its members if asked.
+	DirectoryGroup(ctx context.Context, identifier string, members bool) (DirectoryGroup, humane.Error)
+
+	// DirectoryGroups is DirectoryUsers for groups.
+	DirectoryGroups(ctx context.Context, filter DirectoryFilter, members bool) ([]DirectoryGroup, int, humane.Error)
+
+	// ChangeDirectoryGroup is ChangeDirectoryUser for a group. The group
+	// comes without members, and what happens to them is the MemberChange.
+	ChangeDirectoryGroup(ctx context.Context, identifier string, change func(DirectoryGroup) (DirectoryGroup, MemberChange, *v1alpha1.AuditEntry, humane.Error)) (DirectoryGroup, humane.Error)
+
+	// DeleteDirectoryGroup removes a group and its memberships.
+	DeleteDirectoryGroup(ctx context.Context, identifier string, entry v1alpha1.AuditEntry) humane.Error
+
+	// PublishedDirectory returns everything, in the form replicas load.
+	// Before that it links provisioned users to the users of that issuer
+	// who sent requests.
+	PublishedDirectory(ctx context.Context, issuer string) (directory.Document, humane.Error)
 }

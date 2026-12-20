@@ -305,7 +305,7 @@ func TestIngestKeepsDetails(t *testing.T) {
 	ingest(t, database,
 		charged(1, "a", state.KindFinal, 80, 80, func(event *state.Event) {
 			event.Findings = []state.Finding{{Decision: "flag", Reason: "secret", Rule: "x.sigil:5", Detector: "aws"}}
-			event.Agent = "sub"
+			event.Agent, event.AgentName, event.AgentParent = "sub", "/root/tests/unit", "above"
 		}),
 		charged(2, "b", state.KindFinal, 80, 80, func(event *state.Event) {
 			event.StartedAt = noon.Add(time.Minute)
@@ -318,7 +318,8 @@ func TestIngestKeepsDetails(t *testing.T) {
 	}
 
 	if want := (v1alpha1.Finding{Decision: "flag", Reason: "secret", Rule: "x.sigil:5", Detector: "aws"}); len(detail.Events) != 2 ||
-		!slices.Equal(detail.Events[0].Findings, []v1alpha1.Finding{want}) || detail.Events[0].Agent != "sub" {
+		!slices.Equal(detail.Events[0].Findings, []v1alpha1.Finding{want}) || detail.Events[0].Agent != "sub" ||
+		detail.Events[0].AgentName != "/root/tests/unit" || detail.Events[0].AgentParent != "above" || detail.Events[1].AgentName != "" {
 		t.Errorf("events = %+v", detail.Events)
 	}
 

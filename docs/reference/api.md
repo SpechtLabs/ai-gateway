@@ -48,6 +48,14 @@ They are stored with the usage event and are on the request's span as `aigw.tags
 A tag is never a label of a metric, because anyone can send any number of them.
 
 A session is taken from `X-Claude-Code-Session-Id`, the session header of Codex, `X-Opencode-Session-Id`, `X-Session-Id` (OpenCode and Kilo) or `X-Litellm-Session-Id`, and otherwise from how the conversation starts.
+A request of a subagent stays in the session of the main agent and carries the subagent in `agent`.
+Where the program says more, the event also has `agentName`, what the program calls the subagent or its kind, and `agentParent`, the `agent` of the subagent that started it, which is empty directly below the main agent.
+Both are cut at 128 characters, and a value with anything but printable ASCII is left out.
+Claude Code names it in `X-Claude-Code-Agent-Id`.
+Codex keeps `Session-Id` and sends the subagent's thread in `Thread-Id`, next to `X-Codex-Parent-Thread-Id` and `X-Openai-Subagent`, which is `review` for a review. Its name for an agent it started, such as `/root/tests`, becomes `agentName`.
+OpenCode and Kilo give a subagent a session of its own and name the one that started it in `X-Parent-Session-Id`; the gateway files the request under that session.
+What such a subagent costs is therefore part of the session that started it, in the list of sessions and in its timeline, and it is no session of its own.
+Kilo names only the session one level up, so there a subagent of a subagent appears under the subagent above it.
 The program is taken from the user agent, in lower case. Every name that starts with `codex` is the client `codex`, the desktop app included, and `Kilo-Code` is `kilo`.
 
 ## What the gateway changes

@@ -577,6 +577,10 @@ export interface UsageEvent {
   session?: string;
   /** Agent is the subagent within the session, if the client says so. */
   agent?: string;
+  /** AgentName is what the program calls the subagent or its kind, such as `review`. Most programs send none. */
+  agentName?: string;
+  /** AgentParent is the agent that started this subagent, as that one's `agent`. It is empty for a subagent of the main agent, and where the program doesn't say. */
+  agentParent?: string;
   /** Endpoint is the API that was called. */
   endpoint: string;
   /** RequestedModel is the name the client sent. */

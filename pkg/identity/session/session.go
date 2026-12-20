@@ -97,6 +97,7 @@ type Manager struct {
 	idle       time.Duration
 	lifetime   time.Duration
 	logger     *otelzap.Logger
+	apply      func(principal identity.Principal) (identity.Principal, humane.Error)
 
 	mutex    sync.Mutex
 	provider *oidc.Provider
@@ -126,6 +127,14 @@ func WithLifetime(lifetime time.Duration) Option {
 	return func(manager *Manager) { manager.lifetime = lifetime }
 }
 
+// WithDirectory sets what is asked about every caller after their token or
+// their session was accepted: it adds groups, and refuses people whose
+// account was disabled since. A session outlives its token, so without this
+// a disabled person would stay signed in until the session ends.
+func WithDirectory(apply func(principal identity.Principal) (identity.Principal, humane.Error)) Option {
+	return func(manager *Manager) { manager.apply = apply }
+}
+
 // WithLogger injects the logger.
 func WithLogger(logger *otelzap.Logger) Option {
 	return func(manager *Manager) { manager.logger = logger }
@@ -137,6 +146,7 @@ func New(settings Settings, verifier identity.Verifier, values Values, options .
 		settings: settings, verifier: verifier, values: values,
 		credential: func(context.Context) (Credential, humane.Error) { return Credential{}, nil },
 		clock:      time.Now, idle: defaultIdle, lifetime: defaultLifetime, logger: otelzap.New(zap.NewNop()),
+		apply: func(principal identity.Principal) (identity.Principal, humane.Error) { return principal, nil },
 	}
 	for _, option := range options {
 		option(manager)
@@ -170,8 +180,13 @@ func (manager *Manager) Authenticate(request *http.Request) (Caller, humane.Erro
 		}
 
 		principal, verifyErr := manager.verifier.Verify(request.Context(), token)
+		if verifyErr != nil {
+			return Caller{}, verifyErr
+		}
 
-		return Caller{Principal: principal}, verifyErr
+		principal, applyErr := manager.apply(principal)
+
+		return Caller{Principal: principal}, applyErr
 	}
 
 	cookie, cookieErr := request.Cookie(manager.cookieName(sessionCookie))
@@ -212,7 +227,14 @@ func (manager *Manager) resume(ctx context.Context, key string) (Caller, humane.
 		}
 	}
 
-	return Caller{ID: found.User, Name: found.Name, Issuer: found.Issuer, Groups: found.Groups, Cookie: true}, nil
+	// The session holds what the token said. What the directory says is
+	// asked now, so that it is never older than a few seconds.
+	principal, applyErr := manager.apply(identity.Principal{ID: found.User, Name: found.Name, Issuer: found.Issuer, Groups: found.Groups})
+	if applyErr != nil {
+		return Caller{}, applyErr
+	}
+
+	return Caller{Principal: principal, Cookie: true}, nil
 }
 
 func (manager *Manager) use(ctx context.Context, key string, now time.Time) humane.Error {

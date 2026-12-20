@@ -39,6 +39,7 @@ func (config *Config) Validate() humane.Error {
 
 	config.checkServer(found)
 	config.checkIssuers(found)
+	config.checkProvisioning(found)
 	config.checkModels(found)
 	config.checkUpstreams(found)
 	config.checkRoutes(found)
@@ -139,6 +140,96 @@ func (config *Config) checkIssuer(found *problems, issuer Issuer) {
 
 		if !strings.HasPrefix(address, "https://") && !config.Development {
 			found.addf("Use an https address for issuer %q, not %q. Plain http is for `development: true`.", issuer.Name, address)
+		}
+	}
+}
+
+// checkProvisioning checks `auth.users` and `scim`.
+func (config *Config) checkProvisioning(found *problems) {
+	scim := config.SCIM
+
+	if !scim.Enabled() {
+		if config.Auth.Users.Create == "provisioned" {
+			found.addf("`auth.users.create: provisioned` lets in only people who arrive by SCIM. Set up `scim`, or nobody can sign in.")
+		}
+
+		if len(scim.Tokens) > 0 || len(scim.Issuers) > 0 || scim.Federation.Issuer != "" {
+			found.addf("Set `scim.issuer` to the name of the issuer in `auth.issuers` whose users arrive by SCIM. Without it the SCIM server is off.")
+		}
+
+		return
+	}
+
+	if !slices.ContainsFunc(config.Auth.Issuers, func(issuer Issuer) bool { return issuer.Name == scim.Issuer }) {
+		found.addf("`scim.issuer` is %q, which is no name in `auth.issuers`.", scim.Issuer)
+	}
+
+	if len(scim.Tokens) == 0 && len(scim.Issuers) == 0 && scim.Federation.Issuer == "" {
+		found.addf("Set one of `scim.federation`, `scim.tokens` and `scim.issuers`. Without one, the identity provider can't call the SCIM server.")
+	}
+
+	if len(scim.Tokens) > maxSCIMTokens || slices.Contains(scim.Tokens, "") {
+		found.addf("Give `scim.tokens` one reference, or two while you replace one. An empty one is not allowed.")
+	}
+
+	config.checkSCIMIssuers(found)
+	config.checkFederation(found)
+}
+
+// checkSCIMIssuers checks the issuers whose signed tokens the SCIM server
+// takes.
+func (config *Config) checkSCIMIssuers(found *problems) {
+	names := map[string]bool{}
+
+	for _, issuer := range config.SCIM.Issuers {
+		if issuer.Name == "" || names[issuer.Name] {
+			found.addf("Give every issuer in `scim.issuers` a `name` of its own. It is the actor in the audit log.")
+		}
+
+		names[issuer.Name] = true
+
+		if len(issuer.Audiences) == 0 || slices.Contains(issuer.Audiences, "") {
+			found.addf("Set `audiences` of the SCIM issuer %q. Otherwise any token of that issuer could change your users.", issuer.Name)
+		}
+
+		config.checkAddresses(found, fmt.Sprintf("SCIM issuer %q", issuer.Name), issuer.Issuer, issuer.JWKSURL)
+	}
+}
+
+// maxSCIMTokens is how many static tokens work at once: the old one and the
+// new one.
+const maxSCIMTokens = 2
+
+func (config *Config) checkFederation(found *problems) {
+	federation := config.SCIM.Federation
+	if federation.Issuer == "" {
+		if federation != (Federation{}) {
+			found.addf("Set `scim.federation.issuer`. Without it the federation is off and its other keys do nothing.")
+		}
+
+		return
+	}
+
+	if federation.Audience == "" || federation.AuthorizedParty == "" || federation.ClientID == "" {
+		found.addf("Set `audience`, `authorizedParty` and `clientID` of `scim.federation`. Without them, any application of the tenant could get a token.")
+	}
+
+	if lifetime := federation.TokenLifetime; lifetime != 0 && (lifetime < time.Hour || lifetime > 6*time.Hour) {
+		found.addf("Set `scim.federation.tokenLifetime` between 1h and 6h, not %s.", lifetime)
+	}
+
+	config.checkAddresses(found, "`scim.federation`", federation.Issuer, federation.JWKSURL)
+}
+
+// checkAddresses wants https for an issuer and its keys.
+func (config *Config) checkAddresses(found *problems, where, issuer, keys string) {
+	for _, address := range []string{issuer, keys} {
+		if address == "" && issuer != "" {
+			continue
+		}
+
+		if !strings.HasPrefix(address, "https://") && !config.Development {
+			found.addf("Use an https address for %s, not %q. Plain http is for `development: true`.", where, address)
 		}
 	}
 }

@@ -32,8 +32,17 @@ type Info struct {
 	// client doesn't send one.
 	Session string
 
-	// Agent is the subagent within the session.
+	// Agent is the subagent within the session. It is empty for the main
+	// agent.
 	Agent string
+
+	// AgentName is what the program calls the subagent or its kind, such as
+	// Codex's `review` and `/root/tests`. Most programs send none.
+	AgentName string
+
+	// AgentParent is the subagent that started this one. It is empty for a
+	// subagent of the main agent, and where the program doesn't say.
+	AgentParent string
 }
 
 // codex is the name of all variants of Codex.
@@ -64,20 +73,13 @@ func Detect(header http.Header) Info {
 	name, version := program(header.Get("User-Agent"))
 
 	tool, toolVersion := setup(header)
+	talk := conversationOf(header)
 
 	return Info{
 		Entrypoint: limit(entrypoint(header)), SetupTool: limit(tool), SetupVersion: limit(toolVersion),
 		Name:    limit(name),
 		Version: limit(version),
-		// Codex doesn't document its headers. These names come from its
-		// source and may change (S5). OpenCode and Kilo send `X-Session-Id`,
-		// as seen on the wire. Pi sends nothing but `X-Session-Affinity` with
-		// a Messages request, so that header is the last one asked.
-		Session: limit(first(header, "X-Claude-Code-Session-Id", "Session-Id", "Session_id", "Thread-Id", "Conversation_id",
-			"X-Opencode-Session-Id", "X-Session-Id", "X-Litellm-Session-Id", "X-Session-Affinity")),
-		// Kilo's `X-Parent-Session-Id` is no agent: it names the session
-		// that started this one, which has a session ID of its own.
-		Agent: limit(first(header, "X-Claude-Code-Agent-Id", "X-Codex-Agent-Id")),
+		Session: limit(talk.session), Agent: label(talk.agent), AgentName: label(talk.name), AgentParent: label(talk.parent),
 	}
 }
 
@@ -185,6 +187,20 @@ func first(header http.Header, names ...string) string {
 	}
 
 	return ""
+}
+
+// label bounds what names an agent. It ends up in a lane of the web UI, so
+// it is cut like every value, and left out when it has anything but
+// printable ASCII characters: the IDs and names programs send have nothing
+// else, and a header may hold more.
+func label(value string) string {
+	for _, char := range []byte(value) {
+		if char < ' ' || char > '~' {
+			return ""
+		}
+	}
+
+	return limit(value)
 }
 
 func limit(value string) string {

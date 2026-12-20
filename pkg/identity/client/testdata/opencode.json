@@ -1,0 +1,48 @@
+{
+  "program": "opencode 2.6.4, `opencode run`",
+  "captured": "2026-12-20",
+  "how": "Run against a fake gateway that recorded every header and played a scripted model. Credentials, the host, tracing headers, the installation ID, the project hash and the paths of the machine are removed or replaced.",
+  "requests": [
+    {
+      "what": "the main agent",
+      "request": "POST /v1/chat/completions",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "opencode/latest/2.6.4/cli",
+        "x-aigw-setup": "aigw/1.2.3",
+        "x-opencode-client": "cli",
+        "x-opencode-project": "0000000000000000000000000000000000000000",
+        "x-opencode-session": "ses_d6a69fa09ffeu37X7ZPJM2fIR2",
+        "x-opencode-session-id": "ses_d6a69fa09ffeu37X7ZPJM2fIR2",
+        "x-session-affinity": "ses_d6a69fa09ffeu37X7ZPJM2fIR2",
+        "x-session-id": "ses_d6a69fa09ffeu37X7ZPJM2fIR2",
+        "accept": "*/*"
+      },
+      "want": {
+        "session": "ses_d6a69fa09ffeu37X7ZPJM2fIR2"
+      }
+    },
+    {
+      "what": "a subagent, which has a session of its own",
+      "request": "POST /v1/chat/completions",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "opencode/latest/2.6.4/cli",
+        "x-aigw-setup": "aigw/1.2.3",
+        "x-opencode-client": "cli",
+        "x-opencode-parent-session-id": "ses_d6a69fa09ffeu37X7ZPJM2fIR2",
+        "x-opencode-project": "0000000000000000000000000000000000000000",
+        "x-opencode-session": "ses_d6a69fa09ffeu37X7ZPJM2fIR2",
+        "x-opencode-session-id": "ses_d6a69f8cdffeIF0KcJvwcDBMCo",
+        "x-parent-session-id": "ses_d6a69fa09ffeu37X7ZPJM2fIR2",
+        "x-session-affinity": "ses_d6a69fa09ffeu37X7ZPJM2fIR2",
+        "x-session-id": "ses_d6a69fa09ffeu37X7ZPJM2fIR2",
+        "accept": "*/*"
+      },
+      "want": {
+        "session": "ses_d6a69fa09ffeu37X7ZPJM2fIR2",
+        "agent": "ses_d6a69f8cdffeIF0KcJvwcDBMCo"
+      }
+    }
+  ]
+}

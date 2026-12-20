@@ -36,6 +36,42 @@ table budget_charges
   CREATE UNIQUE INDEX budget_charges_pkey ON budget_charges USING btree (user_id, budget, window_start, window_end)
 table cursors
   last bigint not null
+table directory_groups
+  id uuid not null
+  created_at timestamp with time zone not null
+  changed_at timestamp with time zone not null
+  external_id text not null default ''::text
+  display_name text not null
+  resource jsonb not null default '{}'::jsonb
+  CREATE UNIQUE INDEX directory_groups_by_external ON directory_groups USING btree (external_id) WHERE (external_id <> ''::text)
+  CREATE UNIQUE INDEX directory_groups_by_name ON directory_groups USING btree (lower(display_name))
+  CREATE UNIQUE INDEX directory_groups_pkey ON directory_groups USING btree (id)
+table directory_members
+  group_id uuid not null
+  member uuid not null
+  added_at timestamp with time zone not null
+  CREATE INDEX directory_members_by_member ON directory_members USING btree (member)
+  CREATE UNIQUE INDEX directory_members_pkey ON directory_members USING btree (group_id, member)
+  directory_members_group_id_fkey FOREIGN KEY (group_id) REFERENCES directory_groups(id) ON DELETE CASCADE
+  directory_members_member_fkey FOREIGN KEY (member) REFERENCES directory_users(id) ON DELETE CASCADE
+table directory_users
+  id uuid not null
+  created_at timestamp with time zone not null
+  changed_at timestamp with time zone not null
+  deleted_at timestamp with time zone
+  active boolean not null default true
+  placeholder boolean not null default false
+  external_id text not null default ''::text
+  user_name text not null
+  email text not null default ''::text
+  display_name text not null default ''::text
+  user_id text not null default ''::text
+  resource jsonb not null default '{}'::jsonb
+  CREATE INDEX directory_users_by_email ON directory_users USING btree (lower(email)) WHERE (email <> ''::text)
+  CREATE INDEX directory_users_by_user ON directory_users USING btree (user_id) WHERE (user_id <> ''::text)
+  CREATE UNIQUE INDEX directory_users_by_external ON directory_users USING btree (external_id) WHERE (external_id <> ''::text)
+  CREATE UNIQUE INDEX directory_users_by_name ON directory_users USING btree (lower(user_name))
+  CREATE UNIQUE INDEX directory_users_pkey ON directory_users USING btree (id)
 table documents
   name text not null
   version text not null
@@ -199,6 +235,8 @@ table usage_events partitioned by RANGE (started_at)
   tried jsonb not null default '[]'::jsonb
   tried_upstreams text[] not null default '{}'::text[]
   tags text[] not null default '{}'::text[]
+  agent_name text not null default ''::text
+  agent_parent text not null default ''::text
   CREATE INDEX usage_events_by_cursor ON usage_events USING btree (cursor)
   CREATE INDEX usage_events_by_session ON usage_events USING btree (session, user_id, started_at) WHERE (session <> ''::text)
   CREATE INDEX usage_events_by_time ON usage_events USING brin (started_at)

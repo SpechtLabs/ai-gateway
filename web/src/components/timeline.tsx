@@ -6,14 +6,15 @@ import { ModelName, ModelSwatch, Money } from "@/components/values";
 import type { UsageEvent } from "@/lib/api/types.gen";
 import { compact, duration, money, timeOfDay } from "@/lib/format";
 import { backgroundClass, modelLine } from "@/lib/model-lines";
-import { type Lane, lanes, type TimeScale, timeScale } from "@/lib/timeline";
+import { agentLabel, type Lane, lanes, ownName, type TimeScale, timeScale } from "@/lib/timeline";
 import { inputTokens } from "@/lib/usage";
 import { useWidth } from "@/lib/use-width";
 import { cn } from "@/lib/utils";
 
 /**
- * When each request ran, with a lane for the conversation and one below it for
- * each subagent. A pale start is the wait for the first byte.
+ * When each request ran, with a lane for the main agent and one for each
+ * subagent below the agent that started it. A pale start is the wait for the
+ * first byte.
  */
 export function Timeline({
   events,
@@ -41,11 +42,10 @@ export function Timeline({
       </ul>
       <div className="relative">
         <Breaks scale={scale} />
-        {all.map((lane, index) => (
+        {all.map((lane) => (
           <LaneRow
             key={lane.agent}
             lane={lane}
-            last={index === all.length - 1}
             scale={scale}
             selected={selected}
             onHover={setHovered}
@@ -66,14 +66,12 @@ const inset = "left-28 right-1 sm:left-52";
 
 function LaneRow({
   lane,
-  last,
   scale,
   selected,
   onHover,
   onSelect,
 }: {
   lane: Lane;
-  last: boolean;
   scale: TimeScale;
   selected?: string;
   onHover: (event?: UsageEvent) => void;
@@ -82,16 +80,34 @@ function LaneRow({
   return (
     <div className="relative border-t border-border py-1.5 first:border-foreground">
       <div className="absolute inset-y-0 left-0 flex w-28 items-center pr-2 sm:w-52">
-        {lane.agent && (
+        {lane.rails.map((passes, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the levels of a tree have no other name
+          <span key={index} aria-hidden className="relative h-full w-3 shrink-0">
+            {passes && <span className="absolute inset-y-0 left-1 w-px bg-foreground" />}
+          </span>
+        ))}
+        {lane.depth > 0 && (
           <span aria-hidden className="relative mr-1.5 h-full w-3 shrink-0">
-            <span className={cn("absolute top-0 left-1 w-px bg-foreground", last ? "h-1/2" : "h-full")} />
+            <span className={cn("absolute top-0 left-1 w-px bg-foreground", lane.last ? "h-1/2" : "h-full")} />
             <span className="absolute top-1/2 left-1 h-px w-2 bg-foreground" />
           </span>
         )}
-        <span className="truncate" title={lane.agent || undefined}>
-          {lane.agent || <span className="font-bold">Main agent</span>}
+        <span className="min-w-0 leading-tight">
+          <LaneName lane={lane} />
+          {lane.rows.length > 1 && (
+            <span
+              className="block truncate text-[0.8125rem] text-muted-foreground"
+              title={
+                lane.agent
+                  ? "This agent had more than one request open at the same time."
+                  : "More than one request was open at the same time. The program didn't say whether a subagent sent some of them."
+              }
+            >
+              several at once
+            </span>
+          )}
         </span>
-        <Money micros={lane.costMicros} className="ml-auto text-sm tabular-nums max-sm:hidden" />
+        <Money micros={lane.costMicros} className="ml-auto pl-2 text-sm tabular-nums max-sm:hidden" />
       </div>
       {lane.rows.map((row) => (
         <div key={row[0].requestId} className="relative h-5">
@@ -110,6 +126,17 @@ function LaneRow({
         </div>
       ))}
     </div>
+  );
+}
+
+function LaneName({ lane }: { lane: Lane }) {
+  if (!lane.agent) return <span className="block truncate font-bold">Main agent</span>;
+  // The ID tells two subagents with the same name apart.
+  const title = lane.name ? `${lane.name}, ${lane.agent}` : lane.agent;
+  return (
+    <span className="block truncate" title={title}>
+      {lane.name ? ownName(lane.name) : agentLabel(lane.agent)}
+    </span>
   );
 }
 

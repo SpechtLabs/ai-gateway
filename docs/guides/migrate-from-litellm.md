@@ -87,6 +87,7 @@ List the paths your tool calls before the switch, and try it against a test gate
 | `litellm_jwtauth` | `auth.issuers` |
 | `enforce_rbac` with `user_allowed_roles` | `modelAccess.default: []` and one grant per role |
 | `proxy_admin`, `proxy_admin_viewer` | `auth.adminGroups`, `auth.viewerGroups` |
+| SCIM under `/scim/v2` | `scim`, on the address of the `admin` role |
 | `search_tools` and `websearch_interception` | `webSearch` |
 | `guardrails` with custom code | Sigil policies in `policies/` |
 | `store_prompts_in_spend_logs: false` | `telemetry: { content: none }`, which is the default |
@@ -184,7 +185,9 @@ If your pipelines run on your own runners, set `api_allowed_cidrs` as in [Deploy
 
 - **Limits are in files, not in a database.** The configuration holds the defaults and the limits of groups, and a CSV file in a bucket (`userLimits`) holds limits of single people, which the gateway reads again within a minute. In the web UI an admin grants extra money until a window ends and blocks a person. Nobody edits a limit there.
 - **A monthly budget** is `window: { type: fixed, every: month }`. The example configuration uses a session and a week, because short windows stop a runaway agent sooner. Use the month if people are used to it.
-- **Groups come from the token.** With Entra these are app roles in the `roles` claim, so a rule for `engineering` needs an app role of that name, assigned to the Entra group. Provisioning over SCIM isn't needed and isn't offered.
+- **Groups come from the token, from SCIM, or from both.** The app roles in the `roles` claim work as they did, with the names they have, and nothing in your app registrations changes. For a group that has no app role, let Entra send it: [Provision users and groups with Entra](provision-users-and-groups.md) sets up SCIM, and a rule then names the Entra group by its display name or its object ID.
+- **One person is one user.** Where a token names a person by object ID and SCIM names them by sign-in name, as Entra's usual mapping does, a proxy can end up with two records for one person. The gateway matches the two by object ID and then by sign-in name, and counts usage under the object ID only.
+- **Users aren't imported.** A person becomes a user with their first request, or when Entra provisions them. To refuse people Entra didn't send, set `auth.users.create: provisioned`.
 - **There is no budget that a team shares.** Every budget counts one person, and `spendAlerts` watches the total.
 - **Spend isn't imported.** Budgets start at zero on the day of the switch. Switch on the first day of a window if a second budget in the same month matters to you, or put lower limits for the people who are close to theirs into the CSV file for that month.
 

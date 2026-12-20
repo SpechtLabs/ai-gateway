@@ -355,6 +355,8 @@ func newEvent(job *Job) state.Event {
 		ClientVersion:  job.Client.Version,
 		Session:        sessionOf(job),
 		Agent:          job.Client.Agent,
+		AgentName:      job.Client.AgentName,
+		AgentParent:    job.Client.AgentParent,
 		Tags:           job.Tags,
 		Endpoint:       job.Path,
 		RequestedModel: job.Request.Model,

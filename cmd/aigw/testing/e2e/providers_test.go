@@ -4,6 +4,7 @@ package e2e_test
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -290,6 +291,40 @@ var _ = Describe("providers", func() {
 		Expect(found(fmt.Sprintf("%q in tags", tag)).get("items.0.tags")).To(Equal(`["ci","` + tag + `","team-a"]`))
 		Expect(found(`"ci" in tags`).get("items.#")).To(Equal("1"), "the request without tags isn't found")
 		Expect(mine(user, "/usage/events").get("items.#")).To(Equal("2"))
+	})
+
+	It("keeps the subagents of a Codex session in it, each with its name and the agent that started it", func() {
+		user := unique("codex-agents")
+		bearer := token(user, "")
+		session, tests, unit, review := unique("session"), unique("thread-tests"), unique("thread-unit"), unique("thread-review")
+
+		// The headers Codex 0.179.0 sends, as pkg/identity/client/testdata/codex.json holds them.
+		send := func(thread string, more map[string]string) answer {
+			header := map[string]string{"User-Agent": "codex_exec/0.179.0 (Mac OS 26.2.0; arm64)", "Originator": "codex_exec", "Session-Id": session, "Thread-Id": thread}
+			maps.Copy(header, more)
+
+			return call(http.MethodPost, gatewayURL+"/v1/responses", bearer, `{"model":"gpt-6.1-sol","input":"hello"}`, header)
+		}
+
+		Expect(send(session, nil).status).To(Equal(http.StatusOK))
+		Expect(send(tests, map[string]string{
+			"X-Codex-Parent-Thread-Id": session, "X-Openai-Subagent": "collab_spawn", "X-Codex-Turn-Metadata": `{"agent_name":"/root/tests"}`,
+		}).status).To(Equal(http.StatusOK))
+		Expect(send(unit, map[string]string{
+			"X-Codex-Parent-Thread-Id": tests, "X-Openai-Subagent": "collab_spawn", "X-Codex-Turn-Metadata": `{"agent_name":"/root/tests/unit"}`,
+		}).status).To(Equal(http.StatusOK))
+		Expect(send(review, map[string]string{"X-Codex-Parent-Thread-Id": session, "X-Openai-Subagent": "review"}).status).To(Equal(http.StatusOK))
+
+		detail := func() answer { return mine(user, "/sessions/"+session) }
+		agent := func(thread, field string) string {
+			return detail().get(fmt.Sprintf(`events.#(agent==%q).%s`, thread, field))
+		}
+
+		Eventually(func() string { return detail().get("events.#") }).Should(Equal("4"), "all four requests are one session")
+		Expect(gjson.Get(detail().body, "events.#.agent").Array()).To(HaveLen(3), "only the first request is the main agent's")
+		Expect(agent(tests, "agentName") + " " + agent(tests, "agentParent")).To(Equal("/root/tests "))
+		Expect(agent(unit, "agentName") + " " + agent(unit, "agentParent")).To(Equal("/root/tests/unit " + tests))
+		Expect(agent(review, "agentName") + " " + agent(review, "agentParent")).To(Equal("review "))
 	})
 
 	It("lists an alias that has a name of its own, and answers under it", func() {

@@ -623,6 +623,12 @@ components:
         agent:
           description: "Agent is the subagent within the session, if the client says so."
           type: string
+        agentName:
+          description: "AgentName is what the program calls the subagent or its kind, such as `review`. Most programs send none."
+          type: string
+        agentParent:
+          description: "AgentParent is the agent that started this subagent, as that one's `agent`. It is empty for a subagent of the main agent, and where the program doesn't say."
+          type: string
         endpoint:
           description: "Endpoint is the API that was called."
           type: string

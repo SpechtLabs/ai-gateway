@@ -69,15 +69,49 @@ export function timeScale(events: UsageEvent[]): TimeScale {
 }
 
 export interface Lane {
-  /** Empty for the main conversation. */
+  /** Empty for the main agent. */
   agent: string;
+  /** What the program calls the subagent, when it says so. */
+  name?: string;
+  /** How many agents are above this one. The main agent is at 0. */
+  depth: number;
+  /**
+   * One entry per agent above this one, except the main agent: whether that
+   * agent has another subagent further down, so its line passes this lane.
+   */
+  rails: boolean[];
+  /** The last subagent its parent started. */
+  last: boolean;
   /** Requests that ran at the same time are in different rows. */
   rows: UsageEvent[][];
   requests: number;
   costMicros: number;
 }
 
-/** One lane for the main conversation, then one per subagent as they appear. */
+/** A subagent's name, or "Subagent" with the end of its ID when the program gave none. */
+export function agentLabel(agent: string, name?: string): string {
+  return name || `Subagent ${shortAgent(agent)}`;
+}
+
+/**
+ * The end of an agent's ID. The start of a thread ID is the time it was made,
+ * which two subagents of one turn share.
+ */
+export function shortAgent(agent: string): string {
+  return agent.length > 8 ? agent.slice(-6) : agent;
+}
+
+/** A name like `/root/worker/tests` without the agents above it, which the tree already shows. */
+export function ownName(name: string): string {
+  if (!name.startsWith("/")) return name;
+  return name.slice(name.lastIndexOf("/") + 1) || name;
+}
+
+/**
+ * One lane for the main agent, then every subagent below the agent that
+ * started it. Subagents of one agent are in the order of their first request.
+ * A parent the session has no request of counts as the main agent.
+ */
 export function lanes(events: UsageEvent[]): Lane[] {
   const byAgent = new Map<string, UsageEvent[]>([["", []]]);
   for (const event of events) {
@@ -87,14 +121,54 @@ export function lanes(events: UsageEvent[]): Lane[] {
     else byAgent.set(agent, [event]);
   }
 
-  return [...byAgent]
-    .filter(([, list]) => list.length > 0)
-    .map(([agent, list]) => ({
-      agent,
-      rows: packRows(list),
-      requests: list.length,
-      costMicros: list.reduce((sum, event) => sum + event.costMicros, 0),
-    }));
+  const children = new Map<string, string[]>();
+  const sorted = [...byAgent.keys()]
+    .filter((agent) => agent !== "")
+    .sort((left, right) => firstStart(byAgent.get(left)) - firstStart(byAgent.get(right)));
+  for (const agent of sorted) {
+    const said = byAgent.get(agent)?.find(({ agentParent }) => agentParent)?.agentParent ?? "";
+    const parent = said !== agent && byAgent.has(said) && !isBelow(said, agent, byAgent) ? said : "";
+    children.set(parent, [...(children.get(parent) ?? []), agent]);
+  }
+
+  const result: Lane[] = [];
+  const add = (agent: string, depth: number, rails: boolean[], last: boolean) => {
+    const list = byAgent.get(agent) ?? [];
+    if (list.length > 0) {
+      result.push({
+        agent,
+        name: list.find(({ agentName }) => agentName)?.agentName,
+        depth,
+        rails,
+        last,
+        rows: packRows(list),
+        requests: list.length,
+        costMicros: list.reduce((sum, event) => sum + event.costMicros, 0),
+      });
+    }
+    const below = children.get(agent) ?? [];
+    for (const [index, child] of below.entries()) {
+      add(child, depth + 1, depth === 0 ? [] : [...rails, !last], index === below.length - 1);
+    }
+  };
+  add("", 0, [], true);
+  return result;
+}
+
+function firstStart(events: UsageEvent[] = []): number {
+  return Math.min(...events.map(({ startedAt }) => Date.parse(startedAt)));
+}
+
+/** Whether `agent` names `above` as one of the agents over it. Two agents that name each other would never end. */
+function isBelow(agent: string, above: string, byAgent: Map<string, UsageEvent[]>): boolean {
+  const seen = new Set<string>();
+  let current = agent;
+  while (current && !seen.has(current)) {
+    if (current === above) return true;
+    seen.add(current);
+    current = byAgent.get(current)?.find(({ agentParent }) => agentParent)?.agentParent ?? "";
+  }
+  return false;
 }
 
 function packRows(events: UsageEvent[]): UsageEvent[][] {

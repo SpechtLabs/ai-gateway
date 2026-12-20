@@ -1,0 +1,125 @@
+{
+  "program": "codex 0.179.0, `codex exec` and `codex exec review`",
+  "captured": "2026-12-20",
+  "how": "Run against a fake gateway that recorded every header and played a scripted model. Credentials, the host, tracing headers, the installation ID, the project hash and the paths of the machine are removed or replaced.",
+  "requests": [
+    {
+      "what": "the main agent",
+      "request": "POST /v1/responses",
+      "headers": {
+        "x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
+        "x-codex-exclude": "tools,usage.attribution",
+        "x-codex-beta-features": "remote_compaction_v2",
+        "x-codex-window-id": "01a29592-d380-7751-97fd-9b377f9973e9:0",
+        "x-codex-turn-metadata": "{\"installation_id\":\"00000000-0000-4000-8000-000000000000\",\"session_id\":\"01a29592-d380-7751-97fd-9b377f9973e9\",\"thread_id\":\"01a29592-d380-7751-97fd-9b377f9973e9\",\"agent_name\":\"/root\",\"turn_id\":\"01a29592-d397-7893-80da-80a1ef49f603\",\"window_id\":\"01a29592-d380-7751-97fd-9b377f9973e9:0\",\"window_number\":0,\"context_window_id\":\"01a29592-d380-7751-97fd-9b6c67c0b915\",\"request_kind\":\"turn\",\"history_initialization\":\"new\",\"root_turn_id\":\"01a29592-d397-7893-80da-80a1ef49f603\",\"thread_source\":\"user\",\"turn_trigger\":\"exec\",\"sandbox\":\"seatbelt\",\"sandbox_mode\":\"read-only\",\"auto_review_enabled\":false,\"node_repl_auto_review_required\":true,\"node_repl_disabled\":false,\"turn_started_at_unix_ms\":1797805757337,\"analytics_enabled\":true,\"model\":\"gpt-6-sol\",\"reasoning_effort\":\"medium\"}",
+        "x-openai-internal-codex-responses-lite": "true",
+        "x-client-request-id": "01a29592-d380-7751-97fd-9b377f9973e9",
+        "session-id": "01a29592-d380-7751-97fd-9b377f9973e9",
+        "thread-id": "01a29592-d380-7751-97fd-9b377f9973e9",
+        "accept": "text/event-stream",
+        "content-type": "application/json",
+        "originator": "codex_exec",
+        "user-agent": "codex_exec/0.179.0 (Mac OS 26.2.0; arm64) xterm/1.0 (codex_exec; 0.179.0)"
+      },
+      "want": {
+        "session": "01a29592-d380-7751-97fd-9b377f9973e9"
+      }
+    },
+    {
+      "what": "an agent started with spawn_agent",
+      "request": "POST /v1/responses",
+      "headers": {
+        "x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
+        "x-codex-exclude": "tools,usage.attribution",
+        "x-codex-beta-features": "remote_compaction_v2",
+        "x-codex-window-id": "01a29592-d3b1-7d12-a794-ab8b72e38b0f:0",
+        "x-codex-turn-metadata": "{\"installation_id\":\"00000000-0000-4000-8000-000000000000\",\"session_id\":\"01a29592-d380-7751-97fd-9b377f9973e9\",\"thread_id\":\"01a29592-d3b1-7d12-a794-ab8b72e38b0f\",\"agent_name\":\"/root/sub_one\",\"turn_id\":\"01a29592-d3c1-74c3-bf8b-0510ad46114b\",\"window_id\":\"01a29592-d3b1-7d12-a794-ab8b72e38b0f:0\",\"window_number\":0,\"context_window_id\":\"01a29592-d3b3-72d2-85cc-c0f733f095d8\",\"request_kind\":\"turn\",\"history_initialization\":\"new\",\"parent_thread_id\":\"01a29592-d380-7751-97fd-9b377f9973e9\",\"parent_turn_id\":\"01a29592-d397-7893-80da-80a1ef49f603\",\"root_turn_id\":\"01a29592-d397-7893-80da-80a1ef49f603\",\"subagent_kind\":\"thread_spawn\",\"thread_source\":\"subagent\",\"turn_trigger\":\"exec\",\"sandbox\":\"seatbelt\",\"sandbox_mode\":\"read-only\",\"auto_review_enabled\":false,\"node_repl_auto_review_required\":true,\"node_repl_disabled\":false,\"turn_started_at_unix_ms\":1797805757377,\"analytics_enabled\":true,\"model\":\"gpt-6-sol\",\"reasoning_effort\":\"medium\"}",
+        "x-codex-parent-thread-id": "01a29592-d380-7751-97fd-9b377f9973e9",
+        "x-openai-subagent": "collab_spawn",
+        "x-openai-internal-codex-responses-lite": "true",
+        "x-client-request-id": "01a29592-d3b1-7d12-a794-ab8b72e38b0f",
+        "session-id": "01a29592-d380-7751-97fd-9b377f9973e9",
+        "thread-id": "01a29592-d3b1-7d12-a794-ab8b72e38b0f",
+        "accept": "text/event-stream",
+        "content-type": "application/json",
+        "originator": "codex_exec",
+        "user-agent": "codex_exec/0.179.0 (Mac OS 26.2.0; arm64) xterm/1.0 (codex_exec; 0.179.0)"
+      },
+      "want": {
+        "session": "01a29592-d380-7751-97fd-9b377f9973e9",
+        "agent": "01a29592-d3b1-7d12-a794-ab8b72e38b0f",
+        "agentName": "/root/sub_one"
+      }
+    },
+    {
+      "what": "the main agent after the subagent answered",
+      "request": "POST /v1/responses",
+      "headers": {
+        "x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
+        "x-codex-exclude": "tools,usage.attribution",
+        "x-codex-beta-features": "remote_compaction_v2",
+        "x-codex-window-id": "01a29592-d380-7751-97fd-9b377f9973e9:0",
+        "x-codex-turn-metadata": "{\"installation_id\":\"00000000-0000-4000-8000-000000000000\",\"session_id\":\"01a29592-d380-7751-97fd-9b377f9973e9\",\"thread_id\":\"01a29592-d380-7751-97fd-9b377f9973e9\",\"agent_name\":\"/root\",\"turn_id\":\"01a29592-d397-7893-80da-80a1ef49f603\",\"window_id\":\"01a29592-d380-7751-97fd-9b377f9973e9:0\",\"window_number\":0,\"context_window_id\":\"01a29592-d380-7751-97fd-9b6c67c0b915\",\"request_kind\":\"turn\",\"history_initialization\":\"new\",\"root_turn_id\":\"01a29592-d397-7893-80da-80a1ef49f603\",\"thread_source\":\"user\",\"turn_trigger\":\"exec\",\"sandbox\":\"seatbelt\",\"sandbox_mode\":\"read-only\",\"auto_review_enabled\":false,\"node_repl_auto_review_required\":true,\"node_repl_disabled\":false,\"workspaces\":{\"/work\":{\"has_changes\":false}},\"turn_started_at_unix_ms\":1797805757337,\"analytics_enabled\":true,\"model\":\"gpt-6-sol\",\"reasoning_effort\":\"medium\"}",
+        "x-openai-internal-codex-responses-lite": "true",
+        "x-client-request-id": "01a29592-d380-7751-97fd-9b377f9973e9",
+        "session-id": "01a29592-d380-7751-97fd-9b377f9973e9",
+        "thread-id": "01a29592-d380-7751-97fd-9b377f9973e9",
+        "accept": "text/event-stream",
+        "content-type": "application/json",
+        "originator": "codex_exec",
+        "user-agent": "codex_exec/0.179.0 (Mac OS 26.2.0; arm64) xterm/1.0 (codex_exec; 0.179.0)"
+      },
+      "want": {
+        "session": "01a29592-d380-7751-97fd-9b377f9973e9"
+      }
+    },
+    {
+      "what": "a review",
+      "request": "POST /v1/responses",
+      "headers": {
+        "x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
+        "x-codex-exclude": "tools,usage.attribution",
+        "x-codex-beta-features": "remote_compaction_v2",
+        "x-codex-window-id": "01a29593-110e-7ad2-9a92-b93fe7453339:0",
+        "x-codex-turn-metadata": "{\"installation_id\":\"00000000-0000-4000-8000-000000000000\",\"session_id\":\"01a29593-10f0-7f20-8093-3cdd1aedf23c\",\"thread_id\":\"01a29593-110e-7ad2-9a92-b93fe7453339\",\"agent_name\":\"/root\",\"turn_id\":\"01a29593-111f-7cf3-b439-8b11ec38774b\",\"window_id\":\"01a29593-110e-7ad2-9a92-b93fe7453339:0\",\"window_number\":0,\"context_window_id\":\"01a29593-110e-7ad2-9a92-b92ea6eca7dc\",\"request_kind\":\"turn\",\"history_initialization\":\"new\",\"parent_thread_id\":\"01a29593-10f0-7f20-8093-3cdd1aedf23c\",\"parent_turn_id\":\"01a29593-1107-7440-a7db-3cf7acd60762\",\"root_turn_id\":\"01a29593-1107-7440-a7db-3cf7acd60762\",\"subagent_kind\":\"review\",\"thread_source\":\"subagent\",\"sandbox\":\"seatbelt\",\"sandbox_mode\":\"read-only\",\"auto_review_enabled\":false,\"node_repl_auto_review_required\":true,\"node_repl_disabled\":false,\"turn_started_at_unix_ms\":1797805773088,\"analytics_enabled\":true,\"model\":\"gpt-6-sol\",\"reasoning_effort\":\"medium\"}",
+        "x-codex-parent-thread-id": "01a29593-10f0-7f20-8093-3cdd1aedf23c",
+        "x-openai-subagent": "review",
+        "x-openai-internal-codex-responses-lite": "true",
+        "x-client-request-id": "01a29593-110e-7ad2-9a92-b93fe7453339",
+        "session-id": "01a29593-10f0-7f20-8093-3cdd1aedf23c",
+        "thread-id": "01a29593-110e-7ad2-9a92-b93fe7453339",
+        "accept": "text/event-stream",
+        "content-type": "application/json",
+        "originator": "codex_exec",
+        "user-agent": "codex_exec/0.179.0 (Mac OS 26.2.0; arm64) xterm/1.0 (codex_exec; 0.179.0)"
+      },
+      "want": {
+        "session": "01a29593-10f0-7f20-8093-3cdd1aedf23c",
+        "agent": "01a29593-110e-7ad2-9a92-b93fe7453339",
+        "agentName": "review"
+      }
+    },
+    {
+      "what": "a compaction, which the main agent does itself",
+      "request": "POST /v1/responses",
+      "headers": {
+        "x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
+        "x-codex-exclude": "tools,usage.attribution",
+        "x-codex-beta-features": "remote_compaction_v2",
+        "x-codex-window-id": "01a29593-1b15-7990-9018-298a7a7c1358:0",
+        "x-codex-turn-metadata": "{\"installation_id\":\"00000000-0000-4000-8000-000000000000\",\"session_id\":\"01a29593-1b15-7990-9018-298a7a7c1358\",\"thread_id\":\"01a29593-1b15-7990-9018-298a7a7c1358\",\"agent_name\":\"/root\",\"turn_id\":\"01a29593-1b28-7942-ad56-78589aaf3ec5\",\"window_id\":\"01a29593-1b15-7990-9018-298a7a7c1358:0\",\"window_number\":0,\"context_window_id\":\"01a29593-1b16-71b1-bc6f-454b78dcf9fd\",\"request_kind\":\"compaction\",\"history_initialization\":\"new\",\"root_turn_id\":\"01a29593-1b28-7942-ad56-78589aaf3ec5\",\"thread_source\":\"user\",\"turn_trigger\":\"exec\",\"sandbox\":\"seatbelt\",\"sandbox_mode\":\"read-only\",\"auto_review_enabled\":false,\"node_repl_auto_review_required\":true,\"node_repl_disabled\":false,\"workspaces\":{\"/work\":{\"has_changes\":false}},\"turn_started_at_unix_ms\":1797805775658,\"analytics_enabled\":true,\"compaction\":{\"trigger\":\"auto\",\"reason\":\"context_limit\",\"implementation\":\"responses\",\"phase\":\"mid_turn\",\"strategy\":\"memento\"}}",
+        "x-openai-internal-codex-responses-lite": "true",
+        "x-client-request-id": "01a29593-1b15-7990-9018-298a7a7c1358",
+        "session-id": "01a29593-1b15-7990-9018-298a7a7c1358",
+        "thread-id": "01a29593-1b15-7990-9018-298a7a7c1358",
+        "accept": "text/event-stream",
+        "content-type": "application/json",
+        "originator": "codex_exec",
+        "user-agent": "codex_exec/0.179.0 (Mac OS 26.2.0; arm64) xterm/1.0 (codex_exec; 0.179.0)"
+      },
+      "want": {
+        "session": "01a29593-1b15-7990-9018-298a7a7c1358"
+      }
+    }
+  ]
+}

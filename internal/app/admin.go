@@ -80,7 +80,10 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 
 	people.later(giveBack)
 
-	manager, managerErr := connections.newSignIn(settings, shared, signals)
+	// A session asks the directory at every use, not only at sign-in.
+	_, known := newProvisioned(settings, jwt.New(settings.Auth.Issuers))
+
+	manager, managerErr := connections.newSignIn(settings, known, shared, signals)
 	if managerErr != nil {
 		return people.failed(ctx, managerErr)
 	}
@@ -104,7 +107,14 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 	background, stop := context.WithCancel(context.WithoutCancel(ctx))
 	people.later(func(context.Context) { stop() })
 
+	known.watch(watcher)
+
 	go lifecycle.Loop(background, "refresh snapshot", snapshot.Interval, signals.Logger, watcher.Refresh)
+
+	provisioning, scimErr := connections.newSCIM(background, settings, database, shared, signals)
+	if scimErr != nil {
+		return people.failed(ctx, scimErr)
+	}
 
 	signIn := http.NewServeMux()
 	manager.Register(signIn)
@@ -115,7 +125,10 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 		adminapi.WithShadowCandidates(slices.Sorted(maps.Keys(settings.Shadow.Candidates))), adminapi.WithShadowNumbers(&numbers{counters: shared}),
 	)
 
-	people.register = func(mux *http.ServeMux) { mux.Handle("/", handler) }
+	people.register = func(mux *http.ServeMux) {
+		mux.Handle("/", handler)
+		provisioning(mux)
+	}
 	people.ready = watcher.Informed
 
 	return people, nil
@@ -142,8 +155,8 @@ func watchLimits(settings *config.Config, shared state.Replica, signals *signals
 	return budgets, limited, watcher
 }
 
-func (connections *connections) newSignIn(settings *config.Config, values session.Values, signals *signals) (*session.Manager, humane.Error) {
-	login, verifier := settings.SignIn(), jwt.New(settings.Auth.Issuers)
+func (connections *connections) newSignIn(settings *config.Config, known provisioned, values session.Values, signals *signals) (*session.Manager, humane.Error) {
+	login, verifier := settings.SignIn(), known.tokens
 	chosen := session.Settings{
 		Name: login.Issuer, Issuer: settings.IssuerURL(login.Issuer), ClientID: login.ClientID, Scopes: login.Scopes,
 		PublicURL: settings.DashboardURL(),
@@ -154,7 +167,7 @@ func (connections *connections) newSignIn(settings *config.Config, values sessio
 		reference = entraExchange
 	}
 
-	options := []session.Option{session.WithLogger(signals.Logger)}
+	options := []session.Option{session.WithLogger(signals.Logger), session.WithDirectory(known.apply)}
 
 	// On a laptop there is no platform that signs an identity token.
 	if login.ClientSecret != "" || !settings.Development {

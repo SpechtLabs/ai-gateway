@@ -12,6 +12,7 @@ import { CacheHit, Id, ModelName, Moment, Money, Status, TimeSpan, UserName } fr
 import type { Finding, UsageEvent } from "@/lib/api/types.gen";
 import { compact, count, duration, fullTime, money, timeOfDay } from "@/lib/format";
 import { sessionHref } from "@/lib/navigation";
+import { agentLabel } from "@/lib/timeline";
 import { inputTokens } from "@/lib/usage";
 import { cn } from "@/lib/utils";
 
@@ -114,8 +115,12 @@ export function RequestTable({
                   </TableCell>
                 )}
                 {inSession ? (
-                  <TableCell className="whitespace-nowrap">
-                    {event.agent ?? <span className="text-muted-foreground">main</span>}
+                  <TableCell className="max-w-44 truncate whitespace-nowrap">
+                    {event.agent ? (
+                      <span title={event.agent}>{agentLabel(event.agent, event.agentName)}</span>
+                    ) : (
+                      <span className="text-muted-foreground">main</span>
+                    )}
                   </TableCell>
                 ) : (
                   <TableCell className="whitespace-nowrap max-lg:hidden">{event.client ?? "unknown"}</TableCell>

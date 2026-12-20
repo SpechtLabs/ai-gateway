@@ -70,6 +70,14 @@ const (
 	// CodeBlocked is a blocked account.
 	CodeBlocked Code = "account_blocked"
 
+	// CodeDeactivated is an account the identity provider disabled or
+	// deleted.
+	CodeDeactivated Code = "account_deactivated"
+
+	// CodeNotProvisioned is an account the identity provider never sent,
+	// on a gateway that lets in only those it sent.
+	CodeNotProvisioned Code = "account_not_provisioned"
+
 	// CodeBudget is a budget that is used up.
 	CodeBudget Code = "budget_exhausted"
 
@@ -118,7 +126,7 @@ func Codes() []Code {
 	return []Code{
 		CodeSignIn, CodeSignInUnavailable, CodeWrongAddress, CodeUnknownEndpoint, CodeInvalidRequest, CodeUnsupportedEncoding, CodeTooLarge,
 		CodeBusy, CodeUnknownModel, CodeModelNotAllowed, CodeUnsupportedByModel, CodeRetentionFeature, CodeRetentionUnproven, CodeNoProvider,
-		CodePolicyDenied, CodePolicyUnavailable, CodeSecret, CodeBlocked, CodeBudget, CodeBudgetModel, CodeConcurrency, CodeQuotaFull,
+		CodePolicyDenied, CodePolicyUnavailable, CodeSecret, CodeBlocked, CodeDeactivated, CodeNotProvisioned, CodeBudget, CodeBudgetModel, CodeConcurrency, CodeQuotaFull,
 		CodeStateUnavailable, CodeUnsupportedRequest, CodeUpstreamFailed, CodeUpstreamTimeout, CodeUpstreamAuth, CodeUpstreamBrokeOff,
 		CodeUpstreamError, CodeAnswerUntranslated, CodeGatewayError,
 	}

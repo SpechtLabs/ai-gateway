@@ -1,0 +1,43 @@
+{
+  "program": "kilo 7.9.1, `kilo run`",
+  "captured": "2026-12-20",
+  "how": "Run against a fake gateway that recorded every header and played a scripted model. Credentials, the host, tracing headers, the installation ID, the project hash and the paths of the machine are removed or replaced.",
+  "requests": [
+    {
+      "what": "the main agent",
+      "request": "POST /v1/chat/completions",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "Kilo-Code/7.9.1 ai-sdk/provider-utils/4.0.33 runtime/bun/1.4.4",
+        "http-referer": "https://kilocode.ai",
+        "x-aigw-setup": "aigw/1.2.3",
+        "x-session-affinity": "ses_d6a6a6edfffeRzVS7whTaRXqTn",
+        "x-session-id": "ses_d6a6a6edfffeRzVS7whTaRXqTn",
+        "x-title": "Kilo Code",
+        "accept": "*/*"
+      },
+      "want": {
+        "session": "ses_d6a6a6edfffeRzVS7whTaRXqTn"
+      }
+    },
+    {
+      "what": "a subagent, which has a session of its own",
+      "request": "POST /v1/chat/completions",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "Kilo-Code/7.9.1 ai-sdk/provider-utils/4.0.33 runtime/bun/1.4.4",
+        "http-referer": "https://kilocode.ai",
+        "x-aigw-setup": "aigw/1.2.3",
+        "x-parent-session-id": "ses_d6a6a6edfffeRzVS7whTaRXqTn",
+        "x-session-affinity": "ses_d6a6a62c9ffeoFP1qJhYfnjRTC",
+        "x-session-id": "ses_d6a6a62c9ffeoFP1qJhYfnjRTC",
+        "x-title": "Kilo Code",
+        "accept": "*/*"
+      },
+      "want": {
+        "session": "ses_d6a6a6edfffeRzVS7whTaRXqTn",
+        "agent": "ses_d6a6a62c9ffeoFP1qJhYfnjRTC"
+      }
+    }
+  ]
+}

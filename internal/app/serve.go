@@ -244,7 +244,7 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 		return nil, catalogErr
 	}
 
-	verifier := jwt.New(settings.Auth.Issuers)
+	verifier := serving.verifier()
 	limits := endpoint.WithBodyLimits(settings.Server.MaxBodyMiB<<20, settings.Server.MaxBufferedMiB<<20)
 	found := &handlers{mirror: mirror}
 
@@ -295,6 +295,15 @@ func (replaying *replaying) handler(store state.Store, caller provider.Provider,
 		replaying.limits, endpoint.WithRules(replaying.screening), endpoint.WithAutoModels(store), endpoint.WithClock(clock)).Register(mux)
 
 	return mux
+}
+
+// verifier accepts the tokens of the configured issuers and applies what
+// the identity provider sent by SCIM.
+func (serving *serving) verifier() identity.Verifier {
+	verifier, people := newProvisioned(serving.settings, jwt.New(serving.settings.Auth.Issuers))
+	people.watch(serving.watcher)
+
+	return verifier
 }
 
 func (serving *serving) newMirror() (*shadow.Mirror, humane.Error) {

@@ -222,6 +222,120 @@ export interface MockData {
   refusals: MockRefusal[];
 }
 
+/** A Codex conversation whose subagents the gateway knows by name and by parent. */
+export const codexSession = "0198c2d4-5a10-7c3e-9b41-6f2d8e7a1c05";
+/** One from before the gateway knew Codex subagents: every request is the main agent's, and some overlap. */
+export const codexSessionWithoutAgents = "0198b7a1-22f4-7d09-8e63-b05c4a9f3d17";
+
+interface Step {
+  /** Seconds after the conversation began. */
+  after: number;
+  seconds: number;
+  /** Index into `agents`. Missing for the main agent. */
+  by?: number;
+  small?: boolean;
+}
+
+/**
+ * Two conversations written out by hand, so the lanes are the same on every
+ * run: a main agent that starts an explorer and a worker, the worker starts
+ * one of its own, and a review runs at the end.
+ */
+function codexSessions(user: User, now: number): { session: Session; events: UsageEvent[] }[] {
+  const random = randomFrom(20261220);
+  const thread = (tail: string) =>
+    `0198c2d4-5b${tail.slice(0, 2)}-7${tail.slice(2, 5)}-a${tail.slice(5, 8)}-${tail.slice(8)}`;
+  const explorer = thread("3e91f04c7d2ab6159e03");
+  const worker = thread("3f02a7b81c5de940f6a2");
+  const tests = thread("41c8d96e03fa7b25c1d8");
+  const review = thread("47a05b3cf8e12d7964be");
+  const agents = [
+    { agent: explorer, agentName: "/root/explorer" },
+    { agent: worker, agentName: "/root/worker" },
+    { agent: tests, agentName: "/root/worker/tests", agentParent: worker },
+    { agent: review, agentName: "review" },
+  ];
+  const steps: Step[] = [
+    { after: 0, seconds: 14 },
+    { after: 16, seconds: 9 },
+    { after: 27, seconds: 11, by: 0, small: true },
+    { after: 28, seconds: 16, by: 1 },
+    { after: 30, seconds: 6 },
+    { after: 40, seconds: 8, by: 0, small: true },
+    { after: 46, seconds: 12, by: 1 },
+    { after: 50, seconds: 7, by: 0, small: true },
+    { after: 60, seconds: 9, by: 2, small: true },
+    { after: 61, seconds: 13, by: 1 },
+    { after: 71, seconds: 5, by: 2, small: true },
+    { after: 77, seconds: 10, by: 2, small: true },
+    { after: 78, seconds: 8, by: 1 },
+    { after: 90, seconds: 12 },
+    { after: 104, seconds: 18, by: 3 },
+    { after: 124, seconds: 9, by: 3 },
+    { after: 136, seconds: 7 },
+  ];
+
+  const build = (id: string, start: number, named: boolean) => {
+    const own = steps.map(({ after, seconds, by, small }, index): UsageEvent => {
+      const model = modelTable[small ? 6 : 4];
+      const time = start + after * 1_000;
+      const usage = emptyUsage();
+      usage.input = 400 + index * 90;
+      usage.cacheRead = index === 0 ? 0 : 9_000 + index * 1_400;
+      usage.cacheWrite = index === 0 ? 11_000 : 600;
+      usage.output = seconds * 70;
+      const [input, output] = model.price;
+      return {
+        cursor: 0,
+        requestId: uuid7(time, random),
+        startedAt: new Date(time).toISOString(),
+        user: user.id,
+        userName: user.name,
+        groups: user.groups,
+        client: "codex",
+        clientVersion: clientVersions.codex ?? "1.0.0",
+        session: id,
+        ...(named && by !== undefined ? agents[by] : {}),
+        endpoint: "/v1/responses",
+        requestedModel: model.name,
+        model: model.name,
+        upstream: model.upstream,
+        retention: "standard",
+        status: 200,
+        firstByteMillis: 900 + ((index * 370) % 2_100),
+        durationMillis: seconds * 1_000,
+        attempts: 1,
+        usage,
+        costMicros: Math.round(
+          usage.input * input + usage.output * output + usage.cacheRead * input * 0.1 + usage.cacheWrite * input * 1.25,
+        ),
+        kind: "final",
+      };
+    });
+    const session: Session = {
+      id,
+      user: user.id,
+      userName: user.name,
+      client: "codex",
+      models: [...new Set(own.map((event) => event.model))],
+      startedAt: own[0].startedAt,
+      endedAt: new Date(
+        Math.max(...own.map((event) => Date.parse(event.startedAt) + event.durationMillis)),
+      ).toISOString(),
+      requests: own.length,
+      errors: 0,
+      usage: emptyUsage(),
+      costMicros: 0,
+    };
+    return { session, events: own };
+  };
+
+  return [
+    build(codexSession, now - 5 * 60 * minute, true),
+    build(codexSessionWithoutAgents, now - 26 * 60 * minute, false),
+  ];
+}
+
 export const me = "entra:00000000-0000-4000-8000-000000000001";
 
 export function generateData(now: number): MockData {
@@ -414,6 +528,10 @@ export function generateData(now: number): MockData {
 
   const breaks = stageFailures(events, users, now, random);
   const refusals = stageRefusals(now, random);
+  for (const session of codexSessions(users[0], now)) {
+    events.push(...session.events);
+    sessions.push(session.session);
+  }
   // The staging changed what some requests cost, so the conversations add up again.
   const bySession = Map.groupBy(events, (event) => event.session ?? "");
   for (const session of sessions) {

@@ -429,13 +429,13 @@ const insertEvent = `
 		session, agent, endpoint, requested_model, model, upstream, model_id, upstream_request_id,
 		retention, proof, status, error, attempts, searches, first_byte_ms, duration_ms,
 		input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens,
-		web_searches, cost_micros, kind, findings, side, tried, tried_upstreams, tags)
+		web_searches, cost_micros, kind, findings, side, tried, tried_upstreams, tags, agent_name, agent_parent)
 	VALUES (
 		@started_at, @request_id, @cursor, @stream_ms, @stream_seq, @user_id, @user_name, @groups, @client, @client_version,
 		@session, @agent, @endpoint, @requested_model, @model, @upstream, @model_id, @upstream_request_id,
 		@retention, @proof, @status, @error, @attempts, @searches, @first_byte_ms, @duration_ms,
 		@input_tokens, @output_tokens, @cache_read_tokens, @cache_write_tokens, @cache_write_1h_tokens,
-		@web_searches, @cost_micros, @kind, @findings, @side, @tried, @tried_upstreams, @tags)
+		@web_searches, @cost_micros, @kind, @findings, @side, @tried, @tried_upstreams, @tags, @agent_name, @agent_parent)
 	ON CONFLICT (request_id, started_at) DO NOTHING`
 
 // updateEvent gives the event a new cursor, so that pollers get it again.
@@ -450,7 +450,8 @@ const updateEvent = `
 		output_tokens = @output_tokens, cache_read_tokens = @cache_read_tokens,
 		cache_write_tokens = @cache_write_tokens, cache_write_1h_tokens = @cache_write_1h_tokens,
 		web_searches = @web_searches, cost_micros = @cost_micros, kind = @kind, findings = @findings,
-		side = @side, tried = @tried, tried_upstreams = @tried_upstreams, tags = @tags
+		side = @side, tried = @tried, tried_upstreams = @tried_upstreams, tags = @tags,
+		agent_name = @agent_name, agent_parent = @agent_parent
 	WHERE request_id = @request_id AND started_at = @started_at`
 
 func eventArguments(event row) (pgx.NamedArgs, error) {
@@ -470,7 +471,7 @@ func eventArguments(event row) (pgx.NamedArgs, error) {
 		"stream_ms": event.streamMillis, "stream_seq": event.streamSeq,
 		userColumn: event.User, "user_name": event.UserName, "groups": event.Groups,
 		clientColumn: event.Client, "client_version": event.ClientVersion,
-		"session": event.Session, "agent": event.Agent, "endpoint": event.Endpoint,
+		"session": event.Session, "agent": event.Agent, "agent_name": event.AgentName, "agent_parent": event.AgentParent, "endpoint": event.Endpoint,
 		"requested_model": event.RequestedModel, "model": event.Model,
 		"upstream": event.Upstream, "model_id": event.ModelID, "upstream_request_id": event.UpstreamRequestID,
 		"retention": string(event.Retention), "proof": event.Proof,
@@ -504,7 +505,7 @@ func clean(charged state.Charged) state.Charged {
 	event.RequestID = storedID(event.RequestID, event.StartedAt)
 
 	for _, field := range []*string{
-		&event.User, &event.UserName, &event.Client, &event.ClientVersion, &event.Session, &event.Agent,
+		&event.User, &event.UserName, &event.Client, &event.ClientVersion, &event.Session, &event.Agent, &event.AgentName, &event.AgentParent,
 		&event.Endpoint, &event.RequestedModel, &event.Model, &event.Upstream, &event.ModelID, &event.UpstreamRequestID, &event.Proof, &event.Error,
 	} {
 		*field = cleanText(*field)

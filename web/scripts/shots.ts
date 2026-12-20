@@ -9,6 +9,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type BrowserContext, chromium, type Page } from "playwright";
+import { codexSession, codexSessionWithoutAgents } from "../mock/data.ts";
 
 const base = process.env.SHOTS_URL ?? "http://127.0.0.1:4100";
 const directory = process.argv[2] ?? join(import.meta.dirname, "../.shots");
@@ -233,6 +234,10 @@ const shots: Shot[] = [
     prepare: (page) => page.setViewportSize({ width: 1000, height: 800 }),
     clip: "main :has(> h1)",
   },
+  // A Codex conversation with named subagents, one of them started by another.
+  { name: "session-codex", path: `/sessions/view?id=${codexSession}` },
+  // The same requests as the gateway stored them before it knew Codex subagents.
+  { name: "session-codex-no-agents", path: `/sessions/view?id=${codexSessionWithoutAgents}` },
 ];
 
 const sizes = [

@@ -98,6 +98,8 @@ func (config *Config) checkServices(found *problems) {
 	oneOf("webSearch.provider", config.WebSearch.Provider, "", "agentcore", "mock")
 	oneOf("webSearch.retention", config.WebSearch.Retention, RetentionNone, RetentionAny)
 	oneOf("store.postgres.tls", config.Store.Postgres.TLS, "disable", "require", "verify-ca", "verify-full")
+	oneOf("auth.users.create", config.Auth.Users.Create, "", "signIn", "provisioned")
+	oneOf("scim.members", config.SCIM.Members, "", "lenient", "strict")
 	if support := config.Admin.Support.URL; support != "" && !strings.HasPrefix(support, "https://") && !strings.HasPrefix(support, "mailto:") {
 		found.addf("Set `admin.support.url` to an `https://` or a `mailto:` address, not %q.", support)
 	}

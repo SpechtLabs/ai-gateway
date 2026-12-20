@@ -18,6 +18,16 @@ type InvalidError struct {
 	problem
 }
 
+// ConflictError means that something with the same name or ID exists.
+type ConflictError struct {
+	problem
+}
+
+// Conflict returns a ConflictError.
+func Conflict(message string, advice ...string) *ConflictError {
+	return &ConflictError{problem: humane.New(message, advice...)}
+}
+
 // NotFound returns a NotFoundError.
 func NotFound(message string, advice ...string) *NotFoundError {
 	return &NotFoundError{problem: humane.New(message, advice...)}

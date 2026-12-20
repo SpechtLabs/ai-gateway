@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +22,7 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/jwt"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/session"
 )
@@ -484,5 +486,93 @@ func TestCredential(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A session outlives the token it began with, so the directory is asked at
+// every use: who was disabled since is out at once, and groups that changed
+// since apply without a new sign-in.
+func TestDirectory(t *testing.T) {
+	t.Parallel()
+
+	var (
+		refusal humane.Error
+		extra   []string
+	)
+
+	test := newSetup(t, session.WithDirectory(func(principal identity.Principal) (identity.Principal, humane.Error) {
+		if refusal != nil {
+			return identity.Principal{}, refusal
+		}
+
+		principal.Groups = append(slices.Clone(principal.Groups), extra...)
+
+		return principal, nil
+	}))
+	cookies := browser{}
+
+	if response := test.signIn(t, cookies, "/auth/login"); response.StatusCode != http.StatusSeeOther {
+		t.Fatalf("sign-in = %d", response.StatusCode)
+	}
+
+	token := test.issuer.sign(t, map[string]any{"iss": test.issuer.URL, "aud": "cli", "oid": "11", "iat": test.now.Unix(), "exp": test.now.Add(time.Hour).Unix()})
+	bearer := httptest.NewRequest(http.MethodGet, publicURL, nil)
+	bearer.Header.Set("Authorization", "Bearer "+token)
+
+	steps := []struct {
+		name      string
+		refusal   humane.Error
+		extra     []string
+		wantGroup string
+	}{
+		{name: "as signed in"},
+		{name: "a group arrives", extra: []string{"engineers"}, wantGroup: "engineers"},
+		{name: "disabled", refusal: humane.Wrap(identity.ErrDeactivated, "Your account is disabled.", "Ask an administrator.")},
+		{name: "enabled again", extra: []string{"builders"}, wantGroup: "builders"},
+	}
+
+	for _, step := range steps {
+		refusal, extra = step.refusal, step.extra
+
+		byCookie, cookieErr := cookies.authenticate(t, test.manager)
+		byToken, tokenErr := test.manager.Authenticate(bearer)
+
+		for kind, got := range map[string]humane.Error{"cookie": cookieErr, "token": tokenErr} {
+			if (got != nil) != (step.refusal != nil) || (got != nil && !errors.Is(got, identity.ErrDeactivated)) {
+				t.Errorf("%s, %s: error = %v", step.name, kind, got)
+			}
+		}
+
+		if step.refusal != nil {
+			continue
+		}
+
+		if byCookie.ID != "entra:11" || !byCookie.Cookie || byToken.ID != "entra:11" || byToken.Cookie {
+			t.Errorf("%s: callers = %+v, %+v", step.name, byCookie, byToken)
+		}
+
+		if step.wantGroup != "" && (!slices.Contains(byCookie.Groups, step.wantGroup) || !slices.Contains(byToken.Groups, step.wantGroup)) {
+			t.Errorf("%s: groups = %v, %v", step.name, byCookie.Groups, byToken.Groups)
+		}
+	}
+
+	// A group of the directory is not written into the session: it has to
+	// go when the directory drops it.
+	extra = nil
+
+	if caller, callerErr := cookies.authenticate(t, test.manager); callerErr != nil || slices.Contains(caller.Groups, "builders") {
+		t.Errorf("after the group went: %+v, %v", caller, callerErr)
+	}
+
+	// Who is disabled gets no session in the first place.
+	refusal = humane.Wrap(identity.ErrDeactivated, "Your account is disabled.", "Ask an administrator.")
+	fresh := browser{}
+
+	test.signIn(t, fresh, "/auth/login")
+
+	refusal = nil
+
+	if _, callerErr := fresh.authenticate(t, test.manager); callerErr == nil {
+		t.Error("a sign-in of a disabled person left a session")
 	}
 }

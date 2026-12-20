@@ -1,7 +1,10 @@
 package client_test
 
 import (
+	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -78,9 +81,51 @@ func TestDetect(t *testing.T) {
 			want:   client.Info{Name: "opencode", Version: "2.6.4", Session: "s5"},
 		},
 		{
-			name:   "kilo, started by another session",
+			name:   "a kilo subagent stays in the session that started it",
 			header: map[string]string{"User-Agent": "Kilo-Code/7.10.0 ai-sdk/provider-utils/4.0.33 runtime/bun/1.4.4", "X-Session-Id": "s6", "X-Parent-Session-Id": "s0"},
-			want:   client.Info{Name: "kilo", Version: "7.10.0", Session: "s6"},
+			want:   client.Info{Name: "kilo", Version: "7.10.0", Session: "s0", Agent: "s6"},
+		},
+		{
+			name: "an opencode subagent of a subagent stays in the session of the main agent",
+			header: map[string]string{
+				"User-Agent": "opencode/latest/2.6.4/cli", "X-Session-Id": "root", "X-Opencode-Session": "root",
+				"X-Opencode-Session-Id": "grandchild", "X-Opencode-Parent-Session-Id": "child", "X-Parent-Session-Id": "child",
+			},
+			want: client.Info{Name: "opencode", Version: "2.6.4", Session: "root", Agent: "grandchild", AgentParent: "child"},
+		},
+		{
+			name: "a codex agent started by another subagent",
+			header: map[string]string{
+				"User-Agent": "codex_cli_rs/0.179.0", "Session-Id": "root", "Thread-Id": "t2", "X-Codex-Parent-Thread-Id": "t1",
+				"X-Openai-Subagent": "collab_spawn", "X-Codex-Turn-Metadata": `{"agent_name":"/root/tests/unit"}`,
+			},
+			want: client.Info{Name: "codex", Version: "0.179.0", Session: "root", Agent: "t2", AgentName: "/root/tests/unit", AgentParent: "t1"},
+		},
+		{
+			name: "a codex agent whose name can't be read keeps its kind",
+			header: map[string]string{
+				"User-Agent": "codex_cli_rs/0.179.0", "Session-Id": "root", "Thread-Id": "t2", "X-Codex-Parent-Thread-Id": "root",
+				"X-Openai-Subagent": "collab_spawn", "X-Codex-Turn-Metadata": `{"agent_name":`,
+			},
+			want: client.Info{Name: "codex", Version: "0.179.0", Session: "root", Agent: "t2", AgentName: "collab_spawn"},
+		},
+		{
+			name: "a name with a character that isn't printable is left out, and a long one is cut",
+			header: map[string]string{
+				"User-Agent": "codex_cli_rs/0.179.0", "Session-Id": "root", "Thread-Id": strings.Repeat("t", 200), "X-Codex-Parent-Thread-Id": "root",
+				"X-Openai-Subagent": "collab_spawn", "X-Codex-Turn-Metadata": `{"agent_name":"/root/\u001b[31mred"}`,
+			},
+			want: client.Info{Name: "codex", Version: "0.179.0", Session: "root", Agent: strings.Repeat("t", 128)},
+		},
+		{
+			name:   "a kind with a space in it is kept",
+			header: map[string]string{"User-Agent": "codex_cli_rs/0.179.0", "Session-Id": "root", "Thread-Id": "t2", "X-Codex-Parent-Thread-Id": "root", "X-Openai-Subagent": "security review"},
+			want:   client.Info{Name: "codex", Version: "0.179.0", Session: "root", Agent: "t2", AgentName: "security review"},
+		},
+		{
+			name:   "a codex subagent that names no session lands in the thread that started it",
+			header: map[string]string{"User-Agent": "codex_cli_rs/0.150.0", "Thread-Id": "t2", "X-Codex-Parent-Thread-Id": "t1", "X-Openai-Subagent": "review"},
+			want:   client.Info{Name: "codex", Version: "0.150.0", Session: "t1", Agent: "t2", AgentName: "review"},
 		},
 		{
 			name:   "pi",
@@ -166,5 +211,58 @@ func TestTags(t *testing.T) {
 				t.Errorf("Tags() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// Every file in testdata holds requests a real program sent, with what the
+// gateway has to read from each. The requests of a subagent have to land in
+// the session of the main agent, as an agent of their own.
+func TestDetectReadsWhatProgramsSent(t *testing.T) {
+	t.Parallel()
+
+	files, globErr := filepath.Glob("testdata/*.json")
+	if globErr != nil || len(files) == 0 {
+		t.Fatalf("no captured requests: %v", globErr)
+	}
+
+	for _, file := range files {
+		content, readErr := os.ReadFile(file)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+
+		var captured struct {
+			Requests []struct {
+				What    string            `json:"what"`
+				Headers map[string]string `json:"headers"`
+				Want    struct {
+					Session     string `json:"session"`
+					Agent       string `json:"agent"`
+					AgentName   string `json:"agentName"`
+					AgentParent string `json:"agentParent"`
+				} `json:"want"`
+			} `json:"requests"`
+		}
+
+		if decodeErr := json.Unmarshal(content, &captured); decodeErr != nil {
+			t.Fatalf("%s: %v", file, decodeErr)
+		}
+
+		for _, request := range captured.Requests {
+			t.Run(filepath.Base(file)+"/"+request.What, func(t *testing.T) {
+				t.Parallel()
+
+				header := http.Header{}
+				for name, value := range request.Headers {
+					header.Set(name, value)
+				}
+
+				got := client.Detect(header)
+				if got.Session == "" || got.Session != request.Want.Session || got.Agent != request.Want.Agent ||
+					got.AgentName != request.Want.AgentName || got.AgentParent != request.Want.AgentParent {
+					t.Errorf("Detect() = session %q, agent %q, name %q, parent %q, want %+v", got.Session, got.Agent, got.AgentName, got.AgentParent, request.Want)
+				}
+			})
+		}
 	}
 }

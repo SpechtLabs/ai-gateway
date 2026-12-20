@@ -87,6 +87,10 @@ func (app *App) openWorker(ctx context.Context, settings *config.Config, path st
 		background.later(giveBack)
 
 		options = append(options, worker.WithDatabase(database))
+
+		if settings.SCIM.Enabled() {
+			options = append(options, worker.WithDocuments(append(connections.documents(settings), directoryDocument(settings, database))...))
+		}
 	}
 
 	if !settings.Development {

@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -40,8 +42,11 @@ const (
 
 // gateway is a whole gateway in this process, in front of the mock.
 type gateway struct {
-	address  string
-	mock     string
+	address string
+	mock    string
+
+	// header goes with every request, to send as a program would.
+	header   map[string]string
 	database postgres.Settings
 	stop     context.CancelFunc
 	ended    chan humane.Error
@@ -50,6 +55,16 @@ type gateway struct {
 // start runs `aigw all --migrate` on an empty database and waits until it
 // answers.
 func start(t *testing.T) *gateway {
+	t.Helper()
+
+	return startWith(t, func(content string) string { return content })
+}
+
+// scimToken is the static token of the SCIM client in these tests.
+const scimToken = "a-token-only-these-tests-know"
+
+// startWith is start with a changed configuration.
+func startWith(t *testing.T, change func(content string) string) *gateway {
 	t.Helper()
 
 	redisAddress := cmp.Or(os.Getenv("AIGW_TEST_REDIS_APP"), testRedis)
@@ -120,11 +135,15 @@ models:
   - { name: claude-haiku-5-5 }
 `, address, redisAddress, database.Address, database.Database, database.Username, mockURL, mockURL+"/jwks", mockprovider.Audience, mockURL)
 
-	if writeErr := os.WriteFile(path, []byte(content), 0o600); writeErr != nil {
+	if writeErr := os.WriteFile(path, []byte(change(content)), 0o600); writeErr != nil {
 		t.Fatal(writeErr)
 	}
 
 	application := app.New(app.WithEnvironment(func(name string) (string, bool) {
+		if name == "TEST_SCIM_TOKEN" {
+			return scimToken, true
+		}
+
 		return password, name == "TEST_POSTGRES_PASSWORD"
 	}))
 
@@ -271,6 +290,10 @@ func (gateway *gateway) send(t *testing.T, method, address, bearer, body string,
 
 	request.Header.Set("Content-Type", "application/json")
 
+	for name, value := range gateway.header {
+		request.Header.Set(name, value)
+	}
+
 	client := &http.Client{Timeout: patience, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 	response, sendErr := client.Do(request)
@@ -403,5 +426,60 @@ func TestAllStoresTheLastRequestBeforeItStops(t *testing.T) { //nolint:parallelt
 
 	if len(stored) != 2 {
 		t.Errorf("%d usage events are stored after the process stopped, instead of the 2 it answered:\n%s", len(stored), strings.Join(stored, "\n"))
+	}
+}
+
+// The requests of Codex's subagents have other threads than the main agent
+// and the same session. They stay in that session, and the timeline of the
+// session gets each with its name and the agent that started it. The headers
+// are those of pkg/identity/client/testdata/codex.json.
+func TestAllKeepsSubagentsInTheirSession(t *testing.T) { //nolint:paralleltest // It starts a gateway on the shared test Valkey.
+	running := start(t)
+	bearer := running.token(t, "ada")
+
+	const session, tests, unit, review = "session-1", "thread-tests", "thread-unit", "thread-review"
+
+	for _, header := range []map[string]string{
+		{"Thread-Id": session},
+		{"Thread-Id": tests, "X-Codex-Parent-Thread-Id": session, "X-Openai-Subagent": "collab_spawn", "X-Codex-Turn-Metadata": `{"agent_name":"/root/tests"}`},
+		{"Thread-Id": unit, "X-Codex-Parent-Thread-Id": tests, "X-Openai-Subagent": "collab_spawn", "X-Codex-Turn-Metadata": `{"agent_name":"/root/tests/unit"}`},
+		{"Thread-Id": review, "X-Codex-Parent-Thread-Id": session, "X-Openai-Subagent": "review"},
+	} {
+		header["User-Agent"], header["Session-Id"] = "codex_exec/0.179.0 (Mac OS 26.2.0; arm64)", session
+		running.header = header
+		running.ask(t, bearer)
+	}
+
+	running.header = nil
+
+	var detail struct {
+		Events []struct {
+			Agent       string `json:"agent"`
+			AgentName   string `json:"agentName"`
+			AgentParent string `json:"agentParent"`
+		} `json:"events"`
+	}
+
+	running.eventually(t, "the four requests are in the session", func() bool {
+		status, body := running.get(t, "/api/v1/sessions/"+session, bearer)
+		if status != http.StatusOK {
+			return false
+		}
+
+		if decodeErr := json.Unmarshal([]byte(body), &detail); decodeErr != nil {
+			t.Fatal(decodeErr)
+		}
+
+		return len(detail.Events) == 4
+	})
+
+	got := map[string]string{}
+	for _, event := range detail.Events {
+		got[event.Agent] = event.AgentName + " < " + event.AgentParent
+	}
+
+	want := map[string]string{"": " < ", tests: "/root/tests < ", unit: "/root/tests/unit < " + tests, review: "review < "}
+	if !maps.Equal(got, want) {
+		t.Errorf("agents of the session = %v, want %v", got, want)
 	}
 }
