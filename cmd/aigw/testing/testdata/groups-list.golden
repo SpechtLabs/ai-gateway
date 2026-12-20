@@ -1,0 +1,4 @@
+ID                                    NAME         SOURCE  MEMBERS  USED BY                             LAST SYNC
+019b76da-a800-7000-8000-00000000000b  design       scim    0        -                                   2026-12-01T08:00:00Z
+019b76da-a800-7000-8000-00000000000a  engineering  scim    2        budgets.weekly, modelAccess.grants  2026-12-01T08:00:00Z
+token:role.reader                     role.reader  token   1        auth.viewerGroups                   -

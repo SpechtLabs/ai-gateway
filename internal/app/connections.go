@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -65,7 +66,7 @@ func (connections *connections) password(reference, setting string) (func(ctx co
 }
 
 func (connections *connections) newRedis(settings config.Redis) (*redis.Store, humane.Error) {
-	password, passwordErr := connections.password(settings.Password, "state.redis.password")
+	password, passwordErr := connections.redisPassword(settings.Password)
 	if passwordErr != nil {
 		return nil, passwordErr
 	}
@@ -75,10 +76,32 @@ func (connections *connections) newRedis(settings config.Redis) (*redis.Store, h
 		return nil, authoritiesErr
 	}
 
-	return redis.New(redis.Settings{
+	connection := redis.Settings{
 		Address: settings.Address, Username: settings.Username, Password: password,
 		TLS: settings.TLS, CA: authorities, ServerName: settings.ServerName,
-	}), nil
+	}
+
+	// A token of the platform is the password of one user, and it expires.
+	if settings.Password == resolver.PlatformSignIn {
+		connection.Username, connection.MaxAge = cmp.Or(settings.Username, redis.TokenUser), redis.TokenMaxAge
+	}
+
+	return redis.New(connection), nil
+}
+
+// redisPassword is password for `state.redis.password`, where the identity
+// of the platform needs a token of its own kind.
+func (connections *connections) redisPassword(reference string) (func(ctx context.Context) (string, humane.Error), humane.Error) {
+	if reference == "" {
+		return nil, nil
+	}
+
+	source, sourceErr := connections.secrets.Memorystore(reference)
+	if sourceErr != nil {
+		return nil, humane.Wrap(sourceErr, "`state.redis.password` can't be used.", "Correct the reference.")
+	}
+
+	return source.Token, nil
 }
 
 // newProviders returns a guarded client for every upstream, and why some

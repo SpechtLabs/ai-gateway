@@ -4,7 +4,7 @@
 //	env://NAME                       an environment variable
 //	file:///path                     a mounted file
 //	gcp-sm://project/name[/version]  Google Secret Manager
-//	gcp-iam://                       sign-in to Cloud SQL as the service account
+//	gcp-iam://                       sign-in to Cloud SQL or Memorystore as the service account
 //	gcp-id://audience                a Google identity token
 //	anthropic-wif://organization/rule[?serviceAccount=svac_...&workspace=wrkspc_...]
 //	azure://[tenant/client]?scope=https://...  Entra, or `az login` without a client
@@ -23,6 +23,10 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/credential/google"
 	"github.com/spechtlabs/ai-gateway/pkg/credential/static"
 )
+
+// PlatformSignIn is the reference that stands for the identity of the
+// platform instead of a secret. A database takes it as the password.
+const PlatformSignIn = "gcp-iam://"
 
 // Resolver knows every scheme.
 type Resolver struct {
@@ -94,6 +98,20 @@ func (resolver *Resolver) Source(reference string) (credential.Source, humane.Er
 	default:
 		return nil, unknownScheme()
 	}
+}
+
+// Memorystore returns the source for the password of Redis. It is Source,
+// except that PlatformSignIn gives a token Memorystore accepts: the one for
+// Cloud SQL has a scope that is of no use there.
+func (resolver *Resolver) Memorystore(reference string) (credential.Source, humane.Error) {
+	if reference == PlatformSignIn {
+		// The scope is the one the Valkey client's module for Google
+		// Cloud asks for by default:
+		// https://github.com/valkey-io/valkey-go/blob/main/valkeygcp/README.md
+		return resolver.account.AccessToken(google.ScopeCloudPlatform), nil
+	}
+
+	return resolver.Source(reference)
 }
 
 func (resolver *Resolver) secret(rest string) (credential.Source, humane.Error) {

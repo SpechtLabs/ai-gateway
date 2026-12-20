@@ -46,7 +46,15 @@ func (worker *Worker) restore(ctx context.Context) humane.Error {
 	restored := state.Restored{}
 
 	if worker.database != nil {
-		found, restoreErr := worker.database.Restore(ctx, worker.clock())
+		// What was charged and not stored yet is in Redis only. If Redis
+		// lost no more than the mark that it is complete, these events are
+		// still there, and the spend has to count them.
+		waiting, waitingErr := worker.jobs.Remaining(ctx)
+		if waitingErr != nil {
+			return waitingErr
+		}
+
+		found, restoreErr := worker.database.Restore(ctx, worker.clock(), waiting)
 		if restoreErr != nil {
 			return humane.Wrap(restoreErr, "Redis is empty and can't be filled.", "Check the connection to Postgres.")
 		}

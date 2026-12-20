@@ -83,6 +83,7 @@ A request opens to its facts, then to "Why it went here" and, where the gateway 
 - `/search?q=...&open=first` opens the first row. The Providers page uses it to show one request of a failover.
 
 The mock cookies `mock_content=off` (nothing is kept) and `mock_role=viewer` (kept, not readable) show the other states.
+The cookie `mock_account=deactivated` or `mock_account=not_provisioned` makes every route answer 403 with that code, which shows the page for an account that may not use the gateway.
 
 ## How it is served
 

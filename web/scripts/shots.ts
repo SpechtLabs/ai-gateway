@@ -234,6 +234,22 @@ const shots: Shot[] = [
     prepare: (page) => page.setViewportSize({ width: 1000, height: 800 }),
     clip: "main :has(> h1)",
   },
+  // Someone the identity provider sent who never sent a request: no budgets, no block, no spending.
+  {
+    name: "user-not-seen",
+    path: `/admin/users/view?id=${encodeURIComponent("scim:00000000-0000-4000-b000-000000000001")}`,
+  },
+  // A person the identity provider turned off, who sent requests before that.
+  { name: "user-deactivated", path: "/admin/users/view?id=deactivated" },
+  { name: "groups", path: "/admin/groups" },
+  { name: "groups-empty", path: "/admin/groups", cookies: { mock_empty: "1" } },
+  { name: "group", path: "/admin/groups/view?id=engineering" },
+  { name: "group-token", path: `/admin/groups/view?id=${encodeURIComponent("token:admin")}` },
+  { name: "group-nobody", path: "/admin/groups/view?id=platform" },
+  // Where "budgets.weekly" on a group leads.
+  { name: "config-at", path: `/admin/config?at=${encodeURIComponent("budgets.weekly")}` },
+  { name: "account-deactivated", path: "/", cookies: { mock_account: "deactivated" } },
+  { name: "account-not-provisioned", path: "/sessions", cookies: { mock_account: "not_provisioned" } },
   // A Codex conversation with named subagents, one of them started by another.
   { name: "session-codex", path: `/sessions/view?id=${codexSession}` },
   // The same requests as the gateway stored them before it knew Codex subagents.
@@ -270,6 +286,11 @@ for (const size of sizes) {
         Object.entries(shot.cookies ?? {}).map(([key, value]) => ({ name: key, value, url: base })),
       );
       let path = shot.path;
+      if (path.includes("id=deactivated")) {
+        const answer = await context.request.get(`${base}/api/v1/users?limit=500`);
+        const { items } = (await answer.json()) as { items: { id: string; active: boolean }[] };
+        path = path.replace("deactivated", encodeURIComponent(items.find(({ active }) => !active)?.id ?? ""));
+      }
       if (path.includes("id=first")) {
         const list = path.startsWith("/sessions") ? "/api/v1/sessions" : "/api/v1/users";
         path = path.replace("first", await firstId(context, list));

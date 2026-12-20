@@ -114,7 +114,7 @@ state:
     address: "<state.redis.address>"
     tls: true
     ca: "gcp-sm://example-project/aigw-trial-valkey-ca"
-    password: "gcp-iam://"                    # pending, see the end of this page
+    password: "gcp-iam://"                    # signs in as the service account
 
 store:
   postgres:
@@ -297,7 +297,7 @@ To go on instead of going back, the trial's database is a real one: [Go live](go
 ## What nobody has run yet
 
 - **Nothing in this guide ran on Google Cloud.** The module passes `tofu validate` and its plan test, in which the Google provider is a mock. The first real `tofu apply` will find what a mock can't: quotas, API enablement, the time Cloud SQL and Valkey take, and whether the backend service of the first apply can exist before the service behind it.
-- **The sign-in to Valkey as the service account is still being built.** The module creates Valkey with IAM authorization only and puts `password: "gcp-iam://"` into `config_values`. The gateway's configuration reference documents `gcp-iam://` for Postgres only so far. Until that lands, the service of this guide can't sign in to its Valkey, and this guide can't be followed to the end.
+- **The sign-in to Valkey as the service account has not met Memorystore.** The module creates Valkey with IAM authorization only and puts `password: "gcp-iam://"` into `config_values`. The gateway's tests run it against a metadata server of their own and a Valkey that takes the token as its password. They can't show that Memorystore accepts the token's scope and the user `default`, which the gateway takes from the documentation of the Valkey client for Go.
 - **No real provider has answered through this gateway in a test.** That your existing role and app accept this gateway's tokens follows from how the trust is written in `deploy/terraform/aws` and `deploy/terraform/azure`; if yours were written by hand, compare the audiences.
 - **The two rules for the URL map are examples.** They follow the Google provider's documentation and were not applied.
 - **The web UI can't yet show why a request went where it went.** The view exists, and the gateway doesn't serve its data yet; until then `tried` is what there is.

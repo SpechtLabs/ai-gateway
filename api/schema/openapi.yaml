@@ -26,6 +26,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
         '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
   /api/v1/budgets/me:
     get:
@@ -38,6 +39,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/BudgetList' }
         '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
   /api/v1/models:
     get:
@@ -56,6 +58,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ModelList' }
         '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
   /api/v1/connect:
     get:
@@ -69,6 +72,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Discovery' }
         '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
   /api/v1/usage/events:
     get:
@@ -183,17 +187,17 @@ paths:
   /api/v1/users:
     get:
       operationId: listUsers
-      summary: "People who sent a request"
-      description: "Needs the viewer or admin role."
+      summary: "People who sent a request, and people the identity provider sent"
+      description: "Someone the identity provider sent by SCIM is listed before their first request, with the source `scim`. Needs the viewer or admin role."
       parameters:
         - $ref: '#/components/parameters/Page'
         - name: q
           in: query
-          description: "A part of the name or the ID, not the filter language"
+          description: "A part of the name, the ID, or the user name, external ID or email the identity provider sent. Not the filter language"
           schema: { type: string }
       responses:
         '200':
-          description: "People who sent a request"
+          description: "People who sent a request, and people the identity provider sent"
           content:
             application/json:
               schema: { $ref: '#/components/schemas/UserList' }
@@ -214,6 +218,37 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/groups:
+    get:
+      operationId: listGroups
+      summary: "Groups that rules can name"
+      description: "Groups the identity provider sent by SCIM, and groups from the tokens of people who signed in. Each says which places in the configuration name it. Needs the viewer or admin role."
+      responses:
+        '200':
+          description: "Groups that rules can name"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GroupList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/groups/{id}:
+    get:
+      operationId: getGroup
+      summary: "One group and the people in it"
+      description: "The ID is one of the list, the ID the identity provider has for the group, or its name. Needs the viewer or admin role."
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: "One group and the people in it"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GroupDetail' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
@@ -340,6 +375,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/FilterPropertyList' }
         '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
   /api/v1/upstreams:
     get:
@@ -1005,13 +1041,35 @@ components:
           items:
             $ref: '#/components/schemas/Grant'
     User:
-      description: "User is someone who signed in at least once."
+      description: "User is someone who sent a request, someone the identity provider sent by SCIM, or both."
       type: object
-      required: [id, groups, firstSeen, lastSeen, blocked, estimatedRequests]
+      required: [id, source, active, provisionedGroups, groups, blocked, estimatedRequests]
       properties:
         id:
-          description: "ID is `issuer:user`."
+          description: "ID is `issuer:user`. Someone who never sent a request has `scim:<ID the gateway gave>` until they do."
           type: string
+        source:
+          description: "Source says how the gateway came to know them: `signIn` sent a request and was never sent by the identity provider, `scim` was sent and never sent a request, `both` did both."
+          type: string
+          enum: [signIn, scim, both]
+        active:
+          description: "Active is false when the identity provider disabled or deleted the account. Someone it never sent is active."
+          type: boolean
+        provisionedGroups:
+          description: "ProvisionedGroups are the groups the identity provider put them in."
+          type: array
+          items:
+            $ref: '#/components/schemas/GroupReference'
+        externalId:
+          description: "ExternalID is the ID the identity provider sent by SCIM."
+          type: string
+        userName:
+          description: "UserName is the SCIM user name."
+          type: string
+        lastSync:
+          description: "LastSync is the last time the identity provider changed them. It is missing for someone it never sent."
+          type: string
+          format: date-time
         name:
           description: "Name is for display."
           type: string
@@ -1021,7 +1079,7 @@ components:
           items:
             type: string
         firstSeen:
-          description: "FirstSeen is the first request."
+          description: "FirstSeen is the first request. It is missing for someone who never sent one."
           type: string
           format: date-time
         lastSeen:
@@ -1038,6 +1096,83 @@ components:
           description: "EstimatedRequests counts requests of the last 7 days whose cost is only an estimate. Many of them can mean that someone hangs up early on purpose."
           type: integer
           format: int64
+    GroupReference:
+      description: "GroupReference names a provisioned group."
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          description: "ID is the group's ID in `/api/v1/groups`."
+          type: string
+        name:
+          description: "Name is the display name."
+          type: string
+    Group:
+      description: "Group is a group that rules can name: one the identity provider sent by SCIM, or one from the tokens of people who signed in."
+      type: object
+      required: [id, name, source, members, usedBy]
+      properties:
+        id:
+          description: "ID is the ID the gateway gave a provisioned group, and `token:<name>` for a group from tokens."
+          type: string
+        externalId:
+          description: "ExternalID is the ID the identity provider has for the group. Rules can name it, and it stays when the group is renamed."
+          type: string
+        name:
+          description: "Name is what rules name."
+          type: string
+        source:
+          description: "Source says where the group comes from. A token role with the name of a provisioned group is that group."
+          type: string
+          enum: [scim, token]
+        members:
+          description: "Members is how many people are in it. For a group from tokens these are the people whose last token had it."
+          type: integer
+        lastSync:
+          description: "LastSync is the last time the identity provider changed the group or its members. It is missing for a group from tokens."
+          type: string
+          format: date-time
+        usedBy:
+          description: "UsedBy are the places in the configuration that name the group, such as `modelAccess.grants`."
+          type: array
+          items:
+            type: string
+    GroupMember:
+      description: "GroupMember is a person in a group."
+      type: object
+      required: [id, name, active]
+      properties:
+        id:
+          description: "ID is the user's ID in `/api/v1/users`."
+          type: string
+        name:
+          description: "Name is for display."
+          type: string
+        active:
+          description: "Active is as in User."
+          type: boolean
+    GroupDetail:
+      description: "GroupDetail is a group with the people in it."
+      allOf:
+        - $ref: '#/components/schemas/Group'
+        - type: object
+          required: [people]
+          properties:
+            people:
+              description: "People are the members, sorted by name. A large group shows the first 1,000."
+              type: array
+              items:
+                $ref: '#/components/schemas/GroupMember'
+    GroupList:
+      description: "GroupList is every group."
+      type: object
+      required: [items]
+      properties:
+        items:
+          description: "Items are sorted by name."
+          type: array
+          items:
+            $ref: '#/components/schemas/Group'
     UserList:
       description: "UserList is a page of users."
       type: object
@@ -1786,3 +1921,7 @@ components:
           type: array
           items:
             type: string
+        code:
+          description: "Code names the problem for programs, where there is a name for it: `account_deactivated` or `account_not_provisioned`."
+          type: string
+          enum: [account_deactivated, account_not_provisioned]

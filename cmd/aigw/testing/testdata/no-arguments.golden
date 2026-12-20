@@ -26,8 +26,10 @@ Use a gateway:
 Operate a gateway:
   config      Work with the configuration file
   dashboard   Write the gateway's dashboard for Grafana
+  groups      Show the groups a gateway's rules can name
   policy      Check, test and evaluate Sigil policies
   shadow      Compare a candidate with the live gateway on real requests
+  users       Show the people a gateway knows
 
 Run a gateway:
   admin       Serve the web UI and the usage API

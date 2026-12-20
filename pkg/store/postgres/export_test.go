@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -28,4 +29,41 @@ func Percentile(millis []int64, share float64) int64 {
 	}
 
 	return counted.percentile(share)
+}
+
+// Question is one of the statements about people and groups, for the test
+// that reads their plans.
+type Question struct {
+	Name      string
+	SQL       string
+	Arguments []any //nolint:golint-sl,nolintlint // pgx takes parameters of any type.
+}
+
+// PeopleQuestions returns what the admin API asks about people and groups,
+// built from the same parts as the methods that ask it. unlinked is the ID
+// of a provisioned user who never sent a request.
+func PeopleQuestions(now time.Time, unlinked string) []Question {
+	since := now.Add(-estimatedFor)
+	page := fmt.Sprintf(` ORDER BY lower(name) COLLATE "C", id COLLATE "C" LIMIT %d`, pageSize+1)
+
+	questions := []Question{
+		{Name: "a page of users", SQL: fmt.Sprintf(selectPeople, "true", "true", page), Arguments: []any{since}},
+		{Name: "a search for users", Arguments: []any{since, "person12"},
+			SQL: fmt.Sprintf(selectPeople, "true", "true", `WHERE strpos(lower(id || ' ' || name || ' ' || user_name || ' ' || external_id || ' ' || email), lower($2)) > 0`+page)},
+		{Name: "one user who sent a request", SQL: fmt.Sprintf(selectPeople, `users.id = $2`, `false`, ""), Arguments: []any{since, "entra:object-3077"}},
+		{Name: "one user who never did", Arguments: []any{since, unlinked},
+			SQL: fmt.Sprintf(selectPeople, `users.id = (SELECT user_id FROM directory_users WHERE id = $2::uuid AND user_id <> '' AND NOT placeholder)`, `id = $2::uuid`, "")},
+		{Name: "every group", SQL: groupsList},
+		{Name: "one provisioned group", SQL: selectGroups + groupByAnyName, Arguments: []any{"Group 7"}},
+		{Name: "one group of tokens", SQL: selectTokenGroups + tokenGroupByName, Arguments: []any{"role.7"}},
+		{Name: "the people of a provisioned group", SQL: provisionedPeople, Arguments: []any{unlinked, maxPeople}},
+		{Name: "the people of a group of tokens", SQL: tokenPeople, Arguments: []any{"role.7", maxPeople}},
+		{Name: "names nobody has", SQL: unusedGroups, Arguments: []any{[]string{"Group 3", "role.2", "sales", "group-object-9", "another"}}},
+	}
+
+	for place, link := range links() {
+		questions = append(questions, Question{Name: fmt.Sprintf("link %d", place+1), SQL: link, Arguments: []any{"entra:"}})
+	}
+
+	return questions
 }

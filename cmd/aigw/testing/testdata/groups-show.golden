@@ -1,0 +1,12 @@
+ID:           019b76da-a800-7000-8000-00000000000a
+Name:         engineering
+External ID:  group-1
+Source:       scim
+Members:      1002
+Used by:      budgets.weekly, modelAccess.grants
+Last sync:    2026-12-01T08:00:00Z
+
+MEMBER                                     NAME             ACTIVE
+entra:object-ada                           ada@example.com  yes
+scim:019b76da-a800-7000-8000-0000000000b1  Grace H.         no
+and 1000 more

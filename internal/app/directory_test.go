@@ -143,3 +143,103 @@ func TestAllLetsInOnlyTheProvisioned(t *testing.T) { //nolint:paralleltest // It
 
 	running.answers(t, stranger, http.StatusForbidden, "model_not_allowed")
 }
+
+// The admin API shows who the identity provider sent, also before they
+// sign in, which groups there are and which rules name them, and it refuses
+// a disabled account with the code the inference API uses.
+func TestAllShowsWhoWasProvisioned(t *testing.T) { //nolint:paralleltest // It starts a gateway on the shared test Valkey.
+	running := startWith(t, func(content string) string {
+		content = strings.Replace(content, `modelAccess: { default: [general] }`,
+			`modelAccess: { default: [], restricted: [general], grants: [{ group: engineers, models: [general] }, { group: nobody-has-this, models: [general] }] }`, 1)
+		content = strings.Replace(content, "auth:\n", "auth:\n  adminGroups: [admins]\n", 1)
+
+		return content + "scim: { issuer: mock, tokens: [\"env://TEST_SCIM_TOKEN\"] }\n"
+	})
+
+	status, admin := running.send(t, http.MethodGet, running.mock+"/token?user=root&name=root&groups=admins", "", "", "")
+	if status != http.StatusOK {
+		t.Fatalf("the mock issuer answered %d: %s", status, admin)
+	}
+
+	bearer := running.token(t, "eva")
+
+	create := func(resource, body string) string {
+		t.Helper()
+
+		status, made := running.scim(t, http.MethodPost, resource, body)
+		if status != http.StatusCreated {
+			t.Fatalf("create in %s = %d %v", resource, status, made)
+		}
+
+		identifier, _ := made["id"].(string)
+
+		return identifier
+	}
+
+	eva := create("Users", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"eva","externalId":"object-eva","active":true}`)
+	group := create("Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"engineers","externalId":"9f6c1b1e-0000-4000-8000-000000000001",
+		"members":[{"value":"`+eva+`"}]}`)
+
+	// Eva sends a request, and only then the identity provider sends Grace,
+	// which is also what tells the gateway that Eva and its user are one.
+	running.answers(t, bearer, http.StatusOK, "")
+
+	grace := create("Users", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"grace","displayName":"Grace H.","externalId":"object-grace","active":true}`)
+
+	last := ""
+
+	defer func() {
+		if t.Failed() {
+			t.Logf("the last answer was %s", last)
+		}
+	}()
+
+	sees := func(what, path string, wants ...string) {
+		t.Helper()
+
+		running.eventually(t, what, func() bool {
+			status, answer := running.get(t, path, admin)
+			last = answer
+
+			for _, want := range wants {
+				if !strings.Contains(answer, want) {
+					return false
+				}
+			}
+
+			return status == http.StatusOK
+		})
+	}
+
+	sees("both people are listed, each once", "/api/v1/users",
+		`"id":"mock:eva","source":"both","active":true,"provisionedGroups":[{"id":"`+group+`","name":"engineers"}],"externalId":"object-eva","userName":"eva"`,
+		`"id":"scim:`+grace+`","source":"scim","active":true,"provisionedGroups":[],"externalId":"object-grace","userName":"grace"`, `"name":"Grace H."`)
+
+	if strings.Contains(last, `"id":"scim:`+eva) {
+		t.Errorf("Eva is listed twice: %s", last)
+	}
+
+	sees("someone who never signed in can be read", "/api/v1/users/scim:"+grace, `"source":"scim"`)
+	sees("the group says who uses it", "/api/v1/groups",
+		`"id":"`+group+`","externalId":"9f6c1b1e-0000-4000-8000-000000000001","name":"engineers","source":"scim","members":1`, `"usedBy":["modelAccess.grants"]`)
+	sees("the group lists its people", "/api/v1/groups/engineers", `"people":[{"id":"mock:eva","name":"eva@example.com","active":true}]`)
+	sees("the rule for a group nobody has is a warning", "/api/v1/config", "modelAccess.grants: nobody has the group nobody-has-this.")
+
+	if strings.Contains(last, "the group engineers") || strings.Contains(last, "the group admins") {
+		t.Errorf("a group somebody has is a warning: %s", last)
+	}
+
+	disable := `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"Replace","path":"active","value":"False"}]}`
+	if status, answer := running.scim(t, http.MethodPatch, "Users/"+eva, disable); status != http.StatusOK {
+		t.Fatalf("disable = %d %v", status, answer)
+	}
+
+	running.eventually(t, "the admin API refuses the disabled account with its code", func() bool {
+		status, answer := running.get(t, "/api/v1/me", bearer)
+		last = answer
+
+		return status == http.StatusForbidden && strings.Contains(answer, `"code":"account_deactivated"`)
+	})
+
+	sees("the list says that she is not active", "/api/v1/users/mock:eva", `"source":"both","active":false`)
+}

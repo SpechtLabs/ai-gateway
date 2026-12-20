@@ -222,6 +222,12 @@ export interface MockData {
   refusals: MockRefusal[];
 }
 
+function hashText(text: string): number {
+  let hash = 7;
+  for (const letter of text) hash = (hash * 31 + letter.charCodeAt(0)) % 0xffffffff;
+  return hash;
+}
+
 /** A Codex conversation whose subagents the gateway knows by name and by parent. */
 export const codexSession = "0198c2d4-5a10-7c3e-9b41-6f2d8e7a1c05";
 /** One from before the gateway knew Codex subagents: every request is the main agent's, and some overlap. */
@@ -375,8 +381,16 @@ export function generateData(now: number): MockData {
     lastSeen: at(now - between(0, 3) * day),
     blocked: false,
     estimatedRequests: index === 6 ? 184 : Math.floor(between(0, 6)),
+    source: "both",
+    active: true,
+    provisionedGroups: [],
+    externalId: `00000000-0000-4000-9000-${String(index + 1).padStart(12, "0")}`,
+    userName: `${name.toLowerCase().replaceAll(" ", ".")}@example.com`,
   }));
   users.push({
+    source: "signIn",
+    active: true,
+    provisionedGroups: [],
     id: "github-actions:example-org/example-repo",
     name: "example-org/example-repo",
     groups: ["ci"],
@@ -715,6 +729,35 @@ export function generateData(now: number): MockData {
     },
   ];
 
+  // What the identity provider says, added last so nothing above changes with it.
+  const groupId = (name: string) => `00000000-0000-4000-a000-${hashText(name).toString(16).padStart(12, "0")}`;
+  for (const [index, user] of users.entries()) {
+    if (user.source !== "both") continue;
+    // `admin` stays a role of the token: the identity provider sends no group of that name.
+    user.provisionedGroups = user.groups
+      .filter((name) => name !== "admin")
+      .map((name) => ({ id: groupId(name), name }));
+    user.lastSync = at(now - (3 + (index % 9)) * day);
+  }
+  // Left the company: the account is off, the requests they sent stay.
+  users[9].active = false;
+  users[9].lastSync = at(now - 2 * day);
+  for (const [index, name] of ["Ines Newcomer", "Tomas Newcomer"].entries()) {
+    users.push({
+      id: `scim:00000000-0000-4000-b000-${String(index + 1).padStart(12, "0")}`,
+      source: "scim",
+      active: true,
+      provisionedGroups: [{ id: groupId("engineering"), name: "engineering" }],
+      externalId: `00000000-0000-4000-9000-${String(900 + index).padStart(12, "0")}`,
+      userName: `${name.toLowerCase().replaceAll(" ", ".")}@example.com`,
+      lastSync: at(now - (index + 1) * day),
+      name,
+      groups: [],
+      blocked: false,
+      estimatedRequests: 0,
+    });
+  }
+
   return { now, events, sessions, users, grants, audit, upstreams, reports, breaks, refusals };
 }
 
@@ -746,6 +789,11 @@ routes:
   - { models: [gpt-6.1-sol], upstreams: [bedrock, foundry-gpt] }
 dataPolicies:
   - { models: ["claude-fable-*"], retention: none }
+modelAccess:
+  grants:
+    - { group: engineering, models: [general] }
+    - { group: security, models: [general, restricted] }
+    - { group: platform, models: [restricted] }
 budgets:
   - name: session
     window: { type: session, duration: 5h }

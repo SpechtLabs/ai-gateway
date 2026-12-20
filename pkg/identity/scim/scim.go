@@ -9,6 +9,7 @@
 //	patch.go      PATCH operations on a resource
 //	paths.go      attribute paths and filters
 //	access.go     who may call: static tokens, tokens of an issuer, federation
+//	token.go      the token endpoint of the federation, its limit and its audit
 //	discovery.go  /ServiceProviderConfig, /ResourceTypes and /Schemas
 //
 // The server keeps what it is sent through store.Directory and calls a hook
@@ -62,6 +63,8 @@ type Server struct {
 	logger    *otelzap.Logger
 	changed   func()
 	strict    bool
+	source    func(request *http.Request) string
+	attempts  *limiter
 	mux       *http.ServeMux
 }
 
@@ -91,10 +94,27 @@ func WithStrictMembers(strict bool) Option {
 	return func(server *Server) { server.strict = strict }
 }
 
+// WithSource sets what names the sender of a token request, for the limit
+// and the audit log. Without it, that is the address the connection comes
+// from, which behind a proxy is the proxy.
+func WithSource(source func(request *http.Request) string) Option {
+	return func(server *Server) { server.source = source }
+}
+
+// WithTokenLimit sets how many token requests of one source are answered in
+// a span of time: this many that are refused, and this many that get a
+// token. The default is DefaultTokenRequests a minute.
+func WithTokenLimit(most int, per time.Duration) Option {
+	return func(server *Server) { server.attempts = newLimiter(most, per) }
+}
+
 // New returns a server that keeps users and groups in the directory and
 // lets in whom access lets in.
 func New(directory store.Directory, access *Access, options ...Option) *Server {
-	server := &Server{directory: directory, access: access, clock: time.Now, logger: otelzap.New(zap.NewNop()), changed: func() {}, mux: http.NewServeMux()}
+	server := &Server{
+		directory: directory, access: access, clock: time.Now, logger: otelzap.New(zap.NewNop()), changed: func() {}, mux: http.NewServeMux(),
+		source: peer, attempts: newLimiter(DefaultTokenRequests, time.Minute),
+	}
 
 	for _, option := range options {
 		option(server)
@@ -124,7 +144,7 @@ func New(directory store.Directory, access *Access, options ...Option) *Server {
 		server.mux.Handle(pattern, server.serve(handle))
 	}
 
-	server.mux.HandleFunc("POST "+TokenPath, server.access.exchange)
+	server.mux.HandleFunc("POST "+TokenPath, server.token)
 	server.mux.HandleFunc(Path, func(writer http.ResponseWriter, request *http.Request) {
 		write(writer, reply{}, refuse(http.StatusNotFound, "", "There is nothing at this address. The server has /Users, /Groups, /ServiceProviderConfig, /ResourceTypes and /Schemas."))
 	})

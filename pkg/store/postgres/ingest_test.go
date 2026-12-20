@@ -133,7 +133,7 @@ func read(t *testing.T, database *postgres.Database) books {
 		t.Errorf("the total of the sessions is %+v, the sessions cost %d in %d requests", total, found.session, found.requests)
 	}
 
-	restored, restoreErr := database.Restore(t.Context(), noon)
+	restored, restoreErr := database.Restore(t.Context(), noon, nil)
 	if restoreErr != nil {
 		t.Fatal(restoreErr.Display())
 	}

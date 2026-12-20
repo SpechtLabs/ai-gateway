@@ -3,6 +3,8 @@ package config
 import (
 	"fmt"
 	"maps"
+	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -164,6 +166,12 @@ func (config *Config) checkProvisioning(found *problems) {
 		found.addf("`scim.issuer` is %q, which is no name in `auth.issuers`.", scim.Issuer)
 	}
 
+	// Someone the identity provider sent who never signed in has the ID
+	// `scim:` and a number, which must not be the ID of anyone else.
+	if slices.ContainsFunc(config.Auth.Issuers, func(issuer Issuer) bool { return issuer.Name == "scim" }) {
+		found.addf("Give the issuer `scim` in `auth.issuers` another name. With `scim` set up, IDs that start with `scim:` are for people who were provisioned and never signed in.")
+	}
+
 	if len(scim.Tokens) == 0 && len(scim.Issuers) == 0 && scim.Federation.Issuer == "" {
 		found.addf("Set one of `scim.federation`, `scim.tokens` and `scim.issuers`. Without one, the identity provider can't call the SCIM server.")
 	}
@@ -192,8 +200,45 @@ func (config *Config) checkSCIMIssuers(found *problems) {
 			found.addf("Set `audiences` of the SCIM issuer %q. Otherwise any token of that issuer could change your users.", issuer.Name)
 		}
 
+		if !namesTenant(issuer.Issuer) {
+			found.addf("Put the ID of your tenant into the address of the SCIM issuer %q, as in `https://sts.windows.net/<tenant ID>/`, not %q. "+
+				"The provisioning service of every tenant sends the same audience, so the tenant in the issuer is all that keeps the others out.", issuer.Name, issuer.Issuer)
+		}
+
 		config.checkAddresses(found, fmt.Sprintf("SCIM issuer %q", issuer.Name), issuer.Issuer, issuer.JWKSURL)
 	}
+}
+
+// microsoftIssuers are the hosts of Microsoft Entra's issuers, in every
+// cloud Microsoft lists under "national clouds". All of them issue for
+// every tenant, and the first part of the path says for which.
+var microsoftIssuers = []string{
+	"sts.windows.net", "login.microsoftonline.com", "login.windows.net", "login.microsoftonline.us",
+	"login.partner.microsoftonline.cn", "login.chinacloudapi.cn", "sts.chinacloudapi.cn",
+}
+
+// tenantID is the form of the tenant in the `iss` claim of a token of
+// Microsoft Entra. `common`, `organizations` and `consumers` take its place
+// in addresses that are for every tenant, and no token names them.
+var tenantID = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
+
+// namesTenant reports whether an issuer is one tenant's. An issuer of
+// Microsoft Entra has to have the ID of a tenant as the first part of its
+// path. Of other issuers nothing is known, except that a placeholder such as
+// `{tenantid}` is no tenant.
+func namesTenant(issuer string) bool {
+	if strings.ContainsAny(issuer, "{}<>") {
+		return false
+	}
+
+	address, parseErr := url.Parse(issuer)
+	if parseErr != nil || !slices.Contains(microsoftIssuers, strings.ToLower(address.Hostname())) {
+		return true
+	}
+
+	first, _, _ := strings.Cut(strings.TrimPrefix(address.Path, "/"), "/")
+
+	return tenantID.MatchString(first)
 }
 
 // maxSCIMTokens is how many static tokens work at once: the old one and the

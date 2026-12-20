@@ -132,7 +132,8 @@ type SessionFilter struct {
 
 // UserFilter selects users.
 type UserFilter struct {
-	// Text is part of the name or the ID.
+	// Text is part of the name, the ID, or what an identity provider sent
+	// as user name, external ID or email.
 	Text string
 
 	// Page is the token of the page.

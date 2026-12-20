@@ -16,6 +16,10 @@ func TestProvisioningSettings(t *testing.T) {
 		Issuer: "https://login.microsoftonline.com/tenant/v2.0", Audience: "api://workload", AuthorizedParty: "provisioning-client", ClientID: "aigw-scim",
 	}
 
+	// taken is the case whose issuer has the name that IDs of provisioned
+	// people start with.
+	const taken = "an issuer with the name that provisioned people's IDs start with"
+
 	cases := []struct {
 		name  string
 		users config.Users
@@ -30,7 +34,7 @@ func TestProvisioningSettings(t *testing.T) {
 		{name: "two static tokens and strict members", scim: config.SCIM{Issuer: "entra", Members: "strict", Tokens: []string{"env://OLD", "env://NEW"}}},
 		{name: "federation", users: config.Users{Create: "provisioned", ServiceAccounts: []string{"entra:app"}}, scim: config.SCIM{Issuer: "entra", Federation: federation}},
 		{name: "the token of the identity provider itself", scim: config.SCIM{Issuer: "entra", Issuers: []config.Issuer{
-			{Name: "provisioning", Issuer: "https://sts.windows.net/tenant/", Audiences: []string{"8adf8e6e-67b2-4cf2-a259-e3dc5476c621"}},
+			{Name: "provisioning", Issuer: "https://sts.windows.net/11111111-2222-4333-8444-555555555555/", Audiences: []string{"8adf8e6e-67b2-4cf2-a259-e3dc5476c621"}},
 		}}},
 
 		{name: "an unknown way to create users", users: config.Users{Create: "scim"}, want: "Set `auth.users.create` to one of"},
@@ -41,10 +45,27 @@ func TestProvisioningSettings(t *testing.T) {
 		{name: "three tokens", scim: config.SCIM{Issuer: "entra", Tokens: []string{"env://A", "env://B", "env://C"}}, want: "or two while you replace one"},
 		{name: "an empty token", scim: config.SCIM{Issuer: "entra", Tokens: []string{""}}, want: "An empty one is not allowed"},
 		{name: "unknown strictness", scim: config.SCIM{Issuer: "entra", Members: "loose", Tokens: []string{"env://A"}}, want: "Set `scim.members` to one of"},
-		{name: "a SCIM issuer without an audience", scim: config.SCIM{Issuer: "entra", Issuers: []config.Issuer{{Name: "provisioning", Issuer: "https://sts.windows.net/tenant/"}}},
+		{name: "a SCIM issuer without an audience", scim: config.SCIM{Issuer: "entra", Issuers: []config.Issuer{{Name: "provisioning", Issuer: "https://sts.windows.net/11111111-2222-4333-8444-555555555555/"}}},
 			want: "Otherwise any token of that issuer could change your users"},
-		{name: "a SCIM issuer without a name", scim: config.SCIM{Issuer: "entra", Issuers: []config.Issuer{{Issuer: "https://sts.windows.net/tenant/", Audiences: []string{"a"}}}},
+		{name: "a SCIM issuer without a name", scim: config.SCIM{Issuer: "entra", Issuers: []config.Issuer{{Issuer: "https://sts.windows.net/11111111-2222-4333-8444-555555555555/", Audiences: []string{"a"}}}},
 			want: "Give every issuer in `scim.issuers` a `name` of its own"},
+		{name: "a SCIM issuer of every tenant", scim: config.SCIM{Issuer: "entra", Issuers: []config.Issuer{{Name: "p", Issuer: "https://login.microsoftonline.com/common/v2.0", Audiences: []string{"a"}}}},
+			want: "Put the ID of your tenant into the address of the SCIM issuer"},
+		{name: "a SCIM issuer of all organizations", scim: config.SCIM{Issuer: "entra", Issuers: []config.Issuer{{Name: "p", Issuer: "https://login.microsoftonline.com/organizations/v2.0", Audiences: []string{"a"}}}},
+			want: "the tenant in the issuer is all that keeps the others out"},
+		{name: "a SCIM issuer without a tenant", scim: config.SCIM{Issuer: "entra", Issuers: []config.Issuer{{Name: "p", Issuer: "https://STS.windows.net/", Audiences: []string{"a"}}}},
+			want: "Put the ID of your tenant into the address of the SCIM issuer"},
+		{name: "a SCIM issuer with the domain of a tenant, which no token has", scim: config.SCIM{Issuer: "entra", Issuers: []config.Issuer{{Name: "p", Issuer: "https://sts.windows.net/example.com/", Audiences: []string{"a"}}}},
+			want: "Put the ID of your tenant into the address of the SCIM issuer"},
+		{name: "a SCIM issuer with a placeholder", scim: config.SCIM{Issuer: "entra", Issuers: []config.Issuer{{Name: "p", Issuer: "https://sts.windows.net/{tenantid}/", Audiences: []string{"a"}}}},
+			want: "Put the ID of your tenant into the address of the SCIM issuer"},
+		{name: "a SCIM issuer with a placeholder at another provider", scim: config.SCIM{Issuer: "entra", Issuers: []config.Issuer{{Name: "p", Issuer: "https://id.example.com/<tenant>/", Audiences: []string{"a"}}}},
+			want: "Put the ID of your tenant into the address of the SCIM issuer"},
+		{name: "a SCIM issuer of another provider", scim: config.SCIM{Issuer: "entra", Issuers: []config.Issuer{{Name: "p", Issuer: "https://id.example.com/", Audiences: []string{"a"}}}}},
+		{name: "a SCIM issuer of a tenant in another cloud", scim: config.SCIM{Issuer: "entra", Issuers: []config.Issuer{
+			{Name: "p", Issuer: "https://login.microsoftonline.us/11111111-2222-4333-8444-555555555555/v2.0", Audiences: []string{"a"}},
+		}}},
+		{name: taken, scim: config.SCIM{Issuer: "scim", Tokens: []string{"env://A"}}, want: "Give the issuer `scim` in `auth.issuers` another name"},
 		{name: "a SCIM issuer over plain http", scim: config.SCIM{Issuer: "entra", Issuers: []config.Issuer{{Name: "p", Issuer: "http://sts.example.com/", Audiences: []string{"a"}}}},
 			want: "Use an https address for SCIM issuer"},
 		{name: "federation that trusts every application", scim: config.SCIM{Issuer: "entra", Federation: config.Federation{Issuer: federation.Issuer, Audience: "api://workload"}},
@@ -64,6 +85,9 @@ func TestProvisioningSettings(t *testing.T) {
 			t.Parallel()
 
 			settings := &config.Config{Auth: config.Auth{Issuers: []config.Issuer{entra}, Users: tc.users}, SCIM: tc.scim}
+			if tc.name == taken {
+				settings.Auth.Issuers[0].Name = "scim"
+			}
 
 			problems := ""
 			if validateErr := settings.Validate(); validateErr != nil {

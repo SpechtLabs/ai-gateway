@@ -231,6 +231,20 @@ Prints the gateway's Grafana dashboard, to import or to provision from a file.
 | `aigw shadow report` | Shows how the candidate of the latest run differed. `--fail-on-diff` fails if there are differences or nothing was compared, and `--accept <types>` names the kinds you expect, such as `cost` |
 | `aigw shadow stop` | Stops the current run early |
 
+## Look at people and groups
+
+`aigw users` and `aigw groups` ask the admin role, at `--address` or `AIGW_ADMIN_URL`, and need the session or the `AIGW_TOKEN` of a viewer or an admin.
+
+| Command | Does |
+|---|---|
+| `aigw users list` | Lists the people the gateway knows: who sent a request, and who the identity provider sent by SCIM. `--search` narrows it down by name, ID, user name, external ID or email |
+| `aigw users show <id>` | Shows one person: whether they are active and blocked, their groups, and when the identity provider last changed them |
+| `aigw groups list` | Lists the groups rules can name, with their source, their members and the places in the configuration that name them |
+| `aigw groups show <group>` | Shows one group and the people in it. Name it by its ID, by the ID the identity provider has for it, or by its name |
+
+The verb is `get` as for the other commands, and `list`, `ls` and `show` are other names for it.
+[The API reference](api.md#people-and-groups) explains the sources and the IDs.
+
 ## Other commands
 
 `aigw version` prints the version, the commit and the build date.

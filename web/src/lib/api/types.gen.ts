@@ -77,24 +77,84 @@ export interface GrantList {
   items: Grant[];
 }
 
-/** User is someone who signed in at least once. */
+/** User is someone who sent a request, someone the identity provider sent by SCIM, or both. */
 export interface User {
-  /** ID is `issuer:user`. */
+  /** ID is `issuer:user`. Someone who never sent a request has `scim:<ID the gateway gave>` until they do. */
   id: string;
+  /** Source says how the gateway came to know them. */
+  source: "signIn" | "scim" | "both";
+  /** Active is false when the identity provider disabled or deleted the account. Someone it never sent is active. */
+  active: boolean;
+  /** ProvisionedGroups are the groups the identity provider put them in. */
+  provisionedGroups: GroupReference[];
+  /** ExternalID is the ID the identity provider sent by SCIM. */
+  externalId?: string;
+  /** UserName is the SCIM user name. */
+  userName?: string;
+  /** LastSync is the last time the identity provider changed them. It is missing for someone it never sent. */
+  lastSync?: string;
   /** Name is for display. */
   name?: string;
   /** Groups are from the last token. */
   groups: string[];
-  /** FirstSeen is the first request. */
-  firstSeen: string;
+  /** FirstSeen is the first request. It is missing for someone who never sent one. */
+  firstSeen?: string;
   /** LastSeen is the last request. */
-  lastSeen: string;
+  lastSeen?: string;
   /** Blocked is set when an admin blocked the user. */
   blocked: boolean;
   /** BlockReason says why. */
   blockReason?: string;
   /** EstimatedRequests counts requests of the last 7 days whose cost is only an estimate. Many of them can mean that someone hangs up early on purpose. */
   estimatedRequests: number;
+}
+
+/** GroupReference names a provisioned group. */
+export interface GroupReference {
+  /** ID is the group's ID in `/api/v1/groups`. */
+  id: string;
+  /** Name is the display name. */
+  name: string;
+}
+
+/** Group is a group that rules can name: one the identity provider sent by SCIM, or one from the tokens of people who signed in. */
+export interface Group {
+  /** ID is the ID the gateway gave a provisioned group, and `token:<name>` for a group from tokens. */
+  id: string;
+  /** ExternalID is the ID the identity provider has for the group. Rules can name it, and it stays when the group is renamed. */
+  externalId?: string;
+  /** Name is what rules name. */
+  name: string;
+  /** Source says where the group comes from. */
+  source: "scim" | "token";
+  /** Members is how many people are in it. For a group from tokens these are the people whose last token had it. */
+  members: number;
+  /** LastSync is the last time the identity provider changed the group or its members. It is missing for a group from tokens. */
+  lastSync?: string;
+  /** UsedBy are the places in the configuration that name the group, such as `modelAccess.grants`. */
+  usedBy: string[];
+}
+
+/** GroupMember is a person in a group. */
+export interface GroupMember {
+  /** ID is the user's ID in `/api/v1/users`. */
+  id: string;
+  /** Name is for display. */
+  name: string;
+  /** Active is as in User. */
+  active: boolean;
+}
+
+/** GroupDetail is a group with the people in it. */
+export interface GroupDetail extends Group {
+  /** People are the members, sorted by name. A large group shows the first 1,000. */
+  people: GroupMember[];
+}
+
+/** GroupList is every group. */
+export interface GroupList {
+  /** Items are sorted by name. */
+  items: Group[];
 }
 
 /** UserList is a page of users. */
@@ -383,6 +443,8 @@ export interface Error {
   message: string;
   /** Advice says what to do. */
   advice: string[];
+  /** Code names the problem for programs, where there is a name for it: `account_deactivated` or `account_not_provisioned`. */
+  code?: "account_deactivated" | "account_not_provisioned";
 }
 
 /** Discovery is what a program needs to know to use a gateway, given nothing but its address. The gateway serves the addresses and the sign-in at `/.well-known/ai-gateway` to anyone, because a program reads them before it can sign in. Everything else, and above all the list of models, is only for people who signed in. */
@@ -745,7 +807,9 @@ export const arrayFields: ReadonlySet<string> = new Set([
   "groups",
   "items",
   "models",
+  "people",
   "pools",
+  "provisionedGroups",
   "refusals",
   "route",
   "rules",
@@ -754,5 +818,6 @@ export const arrayFields: ReadonlySet<string> = new Set([
   "tags",
   "tiers",
   "tried",
+  "usedBy",
   "warnings",
 ]);

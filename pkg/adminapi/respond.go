@@ -38,6 +38,9 @@ type statusError struct {
 	problem
 
 	status int
+
+	// code names the problem for programs, where there is a name for it.
+	code string
 }
 
 // Unwrap returns the error behind the status.
@@ -87,7 +90,12 @@ func (handler *Handler) refuse(writer http.ResponseWriter, request *http.Request
 			zap.Int("status", status), zap.String("problem", cause.Error()), zap.NamedError("cause", rootOf(cause)))
 	}
 
-	handler.write(writer, request, status, v1alpha1.Error{Message: cause.Error(), Advice: append([]string{}, cause.Advice()...)})
+	answer := v1alpha1.Error{Message: cause.Error(), Advice: append([]string{}, cause.Advice()...)}
+	if known, isKnown := errors.AsType[*statusError](cause); isKnown {
+		answer.Code = known.code
+	}
+
+	handler.write(writer, request, status, answer)
 }
 
 // rootOf returns the innermost cause, which says what really happened.

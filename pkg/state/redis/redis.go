@@ -24,6 +24,17 @@ const (
 	// commandTimeout bounds every command.
 	commandTimeout = 2 * time.Second
 
+	// TokenUser is the user a token of the platform signs in as. Memorystore
+	// knows no other:
+	// https://github.com/valkey-io/valkey-go/blob/main/valkeygcp/README.md
+	TokenUser = "default"
+
+	// TokenMaxAge is the MaxAge for a password that is a token of the
+	// platform. Such a token is valid for an hour, so every connection has
+	// signed in with one that was valid in the last half hour, whatever the
+	// server does with a connection whose token has expired.
+	TokenMaxAge = 30 * time.Minute
+
 	advice = "Check that Redis is running and that `state.redis` points to it."
 
 	adviceBug = "Report this as a bug."
@@ -69,6 +80,11 @@ type Settings struct {
 	// ServerName is the name or address the certificate has to be for.
 	// Empty means the host of Address.
 	ServerName string
+
+	// MaxAge is how old a connection gets before another replaces it. A
+	// password that is a token needs it: a connection signs in once, so
+	// only a new one shows Redis a current token. Zero means no limit.
+	MaxAge time.Duration
 }
 
 // Store keeps the state in Redis.
@@ -103,6 +119,7 @@ func New(settings Settings, options ...Option) *Store {
 		ReadTimeout:           commandTimeout,
 		WriteTimeout:          commandTimeout,
 		ContextTimeoutEnabled: true,
+		ConnMaxLifetime:       settings.MaxAge,
 	}
 
 	if settings.Password != nil {

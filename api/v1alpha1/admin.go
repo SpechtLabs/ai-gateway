@@ -100,10 +100,61 @@ type GrantList struct {
 	Items []Grant `json:"items"`
 }
 
-// User is someone who signed in at least once.
+// UserSource says how the gateway came to know a user.
+type UserSource string
+
+const (
+	// UserSourceSignIn is someone who sent a request and was never sent by
+	// the identity provider.
+	UserSourceSignIn UserSource = "signIn"
+
+	// UserSourceSCIM is someone the identity provider sent, who never sent
+	// a request.
+	UserSourceSCIM UserSource = "scim"
+
+	// UserSourceBoth is someone the identity provider sent and who sent a
+	// request.
+	UserSourceBoth UserSource = "both"
+)
+
+// GroupSource says where a group comes from.
+type GroupSource string
+
+const (
+	// GroupSourceSCIM is a group the identity provider sent.
+	GroupSourceSCIM GroupSource = "scim"
+
+	// GroupSourceSignIn is a group or role from the tokens of people who
+	// signed in.
+	GroupSourceSignIn GroupSource = "token"
+)
+
+// User is someone who sent a request, someone the identity provider sent by
+// SCIM, or both.
 type User struct {
-	// ID is `issuer:user`.
+	// ID is `issuer:user`. Someone who never sent a request has
+	// `scim:<ID the gateway gave>` until they do.
 	ID string `json:"id"`
+
+	// Source says how the gateway came to know them.
+	Source UserSource `json:"source"`
+
+	// Active is false when the identity provider disabled or deleted the
+	// account. Someone it never sent is active.
+	Active bool `json:"active"`
+
+	// ProvisionedGroups are the groups the identity provider put them in.
+	ProvisionedGroups []GroupReference `json:"provisionedGroups"`
+
+	// ExternalID is the ID the identity provider sent by SCIM.
+	ExternalID string `json:"externalId,omitempty"`
+
+	// UserName is the SCIM user name.
+	UserName string `json:"userName,omitempty"`
+
+	// LastSync is the last time the identity provider changed them. It is
+	// missing for someone it never sent.
+	LastSync *time.Time `json:"lastSync,omitempty"`
 
 	// Name is for display.
 	Name string `json:"name,omitempty"`
@@ -111,11 +162,12 @@ type User struct {
 	// Groups are from the last token.
 	Groups []string `json:"groups"`
 
-	// FirstSeen is the first request.
-	FirstSeen time.Time `json:"firstSeen"`
+	// FirstSeen is the first request. It is missing for someone who never
+	// sent one.
+	FirstSeen *time.Time `json:"firstSeen,omitempty"`
 
 	// LastSeen is the last request.
-	LastSeen time.Time `json:"lastSeen"`
+	LastSeen *time.Time `json:"lastSeen,omitempty"`
 
 	// Blocked is set when an admin blocked the user.
 	Blocked bool `json:"blocked"`
@@ -127,6 +179,72 @@ type User struct {
 	// only an estimate. Many of them can mean that someone hangs up early on
 	// purpose.
 	EstimatedRequests int64 `json:"estimatedRequests"`
+}
+
+// GroupReference names a provisioned group.
+type GroupReference struct {
+	// ID is the group's ID in `/api/v1/groups`.
+	ID string `json:"id"`
+
+	// Name is the display name.
+	Name string `json:"name"`
+}
+
+// Group is a group that rules can name: one the identity provider sent by
+// SCIM, or one from the tokens of people who signed in.
+type Group struct {
+	// ID is the ID the gateway gave a provisioned group, and `token:<name>`
+	// for a group from tokens.
+	ID string `json:"id"`
+
+	// ExternalID is the ID the identity provider has for the group. Rules
+	// can name it, and it stays when the group is renamed.
+	ExternalID string `json:"externalId,omitempty"`
+
+	// Name is what rules name.
+	Name string `json:"name"`
+
+	// Source says where the group comes from.
+	Source GroupSource `json:"source"`
+
+	// Members is how many people are in it. For a group from tokens these
+	// are the people whose last token had it.
+	Members int `json:"members"`
+
+	// LastSync is the last time the identity provider changed the group or
+	// its members. It is missing for a group from tokens.
+	LastSync *time.Time `json:"lastSync,omitempty"`
+
+	// UsedBy are the places in the configuration that name the group, such
+	// as `modelAccess.grants`.
+	UsedBy []string `json:"usedBy"`
+}
+
+// GroupMember is a person in a group.
+type GroupMember struct {
+	// ID is the user's ID in `/api/v1/users`.
+	ID string `json:"id"`
+
+	// Name is for display.
+	Name string `json:"name"`
+
+	// Active is as in User.
+	Active bool `json:"active"`
+}
+
+// GroupDetail is a group with the people in it.
+type GroupDetail struct {
+	Group
+
+	// People are the members, sorted by name. A large group shows the
+	// first 1,000.
+	People []GroupMember `json:"people"`
+}
+
+// GroupList is every group.
+type GroupList struct {
+	// Items are sorted by name.
+	Items []Group `json:"items"`
 }
 
 // UserList is a page of users.
@@ -505,4 +623,8 @@ type Error struct {
 
 	// Advice says what to do.
 	Advice []string `json:"advice"`
+
+	// Code names the problem for programs, where there is a name for it:
+	// `account_deactivated` or `account_not_provisioned`.
+	Code string `json:"code,omitempty"`
 }

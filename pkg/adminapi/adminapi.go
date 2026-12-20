@@ -8,6 +8,7 @@
 //	usage.go      events, totals and sessions
 //	budgets.go    budgets and grants
 //	users.go      users and blocks
+//	groups.go     groups, and the rules that name them
 //	upstreams.go  models and the health of upstreams
 //	config.go     the loaded configuration
 //	shadow.go     shadow runs

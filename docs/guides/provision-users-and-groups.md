@@ -85,6 +85,13 @@ Microsoft describes the flow in [Workload Identity Federation for SCIM provision
 The gateway checks the signature, the issuer, the audience, the authorized party and the client ID, and refuses the exchange if one differs.
 The token it hands out is random, stored as a hash, and never logged.
 
+Every answer of the token URL leaves an entry in the audit log: `scim.token.issue` for a token, `scim.token.refuse` with the reason for a refusal.
+An entry names the address the request came from and the client ID, and never the assertion or the token.
+
+The token URL answers each source ten requests a minute that it refuses and ten that get a token, and turns away the rest with status 429 and one entry `scim.token.limit`.
+The two are counted apart, so that somebody without a valid assertion can't use up what Entra needs.
+A source is the address the connection comes from, which behind a load balancer is the load balancer: all callers then share the two counts.
+
 ### A static bearer token
 
 ```yaml
@@ -112,7 +119,11 @@ scim:
 ```
 
 The audience is the one Microsoft documents for every application that isn't from its gallery.
-It is the same for every tenant, so the issuer with your tenant's ID is what limits this to your tenant.
+The provisioning service of every Entra tenant in the world sends this same audience to a custom SCIM application.
+The tenant ID in `issuer` is therefore the only thing that keeps another company's tenant from changing your users.
+
+The gateway refuses to start with an issuer of Microsoft that names no tenant: `common`, `organizations`, a domain name or a placeholder in place of the ID.
+Copy the tenant ID from the overview page of Entra, and check it twice.
 
 ## Set the attribute mappings
 
@@ -141,6 +152,18 @@ The display name is what your rules use, and the object ID is the group's stable
 
 `aadOptscim062020` in the tenant URL makes Entra send requests that follow the standard more closely.
 The server understands both forms, and provisioning on demand ignores the flag anyway, so set it or leave it.
+
+## Check what arrived
+
+```bash
+aigw users list
+aigw groups list
+aigw groups show engineering
+```
+
+`aigw users list` shows a person with the source `scim` as soon as Entra sent them, and with `both` once they also sent a request.
+`aigw groups list` names the places in the configuration that use each group, and a group with `-` there gives nobody anything yet.
+The **Configuration** page of the web UI, and `GET /api/v1/config`, warn about a rule that names a group nobody has, which is what a typing mistake in a group name looks like.
 
 ## Name groups in rules
 

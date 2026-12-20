@@ -1,0 +1,4 @@
+Error: `aigw groups get` takes the ID or the name of one group and nothing else, and got "b" too.
+  - Usage: aigw groups get [group] [flags]
+  - For example: `aigw groups list`
+  - Run `aigw groups get --help` for more.

@@ -1,0 +1,30 @@
+List the groups rules can name, or show one with the people in it.
+
+A group with the source `scim` was sent by the identity provider. One with the
+source `token` is a group or role from the tokens of people who signed in, and
+its members are the people whose last token had it.
+
+USED BY names the places in the configuration that name the group. A group
+that nothing uses gives nobody anything.
+
+Name one group by its ID, by the ID the identity provider has for it, or by its
+name.
+
+Usage:
+  aigw groups get [group] [flags]
+
+Aliases:
+  get, list, ls, show
+
+Examples:
+  aigw groups list
+  aigw groups show engineering
+  aigw groups show 9f6c1b1e-52d0-4a6e-8d6a-0c2f6f0f6e11 --output json
+
+Flags:
+  -h, --help   help for get
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

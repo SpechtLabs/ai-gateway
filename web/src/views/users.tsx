@@ -34,7 +34,7 @@ export function UsersView() {
     <>
       <PageHeader
         title="People"
-        description="Everyone who signed in or sent a request. Open someone to see their budgets, give a grant or block them."
+        description="Everyone who signed in or sent a request, and everyone the identity provider sent. Open someone to see their budgets, give a grant or block them."
       />
       <form
         className="flex gap-2"
@@ -48,8 +48,8 @@ export function UsersView() {
           <Input
             type="search"
             data-filter-input=""
-            aria-label="Name or ID"
-            placeholder="Name or ID"
+            aria-label="Name, user name or ID"
+            placeholder="Name, user name or ID"
             className="pl-9"
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -67,14 +67,23 @@ export function UsersView() {
               <More pages={pages} />
             </div>
           ) : (
-            <Empty title={query ? `Nobody matches "${query}"` : "Nobody has signed in yet"}>
-              The gateway only knows people who sent a request or signed in here at least once.
+            <Empty title={query ? `Nobody matches "${query}"` : "Nobody is here yet"}>
+              The gateway knows people once they send a request or sign in here, and once the identity provider sends
+              them.
             </Empty>
           )
         }
       </Result>
     </>
   );
+}
+
+const never = <span className="text-muted-foreground">No request yet</span>;
+
+/** The groups the identity provider put someone in, and the ones only their token names. */
+export function groupsOf(user: User): string[] {
+  const provisioned = user.provisionedGroups.map(({ name }) => name);
+  return [...provisioned, ...user.groups.filter((group) => !provisioned.includes(group))];
 }
 
 function UserTable({ users, now }: { users: User[]; now: number }) {
@@ -108,12 +117,12 @@ function UserTable({ users, now }: { users: User[]; now: number }) {
             <TableCell className="max-md:hidden">
               <ShortId id={user.id} className="text-muted-foreground" />
             </TableCell>
-            <TableCell>{user.groups.join(", ")}</TableCell>
+            <TableCell>{groupsOf(user).join(", ")}</TableCell>
             <TableCell className="max-lg:hidden">
-              <Moment time={user.firstSeen} now={now} />
+              {user.firstSeen ? <Moment time={user.firstSeen} now={now} /> : never}
             </TableCell>
             <TableCell className="max-sm:hidden">
-              <Moment time={user.lastSeen} now={now} />
+              {user.lastSeen ? <Moment time={user.lastSeen} now={now} /> : never}
             </TableCell>
             <TableCell numeric className="max-md:hidden">
               {user.estimatedRequests >= manyEstimates ? (
@@ -128,8 +137,13 @@ function UserTable({ users, now }: { users: User[]; now: number }) {
                   <Ban aria-hidden />
                   Blocked
                 </Badge>
-              ) : (
+              ) : user.active ? (
                 <span className="text-muted-foreground">Allowed</span>
+              ) : (
+                <Badge variant="critical" title="The identity provider disabled or deleted the account">
+                  <Ban aria-hidden />
+                  Deactivated
+                </Badge>
               )}
             </TableCell>
           </TableRow>

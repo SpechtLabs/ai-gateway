@@ -251,7 +251,7 @@ func TestRestore(t *testing.T) {
 		t.Fatal(unblockErr.Display())
 	}
 
-	restored, restoreErr := database.Restore(t.Context(), noon)
+	restored, restoreErr := database.Restore(t.Context(), noon, nil)
 	if restoreErr != nil {
 		t.Fatal(restoreErr.Display())
 	}

@@ -31,6 +31,15 @@ type ConfigView struct {
 	// NamedUsers. It is asked every time, because the limits file changes.
 	People func() map[string]string
 
+	// Groups are the groups the rules name, each with the places that name
+	// it. See NamedGroups.
+	Groups map[string][]string
+
+	// KnownGroup reports whether an identity provider sent a group with
+	// this name or ID. Without it, rules for groups nobody has aren't
+	// looked for.
+	KnownGroup func(group string) bool
+
 	// Warnings are shown as they are.
 	Warnings []string
 }
@@ -114,8 +123,15 @@ func NamedUsers(configuration *config.Config, limitsFile []string) map[string]st
 	return named
 }
 
-func (handler *Handler) configuration(ctx context.Context, _ call) (reply, humane.Error) {
+func (handler *Handler) configuration(ctx context.Context, request call) (reply, humane.Error) {
 	shown := v1alpha1.Config{YAML: handler.config.YAML, Warnings: append([]string{}, handler.config.Warnings...)}
+
+	groupWarnings, groupErr := handler.groupWarnings(ctx, request.principal)
+	if groupErr != nil {
+		return nil, groupErr
+	}
+
+	shown.Warnings = append(shown.Warnings, groupWarnings...)
 
 	if handler.config.People == nil {
 		return shown, nil

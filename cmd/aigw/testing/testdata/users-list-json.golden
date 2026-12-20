@@ -1,0 +1,44 @@
+[
+  {
+    "id": "entra:object-ada",
+    "source": "both",
+    "active": true,
+    "provisionedGroups": [
+      {
+        "id": "019b76da-a800-7000-8000-00000000000a",
+        "name": "engineering"
+      }
+    ],
+    "name": "ada@example.com",
+    "groups": [
+      "engineering",
+      "group-1"
+    ],
+    "lastSeen": "2026-12-01T08:00:00Z",
+    "blocked": false,
+    "estimatedRequests": 0
+  },
+  {
+    "id": "scim:019b76da-a800-7000-8000-0000000000b1",
+    "source": "scim",
+    "active": false,
+    "provisionedGroups": [],
+    "name": "Grace H.",
+    "groups": [],
+    "blocked": false,
+    "estimatedRequests": 0
+  },
+  {
+    "id": "entra:object-linus",
+    "source": "signIn",
+    "active": true,
+    "provisionedGroups": [],
+    "name": "linus@example.com",
+    "groups": [
+      "role.reader"
+    ],
+    "lastSeen": "2026-12-01T08:00:00Z",
+    "blocked": true,
+    "estimatedRequests": 0
+  }
+]

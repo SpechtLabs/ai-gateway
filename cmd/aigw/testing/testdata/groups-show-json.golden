@@ -1,0 +1,24 @@
+{
+  "id": "019b76da-a800-7000-8000-00000000000a",
+  "externalId": "group-1",
+  "name": "engineering",
+  "source": "scim",
+  "members": 1002,
+  "lastSync": "2026-12-01T08:00:00Z",
+  "usedBy": [
+    "budgets.weekly",
+    "modelAccess.grants"
+  ],
+  "people": [
+    {
+      "id": "entra:object-ada",
+      "name": "ada@example.com",
+      "active": true
+    },
+    {
+      "id": "scim:019b76da-a800-7000-8000-0000000000b1",
+      "name": "Grace H.",
+      "active": false
+    }
+  ]
+}

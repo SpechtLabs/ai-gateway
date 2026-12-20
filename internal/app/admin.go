@@ -95,13 +95,7 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 
 	budgets, limited, watcher := watchLimits(settings, shared, signals)
 
-	view.People = func() map[string]string {
-		if limits := limited.Load(); limits != nil {
-			return adminapi.NamedUsers(settings, limits.Users())
-		}
-
-		return adminapi.NamedUsers(settings, nil)
-	}
+	known.show(&view, settings, limited)
 
 	// The limits stay current while the last requests finish.
 	background, stop := context.WithCancel(context.WithoutCancel(ctx))

@@ -1,0 +1,31 @@
+[
+  {
+    "id": "019b76da-a800-7000-8000-00000000000b",
+    "name": "design",
+    "source": "scim",
+    "members": 0,
+    "lastSync": "2026-12-01T08:00:00Z",
+    "usedBy": []
+  },
+  {
+    "id": "019b76da-a800-7000-8000-00000000000a",
+    "externalId": "group-1",
+    "name": "engineering",
+    "source": "scim",
+    "members": 2,
+    "lastSync": "2026-12-01T08:00:00Z",
+    "usedBy": [
+      "budgets.weekly",
+      "modelAccess.grants"
+    ]
+  },
+  {
+    "id": "token:role.reader",
+    "name": "role.reader",
+    "source": "token",
+    "members": 1,
+    "usedBy": [
+      "auth.viewerGroups"
+    ]
+  }
+]

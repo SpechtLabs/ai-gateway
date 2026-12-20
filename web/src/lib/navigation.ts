@@ -56,6 +56,14 @@ export const destinations: readonly Destination[] = [
     admin: true,
   },
   {
+    href: "/admin/groups",
+    label: "Groups",
+    about: "Groups that rules can name, and who is in them",
+    key: "p",
+    group: "Organization",
+    admin: true,
+  },
+  {
     href: "/admin/grants",
     label: "Grants",
     about: "Extra money for one person",
@@ -115,6 +123,20 @@ export function sessionHref(id: string): string {
 export function userHref(id: string): string {
   return `/admin/users/view?id=${encodeURIComponent(id)}`;
 }
+
+/** Takes the ID, the external ID or the name. A role from a token can contain a slash. */
+export function groupHref(id: string): string {
+  return `/admin/groups/view?id=${encodeURIComponent(id)}`;
+}
+
+/** The configuration page with the line of one place marked, such as `budgets.weekly`. */
+export function configHref(place: string): string {
+  return `/admin/config?at=${encodeURIComponent(place)}`;
+}
+
+/** The guide for sending users and groups from the identity provider. */
+export const provisioningGuide =
+  "https://github.com/SpechtLabs/ai-gateway/blob/main/docs/guides/provision-users-and-groups.md";
 
 export function searchHref(filter: string, scope?: string): string {
   return `/search?q=${encodeURIComponent(filter)}${scope === "all" ? "&scope=all" : ""}`;

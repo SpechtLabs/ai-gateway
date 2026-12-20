@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,9 +15,11 @@ import (
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
+	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/mocks"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/scim"
+	storemocks "github.com/spechtlabs/ai-gateway/pkg/store/mocks"
 )
 
 // values keeps issued tokens like Redis does, with a clock of its own.
@@ -26,6 +29,9 @@ type values struct {
 	kept   map[string][]byte
 	until  map[string]time.Time
 	broken bool
+
+	// removed counts the values that were taken for good.
+	removed int
 }
 
 func (store *values) Put(_ context.Context, key string, value []byte, keep time.Duration) humane.Error {
@@ -45,7 +51,7 @@ func (store *values) Put(_ context.Context, key string, value []byte, keep time.
 	return nil
 }
 
-func (store *values) Take(_ context.Context, key string, _ bool) ([]byte, humane.Error) {
+func (store *values) Take(_ context.Context, key string, remove bool) ([]byte, humane.Error) {
 	store.mutex.Lock()
 	defer store.mutex.Unlock()
 
@@ -57,7 +63,14 @@ func (store *values) Take(_ context.Context, key string, _ bool) ([]byte, humane
 		return nil, nil
 	}
 
-	return store.kept[key], nil
+	value := store.kept[key]
+
+	if remove {
+		store.until[key] = time.Time{}
+		store.removed++
+	}
+
+	return value, nil
 }
 
 func fixed(value string) scim.Secret {
@@ -132,7 +145,8 @@ func TestFederation(t *testing.T) {
 		Assertions: &mocks.Verifier{Principals: map[string]identity.Principal{assertion: {ID: "federation:sync", Issuer: "federation"}}},
 		ClientID:   "aigw-scim", Issued: kept,
 	}))
-	server := scim.New(nil, access)
+	log := &storemocks.Directory{}
+	server := scim.New(log, access, scim.WithClock(func() time.Time { return kept.now }), scim.WithTokenLimit(100, time.Minute))
 
 	exchange := func(form url.Values) (int, map[string]any) {
 		t.Helper()
@@ -223,6 +237,153 @@ func TestFederation(t *testing.T) {
 
 	if status, body := exchange(valid); status != http.StatusServiceUnavailable || body["access_token"] != nil {
 		t.Errorf("exchange without a store = %d %v", status, body)
+	}
+
+	// Every answer is in the audit log: five refusals and two tokens, and
+	// nothing for the token that could not be stored.
+	entries := log.Entries()
+	if len(entries) != len(refusals)+2 {
+		t.Fatalf("%d entries in the audit log, want %d: %+v", len(entries), len(refusals)+2, entries)
+	}
+
+	for place, recorded := range entries {
+		want := v1alpha1.AuditEntry{Actor: "scim:anonymous", Action: "scim.token.refuse", Target: "aigw-scim"}
+		if place >= len(refusals) {
+			want.Actor, want.Action = "scim:federation", "scim.token.issue"
+		} else if refusals[place].name == "another client" {
+			want.Target = "someone-else"
+		}
+
+		if recorded.Actor != want.Actor || recorded.Action != want.Action || recorded.Target != want.Target || recorded.Details["source"] != "192.0.2.1" || recorded.At.IsZero() {
+			t.Errorf("entry %d = %+v, want %+v from 192.0.2.1", place, recorded, want)
+		}
+
+		if place < len(refusals) && recorded.Details["reason"] != refusals[place].wantError {
+			t.Errorf("entry %d has the reason %q, want %q", place, recorded.Details["reason"], refusals[place].wantError)
+		}
+
+		if written, _ := json.Marshal(recorded); strings.Contains(string(written), assertion) || strings.Contains(string(written), "forged.signed.assertion") || strings.Contains(string(written), token) {
+			t.Errorf("entry %d holds a credential: %s", place, written)
+		}
+	}
+}
+
+// post sends a token request from an address and returns the status and
+// the Retry-After header.
+func post(t *testing.T, server http.Handler, from string, form url.Values) (int, string) {
+	t.Helper()
+
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, scim.TokenPath, strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.RemoteAddr = from
+
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+
+	return recorder.Code, recorder.Header().Get("Retry-After")
+}
+
+func actions(entries []v1alpha1.AuditEntry) []string {
+	names := make([]string, 0, len(entries))
+	for _, recorded := range entries {
+		names = append(names, recorded.Action+" "+recorded.Details["source"])
+	}
+
+	return names
+}
+
+// A source gets a few answers a minute. What it sends beyond that is turned
+// away with one entry in the audit log, however much it is, and somebody
+// who proves nothing can't use up the tokens of the identity provider.
+func TestTokenLimit(t *testing.T) {
+	t.Parallel()
+
+	assertion := "entra.signed.assertion"
+	kept := &values{now: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
+	access := scim.NewAccess(scim.WithFederation(scim.Federation{
+		Assertions: &mocks.Verifier{Principals: map[string]identity.Principal{assertion: {ID: "federation:sync", Issuer: "federation"}}},
+		ClientID:   "aigw-scim", Issued: kept,
+	}))
+	log := &storemocks.Directory{}
+	server := scim.New(log, access, scim.WithClock(func() time.Time { return kept.now }), scim.WithTokenLimit(2, time.Minute))
+
+	valid := url.Values{
+		"grant_type": {"client_credentials"}, "client_id": {"aigw-scim"},
+		"client_assertion_type": {"urn:ietf:params:oauth:client-assertion-type:jwt-bearer"}, "client_assertion": {assertion},
+	}
+	forged := maps.Clone(valid)
+	forged.Set("client_assertion", "forged.signed.assertion")
+
+	steps := []struct {
+		name       string
+		after      time.Duration
+		from       string
+		form       url.Values
+		times      int
+		wantStatus int
+		wantRetry  string
+	}{
+		{name: "two refusals are answered", from: "192.0.2.7:1000", form: forged, times: 2, wantStatus: http.StatusUnauthorized},
+		{name: "the rest of the minute is not", after: 20 * time.Second, from: "192.0.2.7:1001", form: forged, times: 50, wantStatus: http.StatusTooManyRequests, wantRetry: "40"},
+		{name: "the identity provider still gets tokens, also from that address", from: "192.0.2.7:1002", form: valid, times: 2, wantStatus: http.StatusOK},
+		{name: "but not any number of them", from: "192.0.2.7:1003", form: valid, times: 3, wantStatus: http.StatusTooManyRequests, wantRetry: "40"},
+		{name: "another source is not affected", from: "192.0.2.8:1000", form: forged, times: 1, wantStatus: http.StatusUnauthorized},
+		{name: "after the minute it starts again", after: 40 * time.Second, from: "192.0.2.7:1004", form: forged, times: 1, wantStatus: http.StatusUnauthorized},
+	}
+
+	for _, step := range steps {
+		kept.now = kept.now.Add(step.after)
+
+		for range step.times {
+			if status, retry := post(t, server, step.from, step.form); status != step.wantStatus || retry != step.wantRetry {
+				t.Fatalf("%s: status %d, Retry-After %q, want %d and %q", step.name, status, retry, step.wantStatus, step.wantRetry)
+			}
+		}
+	}
+
+	want := []string{
+		"scim.token.refuse 192.0.2.7", "scim.token.refuse 192.0.2.7", "scim.token.limit 192.0.2.7",
+		"scim.token.issue 192.0.2.7", "scim.token.issue 192.0.2.7",
+		"scim.token.refuse 192.0.2.8", "scim.token.refuse 192.0.2.7",
+	}
+	if got := actions(log.Entries()); !slices.Equal(got, want) {
+		t.Errorf("audit log = %v, want %v", got, want)
+	}
+}
+
+// A token nobody could record is no token: it doesn't work, and the answer
+// asks to try again.
+func TestTokenNeedsItsEntry(t *testing.T) {
+	t.Parallel()
+
+	assertion := "entra.signed.assertion"
+	kept := &values{now: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
+	access := scim.NewAccess(scim.WithFederation(scim.Federation{
+		Assertions: &mocks.Verifier{Principals: map[string]identity.Principal{assertion: {ID: "federation:sync", Issuer: "federation"}}}, Issued: kept,
+	}))
+	log := &storemocks.Directory{RecordFunc: func(context.Context, v1alpha1.AuditEntry) humane.Error {
+		return humane.New("Postgres is away.", "Start it.")
+	}}
+	server := scim.New(log, access)
+
+	valid := url.Values{
+		"grant_type":            {"client_credentials"},
+		"client_assertion_type": {"urn:ietf:params:oauth:client-assertion-type:jwt-bearer"}, "client_assertion": {assertion},
+	}
+
+	if status, _ := post(t, server, "192.0.2.7:1000", valid); status != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503", status)
+	}
+
+	forged := maps.Clone(valid)
+	forged.Set("client_assertion", "forged")
+
+	if status, _ := post(t, server, "192.0.2.7:1000", forged); status != http.StatusUnauthorized {
+		t.Errorf("a refusal that can't be recorded = %d, want 401 all the same", status)
+	}
+
+	if len(kept.kept) != kept.removed || kept.removed != 1 {
+		t.Errorf("%d tokens were kept and %d taken back, want one of each", len(kept.kept), kept.removed)
 	}
 }
 

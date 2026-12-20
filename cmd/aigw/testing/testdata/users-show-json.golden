@@ -1,0 +1,29 @@
+{
+  "id": "entra:object-ada",
+  "source": "both",
+  "active": true,
+  "provisionedGroups": [
+    {
+      "id": "019b76da-a800-7000-8000-00000000000a",
+      "name": "engineering"
+    },
+    {
+      "id": "019b76da-a800-7000-8000-00000000000b",
+      "name": "design"
+    }
+  ],
+  "externalId": "object-ada",
+  "userName": "ada@example.com",
+  "lastSync": "2026-12-01T07:00:00Z",
+  "name": "ada@example.com",
+  "groups": [
+    "engineering",
+    "group-1",
+    "role.reader"
+  ],
+  "firstSeen": "2026-12-01T08:00:00Z",
+  "lastSeen": "2026-12-01T09:00:00Z",
+  "blocked": true,
+  "blockReason": "left the company",
+  "estimatedRequests": 0
+}

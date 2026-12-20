@@ -15,6 +15,9 @@ const unions: Record<string, string> = {
   "Attempt.kind": '"rate_limit" | "server_error" | "timeout" | "auth" | "stream"',
   "Failover.kind": '"rate_limit" | "server_error" | "timeout" | "auth" | "stream"',
   "Break.kind": '"rate_limit" | "server_error" | "timeout" | "auth" | "stream"',
+  "User.source": '"signIn" | "scim" | "both"',
+  "Group.source": '"scim" | "token"',
+  "Error.code": '"account_deactivated" | "account_not_provisioned"',
 };
 
 const scalars: Record<string, string> = {

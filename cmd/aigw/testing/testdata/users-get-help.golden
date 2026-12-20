@@ -1,0 +1,27 @@
+List the people a gateway knows, or show one of them by ID.
+
+The source says how the gateway came to know someone: `signIn` sent a request,
+`scim` was sent by the identity provider and never sent a request, and `both`
+did both. Someone who is not active was disabled or deleted at the identity
+provider, and their requests are refused.
+
+Usage:
+  aigw users get [user] [flags]
+
+Aliases:
+  get, list, ls, show
+
+Examples:
+  aigw users list
+  aigw users list --search example.com --output json
+  aigw users show entra:5d2c1a0e-7b3f-4c8d-9e6a-1f0b2c3d4e5f
+
+Flags:
+  -h, --help            help for get
+      --search string   list only people whose name, ID, user name,
+                        external ID or email has this in it
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

@@ -172,7 +172,10 @@ type Redis struct {
 	// Username is optional.
 	Username string `mapstructure:"username"`
 
-	// Password is an optional reference to a secret.
+	// Password is an optional reference to a secret. `gcp-iam://` signs in
+	// to Memorystore with IAM authorization as the platform's identity:
+	// the user is `default` unless `username` names another, and no
+	// connection is used for longer than half an hour.
 	Password string `mapstructure:"password"`
 
 	// TLS turns on encryption. The certificate of Redis is always checked,

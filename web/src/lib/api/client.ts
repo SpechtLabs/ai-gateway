@@ -4,14 +4,27 @@ import { arrayFields } from "./types.gen.ts";
 export class ApiError extends Error {
   readonly status: number;
   readonly advice: string[];
+  /** Set when the sign-in is fine and the account is not. */
+  readonly code?: AccountCode;
 
-  constructor(status: number, message: string, advice: string[]) {
+  constructor(status: number, message: string, advice: string[], code?: AccountCode) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.advice = advice;
+    this.code = code;
   }
 }
+
+const accountCodes = ["account_deactivated", "account_not_provisioned"] as const;
+export type AccountCode = (typeof accountCodes)[number];
+
+/**
+ * Sent on the window when any answer says that the account may not use the
+ * gateway. Signing in again would end in the same answer, so nothing here
+ * sends the person to the sign-in, and nothing asks again.
+ */
+export const accountRefused = "aigw:account-refused";
 
 /** Reads JSON. Go writes an empty list as null, which becomes [] here. */
 export function parseJSON(text: string): unknown {
@@ -38,8 +51,13 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   if (response.ok) return (text ? parseJSON(text) : undefined) as T;
 
   try {
-    const { message, advice } = JSON.parse(text);
-    if (typeof message === "string") throw new ApiError(response.status, message, Array.isArray(advice) ? advice : []);
+    const { message, advice, code } = JSON.parse(text);
+    if (typeof message === "string") {
+      const account = response.status === 403 ? accountCodes.find((known) => known === code) : undefined;
+      const error = new ApiError(response.status, message, Array.isArray(advice) ? advice : [], account);
+      if (account) window.dispatchEvent(new CustomEvent(accountRefused, { detail: error }));
+      throw error;
+    }
   } catch (cause) {
     if (cause instanceof ApiError) throw cause;
   }

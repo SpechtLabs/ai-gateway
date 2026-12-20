@@ -1,0 +1,4 @@
+Error: `aigw users get` takes the ID of one user and nothing else, and got "b" too.
+  - Usage: aigw users get [user] [flags]
+  - For example: `aigw users list`
+  - Run `aigw users get --help` for more.

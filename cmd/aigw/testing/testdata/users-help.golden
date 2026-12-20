@@ -1,0 +1,25 @@
+Show the people a gateway knows: those who sent a request, and those the
+identity provider sent by SCIM before they did.
+
+These commands talk to the gateway's admin API, as a viewer or an admin: sign
+in with `aigw login` first.
+
+Usage:
+  aigw users [flags]
+  aigw users [command]
+
+Available Commands:
+  get         List the people a gateway knows, or show one of them
+
+Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -h, --help             help for users
+
+Global Flags:
+      --config string   configuration file, or
+                        gs://bucket/object#generation (AIGW_CONFIG, or
+                        aigw.yaml)
+  -o, --output string   output format: text or json (default "text")
+
+Use "aigw users [command] --help" for more information about a command.

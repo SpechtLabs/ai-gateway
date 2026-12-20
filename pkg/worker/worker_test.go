@@ -51,9 +51,12 @@ func TestReap(t *testing.T) {
 		wantErr      bool
 		wantSettled  int
 		wantRestored bool
+		wantWaiting  int
 	}{
 		{name: "charges the requests of dead replicas", jobs: &statemocks.Jobs{Dead: []state.Settlement{dead}}, wantSettled: 1},
 		{name: "fills an empty Redis first", jobs: &statemocks.Jobs{Empty: true, Dead: []state.Settlement{dead}}, wantRestored: true},
+		// Only the mark is gone: what waits in Redis has to be counted.
+		{name: "tells Postgres which events still wait", jobs: &statemocks.Jobs{Empty: true, Waiting: []state.Charged{{ID: "1-0"}, {ID: "2-0"}}}, wantRestored: true, wantWaiting: 2},
 		{name: "leaves it to another worker", jobs: &statemocks.Jobs{Empty: true, Busy: true}},
 		// With Postgres away nobody knows the spend, so Redis stays closed.
 		{name: "never opens it without the spend", jobs: &statemocks.Jobs{Empty: true}, problem: humane.New("Postgres is away."), wantErr: true},
@@ -72,6 +75,10 @@ func TestReap(t *testing.T) {
 
 			if got := len(tc.jobs.Settled()); got != tc.wantSettled {
 				t.Errorf("settled %d requests, want %d", got, tc.wantSettled)
+			}
+
+			if got := len(stored.Waiting()); got != tc.wantWaiting {
+				t.Errorf("Postgres was told of %d waiting events, want %d", got, tc.wantWaiting)
 			}
 
 			filled := tc.jobs.Filled()

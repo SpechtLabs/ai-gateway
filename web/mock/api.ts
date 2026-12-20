@@ -13,6 +13,8 @@ import type {
   FilterPropertyList,
   Grant,
   GrantList,
+  GroupDetail,
+  GroupList,
   ModelList,
   SessionDetail,
   SessionList,
@@ -47,12 +49,65 @@ export interface MockResponse {
 class Failure extends Error {
   readonly status: number;
   readonly advice: string[];
+  readonly code?: string;
 
-  constructor(status: number, message: string, advice: string[]) {
+  constructor(status: number, message: string, advice: string[], code?: string) {
     super(message);
     this.status = status;
     this.advice = advice;
+    this.code = code;
   }
+}
+
+/** Where the mock's configuration names each group. */
+const usedBy: Record<string, string[]> = {
+  admin: ["auth.adminGroups"],
+  engineering: ["budgets.weekly", "modelAccess.grants"],
+  platform: ["modelAccess.grants"],
+  security: ["modelAccess.grants"],
+};
+
+/** Every group with its people: the ones the identity provider sent, then the roles only tokens name. */
+function groupsOf(data: MockData): GroupDetail[] {
+  const groups = new Map<string, GroupDetail>();
+  const add = (group: Omit<GroupDetail, "members" | "people" | "usedBy">) => {
+    const known = groups.get(group.name);
+    if (known) return known;
+    const made = { ...group, members: 0, people: [], usedBy: usedBy[group.name] ?? [] };
+    groups.set(group.name, made);
+    return made;
+  };
+  const sync = new Date(data.now - 3 * day).toISOString();
+  for (const user of data.users) {
+    for (const { id, name } of user.provisionedGroups) {
+      const group = add({ id, externalId: id.replace("-a000-", "-c000-"), name, source: "scim", lastSync: sync });
+      group.people.push({ id: user.id, name: user.name ?? user.id, active: user.active });
+    }
+  }
+  // Sent by the identity provider with nobody assigned to it yet.
+  add({
+    id: "00000000-0000-4000-a000-0000000000ff",
+    externalId: "00000000-0000-4000-c000-0000000000ff",
+    name: "platform",
+    source: "scim",
+    lastSync: sync,
+  });
+  for (const user of data.users) {
+    // A group from tokens only counts people who sent a request.
+    if (!user.firstSeen) continue;
+    for (const name of user.groups) {
+      if (user.provisionedGroups.some((group) => group.name === name)) continue;
+      const group = add({ id: `token:${name}`, name, source: "token" });
+      group.people.push({ id: user.id, name: user.name ?? user.id, active: user.active });
+    }
+  }
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      members: group.people.length,
+      people: group.people.sort((left, right) => left.name.localeCompare(right.name)),
+    }))
+    .sort((left, right) => left.name.localeCompare(right.name));
 }
 
 const pageSize = 50;
@@ -72,7 +127,10 @@ export function createMock(now: () => number = Date.now): (request: MockRequest)
         };
       }
       if (!(cause instanceof Failure)) throw cause;
-      return { status: cause.status, body: { message: cause.message, advice: cause.advice } };
+      return {
+        status: cause.status,
+        body: { message: cause.message, advice: cause.advice, ...(cause.code ? { code: cause.code } : {}) },
+      };
     }
   };
 }
@@ -84,6 +142,23 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
   const empty = cookies.mock_empty === "1";
 
   if (cookies.mock_signed_out === "1") throw new Failure(401, "You aren't signed in.", ["Sign in again."]);
+  // The token is fine and the account is not: every route answers this way.
+  if (cookies.mock_account === "deactivated") {
+    throw new Failure(
+      403,
+      "Your account is deactivated at the identity provider.",
+      ["Ask your IT help desk to activate it again."],
+      "account_deactivated",
+    );
+  }
+  if (cookies.mock_account === "not_provisioned") {
+    throw new Failure(
+      403,
+      "The identity provider hasn't sent your account to the gateway.",
+      ["Ask an admin of the gateway to assign you to it at the identity provider."],
+      "account_not_provisioned",
+    );
+  }
   if (cookies.mock_fail && url.pathname.startsWith(cookies.mock_fail)) {
     throw new Failure(503, "The usage database can't be reached.", [
       "Try again in a minute.",
@@ -227,7 +302,10 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
       readAll();
       const q = (params.get("q") ?? "").toLowerCase();
       const matching = data.users
-        .filter(({ id, name }) => !empty && `${id} ${name}`.toLowerCase().includes(q))
+        .filter(
+          ({ id, name, userName, externalId }) =>
+            !empty && `${id} ${name} ${userName ?? ""} ${externalId ?? ""}`.toLowerCase().includes(q),
+        )
         .sort((left, right) => (left.name ?? "").localeCompare(right.name ?? ""));
       return page(matching, params) satisfies UserList;
     }
@@ -302,6 +380,16 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
         stepSeconds,
       );
     }
+    case "GET groups":
+      readAll();
+      return { items: empty ? [] : groupsOf(data).map(({ people: _, ...group }) => group) } satisfies GroupList;
+    case "GET groups/*": {
+      readAll();
+      // The ID, the external ID or the name.
+      const group = groupsOf(data).find(({ id, externalId, name }) => [id, externalId, name].includes(path[1]));
+      if (!group) throw new Failure(404, "There is no such group.", ["Check the name or the ID."]);
+      return group satisfies GroupDetail;
+    }
     case "GET upstreams":
       readAll();
       return {
@@ -316,7 +404,10 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
       readAll();
       const warnings = empty
         ? []
-        : ["budgets.weekly: user-a@example.com never signed in. Check the name, or use the object ID."];
+        : [
+            "budgets.weekly: user-a@example.com never signed in. Check the name, or use the object ID.",
+            "modelAccess.grants: nobody has the group platform. Check the name, or assign people to it at the identity provider.",
+          ];
       return { yaml: configYAML, warnings } satisfies Config;
     }
     case "GET audit":

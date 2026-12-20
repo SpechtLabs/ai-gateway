@@ -63,6 +63,34 @@ func (store *Store) Restore(ctx context.Context, restored state.Restored) humane
 	return nil
 }
 
+// waitingPage is how many waiting events one read returns.
+const waitingPage = 1000
+
+// Remaining implements state.Jobs.
+func (store *Store) Remaining(ctx context.Context) ([]state.Charged, humane.Error) {
+	var waiting []state.Charged
+
+	for from := "-"; ; {
+		messages, readErr := store.client.XRangeN(ctx, keyEvents, from, "+", waitingPage).Result()
+		if readErr != nil {
+			return nil, humane.Wrap(readErr, "The waiting events could not be read.", advice)
+		}
+
+		events, decodeErr := decodeEvents(messages)
+		if decodeErr != nil {
+			return nil, decodeErr
+		}
+
+		waiting = append(waiting, events...)
+
+		if len(messages) < waitingPage {
+			return waiting, nil
+		}
+
+		from = "(" + messages[len(messages)-1].ID
+	}
+}
+
 func restoreSpends(ctx context.Context, pipe redis.Pipeliner, spends []state.Spend, now int64) {
 	for _, spend := range spends {
 		expires := time.Unix(spend.Charge.End, 0).Add(sessionLife)

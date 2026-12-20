@@ -98,6 +98,7 @@ state:
     address: "<state.redis.address>"
     tls: true
     ca: "<state.redis.ca>"               # a file that Cloud Run mounts
+    password: gcp-iam://                 # signs in as the service account
 
 store:
   postgres:

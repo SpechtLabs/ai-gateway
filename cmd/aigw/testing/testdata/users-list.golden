@@ -1,0 +1,4 @@
+ID                                         NAME               SOURCE  ACTIVE  BLOCKED  SCIM GROUPS  LAST SEEN
+entra:object-ada                           ada@example.com    both    yes     no       1            2026-12-01T08:00:00Z
+scim:019b76da-a800-7000-8000-0000000000b1  Grace H.           scim    no      no       0            never
+entra:object-linus                         linus@example.com  signIn  yes     yes      0            2026-12-01T08:00:00Z

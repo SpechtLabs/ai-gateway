@@ -86,6 +86,8 @@ func (handler *Handler) routes() []route {
 		{pattern: "GET /api/v1/users", need: roleViewer, handle: handler.users},
 		{pattern: "GET /api/v1/users/{id}", need: roleViewer, handle: handler.user},
 		{pattern: "GET /api/v1/users/{id}/budgets", need: roleViewer, handle: handler.userBudgets},
+		{pattern: "GET /api/v1/groups", need: roleViewer, handle: handler.groups},
+		{pattern: "GET /api/v1/groups/{id}", need: roleViewer, handle: handler.group},
 		{pattern: "GET /api/v1/grants", need: roleViewer, handle: handler.grants},
 		{pattern: "GET /api/v1/upstreams", need: roleViewer, handle: handler.upstreams},
 		{pattern: "GET /api/v1/health", need: roleViewer, handle: handler.health},
@@ -139,6 +141,16 @@ func (handler *Handler) admit(route route, request *http.Request) (call, humane.
 		_, stateAway := errors.AsType[*session.StateError](callerErr)
 		if stateAway || errors.Is(callerErr, identity.ErrIssuerUnreachable) {
 			return call{}, refusal(http.StatusServiceUnavailable, callerErr)
+		}
+
+		// The token is fine and the account isn't, so signing in again
+		// doesn't help, and a client must not try.
+		if errors.Is(callerErr, identity.ErrDeactivated) {
+			return call{}, &statusError{problem: callerErr, status: http.StatusForbidden, code: CodeDeactivated}
+		}
+
+		if errors.Is(callerErr, identity.ErrNotProvisioned) {
+			return call{}, &statusError{problem: callerErr, status: http.StatusForbidden, code: CodeNotProvisioned}
 		}
 
 		return call{}, refusal(http.StatusUnauthorized, callerErr)

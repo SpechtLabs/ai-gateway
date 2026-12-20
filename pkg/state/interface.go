@@ -66,6 +66,11 @@ type Jobs interface {
 	// Ready reports whether the state is complete. An empty Redis isn't.
 	Ready(ctx context.Context) (bool, humane.Error)
 
+	// Remaining returns every usage event that is still in Redis, delivered
+	// to a worker or not, and leaves them there. While the state isn't
+	// complete no event is added, so the list stays true until Restore.
+	Remaining(ctx context.Context) ([]Charged, humane.Error)
+
 	// Restore fills an empty Redis and marks it as complete.
 	Restore(ctx context.Context, restored Restored) humane.Error
 

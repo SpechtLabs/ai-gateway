@@ -36,8 +36,10 @@ type Worker interface {
 	// order, so a program that reads page by page can't skip an event.
 	Ingest(ctx context.Context, events []state.Charged) humane.Error
 
-	// Restore returns what an empty Redis has to know.
-	Restore(ctx context.Context, now time.Time) (state.Restored, humane.Error)
+	// Restore returns what an empty Redis has to know. waiting are the
+	// usage events that are still in Redis: what they charged is in the
+	// answer once, whether they were stored already or not.
+	Restore(ctx context.Context, now time.Time, waiting []state.Charged) (state.Restored, humane.Error)
 
 	// Maintain creates the partitions of the next days and removes usage
 	// events older than keep.
@@ -84,7 +86,8 @@ type Reader interface {
 	// The error is NotFoundError if there is none.
 	Session(ctx context.Context, user, identifier string) (v1alpha1.SessionDetail, humane.Error)
 
-	// Users returns a page of users.
+	// Users returns a page of users: people who sent a request, and people
+	// an identity provider sent by SCIM who never did.
 	Users(ctx context.Context, filter UserFilter) (v1alpha1.UserList, humane.Error)
 
 	// User returns one user, or NotFoundError. Now is the end of the days
@@ -94,6 +97,20 @@ type Reader interface {
 	// Strangers returns those of the names that belong to no known user. A
 	// name is an ID, an ID without its issuer, or a sign-in name.
 	Strangers(ctx context.Context, names []string) ([]string, humane.Error)
+
+	// Groups returns every group, sorted by name: those an identity
+	// provider sent by SCIM, and those of the tokens of people who signed
+	// in. UsedBy is left to the caller, who knows the configuration.
+	Groups(ctx context.Context) ([]v1alpha1.Group, humane.Error)
+
+	// Group returns one group with the people in it, or NotFoundError. The
+	// identifier is an ID of Groups, the ID an identity provider has for
+	// the group, or its name.
+	Group(ctx context.Context, identifier string) (v1alpha1.GroupDetail, humane.Error)
+
+	// UnusedGroups returns those of the names that are no group anyone
+	// has: no provisioned group by name or ID, and in nobody's last token.
+	UnusedGroups(ctx context.Context, names []string) ([]string, humane.Error)
 
 	// Grants returns the newest grants that weren't taken back.
 	Grants(ctx context.Context) ([]v1alpha1.Grant, humane.Error)
@@ -170,6 +187,11 @@ type Directory interface {
 
 	// DeleteDirectoryGroup removes a group and its memberships.
 	DeleteDirectoryGroup(ctx context.Context, identifier string, entry v1alpha1.AuditEntry) humane.Error
+
+	// RecordDirectoryAccess stores an entry of the audit log for something
+	// that changed no user and no group, such as a token for the SCIM
+	// server that was handed out or refused.
+	RecordDirectoryAccess(ctx context.Context, entry v1alpha1.AuditEntry) humane.Error
 
 	// PublishedDirectory returns everything, in the form replicas load.
 	// Before that it links provisioned users to the users of that issuer

@@ -146,7 +146,7 @@ func TestGrants(t *testing.T) {
 		t.Errorf("grants = %+v, %+v", weekly, session)
 	}
 
-	restored, restoreErr := database.Restore(t.Context(), noon)
+	restored, restoreErr := database.Restore(t.Context(), noon, nil)
 	if restoreErr != nil {
 		t.Fatal(restoreErr.Display())
 	}

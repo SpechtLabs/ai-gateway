@@ -1,0 +1,12 @@
+ID:                        entra:object-ada
+Name:                      ada@example.com
+Source:                    both
+Active:                    yes
+Blocked:                   yes, left the company
+User name:                 ada@example.com
+External ID:               object-ada
+Provisioned groups:        engineering, design
+Groups of the last token:  engineering, group-1, role.reader
+First seen:                2026-12-01T08:00:00Z
+Last seen:                 2026-12-01T09:00:00Z
+Last sync:                 2026-12-01T07:00:00Z

@@ -135,6 +135,14 @@ func (jobs *Jobs) Ready(context.Context) (bool, humane.Error) {
 	return !jobs.Empty, nil
 }
 
+// Remaining implements state.Jobs.
+func (jobs *Jobs) Remaining(context.Context) ([]state.Charged, humane.Error) {
+	jobs.mutex.Lock()
+	defer jobs.mutex.Unlock()
+
+	return append([]state.Charged(nil), jobs.Waiting...), nil
+}
+
 // Restore implements state.Jobs.
 func (jobs *Jobs) Restore(_ context.Context, restored state.Restored) humane.Error {
 	jobs.mutex.Lock()

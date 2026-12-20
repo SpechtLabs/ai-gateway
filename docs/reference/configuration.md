@@ -25,7 +25,7 @@ This page lists every key in the order of [`config.example.yaml`](../config.exam
 | `env://NAME` | The environment variable `NAME` |
 | `file:///path` | A mounted file |
 | `gcp-sm://project/name` | The latest version of a secret in Google Secret Manager. `gcp-sm://project/name/version` pins one |
-| `gcp-iam://` | Only for `store.postgres.password`: signs in with the identity of the platform instead of a password |
+| `gcp-iam://` | Only for `store.postgres.password` and `state.redis.password`: signs in with the identity of the platform instead of a password |
 
 Patterns in lists of models use `*` for any run of characters, as in `claude-*`.
 
@@ -78,8 +78,8 @@ The gateway keeps running, because nothing is dropped before Redis is full.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `redis.address` | string | required | `host:port`. With TLS, the port that speaks TLS |
-| `redis.username` | string | empty | Optional |
-| `redis.password` | reference | empty | Optional |
+| `redis.username` | string | empty | Optional. With `password: gcp-iam://` an empty name means `default` |
+| `redis.password` | reference | empty | Optional. `gcp-iam://` signs in as the platform's identity |
 | `redis.tls` | boolean | `false` | Encrypts the connection and checks the certificate of Redis. Nothing turns the check off |
 | `redis.ca` | reference | empty | The certificate authorities that signed the certificate of Redis, as PEM with one or more certificates. Empty means the authorities of the system. Needs `tls: true` |
 | `redis.serverName` | string | host of `address` | The name or IP address the certificate has to be for. Needs `tls: true` |
@@ -109,6 +109,23 @@ Memorystore for Valkey speaks TLS on its usual port, 6379, and lists its authori
 Google's documentation doesn't say which names or addresses these certificates are for.
 Its own Go example dials the instance's IP address and sets no name, which only works if the certificate is for that address, so start without `redis.serverName`.
 If the gateway then reports that the certificate is for another name, the message lists the names it is for; set `redis.serverName` to one of them.
+
+A Memorystore for Valkey with IAM authorization has no password to store.
+Give the service account the role `roles/memorystore.dbConnectionUser` and set the password to `gcp-iam://`:
+
+```yaml
+state:
+  redis:
+    address: "10.0.0.5:6379"
+    password: "gcp-iam://"
+    tls: true
+    ca: "gcp-sm://my-project/valkey-ca"
+```
+
+The gateway then signs in as the user `default` with an access token of the service account, and asks for a current token for every connection it opens.
+A token is valid for an hour and a connection signs in once, so the gateway replaces every connection after half an hour.
+Keep `tls: true`: without it the token crosses the network in the clear.
+Memorystore limits how many connections may sign in at once, so replicas that all start in the same second can see a few refused connections before the next attempt works.
 
 ## `store`
 
@@ -214,7 +231,7 @@ It is on when `issuer` is set, and then needs at least one of `federation`, `tok
 | `issuer` | string | Name of the issuer in `auth.issuers` whose users arrive by SCIM |
 | `members` | string | What happens to a group member the identity provider names before it sent the user. `lenient`, the default, keeps the member until the user arrives. `strict` refuses the request |
 | `tokens` | list | References to static bearer tokens. At most two, so that one can be replaced without a gap |
-| `issuers` | list | Issuers whose signed tokens are accepted as they are, with the keys of `auth.issuers[]` above. `name` and `audiences` are required, and `userClaim` isn't needed |
+| `issuers` | list | Issuers whose signed tokens are accepted as they are, with the keys of `auth.issuers[]` above. `name` and `audiences` are required, and `userClaim` isn't needed. An issuer of Microsoft Entra has to have the ID of your tenant in its address, because [every tenant sends the same audience](../guides/provision-users-and-groups.md#the-token-entra-issues-itself) |
 | `federation.issuer` | string | The exact `iss` claim of the assertion the identity provider signs. Setting it turns the federation on, with the token endpoint `/scim/v2/oauth/token` |
 | `federation.jwksURL` | string | Where the signing keys are. Empty asks the issuer's discovery document |
 | `federation.audience` | string | The `aud` claim the assertion has to have. Required |

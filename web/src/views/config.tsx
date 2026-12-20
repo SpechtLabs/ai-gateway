@@ -1,13 +1,19 @@
 "use client";
 
 import { TriangleAlert } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { CopyButton } from "@/components/copy";
 import { PageHeader, Result, Section } from "@/components/states";
 import { useApi } from "@/lib/api/hooks";
 import type { Config } from "@/lib/api/types.gen";
+import { lineOfPlace } from "@/lib/config-place";
+import { cn } from "@/lib/utils";
 
 export function ConfigView() {
   const config = useApi<Config>("/api/v1/config");
+  // A link from another page names the place it means, such as `budgets.weekly`.
+  const place = useSearchParams().get("at") ?? undefined;
   return (
     <>
       <PageHeader
@@ -42,7 +48,7 @@ export function ConfigView() {
                 </CopyButton>
               }
             >
-              <Yaml text={yaml} />
+              <Yaml text={yaml} place={place} />
             </Section>
           </>
         )}
@@ -51,30 +57,60 @@ export function ConfigView() {
   );
 }
 
-function Yaml({ text }: { text: string }) {
+function Yaml({ text, place }: { text: string; place?: string }) {
   const lines = text.trimEnd().split("\n");
+  const marked = place ? lineOfPlace(text, place) : undefined;
+  const target = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (marked !== undefined) target.current?.scrollIntoView({ block: "center" });
+  }, [marked]);
   return (
-    <pre
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard needs it to scroll sideways.
-      tabIndex={0}
-      className="overflow-x-auto rounded-sm bg-muted py-4 font-mono text-sm leading-6 focus-visible:outline-offset-[-3px] focus-visible:shadow-none"
-    >
-      {lines.map((line, index) => {
-        const [, before = "", key = "", rest = line] = /^(\s*(?:- )?)([\w.-]+:)(.*)$/.exec(line) ?? [];
-        return (
-          // biome-ignore lint/suspicious/noArrayIndexKey: lines have no other identity and don't move.
-          <div key={index} className="flex">
-            <span className="w-12 shrink-0 pr-4 text-right text-muted-foreground select-none" aria-hidden>
-              {index + 1}
-            </span>
-            <code>
-              {before}
-              <span className="font-bold">{key}</span>
-              {rest}
-            </code>
-          </div>
-        );
-      })}
-    </pre>
+    <>
+      {place && (
+        <p className="mb-3" role="status">
+          {marked === undefined ? (
+            <>
+              The file has no <code className="font-mono text-sm">{place}</code>.
+            </>
+          ) : (
+            <>
+              Line {marked + 1} is where <code className="font-mono text-sm">{place}</code> begins.
+            </>
+          )}
+        </p>
+      )}
+      <pre
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard needs it to scroll sideways.
+        tabIndex={0}
+        className="overflow-x-auto rounded-sm bg-muted py-4 font-mono text-sm leading-6 focus-visible:outline-offset-[-3px] focus-visible:shadow-none"
+      >
+        {lines.map((line, index) => {
+          const [, before = "", key = "", rest = line] = /^(\s*(?:- )?)([\w.-]+:)(.*)$/.exec(line) ?? [];
+          return (
+            <div
+              // biome-ignore lint/suspicious/noArrayIndexKey: lines have no other identity and don't move.
+              key={index}
+              ref={index === marked ? target : undefined}
+              className={cn(
+                "flex",
+                index === marked && "bg-background font-bold shadow-[inset_3px_0_0_var(--foreground)]",
+              )}
+            >
+              <span
+                className={cn("w-12 shrink-0 pr-4 text-right select-none", index !== marked && "text-muted-foreground")}
+                aria-hidden
+              >
+                {index + 1}
+              </span>
+              <code>
+                {before}
+                <span className="font-bold">{key}</span>
+                {rest}
+              </code>
+            </div>
+          );
+        })}
+      </pre>
+    </>
   );
 }

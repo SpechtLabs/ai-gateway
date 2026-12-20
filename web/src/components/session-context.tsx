@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { type ApiError, accountRefused } from "@/lib/api/client";
 import { type Loaded, useApi } from "@/lib/api/hooks";
 import type { Me } from "@/lib/api/types.gen";
 import { useUrlState } from "@/lib/url-state";
@@ -8,7 +9,15 @@ import { useUrlState } from "@/lib/url-state";
 const MeContext = createContext<Loaded<Me>>({ loading: true, reload: () => {} });
 
 export function MeProvider({ children }: { children: ReactNode }) {
-  return <MeContext value={useApi<Me>("/api/v1/me")}>{children}</MeContext>;
+  const me = useApi<Me>("/api/v1/me");
+  // An account can be turned off while a page is open. Whichever request hears of it first says so here.
+  const [refused, setRefused] = useState<ApiError>();
+  useEffect(() => {
+    const hear = (event: Event) => setRefused((event as CustomEvent<ApiError>).detail);
+    window.addEventListener(accountRefused, hear);
+    return () => window.removeEventListener(accountRefused, hear);
+  }, []);
+  return <MeContext value={refused ? { ...me, error: refused } : me}>{children}</MeContext>;
 }
 
 export function useMe(): Loaded<Me> & { canView: boolean; isAdmin: boolean } {

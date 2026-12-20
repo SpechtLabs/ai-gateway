@@ -62,6 +62,23 @@ func TestSource(t *testing.T) {
 
 	known := newResolver(t)
 
+	// For Redis the platform's identity is a token with another scope, and
+	// every other reference means what it means elsewhere.
+	for reference, want := range map[string]string{"gcp-iam://": google.ScopeCloudPlatform, "env://KEY": "value of KEY"} {
+		source, sourceErr := known.Memorystore(reference)
+		if sourceErr != nil {
+			t.Fatalf("Memorystore(%s): %s", reference, sourceErr.Display())
+		}
+
+		if token, tokenErr := source.Token(t.Context()); tokenErr != nil || token != want {
+			t.Errorf("Memorystore(%s) = %q, want %q, error %v", reference, token, want, tokenErr)
+		}
+	}
+
+	if _, sourceErr := known.Memorystore("nothing"); sourceErr == nil {
+		t.Error("Memorystore accepted a reference without a scheme")
+	}
+
 	for reference, want := range cases {
 		source, sourceErr := known.Source(reference)
 		if sourceErr != nil {

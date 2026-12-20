@@ -25,6 +25,7 @@ type Worker struct {
 	prices   []store.Price
 	breaks   []state.Break
 	refusals []state.Refusal
+	waiting  []state.Charged
 }
 
 // SaveRefusals implements store.Worker.
@@ -63,6 +64,14 @@ func (worker *Worker) SaveBreaks(_ context.Context, breaks []state.Break) humane
 	return nil
 }
 
+// Waiting returns the events the last Restore was told about.
+func (worker *Worker) Waiting() []state.Charged {
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	return append([]state.Charged(nil), worker.waiting...)
+}
+
 // Breaks returns what SaveBreaks got.
 func (worker *Worker) Breaks() []state.Break {
 	worker.mutex.Lock()
@@ -88,7 +97,11 @@ func (worker *Worker) Ingest(_ context.Context, events []state.Charged) humane.E
 }
 
 // Restore implements store.Worker.
-func (worker *Worker) Restore(context.Context, time.Time) (state.Restored, humane.Error) {
+func (worker *Worker) Restore(_ context.Context, _ time.Time, waiting []state.Charged) (state.Restored, humane.Error) {
+	worker.mutex.Lock()
+	worker.waiting = append([]state.Charged(nil), waiting...)
+	worker.mutex.Unlock()
+
 	return worker.Restored, worker.Problem
 }
 

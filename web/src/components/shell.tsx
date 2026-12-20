@@ -7,7 +7,7 @@ import { type ReactNode, Suspense, useState } from "react";
 import { openPalette, Palette } from "@/components/palette";
 import { MeProvider, useMe } from "@/components/session-context";
 import { openShortcuts, Shortcuts } from "@/components/shortcuts";
-import { Empty, ErrorNote, Loading } from "@/components/states";
+import { Empty, ErrorNote, Loading, PageHeader } from "@/components/states";
 import { Support } from "@/components/support";
 import { Toaster } from "@/components/toast";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -23,7 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
-import { mutate } from "@/lib/api/client";
+import { type AccountCode, type ApiError, mutate } from "@/lib/api/client";
 import type { MeWithContent } from "@/lib/api/pending";
 import { count } from "@/lib/format";
 import { basePath, type Destination, destinations, groups, isCurrent, signedOutPath } from "@/lib/navigation";
@@ -93,6 +93,7 @@ function KeepsContent() {
 function Guarded({ children }: { children: ReactNode }) {
   const path = usePathname();
   const me = useMe();
+  if (me.error?.code) return <AccountRefused error={me.error} />;
   if (me.error) return <ErrorNote error={me.error} retry={me.reload} />;
   if (!path.startsWith("/admin")) return children;
   if (!me.data) return <Loading />;
@@ -102,6 +103,32 @@ function Guarded({ children }: { children: ReactNode }) {
       What you spent yourself is on the <Link href="/">overview</Link>. <Support otherwise="An admin of the gateway" />{" "}
       can make you a viewer.
     </Empty>
+  );
+}
+
+const refusedTitle: Record<AccountCode, string> = {
+  account_deactivated: "Your account is turned off",
+  account_not_provisioned: "Your account isn't set up for the gateway",
+};
+
+/**
+ * The sign-in worked and the account may not use the gateway. Signing in
+ * again or asking again changes nothing, so the page offers neither.
+ */
+function AccountRefused({ error }: { error: ApiError }) {
+  return (
+    <div role="alert">
+      <PageHeader
+        title={error.code ? refusedTitle[error.code] : error.message}
+        lead={error.message}
+        description={
+          <>
+            {error.advice.join(" ")} You are signed in, so signing in again won't change this. Reload the page once your
+            account is in order.
+          </>
+        }
+      />
+    </div>
   );
 }
 

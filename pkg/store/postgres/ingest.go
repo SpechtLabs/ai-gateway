@@ -85,20 +85,10 @@ func (database *Database) Ingest(ctx context.Context, events []state.Charged) hu
 		return nil
 	}
 
-	delivered := make([]delivery, len(events))
-
-	for index, event := range events {
-		millis, sequence, parseErr := parseStreamID(event.ID)
-		if parseErr != nil {
-			return parseErr
-		}
-
-		delivered[index] = delivery{Charged: clean(event), streamMillis: millis, streamSeq: sequence}
+	delivered, parseErr := deliveries(events)
+	if parseErr != nil {
+		return parseErr
 	}
-
-	slices.SortStableFunc(delivered, func(left, right delivery) int {
-		return cmp.Or(cmp.Compare(left.streamMillis, right.streamMillis), cmp.Compare(left.streamSeq, right.streamSeq))
-	})
 
 	if partitionErr := database.prepare(ctx, delivered); partitionErr != nil {
 		return humane.Wrap(partitionErr, "The partitions for usage events could not be created.", "Check that the login owns the tables.", advice)
@@ -113,6 +103,26 @@ func (database *Database) Ingest(ctx context.Context, events []state.Charged) hu
 	}
 
 	return nil
+}
+
+// deliveries are events as they are stored, in the order of the stream.
+func deliveries(events []state.Charged) ([]delivery, humane.Error) {
+	delivered := make([]delivery, len(events))
+
+	for index, event := range events {
+		millis, sequence, parseErr := parseStreamID(event.ID)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+
+		delivered[index] = delivery{Charged: clean(event), streamMillis: millis, streamSeq: sequence}
+	}
+
+	slices.SortStableFunc(delivered, func(left, right delivery) int {
+		return cmp.Or(cmp.Compare(left.streamMillis, right.streamMillis), cmp.Compare(left.streamSeq, right.streamSeq))
+	})
+
+	return delivered, nil
 }
 
 // prepare creates the partitions the events need. It remembers the ones it

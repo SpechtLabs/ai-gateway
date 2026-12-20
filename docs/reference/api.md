@@ -133,7 +133,8 @@ Without a role you see your own usage, a viewer sees everyone's, and only an adm
 | `GET /api/v1/usage/summary` | user | Totals by `user`, `group`, `model`, `upstream`, `client`, `session`, `day` or `hour`, with the time spent, the failures a provider caused and the requests that needed a second provider. `top=N` keeps the N most expensive values of the first dimension and adds the rest up in rows whose key for it is empty |
 | `GET /api/v1/sessions`, `/sessions/{id}` | user | Conversations and their cost |
 | `GET /api/v1/filter/properties` | user | The names and types a filter expression can use, for the search field of the web UI and for `aigw usage get` |
-| `GET /api/v1/users`, `/users/{id}`, `/users/{id}/budgets` | viewer | People and their budgets |
+| `GET /api/v1/users`, `/users/{id}`, `/users/{id}/budgets` | viewer | People and their budgets. With SCIM, the list also has [the people the identity provider sent](#people-and-groups) |
+| `GET /api/v1/groups`, `/groups/{id}` | viewer | [The groups rules can name](#people-and-groups), and the people in one of them |
 | `GET /api/v1/upstreams` | viewer | Health, quota and retention proof of each upstream. `mock` is true for the fake provider of a development setup; requests to every other upstream are billed by a real provider |
 | `GET /api/v1/health` | viewer | How the providers did over a span of time, and [whose failure each failed request was](#whose-failure-it-was) |
 | `GET /api/v1/config` | viewer | The active configuration, without secrets |
@@ -141,6 +142,36 @@ Without a role you see your own usage, a viewer sees everyone's, and only an adm
 | `POST` and `DELETE /api/v1/users/{id}/block` | admin | Blocks and unblocks a user |
 | `POST /api/v1/grants`, `DELETE /api/v1/grants/{id}` | admin | Adds and revokes an extra budget |
 | `POST /api/v1/shadow/runs`, `DELETE /api/v1/shadow/runs/{id}` | admin | Starts and stops a shadow run |
+
+A valid token of an account that the identity provider disabled, deleted or never sent gets status 403 on every one of these addresses, and the answer has a `code` next to `message` and `advice`: `account_deactivated` or `account_not_provisioned`.
+Signing in again doesn't help, which is why it isn't a 401.
+
+## People and groups
+
+A user in `/api/v1/users` has a `source`: `signIn` for someone who sent a request, `scim` for someone the identity provider sent who never did, and `both`.
+Someone with the source `scim` has no `firstSeen` and no `lastSeen`, and the ID `scim:` followed by the ID the gateway gave them.
+After their first request the ID is `issuer:user` as for everyone, and the old one still finds them.
+It can take a minute after that request until the two are one entry.
+
+| Field | Meaning |
+|---|---|
+| `active` | False when the identity provider disabled or deleted the account. Someone it never sent is active |
+| `provisionedGroups` | The groups the identity provider put them in, each with `id` and `name` |
+| `externalId`, `userName` | What the identity provider sent by SCIM |
+| `lastSync` | The last time the identity provider changed them |
+| `groups` | The groups of their last request: the roles of the token, and the names and IDs of their provisioned groups |
+
+`q` searches the name, the ID, and the user name, external ID and email that SCIM sent.
+
+`/api/v1/groups` lists every group in one answer.
+A group with the source `scim` was sent by the identity provider and has `members`, `lastSync` and, if the identity provider sent one, an `externalId` that rules can use in place of the name.
+A group with the source `token` is a role from the tokens of people who sent a request; its ID is `token:` and the name, and its members are the people whose last request carried it.
+A token role with the name of a provisioned group is that group, and isn't listed a second time.
+
+`usedBy` names the places in the configuration that name the group: `auth.adminGroups`, `auth.viewerGroups`, `routes`, `dataPolicies`, `modelAccess.grants`, or `budgets.<name>`.
+`/api/v1/groups/{id}` takes the ID, the external ID or the name, and adds `people`, the first 1,000 members by name.
+
+With `scim` set up, `/api/v1/config` warns about every rule that names a group nobody has: no provisioned group has the name or the ID, and no person who sent a request has it as a role.
 
 ## Whose failure it was
 

@@ -161,6 +161,7 @@ During those five minutes:
 
 A Redis that comes back empty must not hand everyone a fresh budget.
 A marker key says that the state is complete; while it is missing, replicas behave as if Redis were still away, and a worker restores this window's spend, the grants and the blocks from Postgres before it sets the marker.
+If Redis kept usage events that no worker has stored yet, because it lost the marker and little else, the restore adds what they charged to the numbers of Postgres, each event once, so the budget doesn't forget them.
 Don't create the missing keys by hand.
 
 ## What a person sees

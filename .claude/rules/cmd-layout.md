@@ -44,7 +44,7 @@ Both live in its `command.go`. Do not copy this for a new command: give it a sub
 `NewRoot` puts every command into one of three groups from `support`, in the order a person meets them:
 
 - `GroupUse` ("Use a gateway"): `login`, `logout`, `setup`, `status`, `run`, `token`, `models`, `usage`.
-- `GroupOperate` ("Operate a gateway"): `config`, `dashboard`, `policy`, `shadow`.
+- `GroupOperate` ("Operate a gateway"): `config`, `dashboard`, `groups`, `policy`, `shadow`, `users`.
 - `GroupRun` ("Run a gateway"): `serve`, `worker`, `admin`, `all`, `migrate`.
 
 A command that reads no configuration file is wrapped in `support.Everyday`, which keeps `--config` out of its help.

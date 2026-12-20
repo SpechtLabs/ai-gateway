@@ -3,14 +3,17 @@ package app
 import (
 	"context"
 	"net/http"
+	"sync/atomic"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
+	"github.com/spechtlabs/ai-gateway/pkg/adminapi"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/directory"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/jwt"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/scim"
+	"github.com/spechtlabs/ai-gateway/pkg/metering/budget"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/state/snapshot"
 	"github.com/spechtlabs/ai-gateway/pkg/store"
@@ -36,6 +39,26 @@ type provisioned struct {
 func (known provisioned) watch(watcher *snapshot.Watcher) {
 	if known.book != nil {
 		watcher.Require(state.DocumentDirectory, known.book.Load)
+	}
+}
+
+// show adds to what the admin API shows of the configuration the single
+// users and the groups its rules name. The limits file is asked every time,
+// because it changes. Only with SCIM the API also says which groups nobody
+// has.
+func (known provisioned) show(view *adminapi.ConfigView, settings *config.Config, limited *atomic.Pointer[budget.Limits]) {
+	view.People = func() map[string]string {
+		if limits := limited.Load(); limits != nil {
+			return adminapi.NamedUsers(settings, limits.Users())
+		}
+
+		return adminapi.NamedUsers(settings, nil)
+	}
+
+	view.Groups = adminapi.NamedGroups(settings)
+
+	if known.book != nil {
+		view.KnownGroup = known.book.Known
 	}
 }
 

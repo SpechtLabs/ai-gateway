@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -180,65 +179,88 @@ func (access *Access) issued(ctx context.Context, token string) (string, humane.
 	return string(client), nil
 }
 
-// exchange answers TokenPath: the client credentials grant of RFC 6749 with
-// a signed token as the credential (RFC 7523, section 2.2).
-func (access *Access) exchange(writer http.ResponseWriter, request *http.Request) {
-	writer.Header().Set("Content-Type", "application/json")
-	writer.Header().Set("Cache-Control", "no-store")
+// grant is what a token request leads to: a client that may have a token, or
+// a refusal in the words of RFC 6749, section 5.2.
+type grant struct {
+	// client is the name of the client, once its signed token was checked.
+	client string
 
-	deny := func(status int, code, description string) {
-		writer.WriteHeader(status)
-		_ = json.NewEncoder(writer).Encode(map[string]string{"error": code, "error_description": description})
-	}
+	// clientID is the `client_id` of the request, bounded, for the audit log.
+	clientID string
 
-	if access.federation == nil {
-		deny(http.StatusNotFound, "invalid_request", "This gateway hands out no tokens. Set up `scim.federation` first.")
+	status            int
+	code, description string
+}
 
-		return
-	}
+func denied(status int, code, description string) grant {
+	return grant{status: status, code: code, description: description}
+}
 
+// exchange checks a request to TokenPath: the client credentials grant of
+// RFC 6749 with a signed token as the credential (RFC 7523, section 2.2).
+// It changes nothing.
+func (access *Access) exchange(writer http.ResponseWriter, request *http.Request) grant {
 	request.Body = http.MaxBytesReader(writer, request.Body, maxForm)
 
 	if parseErr := request.ParseForm(); parseErr != nil {
-		deny(http.StatusBadRequest, "invalid_request", "The body is not a form.")
-
-		return
+		return denied(http.StatusBadRequest, "invalid_request", "The body is not a form.")
 	}
 
 	form := request.PostForm
+	clientID := printable(form.Get("client_id"))
+
+	var answer grant
 
 	switch {
 	case form.Get("grant_type") != "client_credentials":
-		deny(http.StatusBadRequest, "unsupported_grant_type", "Use grant_type=client_credentials.")
+		answer = denied(http.StatusBadRequest, "unsupported_grant_type", "Use grant_type=client_credentials.")
 	case form.Get("client_assertion_type") != assertionType || form.Get("client_assertion") == "":
-		deny(http.StatusBadRequest, "invalid_request", "Send the signed token as client_assertion, with client_assertion_type="+assertionType+".")
+		answer = denied(http.StatusBadRequest, "invalid_request", "Send the signed token as client_assertion, with client_assertion_type="+assertionType+".")
 	case access.federation.ClientID != "" && subtle.ConstantTimeCompare([]byte(form.Get("client_id")), []byte(access.federation.ClientID)) != 1:
-		deny(http.StatusUnauthorized, "invalid_client", "The client_id is not the one this gateway expects.")
+		answer = denied(http.StatusUnauthorized, "invalid_client", "The client_id is not the one this gateway expects.")
 	default:
-		access.issue(writer, request, form.Get("client_assertion"), deny)
+		principal, verifyErr := access.federation.Assertions.Verify(request.Context(), form.Get("client_assertion"))
+		if verifyErr != nil {
+			// The message of a verifier is written for the one who holds
+			// the token and names no secret.
+			answer = denied(http.StatusUnauthorized, "invalid_client", verifyErr.Error())
+		} else {
+			answer = grant{client: principal.Issuer}
+		}
 	}
+
+	answer.clientID = clientID
+
+	return answer
 }
 
-func (access *Access) issue(writer http.ResponseWriter, request *http.Request, assertion string, deny func(int, string, string)) {
-	principal, verifyErr := access.federation.Assertions.Verify(request.Context(), assertion)
-	if verifyErr != nil {
-		// The message of a verifier is written for the one who holds the
-		// token and names no secret.
-		deny(http.StatusUnauthorized, "invalid_client", verifyErr.Error())
-
-		return
-	}
-
+// issue makes a token for a client and keeps its hash.
+func (access *Access) issue(ctx context.Context, client string) (string, humane.Error) {
 	token := issuedPrefix + rand.Text() + rand.Text()
 
-	if putErr := access.federation.Issued.Put(request.Context(), issuedKey(token), []byte(principal.Issuer), access.federation.Lifetime); putErr != nil {
-		deny(http.StatusServiceUnavailable, "temporarily_unavailable", "The token could not be stored. Try again.")
-
-		return
+	if putErr := access.federation.Issued.Put(ctx, issuedKey(token), []byte(client), access.federation.Lifetime); putErr != nil {
+		return "", humane.Wrap(putErr, "The token could not be stored.", "Check that Redis is up.")
 	}
 
-	writer.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(writer).Encode(map[string]any{ //nolint:golint-sl,nolintlint // The answer of RFC 6749 has a number among texts.
-		"access_token": token, "token_type": "Bearer", "expires_in": int(access.federation.Lifetime.Seconds()),
-	})
+	return token, nil
+}
+
+// revoke takes back a token that was made and never handed out.
+func (access *Access) revoke(ctx context.Context, token string) {
+	_, _ = access.federation.Issued.Take(ctx, issuedKey(token), true)
+}
+
+// printable bounds a text a caller chose, for the audit log.
+func printable(value string) string {
+	const most = 128
+
+	kept := strings.Map(func(character rune) rune {
+		if character < ' ' || character > '~' {
+			return -1
+		}
+
+		return character
+	}, value)
+
+	return kept[:min(len(kept), most)]
 }

@@ -118,7 +118,7 @@ func TestSchemasMatchTypes(t *testing.T) {
 	types := []any{
 		v1alpha1.Usage{}, v1alpha1.UsageEvent{}, v1alpha1.Finding{}, v1alpha1.UsageEventList{}, v1alpha1.UsageSummaryRow{}, v1alpha1.UsageSummary{},
 		v1alpha1.Session{}, v1alpha1.SessionList{}, v1alpha1.SessionDetail{}, v1alpha1.Me{}, v1alpha1.Budget{}, v1alpha1.BudgetList{},
-		v1alpha1.Grant{}, v1alpha1.GrantList{}, v1alpha1.User{}, v1alpha1.UserList{}, v1alpha1.Upstream{}, v1alpha1.SkippedModel{}, v1alpha1.Pool{},
+		v1alpha1.Grant{}, v1alpha1.GrantList{}, v1alpha1.User{}, v1alpha1.UserList{}, v1alpha1.GroupReference{}, v1alpha1.Group{}, v1alpha1.GroupMember{}, v1alpha1.GroupDetail{}, v1alpha1.GroupList{}, v1alpha1.Upstream{}, v1alpha1.SkippedModel{}, v1alpha1.Pool{},
 		v1alpha1.UpstreamList{}, v1alpha1.AuditEntry{}, v1alpha1.AuditList{}, v1alpha1.Model{}, v1alpha1.ModelList{}, v1alpha1.Config{},
 		v1alpha1.ShadowRun{}, v1alpha1.ShadowDifference{}, v1alpha1.ShadowReport{}, v1alpha1.ShadowReportList{}, v1alpha1.Error{},
 		v1alpha1.Attempt{}, v1alpha1.HealthReport{}, v1alpha1.HealthBucket{}, v1alpha1.SideCounts{}, v1alpha1.KindCounts{}, v1alpha1.Failover{}, v1alpha1.Break{}, v1alpha1.Refusal{},

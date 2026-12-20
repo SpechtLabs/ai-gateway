@@ -23,6 +23,9 @@ const (
 
 	// maxAnswer bounds an answer.
 	maxAnswer = 64 << 20
+
+	// maxPages bounds how far a list is followed: 50,000 users.
+	maxPages = 1000
 )
 
 // Token returns a token for a request. It is asked every time, because
@@ -206,6 +209,57 @@ func (client *Client) call(ctx context.Context, method, path string, body, answe
 	}
 
 	return nil
+}
+
+// Users returns everyone the gateway knows whose name, ID, user name,
+// external ID or email has the text in it, page by page until the end.
+func (client *Client) Users(ctx context.Context, text string) ([]v1alpha1.User, humane.Error) {
+	users := []v1alpha1.User{}
+	parameters := url.Values{}
+
+	if text != "" {
+		parameters.Set("q", text)
+	}
+
+	for range maxPages {
+		var list v1alpha1.UserList
+
+		if listErr := client.call(ctx, http.MethodGet, "/api/v1/users?"+parameters.Encode(), nil, &list); listErr != nil {
+			return nil, listErr
+		}
+
+		users = append(users, list.Items...)
+
+		if list.NextPage == "" {
+			return users, nil
+		}
+
+		parameters.Set("page", list.NextPage)
+	}
+
+	return nil, humane.New(fmt.Sprintf("The gateway has more than %d pages of users.", maxPages), "Narrow the list down with `--search`.")
+}
+
+// User returns one person.
+func (client *Client) User(ctx context.Context, identifier string) (v1alpha1.User, humane.Error) {
+	var user v1alpha1.User
+
+	return user, client.call(ctx, http.MethodGet, "/api/v1/users/"+url.PathEscape(identifier), nil, &user)
+}
+
+// Groups returns every group rules can name.
+func (client *Client) Groups(ctx context.Context) (v1alpha1.GroupList, humane.Error) {
+	var list v1alpha1.GroupList
+
+	return list, client.call(ctx, http.MethodGet, "/api/v1/groups", nil, &list)
+}
+
+// Group returns one group with the people in it. The identifier is an ID of
+// the list, the ID the identity provider has for the group, or its name.
+func (client *Client) Group(ctx context.Context, identifier string) (v1alpha1.GroupDetail, humane.Error) {
+	var detail v1alpha1.GroupDetail
+
+	return detail, client.call(ctx, http.MethodGet, "/api/v1/groups/"+url.PathEscape(identifier), nil, &detail)
 }
 
 // refused passes on what the gateway said.

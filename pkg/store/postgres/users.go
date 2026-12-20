@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
@@ -16,18 +18,69 @@ import (
 // estimatedFor is how far back estimated requests count.
 const estimatedFor = 7 * 24 * time.Hour
 
-// selectUser takes the start of those days as its first parameter.
-const selectUser = `
-	SELECT users.id, users.name, users.groups, users.first_seen, users.last_seen,
+// scimPrefix starts the ID of someone an identity provider sent who never
+// sent a request. No issuer can have this name.
+const scimPrefix = "scim:"
+
+// people is everyone the gateway knows, one row each: who sent a request,
+// with what an identity provider sent about them, and then who it sent and
+// who never sent a request. Two provisioned users can be linked to one
+// person, and then the one that isn't deleted and changed last counts. The
+// first %s narrows down the people who sent a request and the second one
+// the others, so that a question about one person reads one row.
+const people = `
+	WITH people AS (
+		SELECT users.id, coalesce(nullif(users.name, ''), known.display_name, '') AS name, users.groups, users.first_seen, users.last_seen,
+		       known.id AS directory_id, coalesce(known.active AND known.deleted_at IS NULL, true) AS active,
+		       coalesce(known.external_id, '') AS external_id, coalesce(known.user_name, '') AS user_name,
+		       coalesce(known.email, '') AS email, known.changed_at
+		FROM users LEFT JOIN LATERAL (
+			SELECT * FROM directory_users
+			WHERE directory_users.user_id = users.id AND directory_users.user_id <> '' AND NOT placeholder
+			ORDER BY deleted_at IS NOT NULL, changed_at DESC, id LIMIT 1) AS known ON true
+		WHERE %s
+		UNION ALL
+		SELECT '` + scimPrefix + `' || id::text, coalesce(nullif(display_name, ''), user_name), '{}', NULL, NULL,
+		       id, active, external_id, user_name, email, changed_at
+		FROM directory_users
+		WHERE user_id = '' AND NOT placeholder AND deleted_at IS NULL AND %s
+	)`
+
+// selectPeople reads the rows a page chose. The start of the days estimated
+// requests count is its first parameter. After the two of people, a third
+// %s chooses the page.
+const selectPeople = people + `, page AS (SELECT * FROM people %s)
+	SELECT page.id, page.name, page.groups, page.first_seen, page.last_seen, page.directory_id IS NOT NULL, page.active,
+	       page.external_id, page.user_name, page.changed_at,
 	       blocks.user_id IS NOT NULL, coalesce(blocks.reason, ''),
-	       (SELECT count(*) FROM usage_events
-	        WHERE usage_events.user_id = users.id AND kind = 'estimated' AND started_at >= $1)
-	FROM users LEFT JOIN blocks ON blocks.user_id = users.id `
+	       CASE WHEN page.first_seen IS NULL THEN 0 ELSE (
+	           SELECT count(*) FROM usage_events
+	           WHERE usage_events.user_id = page.id AND kind = 'estimated' AND started_at >= $1) END,
+	       coalesce((
+	           SELECT jsonb_agg(jsonb_build_object('id', directory_groups.id::text, 'name', directory_groups.display_name)
+	                            ORDER BY lower(directory_groups.display_name), directory_groups.id)
+	           FROM directory_members JOIN directory_groups ON directory_groups.id = directory_members.group_id
+	           WHERE directory_members.member = page.directory_id), '[]'::jsonb)
+	FROM page LEFT JOIN blocks ON blocks.user_id = page.id
+	ORDER BY lower(page.name) COLLATE "C", page.id COLLATE "C"`
 
 func scanUser(found pgx.CollectableRow) (v1alpha1.User, error) {
-	var user v1alpha1.User
+	var (
+		user v1alpha1.User
+		sent bool
+	)
 
-	scanErr := found.Scan(&user.ID, &user.Name, &user.Groups, &user.FirstSeen, &user.LastSeen, &user.Blocked, &user.BlockReason, &user.EstimatedRequests)
+	scanErr := found.Scan(&user.ID, &user.Name, &user.Groups, &user.FirstSeen, &user.LastSeen, &sent, &user.Active,
+		&user.ExternalID, &user.UserName, &user.LastSync, &user.Blocked, &user.BlockReason, &user.EstimatedRequests, &user.ProvisionedGroups)
+
+	switch {
+	case !sent:
+		user.Source = v1alpha1.UserSourceSignIn
+	case user.FirstSeen == nil:
+		user.Source = v1alpha1.UserSourceSCIM
+	default:
+		user.Source = v1alpha1.UserSourceBoth
+	}
 
 	return user, scanErr
 }
@@ -42,15 +95,16 @@ func (database *Database) Users(ctx context.Context, filter store.UserFilter) (v
 	where := &conditions{arguments: []any{filter.Now.Add(-estimatedFor)}}
 
 	if filter.Text != "" {
-		where.add(`strpos(lower(users.id || ' ' || users.name), lower(%s)) > 0`, filter.Text)
+		where.add(`strpos(lower(id || ' ' || name || ' ' || user_name || ' ' || external_id || ' ' || email), lower(%s)) > 0`, filter.Text)
 	}
 
 	if after != nil {
-		where.add(`(lower(users.name) COLLATE "C", users.id COLLATE "C") > (lower(%s) COLLATE "C", %s)`, after[0], after[1])
+		where.add(`(lower(name) COLLATE "C", id COLLATE "C") > (lower(%s) COLLATE "C", %s)`, after[0], after[1])
 	}
 
-	rows, queryErr := database.pool.Query(ctx, selectUser+where.sql()+
-		fmt.Sprintf(` ORDER BY lower(users.name) COLLATE "C", users.id COLLATE "C" LIMIT %d`, pageSize+1), where.arguments...)
+	chosen := where.sql() + fmt.Sprintf(` ORDER BY lower(name) COLLATE "C", id COLLATE "C" LIMIT %d`, pageSize+1)
+
+	rows, queryErr := database.pool.Query(ctx, fmt.Sprintf(selectPeople, "true", "true", chosen), where.arguments...)
 	if queryErr != nil {
 		return v1alpha1.UserList{}, humane.Wrap(queryErr, "The users could not be read.", advice)
 	}
@@ -69,16 +123,33 @@ func (database *Database) Users(ctx context.Context, filter store.UserFilter) (v
 	return list, nil
 }
 
-// User implements store.Reader.
+// User implements store.Reader. Someone an identity provider sent keeps
+// their first ID, `scim:` and the ID the gateway gave, as a second name
+// once they sent a request.
 func (database *Database) User(ctx context.Context, identifier string, now time.Time) (v1alpha1.User, humane.Error) {
-	rows, queryErr := database.pool.Query(ctx, selectUser+`WHERE users.id = $2`, now.Add(-estimatedFor), identifier)
+	missing := notFound("There is no such user.", "Check the ID. The gateway knows people who sent a request and people the identity provider sent.")
+
+	// Nobody who sent a request has an ID that starts like this, because
+	// no issuer can have the name.
+	seen, sent := `users.id = $2`, `false`
+
+	if given, provisioned := strings.CutPrefix(identifier, scimPrefix); provisioned {
+		if uuid.Validate(given) != nil {
+			return v1alpha1.User{}, missing
+		}
+
+		seen, sent = `users.id = (SELECT user_id FROM directory_users WHERE id = $2::uuid AND user_id <> '' AND NOT placeholder)`, `id = $2::uuid`
+		identifier = given
+	}
+
+	rows, queryErr := database.pool.Query(ctx, fmt.Sprintf(selectPeople, seen, sent, ""), now.Add(-estimatedFor), identifier)
 	if queryErr != nil {
 		return v1alpha1.User{}, humane.Wrap(queryErr, "The user could not be read.", advice)
 	}
 
 	user, readErr := pgx.CollectExactlyOneRow(rows, scanUser)
 	if errors.Is(readErr, pgx.ErrNoRows) {
-		return v1alpha1.User{}, notFound("There is no such user.", "Check the ID. The gateway only knows people who sent a request.")
+		return v1alpha1.User{}, missing
 	}
 
 	if readErr != nil {

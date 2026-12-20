@@ -10,6 +10,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/all"
 	configcmd "github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/config"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/dashboard"
+	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/groups"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/login"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/logout"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/migrate"
@@ -22,6 +23,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/status"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/token"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/usage"
+	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/users"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/version"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/worker"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
@@ -73,6 +75,8 @@ func NewRoot(options ...Option) *cobra.Command {
 		dashboard.NewCommand(),
 		policy.NewCommand(),
 		shadow.NewCommand(shadow.WithClient(admins)),
+		users.NewCommand(users.WithClient(admins)),
+		groups.NewCommand(groups.WithClient(admins)),
 	)...)
 
 	root.AddCommand(support.InGroup(support.GroupRun,

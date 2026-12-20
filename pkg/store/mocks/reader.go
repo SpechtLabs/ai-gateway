@@ -34,6 +34,9 @@ type Reader struct {
 	// People are the known users.
 	People []v1alpha1.User
 
+	// Circles are the known groups, with the people in them.
+	Circles []v1alpha1.GroupDetail
+
 	// Given are the grants.
 	Given []v1alpha1.Grant
 
@@ -120,6 +123,46 @@ func (reader *Reader) User(_ context.Context, identifier string, _ time.Time) (v
 // Strangers implements store.Reader. Everyone is a stranger.
 func (reader *Reader) Strangers(_ context.Context, names []string) ([]string, humane.Error) {
 	return names, reader.Problem
+}
+
+// Groups implements store.Reader.
+func (reader *Reader) Groups(context.Context) ([]v1alpha1.Group, humane.Error) {
+	groups := make([]v1alpha1.Group, 0, len(reader.Circles))
+
+	for _, circle := range reader.Circles {
+		groups = append(groups, circle.Group)
+	}
+
+	return groups, reader.Problem
+}
+
+// Group implements store.Reader.
+func (reader *Reader) Group(_ context.Context, identifier string) (v1alpha1.GroupDetail, humane.Error) {
+	if reader.Problem != nil {
+		return v1alpha1.GroupDetail{}, reader.Problem
+	}
+
+	for _, circle := range reader.Circles {
+		if circle.ID == identifier || circle.Name == identifier || (circle.ExternalID != "" && circle.ExternalID == identifier) {
+			return circle, nil
+		}
+	}
+
+	return v1alpha1.GroupDetail{}, store.NotFound("There is no such group.", "Use one the test knows.")
+}
+
+// UnusedGroups implements store.Reader. A name is used if it is the name or
+// the external ID of a known group.
+func (reader *Reader) UnusedGroups(_ context.Context, names []string) ([]string, humane.Error) {
+	unused := []string{}
+
+	for _, name := range names {
+		if _, groupErr := reader.Group(context.Background(), name); groupErr != nil {
+			unused = append(unused, name)
+		}
+	}
+
+	return unused, reader.Problem
 }
 
 // Grants implements store.Reader.
