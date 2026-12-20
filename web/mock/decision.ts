@@ -1,0 +1,317 @@
+// Why a request went where it went, and what it carried, invented from the
+// request's own facts so that the same request always tells the same story.
+import type {
+  Candidate,
+  Decision,
+  DecisionAttempt,
+  Reason,
+  StoredBody,
+  StoredContent,
+} from "../src/lib/api/pending.ts";
+import type { UsageEvent } from "../src/lib/api/types.gen.ts";
+
+/** A number from a text, the same on every run. */
+export function hashOf(text: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index++) hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
+  return hash >>> 0;
+}
+
+const reason = (code: string, sentence: string): Reason => ({ code, sentence });
+
+const clock = (time: number) => new Date(time).toISOString().slice(11, 16);
+
+const failed: Record<string, [number, string, string]> = {
+  rate_limit: [429, "provider_busy", "The provider was too busy"],
+  server_error: [500, "provider_error", "The provider answered with an error"],
+  timeout: [0, "provider_timeout", "The provider sent no first words within 10 seconds"],
+  auth: [401, "provider_auth", "The provider refused the gateway's login"],
+  stream: [200, "provider_broke_off", "The answer broke off before any of it reached the program"],
+};
+
+/** The provider a model goes to when its first one can't take it. */
+function spareOf(event: UsageEvent): string | undefined {
+  if (event.model.startsWith("claude-fable")) return undefined;
+  if (event.model.startsWith("claude")) return event.upstream === "foundry-claude" ? undefined : "foundry-claude";
+  return event.model === "gpt-6.1-sol" && event.upstream !== "foundry-gpt" ? "foundry-gpt" : undefined;
+}
+
+const formatOf = (event: UsageEvent): StoredBody["format"] =>
+  event.endpoint.includes("responses") ? "responses" : event.endpoint.includes("chat") ? "chat" : "messages";
+
+/** Whether the model's provider speaks another format than the program. */
+const translated = (event: UsageEvent) => event.model.startsWith("claude") !== (formatOf(event) === "messages");
+
+export function decisionOf(event: UsageEvent): Decision {
+  const hash = hashOf(event.requestId);
+  const started = Date.parse(event.startedAt);
+  const tried = event.tried?.length ? event.tried : [{ upstream: event.upstream, millis: event.firstByteMillis }];
+
+  const attempts: DecisionAttempt[] = tried.map((attempt, index): DecisionAttempt => {
+    const last = index === tried.length - 1;
+    const id = `req_${hashOf(`${event.requestId}${index}`).toString(36)}`;
+    if (!attempt.kind) {
+      return {
+        upstream: attempt.upstream,
+        status: last ? event.status : 200,
+        firstByteMillis: attempt.millis,
+        durationMillis: last ? event.durationMillis : attempt.millis,
+        providerRequestId: id,
+      };
+    }
+    const [status, code, sentence] = failed[attempt.kind];
+    const next = tried[index + 1];
+    return {
+      upstream: attempt.upstream,
+      status: attempt.status ?? status,
+      durationMillis: attempt.millis,
+      providerRequestId: attempt.kind === "timeout" ? undefined : id,
+      next: next
+        ? next.upstream === attempt.upstream
+          ? reason(`${code}_retry`, `${sentence}, so the gateway tried the same provider once more.`)
+          : reason(`${code}_failover`, `${sentence}, so the gateway went to the next provider.`)
+        : reason(`${code}_final`, `${sentence}, and no provider was left to try.`),
+    };
+  });
+
+  const names = [...new Set(tried.map(({ upstream }) => upstream))];
+  const candidates: Candidate[] = names.map((upstream, index) => ({
+    upstream,
+    outcome: "called",
+    reason:
+      index === 0
+        ? reason("first_in_route", "It is the first provider of the model.")
+        : reason("next_in_route", "It is the next provider that could take the request."),
+  }));
+  // Now and then a provider further up was ruled out before anything was sent.
+  const ruledOut: Record<number, Candidate> = {
+    0: {
+      upstream: "bedrock-zdr",
+      outcome: "skipped",
+      reason: reason(
+        "quota_near_limit",
+        "Its quota for the model was at 96% of the 95% the gateway fills it to, so the request went on to keep room for requests that can only run there.",
+      ),
+    },
+    1: {
+      upstream: "bedrock-zdr",
+      outcome: "skipped",
+      reason: reason(
+        "breaker_open",
+        `It has been passed over since ${clock(started - 9 * 60_000)}, after 5 calls in a row failed there.`,
+      ),
+    },
+    2: {
+      upstream: "foundry-models",
+      outcome: "skipped",
+      reason: reason(
+        "retention_unproven",
+        "It keeps prompts for 30 days, and nothing proves otherwise. This model may only run where no prompt is kept.",
+      ),
+    },
+  };
+  const skipped = event.model.startsWith("claude") ? ruledOut[hash % 23] : undefined;
+  if (skipped && !names.includes(skipped.upstream)) {
+    candidates.unshift(skipped);
+    const first = candidates[1];
+    first.reason = reason("next_in_route", "It is the next provider that could take the request.");
+  }
+  const spare = spareOf(event);
+  if (spare && !candidates.some(({ upstream }) => upstream === spare)) {
+    candidates.push({ upstream: spare, outcome: "unused" });
+  }
+
+  const changes: Reason[] = [];
+  const format = formatOf(event);
+  if (translated(event)) {
+    const [from, to] =
+      format === "messages"
+        ? ["Messages", "Responses"]
+        : [format === "chat" ? "Chat completions" : "Responses", "Messages"];
+    changes.push(reason(`translated_${format}`, `Translated the request from ${from} to ${to}, and the answer back.`));
+    if (format !== "messages") {
+      changes.push(
+        reason("dropped_parallel_tool_calls", "Left out parallel_tool_calls, which the provider doesn't know."),
+      );
+    }
+  }
+  if (event.model.startsWith("claude") && hash % 5 === 0) {
+    changes.push(
+      reason(
+        "cache_points_added",
+        "Added two cache points, so that the provider reuses the start of the conversation.",
+      ),
+    );
+  }
+  if (event.model.startsWith("claude") && event.upstream.startsWith("bedrock") && hash % 7 === 0) {
+    changes.push(
+      reason(
+        "betas_moved_to_body",
+        "Moved the beta features from a header into the body, where this provider reads them.",
+      ),
+    );
+  }
+  if (event.model.startsWith("gpt") && hash % 6 === 0) {
+    changes.push(reason("web_search_by_gateway", "Answered a web search itself, because the provider has none."));
+  }
+
+  const renamed =
+    event.requestedModel === event.model
+      ? undefined
+      : event.requestedModel === "auto"
+        ? reason(
+            "auto_rule_long_input",
+            `auto picked ${event.model} by its rule "long input": the first request of the conversation had more than 200,000 tokens.`,
+          )
+        : reason("alias", `${event.requestedModel} is another name for ${event.model}.`);
+
+  const reserved = Math.max(event.costMicros * 3, 250_000);
+  return {
+    requestedModel: event.requestedModel,
+    model: event.model,
+    renamed,
+    allowed: event.model.startsWith("claude-fable")
+      ? reason("granted_to_group", "The group research may use the model.")
+      : reason("open_to_everyone", "Everyone who can sign in may use the model."),
+    candidates,
+    attempts,
+    changes,
+    budgets:
+      event.status === 200
+        ? [
+            { name: "session", reservedMicros: reserved, settledMicros: event.costMicros },
+            { name: "weekly", reservedMicros: reserved, settledMicros: event.costMicros },
+          ]
+        : [{ name: "weekly", reservedMicros: reserved, settledMicros: 0 }],
+  };
+}
+
+const prompt = "The test for the retry helper fails on the second run. Find out why and fix it.";
+const file = Array.from(
+  { length: 40 },
+  (_, line) =>
+    `${String(line + 1).padStart(3)}  ${line % 9 === 0 ? "export " : "  "}function step${line}(input) { return retry(() => send(input), ${line}); }`,
+).join("\n");
+const closing =
+  "The helper kept its counter between runs. I moved it into the call, and the test passes twice in a row.";
+
+/** The request in the format the program used, as JSON text. */
+function requestBody(format: StoredBody["format"], model: string): string {
+  const tool = { name: "read_file", description: "Reads a file of the project.", input_schema: { type: "object" } };
+  if (format === "messages") {
+    return JSON.stringify({
+      model,
+      max_tokens: 8_192,
+      stream: true,
+      system: "You are a coding agent. Change only what the task needs.",
+      tools: [tool, { ...tool, name: "run_tests", description: "Runs the tests." }],
+      messages: [
+        { role: "user", content: prompt },
+        {
+          role: "assistant",
+          content: [
+            { type: "text", text: "I'll read the helper first." },
+            { type: "tool_use", id: "toolu_01", name: "read_file", input: { path: "src/retry.js" } },
+          ],
+        },
+        { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_01", content: file }] },
+      ],
+    });
+  }
+  if (format === "responses") {
+    return JSON.stringify({
+      model,
+      max_output_tokens: 8_192,
+      stream: true,
+      parallel_tool_calls: true,
+      instructions: "You are a coding agent. Change only what the task needs.",
+      tools: [
+        { type: "function", name: "read_file" },
+        { type: "function", name: "run_tests" },
+      ],
+      input: [
+        { type: "message", role: "user", content: [{ type: "input_text", text: prompt }] },
+        { type: "function_call", call_id: "call_01", name: "read_file", arguments: '{"path":"src/retry.js"}' },
+        { type: "function_call_output", call_id: "call_01", output: file },
+      ],
+    });
+  }
+  return JSON.stringify({
+    model,
+    max_completion_tokens: 8_192,
+    tools: [{ type: "function", function: { name: "read_file" } }],
+    messages: [
+      { role: "system", content: "You are a coding agent. Change only what the task needs." },
+      { role: "user", content: prompt },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "call_01", type: "function", function: { name: "read_file", arguments: '{"path":"src/retry.js"}' } },
+        ],
+      },
+      { role: "tool", tool_call_id: "call_01", content: file },
+    ],
+  });
+}
+
+function answerBody(event: UsageEvent, format: StoredBody["format"]): string {
+  if (format === "messages") {
+    return JSON.stringify({
+      type: "message",
+      role: "assistant",
+      model: event.model,
+      stop_reason: "tool_use",
+      content: [
+        { type: "text", text: closing },
+        { type: "tool_use", id: "toolu_02", name: "run_tests", input: { only: "retry" } },
+      ],
+    });
+  }
+  if (format === "responses") {
+    return JSON.stringify({
+      status: "completed",
+      model: event.model,
+      output: [
+        { type: "message", role: "assistant", content: [{ type: "output_text", text: closing }] },
+        { type: "function_call", call_id: "call_02", name: "run_tests", arguments: '{"only":"retry"}' },
+      ],
+    });
+  }
+  return JSON.stringify({
+    model: event.model,
+    choices: [
+      {
+        message: {
+          role: "assistant",
+          content: closing,
+          tool_calls: [
+            { id: "call_02", type: "function", function: { name: "run_tests", arguments: '{"only":"retry"}' } },
+          ],
+        },
+      },
+    ],
+  });
+}
+
+export function contentOf(event: UsageEvent): StoredContent {
+  const format = formatOf(event);
+  const sent = requestBody(format, event.requestedModel);
+  // About one request in seven was larger than what the gateway keeps of a body.
+  const cut = hashOf(`${event.requestId}cut`) % 7 === 3;
+  const content: StoredContent = {
+    sent: cut
+      ? { format, body: sent.slice(0, Math.round(sent.length * 0.6)), truncated: true, bytes: 1_480_000 }
+      : { format, body: sent, bytes: sent.length },
+  };
+  if (translated(event)) {
+    const other = format === "messages" ? "responses" : "messages";
+    const forwarded = requestBody(other, event.model);
+    content.forwarded = { format: other, body: forwarded, bytes: forwarded.length };
+  }
+  if (event.status < 400) {
+    const answer = answerBody(event, format);
+    content.answer = { format, body: answer, bytes: answer.length };
+  }
+  return content;
+}

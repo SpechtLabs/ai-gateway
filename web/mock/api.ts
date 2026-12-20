@@ -2,6 +2,7 @@
 // web/README.md, including the filter language, so the real server can be
 // compared with it. Cookies switch it into other states, see the README.
 
+import type { Decision, EventWithContent, MeWithContent, StoredContent } from "../src/lib/api/pending.ts";
 import type {
   AuditEntry,
   AuditList,
@@ -12,7 +13,6 @@ import type {
   FilterPropertyList,
   Grant,
   GrantList,
-  Me,
   ModelList,
   SessionDetail,
   SessionList,
@@ -26,6 +26,7 @@ import type {
 } from "../src/lib/api/types.gen.ts";
 import { emptyUsage } from "../src/lib/usage.ts";
 import { configYAML, generateData, type MockData, me, modelsFor } from "./data.ts";
+import { contentOf, decisionOf } from "./decision.ts";
 import { FilterError, matchesEvent, matchesSession, parseFilter, properties } from "./filter.ts";
 import { healthReport } from "./health.ts";
 import { uuid7 } from "./ids.ts";
@@ -107,6 +108,11 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
     return (!from || Date.parse(time) >= Date.parse(from)) && (!to || Date.parse(time) < Date.parse(to));
   };
 
+  // Whether this gateway keeps prompts and answers, and whether the caller may read them.
+  const keeps = cookies.mock_content !== "off";
+  const flagged = (event: UsageEvent): EventWithContent =>
+    keeps ? { ...event, content: role === "admin" || event.user === me ? "readable" : "restricted" } : event;
+
   const path = url.pathname.split("/").slice(3).map(decodeURIComponent);
   const endpoint = `${method} ${path[0]}${path.length > 1 ? `/${["usage", "budgets", "shadow", "filter"].includes(path[0]) ? path.slice(1, 2) : "*"}` : ""}${path.length > 2 ? "/*" : ""}`;
 
@@ -118,11 +124,12 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
         name: "Eva Example",
         groups,
         role,
+        contentStorage: keeps ? { retentionHours: 72, readers: 4 } : undefined,
         support:
           params.get("mock_support") === "0"
             ? undefined
             : { name: "the platform team", url: "https://chat.example.com/ai-gateway" },
-      } satisfies Me;
+      } satisfies MeWithContent;
     }
     case "GET budgets/me":
       return budgets(data, me, now, empty);
@@ -162,7 +169,26 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
         .filter((event) => inRange(event.startedAt) && matchesEvent(terms, event))
         .filter((event) => !cursor || (descending ? event.cursor < cursor : event.cursor > cursor))
         .slice(0, limit);
-      return { items, nextCursor: items.at(-1)?.cursor ?? cursor } satisfies UsageEventList;
+      return { items: items.map(flagged), nextCursor: items.at(-1)?.cursor ?? cursor } satisfies UsageEventList;
+    }
+    case "GET usage/events/*": {
+      const event = visible().find(({ requestId }) => requestId === path[2]);
+      if (!event) throw new Failure(404, "There is no such request.", ["Check the ID."]);
+      if (path[3] === "decision") return decisionOf(event) satisfies Decision;
+      if (path[3] !== "content") throw new Failure(404, "There is no such page.", []);
+      if (!keeps) {
+        throw new Failure(404, "This gateway keeps no prompts or answers.", [
+          "An operator can turn that on in the configuration.",
+        ]);
+      }
+      if (flagged(event).content !== "readable") {
+        throw new Failure(403, "You may not read what this request carried.", [
+          "Ask an admin of the gateway, who can.",
+        ]);
+      }
+      // Reading what somebody wrote leaves a trace.
+      record(data, now, "content.read", event.user, { request: event.requestId });
+      return contentOf(event) satisfies StoredContent;
     }
 
     case "GET sessions": {
@@ -193,7 +219,7 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
       }
       return {
         ...session,
-        events: data.events.filter((event) => event.session === session.id),
+        events: data.events.filter((event) => event.session === session.id).map(flagged),
       } satisfies SessionDetail;
     }
 

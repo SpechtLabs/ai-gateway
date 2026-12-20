@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ActionDialog, Field } from "@/components/action-dialog";
 import { Budgets } from "@/components/budgets";
-import { CopyButton } from "@/components/copy";
 import { GrantTable } from "@/components/grant-table";
 import { useMe } from "@/components/session-context";
 import { RangePicker, SpendOverTime } from "@/components/spend";
@@ -16,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { UsageTable } from "@/components/usage-table";
-import { ModelName, Moment } from "@/components/values";
+import { Id, ModelName, Moment } from "@/components/values";
 import { ApiError, mutate, withParams } from "@/lib/api/client";
 import { useApi } from "@/lib/api/hooks";
 import type { Budget, BudgetList, GrantList, UsageSummary, User } from "@/lib/api/types.gen";
@@ -65,8 +64,7 @@ function Detail({ id }: { id: string }) {
         title={user?.name || "A person without a name"}
         description={
           <>
-            Signs in as <code className="font-mono text-sm break-all text-foreground">{id}</code>
-            <CopyButton text={id} what="the ID" className="align-middle" />
+            Signs in as <Id value={id} what="the ID" className="text-foreground" />
           </>
         }
       >

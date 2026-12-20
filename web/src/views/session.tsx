@@ -4,13 +4,13 @@ import { Flag, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { CopyButton } from "@/components/copy";
 import { RequestTable, rowId } from "@/components/request-table";
 import { useMe } from "@/components/session-context";
 import { Empty, Figure, PageHeader, Result, Section } from "@/components/states";
 import { Timeline } from "@/components/timeline";
 import { TokenMix } from "@/components/token-mix";
 import { Badge } from "@/components/ui/badge";
+import { Id } from "@/components/values";
 import { useApi } from "@/lib/api/hooks";
 import type { SessionDetail, UsageEvent } from "@/lib/api/types.gen";
 import { count, duration, fullTime, moment, money } from "@/lib/format";
@@ -82,8 +82,7 @@ function Detail({ session }: { session: SessionDetail }) {
             ) : (
               who
             )}
-            . Its ID is <code className="font-mono text-sm break-all text-foreground">{session.id}</code>
-            <CopyButton text={session.id} what="the session ID" className="align-middle" />
+            . Its ID is <Id value={session.id} what="the session ID" className="text-foreground" />
           </>
         }
       />

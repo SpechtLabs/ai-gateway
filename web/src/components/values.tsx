@@ -1,5 +1,7 @@
 // Small pieces that show one value the same way everywhere.
+
 import { TriangleAlert } from "lucide-react";
+import { CopyButton } from "@/components/copy";
 import { Badge } from "@/components/ui/badge";
 import type { Usage } from "@/lib/api/types.gen";
 import { compact, count, duration, fullTime, moment, moneyParts, percent } from "@/lib/format";
@@ -113,6 +115,25 @@ export function ShortId({ id, className }: { id: string; className?: string }) {
   return (
     <span title={id} className={cn("font-mono text-xs whitespace-nowrap", className)}>
       {short}
+    </span>
+  );
+}
+
+/**
+ * An ID in full, on one line. Where the line is too short, the middle goes
+ * and the end stays, because the end is what tells two IDs apart. The copy
+ * button always gives the whole value.
+ */
+export function Id({ value, what, className }: { value: string; what?: string; className?: string }) {
+  const tail = value.length > 12 ? value.slice(-6) : "";
+  const head = tail ? value.slice(0, -6) : value;
+  return (
+    <span className={cn("inline-flex max-w-full min-w-0 items-center align-bottom", className)}>
+      <span title={value} className="inline-flex min-w-0 font-mono text-sm whitespace-nowrap">
+        <span className="truncate">{head}</span>
+        <span className="shrink-0">{tail}</span>
+      </span>
+      {what && <CopyButton text={value} what={what} className="shrink-0" />}
     </span>
   );
 }

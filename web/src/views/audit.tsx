@@ -17,6 +17,7 @@ const actions: Record<string, string> = {
   "grant.delete": "Took back a grant",
   "shadow.start": "Started a shadow run",
   "shadow.stop": "Stopped a shadow run",
+  "content.read": "Read what a request carried",
 };
 
 interface Detail {

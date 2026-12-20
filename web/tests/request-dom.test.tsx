@@ -1,0 +1,217 @@
+// @vitest-environment happy-dom
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Bodies } from "@/components/content";
+import { Story } from "@/components/decision";
+import { RequestTable } from "@/components/request-table";
+import { Id } from "@/components/values";
+import type { Decision, EventWithContent, MeWithContent, StoredContent } from "@/lib/api/pending";
+import type { AuditList, UsageEventList } from "@/lib/api/types.gen";
+import { bytes, readable, startOf } from "@/lib/content";
+import { decisionText, isPlain } from "@/lib/decision";
+import { createMock, type MockRequest } from "../mock/api";
+
+const now = Date.parse("2026-12-17T12:00:00Z");
+const mock = createMock(() => now);
+let cookies: Record<string, string> = {};
+let asked: string[] = [];
+
+function get<T>(path: string, method = "GET"): T {
+  const request: MockRequest = { method, url: new URL(path, "http://gateway.test"), cookies, csrf: true, body: {} };
+  const answer = mock(request);
+  if (answer.status >= 400) throw new Error(`${answer.status} ${path}`);
+  return answer.body as T;
+}
+
+beforeEach(() => {
+  cookies = {};
+  asked = [];
+  vi.stubGlobal("fetch", async (path: string) => {
+    asked.push(path);
+    const answer = mock({ method: "GET", url: new URL(path, "http://gateway.test"), cookies, csrf: false, body: {} });
+    return new Response(JSON.stringify(answer.body ?? {}), { status: answer.status });
+  });
+});
+afterEach(cleanup);
+
+const events = (q: string) =>
+  get<UsageEventList>(`/api/v1/usage/events?limit=1000&q=${encodeURIComponent(q)}`).items as EventWithContent[];
+const decisionOf = (id: string) => get<Decision>(`/api/v1/usage/events/${id}/decision`);
+
+test("a request that went the usual way gets one line, and one that didn't gets its steps", () => {
+  const all = events("status == 200");
+  const plain = all.map(({ requestId }) => decisionOf(requestId)).find(isPlain) as Decision;
+  render(<Story decision={plain} />);
+  expect(screen.getByText(/which answered on the first try/).textContent).toMatch(
+    /^It went to \S+, the first provider of \S+, which answered on the first try after .+\. The gateway changed nothing about it\.$/,
+  );
+  // The steps are there for whoever wants them, folded.
+  expect(screen.getByText("Every step").closest("details")?.open).toBe(false);
+  cleanup();
+
+  const moved = events("attempts > 1 && status == 200").map(({ requestId }) => decisionOf(requestId))[0];
+  expect(isPlain(moved)).toBe(false);
+  render(<Story decision={moved} />);
+  expect(screen.queryByText("Every step")).toBeNull();
+  const calls = screen.getByText("The calls").parentElement as HTMLElement;
+  expect(within(calls).getAllByRole("listitem")).toHaveLength(moved.attempts.length);
+  const first = moved.attempts[0];
+  expect(calls.textContent).toContain(first.next?.sentence);
+  // The code stands in small print after its sentence, and one button copies the whole decision.
+  expect(calls.textContent).toContain(`${first.next?.sentence} ${first.next?.code}`);
+  expect(screen.queryByRole("button", { name: /^Copy the code/ })).toBeNull();
+  expect(screen.getAllByRole("button", { name: "Copy as text" })).toHaveLength(1);
+  expect(decisionText(moved)).toContain(`[${first.next?.code}]`);
+});
+
+test("skipped providers, a renamed model and changes are each told with their reason", () => {
+  const decisions = events("status == 200").map(({ requestId }) => decisionOf(requestId));
+  const skipped = decisions.find(({ candidates }) => candidates[0].outcome === "skipped") as Decision;
+  expect(isPlain(skipped)).toBe(false);
+  render(<Story decision={skipped} />);
+  const providers = screen.getByText("Providers").parentElement as HTMLElement;
+  const lines = within(providers).getAllByRole("listitem");
+  expect(lines[0].textContent).toContain(
+    `${skipped.candidates[0].upstream} Skipped. ${skipped.candidates[0].reason?.sentence}`,
+  );
+  expect(lines[1].textContent).toContain("Called. It is the next provider that could take the request.");
+  cleanup();
+
+  const renamed = decisions.find((decision) => decision.renamed) as Decision;
+  render(<Story decision={renamed} />);
+  expect(screen.getByText("Asked for").parentElement?.textContent).toContain(renamed.renamed?.sentence);
+  cleanup();
+
+  const changed = decisions.find(({ changes }) => changes?.some(({ code }) => code.startsWith("translated_")));
+  render(<Story decision={changed as Decision} />);
+  expect(screen.getByText("Changed").parentElement?.textContent).toMatch(/Translated the request from \w+ to \w+/);
+  cleanup();
+
+  const plain = decisions.find(isPlain) as Decision;
+  expect(decisionText(plain)).not.toContain("Changed: ");
+  expect(decisionText(plain).split("\n")[0]).toBe(`Asked for ${plain.requestedModel}, ran as ${plain.model}.`);
+});
+
+test("stored content is fetched only when asked for, and the reading is written down", async () => {
+  const user = userEvent.setup();
+  const [event] = events('status == 200 && client == "claude-code"');
+  expect(event.content).toBe("readable");
+  render(<RequestTable events={[event]} now={now} />);
+  await user.click(screen.getByRole("button", { name: /Details/ }));
+  await screen.findByText("Why it went here");
+  expect(asked.some((path) => path.endsWith("/decision"))).toBe(true);
+  expect(asked.some((path) => path.endsWith("/content"))).toBe(false);
+  expect(screen.getByText("Opening it is written into the audit log.")).toBeTruthy();
+
+  await user.click(screen.getByRole("button", { name: "Show what was sent and what came back" }));
+  await screen.findByRole("tab", { name: "What was sent" });
+  expect(asked.filter((path) => path.endsWith("/content"))).toHaveLength(1);
+  const [entry] = get<AuditList>("/api/v1/audit").items;
+  expect(entry).toMatchObject({ action: "content.read", details: { request: event.requestId } });
+});
+
+test("content that is kept from the viewer is one line, and none is nothing", async () => {
+  const user = userEvent.setup();
+  cookies = { mock_role: "viewer" };
+  const other = events("status == 200").find(({ content }) => content === "restricted") as EventWithContent;
+  render(<RequestTable events={[other]} now={now} />);
+  await user.click(screen.getByRole("button", { name: /Details/ }));
+  expect(screen.getByText("The gateway keeps what was sent and what came back, but you may not read it.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Show what was sent/ })).toBeNull();
+  expect(() => get(`/api/v1/usage/events/${other.requestId}/content`)).toThrow("403");
+  expect(get<MeWithContent>("/api/v1/me").contentStorage).toEqual({ retentionHours: 72, readers: 4 });
+  cleanup();
+
+  cookies = { mock_content: "off" };
+  const [bare] = events("status == 200");
+  expect(bare.content).toBeUndefined();
+  expect(get<MeWithContent>("/api/v1/me").contentStorage).toBeUndefined();
+  render(<RequestTable events={[bare]} now={now} />);
+  await user.click(screen.getByRole("button", { name: /Details/ }));
+  await screen.findByText("Why it went here");
+  expect(screen.queryByText("What it carried")).toBeNull();
+  expect(asked.some((path) => path.endsWith("/content"))).toBe(false);
+});
+
+test("a body reads as a conversation in all three formats, with the raw JSON a press away", async () => {
+  const user = userEvent.setup();
+  const all = events("status == 200");
+  const contentOf = (id: string) => get<StoredContent>(`/api/v1/usage/events/${id}/content`);
+  const whole = (event: EventWithContent) => contentOf(event.requestId);
+
+  for (const client of ["claude-code", "codex"]) {
+    const content = all
+      .filter((event) => event.client === client)
+      .map(whole)
+      .find(({ sent }) => !sent.truncated) as StoredContent;
+    const sent = readable(content.sent);
+    expect(sent?.turns.map(({ role }) => role)).toEqual(["system", "user", "assistant", "tool"]);
+    expect(sent?.turns[2].parts.at(-1)).toMatchObject({ kind: "tool_call", name: "read_file" });
+    expect(sent?.turns[3].parts[0].kind).toBe("tool_result");
+    expect(sent?.tools).toContain("read_file");
+    const answer = readable(content.answer as StoredContent["answer"] & object);
+    expect(answer?.turns.flatMap(({ parts }) => parts.map(({ kind }) => kind))).toEqual(["text", "tool_call"]);
+  }
+  // The Chat format keeps tool calls beside the message and results in a role of their own.
+  const chat = readable({
+    format: "chat",
+    body: JSON.stringify({
+      messages: [
+        { role: "user", content: "hi" },
+        { role: "assistant", content: null, tool_calls: [{ function: { name: "look", arguments: '{"a":1}' } }] },
+        { role: "tool", content: "found" },
+      ],
+    }),
+  });
+  expect(chat?.turns.map(({ role, parts }) => [role, parts[0].kind])).toEqual([
+    ["user", "text"],
+    ["assistant", "tool_call"],
+    ["tool", "tool_result"],
+  ]);
+  expect(chat?.turns[1].parts[0].text).toBe('{\n  "a": 1\n}');
+
+  const content = all.map(whole).find(({ sent, forwarded }) => !sent.truncated && forwarded) as StoredContent;
+  render(<Bodies content={content} />);
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+    "What was sent",
+    "As the provider got it",
+    "What came back",
+  ]);
+  expect(screen.getByText(/^Called read_file with$/)).toBeTruthy();
+  // The file the tool returned is long, so it is folded.
+  const more = screen.getByRole("button", { name: /^Show all [\d,]+ characters$/ });
+  expect(screen.queryByText(/step39/)).toBeNull();
+  await user.click(more);
+  expect(screen.getByText(/step39/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Raw JSON" }));
+  expect(screen.getByText(/"max_/).tagName).toBe("PRE");
+  expect(screen.getByRole("button", { name: "Copy the JSON" })).toBeTruthy();
+});
+
+test("a body that was cut off says so and is shown as text", () => {
+  const cut = events("status == 200")
+    .map(({ requestId }) => get<StoredContent>(`/api/v1/usage/events/${requestId}/content`))
+    .find(({ sent }) => sent.truncated) as StoredContent;
+  expect(readable(cut.sent)).toBeUndefined();
+  render(<Bodies content={cut} />);
+  expect(screen.getByText("Only the start was kept.").parentElement?.textContent).toMatch(
+    /^Only the start was kept\. The gateway stores [\d.]+ kB of the 1\.5 MB this body had, so it ends in the middle and can only be shown as text\.$/,
+  );
+  expect(screen.queryByRole("button", { name: "Raw JSON" })).toBeNull();
+  expect(bytes(512)).toBe("512 B");
+  expect(bytes(3_400)).toBe("3.4 kB");
+  expect(startOf("word ".repeat(200)).length).toBeLessThanOrEqual(600);
+});
+
+test("an ID stays whole for copying and on one line for reading", () => {
+  const value = "35b4c38d-642a-4a9e-a1d4-da037ebfd7e4";
+  render(<Id value={value} what="the session ID" />);
+  const shown = screen.getByTitle(value);
+  expect(shown.textContent).toBe(value);
+  expect(shown.className).toContain("whitespace-nowrap");
+  // The middle gives way, the end never does.
+  expect([...shown.children].map((part) => part.textContent)).toEqual([value.slice(0, -6), value.slice(-6)]);
+  expect(shown.children[0].className).toContain("truncate");
+  expect(screen.getByRole("button", { name: "Copy the session ID" })).toBeTruthy();
+});

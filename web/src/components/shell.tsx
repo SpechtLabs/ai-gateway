@@ -24,6 +24,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { mutate } from "@/lib/api/client";
+import type { MeWithContent } from "@/lib/api/pending";
+import { count } from "@/lib/format";
 import { basePath, type Destination, destinations, groups, isCurrent, signedOutPath } from "@/lib/navigation";
 import { applyTheme, currentTheme, type Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -55,6 +57,7 @@ export function Shell({ children }: { children: ReactNode }) {
         Skip to content
       </a>
       <Band />
+      <KeepsContent />
       <main id="main" tabIndex={-1} className={cn(column, "flex flex-col gap-10 pt-8 pb-20 outline-none")}>
         <Suspense fallback={<Loading />}>
           <Guarded>{children}</Guarded>
@@ -68,6 +71,25 @@ export function Shell({ children }: { children: ReactNode }) {
 }
 
 /** Admin pages explain themselves to people who may not see them. */
+/**
+ * While the gateway keeps prompts and answers, every page says so to
+ * everyone, in one quiet line: people should know before they type.
+ */
+function KeepsContent() {
+  const kept = (useMe().data as MeWithContent | undefined)?.contentStorage;
+  if (!kept) return null;
+  const { retentionHours: hours, readers } = kept;
+  const time = hours % 24 === 0 && hours >= 48 ? `${hours / 24} days` : hours === 1 ? "an hour" : `${hours} hours`;
+  return (
+    <p role="note" className="border-b bg-muted py-1.5 text-sm text-muted-foreground">
+      <span className={cn(column, "block text-pretty")}>
+        This gateway keeps prompts and answers for {time}.{" "}
+        {readers === 1 ? "One person can read them." : `${count(readers)} people can read them.`}
+      </span>
+    </p>
+  );
+}
+
 function Guarded({ children }: { children: ReactNode }) {
   const path = usePathname();
   const me = useMe();

@@ -93,9 +93,10 @@ test("a request opens to show its details", async () => {
   const [event] = (body as { items: UsageEvent[] }).items;
   render(<RequestTable events={[event]} now={now} />);
 
-  expect(screen.queryByText(event.requestId)).toBeNull();
+  expect(screen.queryByTitle(event.requestId)).toBeNull();
   await user.click(screen.getByRole("button", { name: /Details/ }));
-  expect(screen.getByText(event.requestId)).toBeTruthy();
+  // The ID is on one line, in two parts, so that its end survives a narrow column.
+  expect(screen.getByTitle(event.requestId).textContent).toBe(event.requestId);
 });
 
 test("a dialog stays open with the error when the change fails", async () => {

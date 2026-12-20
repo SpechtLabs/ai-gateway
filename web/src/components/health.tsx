@@ -818,9 +818,15 @@ function FailoverRow({ entry, report }: { entry: Failover; report: HealthReport 
       <p className="text-sm text-pretty text-muted-foreground">
         Mostly because {entry.from} {kindWords[entry.kind]}. It cost {duration(entry.lostMillis / entry.requests)} each.
       </p>
-      <Link href={searchHref(filter, "all")} className="link text-sm whitespace-nowrap tabular-nums lg:text-right">
-        {count(entry.requests)} {entry.requests === 1 ? "request" : "requests"}
-      </Link>
+      <p className="text-sm whitespace-nowrap tabular-nums lg:text-right">
+        <Link href={searchHref(filter, "all")} className="link">
+          {count(entry.requests)} {entry.requests === 1 ? "request" : "requests"}
+        </Link>
+        {/* One of them, opened, tells the whole way it took. */}
+        <Link href={`${searchHref(filter, "all")}&open=first`} className="link ml-3">
+          {entry.requests === 1 ? "Open it" : "Open one"}
+        </Link>
+      </p>
     </li>
   );
 }
@@ -858,7 +864,7 @@ export function BreakLine({ entry, now }: { entry: Break; now: number }) {
           </>
         )}{" "}
         {requestHref && (
-          <Link href={requestHref} className="link whitespace-nowrap text-foreground">
+          <Link href={`${requestHref}&open=first`} className="link whitespace-nowrap text-foreground">
             See such a request
           </Link>
         )}

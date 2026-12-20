@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { FilterBar, filterProblem } from "@/components/filter-bar";
 import { More } from "@/components/more";
 import { RequestTable } from "@/components/request-table";
@@ -30,6 +31,9 @@ export function SearchView() {
   const now = useNow();
   const { everyone, param } = useScope();
   const [filter, setFilter] = useUrlState("q");
+  // A link that wants to show one example, such as a failover on the Providers page, asks for the first row open.
+  const [wanted] = useUrlState("open");
+  const [chosen, setChosen] = useState<{ id?: string }>();
 
   const pages = usePages<UsageEventList>(
     withParams("/api/v1/usage/events", { q: filter, scope: param, order: "desc", limit: pageSize }),
@@ -71,7 +75,13 @@ export function SearchView() {
           {(events) =>
             events.length ? (
               <div>
-                <RequestTable events={events} now={now} showUser={everyone} />
+                <RequestTable
+                  events={events}
+                  now={now}
+                  showUser={everyone}
+                  open={chosen ? chosen.id : wanted === "first" ? events[0].requestId : undefined}
+                  onToggle={(id) => setChosen({ id })}
+                />
                 <More pages={pages} />
               </div>
             ) : filter ? (

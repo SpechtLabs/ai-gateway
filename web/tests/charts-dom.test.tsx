@@ -357,7 +357,11 @@ test("requests that changed provider are listed by the way they took", () => {
   expect(rows[0].textContent).toContain("bedrocktofoundry-claude");
   expect(rows[0].textContent).toContain("Mostly because bedrock didn't answer in time. It cost 7.8 s each.");
   expect(rows[1].textContent).toContain("nowhere");
-  expect(decodeURIComponent(within(rows[1]).getByRole("link").getAttribute("href") ?? "")).toContain(
+  const [list, one] = within(rows[1]).getAllByRole("link");
+  expect(decodeURIComponent(list.getAttribute("href") ?? "")).toContain(
     'model == "claude-opus-5-5" && "bedrock" in tried && attempts > 1 && error',
   );
+  // The second link opens one of them, where the request tells the way it took.
+  expect(one.textContent).toMatch(/^Open (one|it)$/);
+  expect(one.getAttribute("href")).toBe(`${list.getAttribute("href")}&open=first`);
 });

@@ -33,6 +33,13 @@ const section = (title: string) => `section:has(h2:text-is("${title}"))`;
 const flowSection = section("Where the money went");
 const ringsSection = section("Who spent it, and on what");
 
+const opened = 'tr:has(h4:text-is("Why it went here"))';
+async function openRow(page: Page): Promise<void> {
+  await page.locator("[data-row-target]").first().click();
+  await page.getByText("Why it went here").waitFor();
+  await page.waitForLoadState("networkidle");
+}
+
 const shots: Shot[] = [
   { name: "overview", path: "/" },
   { name: "overview-empty", path: "/", cookies: { mock_empty: "1" } },
@@ -158,6 +165,74 @@ const shots: Shot[] = [
   { name: "account", path: "/", act: "account" },
   { name: "menu", path: "/", act: "menu" },
   { name: "focus", path: "/models", act: "focus" },
+  // The opened request: why it went where it went, and what it carried.
+  {
+    name: "request-plain",
+    path: `/search?q=${encodeURIComponent("status == 200 && attempts == 1")}`,
+    prepare: openRow,
+    clip: opened,
+  },
+  {
+    name: "request-moved",
+    path: `/search?q=${encodeURIComponent("attempts > 1 && status == 200")}`,
+    prepare: openRow,
+    clip: opened,
+  },
+  {
+    name: "request-failed",
+    path: `/search?q=${encodeURIComponent("attempts > 1 && error")}`,
+    prepare: openRow,
+    clip: opened,
+  },
+  {
+    name: "request-content",
+    path: `/search?q=${encodeURIComponent('status == 200 && client == "claude-code" && model == "gpt-6.2-sol"')}`,
+    prepare: async (page) => {
+      await openRow(page);
+      await page.getByRole("button", { name: "Show what was sent and what came back" }).click();
+      await page.getByRole("tab", { name: "What was sent" }).waitFor();
+    },
+    clip: opened,
+  },
+  {
+    name: "request-content-raw",
+    path: `/search?q=${encodeURIComponent('status == 200 && client == "codex"')}`,
+    prepare: async (page) => {
+      await openRow(page);
+      await page.getByRole("button", { name: "Show what was sent and what came back" }).click();
+      await page.getByRole("tab", { name: "What came back" }).click();
+      await page.getByRole("tabpanel", { name: "What came back" }).getByRole("button", { name: "Raw JSON" }).click();
+    },
+    clip: opened,
+  },
+  {
+    name: "request-restricted",
+    path: "/search?scope=all",
+    cookies: { mock_role: "viewer" },
+    prepare: openRow,
+    clip: opened,
+  },
+  { name: "request-no-content", path: "/search", cookies: { mock_content: "off" }, prepare: openRow, clip: opened },
+  // The whole page with a request open, to see that nothing sticks out of a phone.
+  {
+    name: "request-open-page",
+    path: `/search?q=${encodeURIComponent("attempts > 1 && error")}&open=first`,
+    prepare: async (page) => {
+      await page.getByText("Why it went here").waitFor();
+      const wide = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      if (wide > 0) console.error(`request-open-page: the page is ${wide}px wider than the screen`);
+    },
+  },
+  // What the link "Open one" of a failover on the Providers page leads to.
+  { name: "request-from-failover", path: `/search?q=${encodeURIComponent("attempts > 1")}&scope=all&open=first` },
+  {
+    name: "session-id-narrow",
+    path: "/sessions/view?id=first",
+    prepare: (page) => page.setViewportSize({ width: 1000, height: 800 }),
+    clip: "main :has(> h1)",
+  },
 ];
 
 const sizes = [

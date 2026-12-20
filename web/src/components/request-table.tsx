@@ -3,10 +3,12 @@
 import { ChevronRight, Flag } from "lucide-react";
 import Link from "next/link";
 import { Fragment, type ReactNode, useState } from "react";
+import { Carried } from "@/components/content";
+import { WhyHere } from "@/components/decision";
 import { rowTarget } from "@/components/shortcuts";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CacheHit, ModelName, Moment, Money, Status, TimeSpan, UserName } from "@/components/values";
+import { CacheHit, Id, ModelName, Moment, Money, Status, TimeSpan, UserName } from "@/components/values";
 import type { Finding, UsageEvent } from "@/lib/api/types.gen";
 import { compact, count, duration, fullTime, money, timeOfDay } from "@/lib/format";
 import { sessionHref } from "@/lib/navigation";
@@ -173,12 +175,12 @@ function Details({ event, inSession }: { event: UsageEvent; inSession: boolean }
     <div className="grid max-w-6xl gap-x-10 gap-y-3 md:grid-cols-2 xl:grid-cols-3">
       <Facts>
         <Fact name="Request">
-          <span className="font-mono break-all">{event.requestId}</span>
+          <Id value={event.requestId} what="the request ID" />
         </Fact>
         {!inSession && event.session && (
           <Fact name="Session">
-            <Link href={sessionHref(event.session)} className="link font-mono break-all">
-              {event.session}
+            <Link href={sessionHref(event.session)} className="link inline-flex max-w-full">
+              <Id value={event.session} />
             </Link>
           </Fact>
         )}
@@ -209,6 +211,10 @@ function Details({ event, inSession }: { event: UsageEvent; inSession: boolean }
           {money(event.costMicros)}. {kinds[event.kind]}.
         </Fact>
       </Facts>
+      <div className="space-y-3 md:col-span-2 xl:col-span-3">
+        <WhyHere event={event} />
+        <Carried event={event} />
+      </div>
       {event.findings?.length ? (
         <ul className="md:col-span-2 xl:col-span-3">
           {event.findings.map((finding) => (

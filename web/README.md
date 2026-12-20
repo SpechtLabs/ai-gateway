@@ -73,6 +73,17 @@ The rings of the Spending page ask for `groupBy=user,model&top=25`. The row with
 
 Every text color reaches 4.5:1 on its background and every mark 3:1, in light and dark. Separators, disabled controls and marks that are dimmed while another one is pointed at are the exceptions. Measure again after changing a color in `globals.css`.
 
+### The opened request
+
+A request opens to its facts, then to "Why it went here" and, where the gateway keeps content, "What it carried". The gateway doesn't serve either yet. `src/lib/api/pending.ts` holds the shapes this UI proposes for them, and `mock/decision.ts` invents the data. When the gateway's own types arrive, replace the ones in `pending.ts` by imports from `types.gen.ts`.
+
+- `GET /api/v1/usage/events/{id}/decision` is asked for when the row opens. A request that went to the first provider, was answered on the first try and was changed by nothing gets one sentence, with every step folded below it. Anything else is told step by step. Each reason is a sentence with a code: the page shows the sentence, and a button copies the code. A 404 leaves the section out.
+- `GET /api/v1/usage/events/{id}/content` is asked for only when the person presses the button, because the gateway writes every reading into its audit log. An event says with `content` whether there is something to read: `readable`, `restricted` (one line says so) or nothing (no section).
+- `contentStorage` on `/api/v1/me` puts one line under the navigation of every page, for everyone, while the gateway keeps prompts and answers.
+- `/search?q=...&open=first` opens the first row. The Providers page uses it to show one request of a failover.
+
+The mock cookies `mock_content=off` (nothing is kept) and `mock_role=viewer` (kept, not readable) show the other states.
+
 ## How it is served
 
 `web.NewHandler()` returns an `http.Handler`. The export is built with the base path `/ui`, so mount the handler at `/ui/` and strip that prefix, as `pkg/adminapi` does. The API stays at `/api/` and the sign-in at `/auth/`, which lets one address serve the UI next to the inference API under `/v1/`.
