@@ -39,42 +39,55 @@ func (app *App) Admin(ctx context.Context, path string) humane.Error {
 		return loadErr
 	}
 
+	people, openErr := app.openAdmin(ctx, settings, path, app.newConnections(settings))
+	if openErr != nil {
+		return openErr
+	}
+	defer people.close(ctx)
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", private(settings.DashboardURL(), people.signals.meters.Handler()))
+	people.register(mux)
+
+	return lifecycle.NewServer(settings.Admin.Listen, mux, people.signals.Logger, lifecycle.WithReadiness(people.ready), lifecycle.WithDrainTimeout(closeTimeout)).Run(ctx)
+}
+
+// openAdmin builds the web UI and the usage API. path is the configuration
+// file, which admins can read there.
+func (app *App) openAdmin(ctx context.Context, settings *config.Config, path string, connections *connections) (*role, humane.Error) {
 	if settings.Store.Postgres.Address == "" {
-		return humane.New("The admin role needs a database.", "Set `store.postgres.address`, and run `aigw migrate`.")
+		return nil, humane.New("The admin role needs a database.", "Set `store.postgres.address`, and run `aigw migrate`.")
 	}
 
-	signals, signalsErr := app.newSignals(ctx, "admin")
-	if signalsErr != nil {
-		return signalsErr
+	people, roleErr := app.newRole(ctx, "admin")
+	if roleErr != nil {
+		return nil, roleErr
 	}
-	defer signals.close(ctx)
 
-	connections := app.newConnections(settings)
+	signals := people.signals
 
-	shared, sharedErr := connections.newRedis(settings.State.Redis)
+	shared, release, sharedErr := connections.openRedis(settings.State.Redis)
 	if sharedErr != nil {
-		return sharedErr
+		return people.failed(ctx, sharedErr)
 	}
-	defer func() { _ = shared.Close() }()
 
-	database, databaseErr := connections.newDatabase(ctx, settings)
+	people.later(release)
+
+	database, giveBack, databaseErr := connections.openDatabase(ctx, settings)
 	if databaseErr != nil {
-		return databaseErr
+		return people.failed(ctx, databaseErr)
 	}
-	defer database.Close()
 
-	if currentErr := ready(ctx, settings, database); currentErr != nil {
-		return currentErr
-	}
+	people.later(giveBack)
 
 	manager, managerErr := connections.newSignIn(settings, shared, signals)
 	if managerErr != nil {
-		return managerErr
+		return people.failed(ctx, managerErr)
 	}
 
 	view, viewErr := connections.view(ctx, path)
 	if viewErr != nil {
-		return viewErr
+		return people.failed(ctx, viewErr)
 	}
 
 	budgets, limited, watcher := watchLimits(settings, shared, signals)
@@ -87,20 +100,25 @@ func (app *App) Admin(ctx context.Context, path string) humane.Error {
 		return adminapi.NamedUsers(settings, nil)
 	}
 
-	go lifecycle.Loop(ctx, "refresh snapshot", snapshot.Interval, signals.Logger, watcher.Refresh)
+	// The limits stay current while the last requests finish.
+	background, stop := context.WithCancel(context.WithoutCancel(ctx))
+	people.later(func(context.Context) { stop() })
+
+	go lifecycle.Loop(background, "refresh snapshot", snapshot.Interval, signals.Logger, watcher.Refresh)
 
 	signIn := http.NewServeMux()
 	manager.Register(signIn)
 
-	mux := http.NewServeMux()
-	mux.Handle("GET /metrics", private(settings.DashboardURL(), signals.meters.Handler()))
-	mux.Handle("/", adminapi.New(database, shared, manager, budgets, newCatalog(settings),
+	handler := adminapi.New(database, shared, manager, budgets, newCatalog(settings),
 		adminapi.WithAdminGroups(settings.Auth.AdminGroups), adminapi.WithViewerGroups(settings.Auth.ViewerGroups),
 		adminapi.WithConfig(view), adminapi.WithSupport(settings.Admin.Support.Name, settings.Admin.Support.URL), adminapi.WithDiscovery(discoveryOf(settings, app.build.Version)), adminapi.WithLogger(signals.Logger), adminapi.WithSignIn(signIn), adminapi.WithWebUI(web.NewHandler()),
 		adminapi.WithShadowCandidates(slices.Sorted(maps.Keys(settings.Shadow.Candidates))), adminapi.WithShadowNumbers(&numbers{counters: shared}),
-	))
+	)
 
-	return lifecycle.NewServer(settings.Admin.Listen, mux, signals.Logger, lifecycle.WithReadiness(watcher.Informed), lifecycle.WithDrainTimeout(closeTimeout)).Run(ctx)
+	people.register = func(mux *http.ServeMux) { mux.Handle("/", handler) }
+	people.ready = watcher.Informed
+
+	return people, nil
 }
 
 // watchLimits keeps the limits of the file current. Admins see them as soon

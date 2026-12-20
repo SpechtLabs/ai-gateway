@@ -101,6 +101,11 @@ type Jobs interface {
 	// Backlog returns how many events wait, and how old the oldest is.
 	Backlog(ctx context.Context) (int64, time.Duration, humane.Error)
 
+	// Eviction returns what Redis does when its memory is full, in its own
+	// words. Anything but EvictionNone means that it drops keys to make
+	// room, and the gateway's keys are among them.
+	Eviction(ctx context.Context) (string, humane.Error)
+
 	// Breaks returns the oldest times a model was taken out that no worker
 	// has stored yet. Storing one twice must change nothing, since two
 	// workers can read the same ones.

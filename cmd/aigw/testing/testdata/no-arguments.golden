@@ -31,6 +31,7 @@ Operate a gateway:
 
 Run a gateway:
   admin       Serve the web UI and the usage API
+  all         Run the whole gateway in one process, for a trial or a small team
   migrate     Bring the database up to date, before a new version starts
   serve       Run the inference API
   worker      Run the background jobs

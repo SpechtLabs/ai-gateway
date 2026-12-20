@@ -71,6 +71,11 @@ variable "valkey_ca" {
   type        = string
 }
 
+variable "database_ca" {
+  description = "PEM certificates of the CA that signs the database's certificate."
+  type        = string
+}
+
 variable "deletion_protection" {
   description = "Refuse to delete the services."
   type        = bool

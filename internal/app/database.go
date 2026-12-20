@@ -6,6 +6,7 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/credential/roots"
 	"github.com/spechtlabs/ai-gateway/pkg/store/postgres"
 	"github.com/spechtlabs/ai-gateway/pkg/store/postgres/schema"
 )
@@ -81,8 +82,17 @@ func (connections *connections) newDatabase(ctx context.Context, settings *confi
 		options = append(options, postgres.WithPassword(password))
 	}
 
+	authorities, authoritiesErr := connections.password(configured.CA, "store.postgres.ca")
+	if authoritiesErr != nil {
+		return nil, authoritiesErr
+	}
+
+	if authorities != nil {
+		options = append(options, postgres.WithAuthorities(roots.New("store.postgres.ca", authorities)))
+	}
+
 	return postgres.Open(ctx, postgres.Settings{
-		Address: configured.Address, Database: configured.Database, Username: configured.Username, TLS: configured.TLS,
+		Address: configured.Address, Database: configured.Database, Username: configured.Username, TLS: configured.TLS, ServerName: configured.ServerName,
 		Owner: configured.Owner, Members: configured.Members,
 	}, options...)
 }

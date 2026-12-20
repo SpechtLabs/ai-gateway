@@ -8,11 +8,14 @@ locals {
 
   ports = { serve = 8080, worker = 8081, admin = 8082 }
 
-  # Where Go looks for CA certificates in addition to the image's own bundle.
+  # Where the CA of Valkey is mounted. The config names the file in
+  # `state.redis.ca`, so that it is trusted for Valkey and for nothing else.
+  # It used to be in SSL_CERT_DIR, which made every connection of the process
+  # trust it, the ones to the providers included.
   ca_directory = "/etc/aigw/ca"
+  valkey_ca    = "file://${local.ca_directory}/valkey.pem"
 
   environment = {
-    SSL_CERT_DIR                = "/etc/ssl/certs:${local.ca_directory}"
     OTEL_EXPORTER_OTLP_ENDPOINT = "localhost:4317"
     OTEL_EXPORTER_OTLP_INSECURE = "true"
   }
@@ -63,6 +66,38 @@ resource "google_secret_manager_secret_iam_member" "valkey_ca" {
   for_each = toset(["serve", "admin", "worker"])
 
   secret_id = google_secret_manager_secret.valkey_ca.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${var.service_accounts[each.key]}"
+}
+
+# The CA of the database's certificate, which is public too. The gateway
+# reads it through `store.postgres.ca`, as a reference, so nothing mounts it.
+resource "google_secret_manager_secret" "database_ca" {
+  secret_id = "${var.name}-database-ca"
+  labels    = var.labels
+
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+}
+
+resource "google_secret_manager_secret_version" "database_ca" {
+  secret      = google_secret_manager_secret.database_ca.id
+  secret_data = var.database_ca
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "google_secret_manager_secret_iam_member" "database_ca" {
+  for_each = toset(["admin", "worker", "migrate"])
+
+  secret_id = google_secret_manager_secret.database_ca.id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${var.service_accounts[each.key]}"
 }

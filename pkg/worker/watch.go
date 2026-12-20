@@ -39,11 +39,12 @@ type numbers struct {
 	broken  map[string]float64
 	proofs  map[string]float64
 	quotas  map[[2]string]float64
+	evicts  map[string]float64
 	warned  map[string]time.Time
 }
 
 func newNumbers() *numbers {
-	return &numbers{spend: map[string]float64{}, alerts: map[[2]string]float64{}, broken: map[string]float64{}, proofs: map[string]float64{}, quotas: map[[2]string]float64{}, warned: map[string]time.Time{}}
+	return &numbers{spend: map[string]float64{}, alerts: map[[2]string]float64{}, broken: map[string]float64{}, proofs: map[string]float64{}, quotas: map[[2]string]float64{}, evicts: map[string]float64{}, warned: map[string]time.Time{}}
 }
 
 func (numbers *numbers) invalid(document string, invalid bool) {
@@ -110,6 +111,7 @@ func (worker *Worker) Export(meters *metric.Meters) humane.Error {
 		{"aigw_spend_alert", "1 while a spend alert is on.", paired("window", "level", &numbers.alerts)},
 		{"aigw_document_invalid", "1 while a file can't be used and an older version is active.", labeled("document", &numbers.broken)},
 		{"aigw_proof_valid", "1 while an upstream is proven to keep nothing.", labeled("upstream", &numbers.proofs)},
+		{"aigw_redis_evicts", "1 while Redis drops keys when its memory is full, with the rule it follows. 0 with `noeviction`.", labeled("policy", &numbers.evicts)},
 		{"aigw_quota_used_ratio", "Share of a quota used in the last minute, of the limit the gateway trusts right now.", paired("upstream", "model", &numbers.quotas)},
 	} {
 		if watchErr := meters.Watch(watched.name, watched.description, watched.read); watchErr != nil {
@@ -139,8 +141,12 @@ func (worker *Worker) Watch(ctx context.Context) humane.Error {
 		return quotasErr
 	}
 
+	policy, policyErr := worker.jobs.Eviction(ctx)
+
 	worker.numbers.mutex.Lock()
 	defer worker.numbers.mutex.Unlock()
+
+	worker.watchEviction(ctx, policy, policyErr)
 
 	worker.numbers.pending, worker.numbers.oldest = float64(pending), oldest.Seconds()
 	worker.numbers.quotas = quotas
@@ -187,6 +193,26 @@ func (worker *Worker) usedQuotas(ctx context.Context, now time.Time) (map[[2]str
 	}
 
 	return used, nil
+}
+
+// watchEviction warns about a Redis that makes room by dropping keys. The
+// gateway's keys have an end date, and what holds a person's open requests,
+// the spend of a window or an event nobody stored yet must not go before it.
+// The gateway keeps running: nothing is lost before Redis is full. The
+// caller holds the mutex.
+func (worker *Worker) watchEviction(ctx context.Context, policy string, policyErr humane.Error) {
+	if policyErr != nil {
+		worker.warn(ctx, "eviction unknown", "Redis doesn't say what it does when its memory is full. Check that its `maxmemory-policy` is `noeviction`: "+policyErr.Error())
+
+		return
+	}
+
+	clear(worker.numbers.evicts)
+	worker.numbers.evicts[policy] = truth(policy != state.EvictionNone)
+
+	if policy != state.EvictionNone {
+		worker.warn(ctx, "eviction", fmt.Sprintf("Redis runs with `maxmemory-policy %s` and drops keys when its memory is full: open requests, spend and usage events that wait. Set `maxmemory-policy` to `%s` on the Redis instance", policy, state.EvictionNone))
+	}
 }
 
 func (worker *Worker) watchDates(ctx context.Context, proofs []retention.Proof, now time.Time) {

@@ -9,6 +9,9 @@ This guide helps when an alert fires, and lists the work that comes back regular
 [When something fails](../plan.md#when-something-fails) explains why the gateway reacts the way it does.
 If one person reports one failed request, start with [Troubleshooting](troubleshooting.md), which is ordered by the status and the message they saw.
 
+The gateway is tested with Redis from 7.2 or Valkey from 8, and with Postgres from 17.
+`mise run test:minimum` runs the tests of the shared state and the database against exactly those.
+
 ## React to an alert
 
 Terraform creates these alerts in Cloud Monitoring.
@@ -73,6 +76,13 @@ The gateway continues for 5 minutes with the last numbers it saw, and then refus
 When Valkey comes back empty, the workers restore this window's spend from Postgres first.
 Don't create the missing keys by hand: the marker that says the state is complete has to come last.
 [How budgets are counted](../understanding/budgets.md#when-redis-is-away) describes what the replicas do in those 5 minutes.
+
+**Redis drops keys.**
+The workers log `Redis runs with maxmemory-policy ...` every 6 hours, and `aigw_redis_evicts` is 1.
+Nothing is lost yet: Redis only drops keys when it is full.
+When it is, the first to go are the keys with an end date, which are people's open requests and this window's spend, and then the events that wait.
+Set `maxmemory-policy` to `noeviction` on the instance; on Memorystore for Redis that is `gcloud redis instances update NAME --region REGION --update-redis-config maxmemory-policy=noeviction`.
+The metric goes back to 0 within seconds.
 
 **Postgres is down.**
 Inference continues, and the web UI shows no usage.

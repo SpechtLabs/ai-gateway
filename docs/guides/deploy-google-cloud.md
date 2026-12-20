@@ -94,7 +94,10 @@ admin:
   publicURL: "https://ai-admin.example.com"   # leave out if `domains` has no `admin`
 
 state:
-  redis: { address: "<state.redis.address>", tls: true }
+  redis:
+    address: "<state.redis.address>"
+    tls: true
+    ca: "<state.redis.ca>"               # a file that Cloud Run mounts
 
 store:
   postgres:
@@ -102,7 +105,8 @@ store:
     database: aigw
     username: "${AIGW_POSTGRES_USER:-}"   # Cloud Run sets it for each role
     password: gcp-iam://
-    tls: require
+    tls: verify-ca
+    ca: "<store.postgres.ca>"             # a secret that holds the instance's CA
     owner: aigw                           # owns the tables, `aigw migrate` creates it
     members:                              # the logins of `worker` and `admin`
       - "<store.postgres.username.worker>"
@@ -113,6 +117,9 @@ sealing:
   keys:
     - { id: key-1, secret: "gcp-sm://example-project/aigw-sealing-key-1", kmsKey: "<sealing.keys[].kmsKey>" }
 ```
+
+Valkey and Cloud SQL sign their certificates with authorities of their own.
+The two `ca` keys make the gateway trust each one for that server only; [the reference](../reference/configuration.md) says what `verify-ca` proves for Cloud SQL.
 
 Check it and upload it.
 The gateway gets the exact generation of the object, so a later upload changes nothing until you roll it out:
@@ -128,7 +135,7 @@ echo "gs://$BUCKET/config.yaml#$GENERATION"
 ## Start the gateway
 
 1. Look up the digest of the image, and check who built it.
-   No version has been released yet, so `v0.1.0` stands for the tag of the release you want; until there is one, build the image from the repository's `Dockerfile` and push it to your own registry.
+   No version has been released yet, so `v0.1.0` stands for the tag of the release you want; until there is one, `mise run image:push <repository>` in a clone of the repository builds the image for `linux/amd64` and `linux/arm64`, pushes it to the repository you name, such as `registry.example.com/team/ai-gateway`, and prints its name with the digest.
 
    ```bash
    IMAGE=ghcr.io/spechtlabs/ai-gateway
@@ -171,6 +178,33 @@ People then open `https://ai.example.com/ui/`, and `aigw login https://ai.exampl
 Leave `admin.publicURL` out of the config in that case.
 
 On Kubernetes, the ingress you bring needs the same three path rules.
+
+## One process
+
+`aigw all` runs the gateway, the web UI and the worker in one container, on one port.
+That is enough for a trial next to the gateway you run today, or for a small team: one Cloud Run service, no load balancer rules by path, and no migration job.
+
+```bash
+gcloud run deploy aigw --project "$PROJECT" --region "$REGION" \
+  --image "<image_repository>/spechtlabs/ai-gateway@sha256:<digest>" \
+  --args=all,--migrate,--config,"gs://example-project-aigw-config/config.yaml#<generation>" \
+  --port 8080 --min-instances 1 --no-cpu-throttling
+```
+
+The service needs what the three services have between them: the network that reaches Redis and Postgres, the service account, and the secrets.
+The worker's jobs run between requests, so the instance has to keep its CPU (`--no-cpu-throttling`) and must not scale to zero.
+
+In the config, leave `admin.publicURL` out, since one address serves everything, and give `store.postgres.username` a login that owns the tables: the process uses this one login for the jobs, for the web UI and, with `--migrate`, for changes to the tables.
+Three services with a login each keep those rights apart, which is one reason to leave this setup behind.
+
+It stops being the right setup when any of this matters:
+
+- A new version restarts everything at once. Open streams still finish, but the web UI and the jobs pause with them.
+- More instances for more inference traffic also start more copies of the web UI and the jobs. The jobs take turns and stay correct, yet every instance holds their connections to Postgres.
+- A burst of inference traffic and a heavy query in the web UI share one CPU and one memory limit.
+
+Moving on needs no change to the data: start `aigw serve`, `aigw worker` and `aigw admin` with the same config, send the three path rules of [one host name](#one-host-name-or-two) to the admin role, and stop the one process.
+The local stack in `deploy/compose.yaml` keeps the three roles apart, because that is the setup it is there to test.
 
 ## Limit who can reach it
 
@@ -230,3 +264,4 @@ Its log names the upstream and the reason.
 With `platform = "none"` and `kubernetes` set, Terraform creates the network, the data stores and the identities, and leaves the containers to you.
 `deploy/kubernetes/base` contains them, and `deploy/kubernetes/gke` is an example overlay to copy.
 The overlay needs a metrics adapter for scaling on open streams, and a load balancer, which it doesn't include.
+`state.redis.ca` and `store.postgres.ca` are empty in `config_values` then. Put the outputs `valkey_ca_certificates` and `database_ca_certificate` into a ConfigMap named `aigw-ca`, as `valkey.pem` and `database.pem`, and name the files in the config: `file:///etc/aigw/ca/valkey.pem` and `file:///etc/aigw/ca/database.pem`.

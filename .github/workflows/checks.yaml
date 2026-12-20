@@ -217,6 +217,11 @@ jobs:
       - name: Run tests
         run: mise run test
 
+      # The same tests of the shared state and the database, against the
+      # oldest Redis and Postgres the documentation promises.
+      - name: Run tests against the minimum versions
+        run: mise run test:minimum
+
       # Pull requests from forks get no token; Codecov accepts their uploads
       # without one for public repositories.
       - name: Upload coverage to Codecov

@@ -5,8 +5,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
+	"go.uber.org/zap"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/config/lock"
@@ -25,37 +27,64 @@ func (app *App) Worker(ctx context.Context, path string) humane.Error {
 		return loadErr
 	}
 
-	signals, signalsErr := app.newSignals(ctx, "worker")
-	if signalsErr != nil {
-		return signalsErr
+	jobs, openErr := app.openWorker(ctx, settings, path, app.newConnections(settings))
+	if openErr != nil {
+		return openErr
 	}
-	defer signals.close(ctx)
+	defer jobs.close(ctx)
 
-	connections := app.newConnections(settings)
+	stopped := make(chan struct{})
 
-	shared, sharedErr := connections.newRedis(settings.State.Redis)
+	go func() {
+		defer close(stopped)
+
+		jobs.work(ctx)
+	}()
+
+	mux := http.NewServeMux()
+	// The worker has no address for people. Should a proxy ever send one of
+	// theirs here, the metrics still don't answer on it.
+	mux.Handle("GET /metrics", private(settings.Server.PublicURL, private(settings.DashboardURL(), jobs.signals.meters.Handler())))
+
+	runErr := lifecycle.NewServer(settings.Worker.Listen, mux, jobs.signals.Logger, lifecycle.WithDrainTimeout(closeTimeout)).Run(ctx)
+
+	<-stopped
+
+	return runErr
+}
+
+// openWorker builds the background jobs. path is the configuration file,
+// which the prices are read from again and again.
+func (app *App) openWorker(ctx context.Context, settings *config.Config, path string, connections *connections) (*role, humane.Error) {
+	background, roleErr := app.newRole(ctx, "worker")
+	if roleErr != nil {
+		return nil, roleErr
+	}
+
+	signals := background.signals
+
+	shared, release, sharedErr := connections.openRedis(settings.State.Redis)
 	if sharedErr != nil {
-		return sharedErr
+		return background.failed(ctx, sharedErr)
 	}
-	defer func() { _ = shared.Close() }()
+
+	background.later(release)
 
 	provers, proversErr := connections.newProvers(settings)
 	if proversErr != nil {
-		return proversErr
+		return background.failed(ctx, proversErr)
 	}
 
 	options := []worker.Option{worker.WithProvers(provers), worker.WithDocuments(connections.documents(settings)...), worker.WithQuotas(shared, quotas(settings)...)}
+	stored := settings.Store.Postgres.Address != ""
 
-	if settings.Store.Postgres.Address != "" {
-		database, databaseErr := connections.newDatabase(ctx, settings)
+	if stored {
+		database, giveBack, databaseErr := connections.openDatabase(ctx, settings)
 		if databaseErr != nil {
-			return databaseErr
+			return background.failed(ctx, databaseErr)
 		}
-		defer database.Close()
 
-		if readyErr := ready(ctx, settings, database); readyErr != nil {
-			return readyErr
-		}
+		background.later(giveBack)
 
 		options = append(options, worker.WithDatabase(database))
 	}
@@ -68,27 +97,46 @@ func (app *App) Worker(ctx context.Context, path string) humane.Error {
 
 	jobs := worker.New(processID(), shared, settings, signals.Logger, options...)
 	if exportErr := jobs.Export(signals.meters); exportErr != nil {
-		return exportErr
+		return background.failed(ctx, exportErr)
 	}
 
-	stopped := make(chan struct{})
+	background.work = jobs.Run
 
-	go func() {
-		defer close(stopped)
+	if stored {
+		background.flush = func(ctx context.Context) { storeLast(ctx, shared, signals) }
+	}
 
-		jobs.Run(ctx)
-	}()
+	return background, nil
+}
 
-	mux := http.NewServeMux()
-	// The worker has no address for people. Should a proxy ever send one of
-	// theirs here, the metrics still don't answer on it.
-	mux.Handle("GET /metrics", private(settings.Server.PublicURL, private(settings.DashboardURL(), signals.meters.Handler())))
+// lastCheck is the pause between two looks at the events that wait.
+const lastCheck = 50 * time.Millisecond
 
-	runErr := lifecycle.NewServer(settings.Worker.Listen, mux, signals.Logger, lifecycle.WithDrainTimeout(closeTimeout)).Run(ctx)
+// storeLast waits until the jobs, which still run, have stored the usage
+// events that wait in Redis. A worker of its own leaves them to the next
+// worker. Where the worker stops together with the replica that wrote them,
+// there may be no next one for a while.
+//
+// Stopping the jobs first and storing the rest afterwards would not do: an
+// event a job was holding when it stopped comes again only minutes later.
+func storeLast(ctx context.Context, events state.Jobs, signals *signals) {
+	lastCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
+	defer cancel()
 
-	<-stopped
+	for {
+		waiting, _, countErr := events.Backlog(lastCtx)
+		if countErr == nil && waiting == 0 {
+			return
+		}
 
-	return runErr
+		select {
+		case <-lastCtx.Done():
+			signals.Logger.Ctx(lastCtx).Warn("the last usage events are not stored yet, they wait in Redis", zap.Int64("events", waiting), zap.Error(countErr))
+
+			return
+		case <-time.After(lastCheck): //nolint:golint-sl,nolintlint // A pause between two looks. Nothing depends on when it ends.
+		}
+	}
 }
 
 // quotas are the models that have a quota at an upstream.

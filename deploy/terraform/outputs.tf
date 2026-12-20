@@ -21,9 +21,14 @@ output "service_accounts" {
 output "config_values" {
   description = "Values for the gateway's config file."
   value = {
-    "state.redis.address"     = module.valkey.address
-    "state.redis.tls"         = true
+    "state.redis.address" = module.valkey.address
+    "state.redis.tls"     = true
+    # On Kubernetes, the file that holds valkey_ca_certificates and a file or
+    # secret that holds database_ca_certificate.
+    "state.redis.ca"          = one(module.cloudrun[*].valkey_ca_reference)
     "store.postgres.address"  = module.database.address
+    "store.postgres.tls"      = "verify-ca"
+    "store.postgres.ca"       = one(module.cloudrun[*].database_ca_reference)
     "store.postgres.database" = module.database.database
     "store.postgres.username" = module.database.usernames
     "sealing.keys[].kmsKey"   = module.storage.sealing_kms_key
@@ -44,6 +49,12 @@ output "image_repository" {
 output "valkey_ca_certificates" {
   description = "The CA of Valkey's TLS certificate, for Kubernetes. On Cloud Run it's mounted already."
   value       = module.valkey.ca_certificates
+}
+
+output "database_ca_certificate" {
+  description = "The CA of the database's TLS certificate, for Kubernetes. On Cloud Run the gateway reads it from a secret."
+  # The provider marks the block as sensitive, and a CA certificate is public.
+  value = nonsensitive(module.database.ca_certificate)
 }
 
 output "ci" {

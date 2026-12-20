@@ -15,6 +15,12 @@ mock_provider "google" {
     defaults = { id = "projects/example-project/global/networks/aigw" }
   }
 
+  mock_resource "google_sql_database_instance" {
+    defaults = {
+      server_ca_cert = [{ cert = "-----BEGIN CERTIFICATE-----", common_name = "", create_time = "", expiration_time = "", sha1_fingerprint = "" }]
+    }
+  }
+
   mock_resource "google_memorystore_instance" {
     defaults = {
       endpoints = [{
@@ -48,6 +54,16 @@ run "cloud_run" {
   assert {
     condition     = output.config_values["state.redis.address"] == "10.20.0.5:6379"
     error_message = "The config has to name the primary, not the address for reading."
+  }
+
+  assert {
+    condition     = output.config_values["state.redis.ca"] == "file:///etc/aigw/ca/valkey.pem" && output.config_values["store.postgres.tls"] == "verify-ca"
+    error_message = "The config has to check Valkey and Postgres against their own CAs."
+  }
+
+  assert {
+    condition     = alltrue([for service in module.cloudrun[0].environment_names : !contains(service, "SSL_CERT_DIR")])
+    error_message = "No role may trust the CA of Valkey for every connection."
   }
 
   assert {

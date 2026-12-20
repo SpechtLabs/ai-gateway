@@ -172,8 +172,21 @@ type Redis struct {
 	// Password is an optional reference to a secret.
 	Password string `mapstructure:"password"`
 
-	// TLS turns on encryption.
+	// TLS turns on encryption. The certificate of Redis is always checked,
+	// against the certificate authorities of the system unless `ca` names
+	// others.
 	TLS bool `mapstructure:"tls"`
+
+	// CA is an optional reference to the certificate authorities that
+	// signed the certificate of Redis, as PEM with one or more
+	// certificates. A managed Redis has authorities of its own and lists
+	// them next to its address. It is read again for new connections, so
+	// that a new authority needs no restart. It needs `tls: true`.
+	CA string `mapstructure:"ca"`
+
+	// ServerName is the name or IP address the certificate of Redis has to
+	// be for, where that isn't the host in `address`. It needs `tls: true`.
+	ServerName string `mapstructure:"serverName"`
 }
 
 // Auth says whose tokens the gateway accepts.
@@ -748,8 +761,23 @@ type Postgres struct {
 	// identity instead.
 	Password string `mapstructure:"password"`
 
-	// TLS is `disable`, `require` or `verify-full`.
+	// TLS is `disable`, `require`, `verify-ca` or `verify-full`. Only the
+	// last two check who answers: `verify-ca` that a known certificate
+	// authority signed the server's certificate, `verify-full` also that
+	// the certificate is for the server's name.
 	TLS string `mapstructure:"tls"`
+
+	// CA is an optional reference to the certificate authorities that
+	// signed the certificate of Postgres, as PEM with one or more
+	// certificates. A managed Postgres has authorities of its own and
+	// offers them as a file. It is read again for new connections, so that
+	// a new authority needs no restart. It needs `tls: verify-ca` or
+	// `tls: verify-full`. Without it the authorities of the system decide.
+	CA string `mapstructure:"ca"`
+
+	// ServerName is the name the certificate of Postgres has to be for
+	// under `verify-full`, where that isn't the host in `address`.
+	ServerName string `mapstructure:"serverName"`
 
 	// Owner is the database role that owns the tables, if each role of the
 	// gateway has its own login. `aigw migrate` creates it.

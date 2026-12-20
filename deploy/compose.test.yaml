@@ -1,5 +1,10 @@
 # Real databases for the unit tests, without any data on disk. `mise run test`
 # starts them.
+#
+# The services with the profile `minimum` are the oldest versions the gateway
+# supports, which `mise run test:minimum` starts and tests against. Raising
+# one of them is a decision about who can still run the gateway, and the
+# pages that name the versions change with it.
 name: aigw-test
 
 services:
@@ -9,10 +14,41 @@ services:
     ports: ["127.0.0.1:6381:6379"]
     healthcheck: { test: [CMD, valkey-cli, ping], interval: 1s, timeout: 2s, retries: 30 }
 
+  # A second one for the test that runs a whole gateway, whose jobs would
+  # settle the requests of the tests on the first.
+  redis-app:
+    image: valkey/valkey:8.1-alpine
+    command: [valkey-server, --save, "", --appendonly, "no"]
+    ports: ["127.0.0.1:6382:6379"]
+    healthcheck: { test: [CMD, valkey-cli, ping], interval: 1s, timeout: 2s, retries: 30 }
+
   postgres:
     image: postgres:18-alpine
     command: [postgres, -c, fsync=off, -c, max_connections=200]
     environment: { POSTGRES_PASSWORD: test, POSTGRES_DB: aigw }
     tmpfs: [/var/lib/postgresql]
     ports: ["127.0.0.1:5434:5432"]
+    healthcheck: { test: [CMD, pg_isready, -U, postgres, -d, aigw], interval: 1s, timeout: 2s, retries: 60 }
+
+  redis-min:
+    profiles: [minimum]
+    image: redis:7.2-alpine
+    command: [redis-server, --save, "", --appendonly, "no"]
+    ports: ["127.0.0.1:6391:6379"]
+    healthcheck: { test: [CMD, redis-cli, ping], interval: 1s, timeout: 2s, retries: 30 }
+
+  redis-app-min:
+    profiles: [minimum]
+    image: redis:7.2-alpine
+    command: [redis-server, --save, "", --appendonly, "no"]
+    ports: ["127.0.0.1:6392:6379"]
+    healthcheck: { test: [CMD, redis-cli, ping], interval: 1s, timeout: 2s, retries: 30 }
+
+  postgres-min:
+    profiles: [minimum]
+    image: postgres:17-alpine
+    command: [postgres, -c, fsync=off, -c, max_connections=200]
+    environment: { POSTGRES_PASSWORD: test, POSTGRES_DB: aigw }
+    tmpfs: [/var/lib/postgresql/data]
+    ports: ["127.0.0.1:5435:5432"]
     healthcheck: { test: [CMD, pg_isready, -U, postgres, -d, aigw], interval: 1s, timeout: 2s, retries: 60 }

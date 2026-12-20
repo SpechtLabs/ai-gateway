@@ -9,7 +9,6 @@ package redis
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -59,8 +58,17 @@ type Settings struct {
 	// because tokens expire. Nil means no password.
 	Password func(ctx context.Context) (string, humane.Error)
 
-	// TLS turns on encryption.
+	// TLS turns on encryption. The server's certificate is always checked.
 	TLS bool
+
+	// CA returns the certificate authorities that may have signed the
+	// server's certificate, as PEM. It is asked again for new connections.
+	// Nil means the authorities of the system.
+	CA func(ctx context.Context) (string, humane.Error)
+
+	// ServerName is the name or address the certificate has to be for.
+	// Empty means the host of Address.
+	ServerName string
 }
 
 // Store keeps the state in Redis.
@@ -108,12 +116,8 @@ func New(settings Settings, options ...Option) *Store {
 		}
 	}
 
-	if settings.TLS {
-		connection.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-	}
-
 	store := &Store{
-		client: redis.NewClient(connection), clock: time.Now,
+		clock: time.Now,
 		start: newStartScript(), next: newNextScript(), fail: newFailScript(), settle: newSettleScript(),
 		budgets: newBudgetsScript(), grant: newGrantScript(), health: newHealthScript(), forget: newForgetScript(), lock: newLockScript(),
 	}
@@ -121,6 +125,12 @@ func New(settings Settings, options ...Option) *Store {
 	for _, option := range options {
 		option(store)
 	}
+
+	if settings.TLS {
+		connection.Dialer = newDialer(settings, store.clock).dial
+	}
+
+	store.client = redis.NewClient(connection)
 
 	return store
 }

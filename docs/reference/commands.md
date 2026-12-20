@@ -29,6 +29,20 @@ Each of these runs one role until it is stopped, and reads the configuration.
 | `aigw admin` | Serves the web UI and the usage API | 8082 |
 | `aigw migrate` | Brings the database up to date, and ends. Run it before a new version starts. `-n`, `--dry-run` only says what it would do | none |
 | `aigw migrate status` | Shows which changes the database has, which it needs, and which indexes are still being built | none |
+| `aigw all` | Runs the three roles in one process, for a trial or a small team. `--migrate` brings the database up to date first | 8080 |
+
+### `aigw all`
+
+One process answers inference requests, serves the web UI and the usage API, and runs the jobs of the worker.
+It listens on `server.listen` alone: `/ui/`, `/api/` and `/auth/` go to the web UI, every other path to the inference API, and `/readyz` says yes once both can answer.
+`admin.listen` and `worker.listen` are not used.
+[One process](../guides/deploy-google-cloud.md#one-process) says when that is enough and when it isn't.
+
+With `--migrate` the process brings the database up to date before it answers, with the lock of `aigw migrate`: of two instances that start together, the second waits for the first and then finds nothing to do.
+The process has one login at Postgres, `store.postgres.username`, so with `--migrate` that login has to own the tables.
+
+When it is told to stop, it finishes in this order: it reports not ready, lets open streams end within `server.drainTimeout`, settles what they cost, waits up to five seconds until the jobs have stored those usage events, and closes its connections.
+Logs, traces and metrics keep the names of the three roles in `role` and `aigw.role`, so dashboards and alerts built for three services still fit, and `/metrics` has the metrics of all three.
 
 ## Sign in
 

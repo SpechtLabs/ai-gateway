@@ -155,7 +155,7 @@ During those five minutes:
 
 - A replica uses the last spend it saw for a person and counts on top of it in its own memory. Someone it has never seen gets an allowance of $5.
 - Blocked users stay blocked, because the list is in every replica's snapshot.
-- Finished requests are kept in memory and written to the log, without content. They are settled when Redis returns. If the replica dies first, `aigw usage import` reads them from the log, and importing a log twice changes nothing.
+- Finished requests are kept in memory and written to the log, without content. They are settled when Redis returns. A replica that is told to stop keeps trying for 5 seconds, which is enough for a worker that is about to fill an empty Redis. If the replica stops or dies before that, `aigw usage import` reads them from the log, and importing a log twice changes nothing.
 
 `aigw_requests_degraded_total` counts the requests decided this way.
 

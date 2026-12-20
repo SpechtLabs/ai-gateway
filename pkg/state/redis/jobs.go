@@ -403,6 +403,25 @@ func (store *Store) Backlog(ctx context.Context) (int64, time.Duration, humane.E
 	return waiting, max(0, store.clock().Sub(time.UnixMilli(written))), nil
 }
 
+// Eviction implements state.Jobs. It reads INFO, which a managed Redis
+// answers, and not CONFIG, which most of them refuse.
+func (store *Store) Eviction(ctx context.Context) (string, humane.Error) {
+	const field = "maxmemory_policy:"
+
+	info, infoErr := store.client.Info(ctx, "memory").Result()
+	if infoErr != nil {
+		return "", humane.Wrap(infoErr, "Redis didn't say what it does when its memory is full.", advice)
+	}
+
+	for line := range strings.Lines(info) {
+		if policy, found := strings.CutPrefix(line, field); found {
+			return strings.TrimSpace(policy), nil
+		}
+	}
+
+	return "", humane.New("Redis didn't say what it does when its memory is full.", "Check by hand that its `maxmemory-policy` is `noeviction`.")
+}
+
 // Lock implements state.Jobs.
 func (store *Store) Lock(ctx context.Context, job, worker string, lease time.Duration) (bool, humane.Error) {
 	held, lockErr := store.lock.Run(ctx, store.client, []string{"aigw:lock:" + job}, worker, lease.Milliseconds()).Int()

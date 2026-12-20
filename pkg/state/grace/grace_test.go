@@ -1,6 +1,9 @@
 package grace_test
 
 import (
+	"context"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -129,5 +132,121 @@ func TestRebuilding(t *testing.T) {
 
 	if got := test.start(t, "q1", "stranger"); got != state.VerdictOK || !test.store.Away() {
 		t.Errorf("verdict = %s", got)
+	}
+}
+
+// A replica that stops on a Redis that isn't filled yet waits for the worker
+// instead of giving up, as long as it is given time.
+func TestDrain(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		// refusals is how often Redis refuses before it takes settlements.
+		refusals    int
+		patience    time.Duration
+		wantWaiting int
+		wantSettled int
+	}{
+		{name: "nothing is in the way", patience: time.Second, wantSettled: 2},
+		{name: "the worker fills Redis a moment later", refusals: 3, patience: 5 * time.Second, wantSettled: 2},
+		{name: "Redis stays away", refusals: 1 << 30, patience: 300 * time.Millisecond, wantWaiting: 2},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				mutex   sync.Mutex
+				refused int
+				settled []string
+			)
+
+			test := newOutage()
+			test.down = true
+			test.start(t, "q1", "eva")
+			test.start(t, "q2", "eva")
+			test.settle(t, "q1", "eva", 5)
+			test.settle(t, "q2", "eva", 5)
+
+			test.inner.SettleFunc = func(settlement state.Settlement) humane.Error {
+				mutex.Lock()
+				defer mutex.Unlock()
+
+				if refused < tc.refusals {
+					refused++
+
+					return humane.New("REBUILDING the state is not restored yet", "Wait for a worker.")
+				}
+
+				settled = append(settled, settlement.Event.RequestID)
+
+				return nil
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), tc.patience)
+			defer cancel()
+
+			drainErr := test.store.Drain(ctx)
+
+			mutex.Lock()
+			defer mutex.Unlock()
+
+			if (drainErr != nil) != (tc.wantWaiting > 0) || test.store.Waiting() != tc.wantWaiting || len(settled) != tc.wantSettled {
+				t.Fatalf("drain = %v, %d wait, settled %v", drainErr, test.store.Waiting(), settled)
+			}
+		})
+	}
+}
+
+// Two flushes at once, as when a replica stops while its loop runs, send
+// every settlement once and lose none.
+func TestFlushTwice(t *testing.T) {
+	t.Parallel()
+
+	const requests = 200
+
+	var (
+		mutex   sync.Mutex
+		settled = map[string]int{}
+	)
+
+	test := newOutage()
+	test.down = true
+
+	for index := range requests {
+		test.settle(t, "q"+strconv.Itoa(index), "eva", 1)
+	}
+
+	test.inner.SettleFunc = func(settlement state.Settlement) humane.Error {
+		mutex.Lock()
+		defer mutex.Unlock()
+
+		settled[settlement.Event.RequestID]++
+
+		return nil
+	}
+
+	var flushing sync.WaitGroup
+
+	for range 4 {
+		flushing.Go(func() {
+			if flushErr := test.store.Flush(t.Context()); flushErr != nil {
+				t.Error(flushErr.Display())
+			}
+		})
+	}
+
+	flushing.Wait()
+
+	if len(settled) != requests || test.store.Waiting() != 0 {
+		t.Fatalf("%d of %d requests were settled, %d wait", len(settled), requests, test.store.Waiting())
+	}
+
+	for request, times := range settled {
+		if times != 1 {
+			t.Fatalf("%s was settled %d times", request, times)
+		}
 	}
 }

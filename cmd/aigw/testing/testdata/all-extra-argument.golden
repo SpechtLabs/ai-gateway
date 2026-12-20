@@ -1,0 +1,4 @@
+Error: `aigw all` takes no argument, and got "now".
+  - Usage: aigw all [flags]
+  - For example: `aigw all --config aigw.yaml --migrate`
+  - Run `aigw all --help` for more.

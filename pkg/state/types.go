@@ -616,3 +616,7 @@ type CandidateHealth struct {
 	// Limit is what the gateway trusts right now.
 	Limit int64 `json:"limit"`
 }
+
+// EvictionNone is the only rule for a full memory under which Redis keeps
+// every key: it refuses writes instead of dropping something.
+const EvictionNone = "noeviction"

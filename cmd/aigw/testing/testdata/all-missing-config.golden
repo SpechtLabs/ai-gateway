@@ -1,0 +1,2 @@
+Error: There is no configuration file "nowhere.yaml".
+  - Pass the file with `--config`, or name it in AIGW_CONFIG.

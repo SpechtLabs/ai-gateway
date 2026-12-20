@@ -17,3 +17,8 @@ output "usernames" {
   description = "Postgres logins, by role."
   value       = { for role, user in google_sql_user.this : role => user.name }
 }
+
+output "ca_certificate" {
+  description = "PEM certificate that signs the server's certificate. It is public."
+  value       = one(google_sql_database_instance.this.server_ca_cert[*].cert)
+}

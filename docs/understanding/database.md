@@ -9,6 +9,9 @@ No inference request waits for it, and the `serve` role has no login.
 This page explains how the tables are laid out so that they stay fast and cheap to run when they hold hundreds of millions of rows, and how they change from one version to the next.
 [Run database migrations](../guides/database-migrations.md) is the runbook.
 
+The gateway needs Postgres 17 or newer.
+The tests run against 17 and 18 with every change, so that a migration which only the newer one understands doesn't get in.
+
 There is no ORM.
 The queries are SQL in `pkg/store/postgres`, sent with `pgx`, and the tables are SQL files in `pkg/store/postgres/migrations`.
 With an ORM, the queries that matter here (partition pruning, upserts into totals, keyset pages) would be raw SQL anyway.

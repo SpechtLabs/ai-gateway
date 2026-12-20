@@ -38,3 +38,12 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: ca, mountPath: /etc/aigw/ca, readOnly: true }
+      volumes:
+        # The CA of the database's certificate, from the Terraform output
+        # database_ca_certificate, as `database.pem`. The config names it:
+        # `store.postgres.ca: file:///etc/aigw/ca/database.pem`. Optional, for
+        # a database with a public CA.
+        - name: ca
+          configMap: { name: aigw-ca, optional: true }

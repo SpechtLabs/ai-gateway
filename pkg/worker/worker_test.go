@@ -13,6 +13,7 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/spechtlabs/go-otel-utils/otelzap"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/cost"
@@ -350,6 +351,63 @@ func TestSpendMetric(t *testing.T) {
 				if !slices.Contains(strings.Split(recorder.Body.String(), "\n"), want) {
 					t.Errorf("the metrics lack %s:\n%s", want, recorder.Body)
 				}
+			}
+		})
+	}
+}
+
+// TestEviction checks that a Redis that drops keys shows in the metrics and
+// in the log, once and not with every look, and that the worker carries on.
+func TestEviction(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name      string
+		policy    string
+		want      string
+		wantWarns int
+	}{
+		{name: "a Redis that keeps every key", policy: state.EvictionNone, want: `aigw_redis_evicts{policy="noeviction"} 0`},
+		{name: "the default of a managed Redis", policy: "volatile-lru", want: `aigw_redis_evicts{policy="volatile-lru"} 1`, wantWarns: 1},
+		{name: "a Redis that drops any key", policy: "allkeys-lfu", want: `aigw_redis_evicts{policy="allkeys-lfu"} 1`, wantWarns: 1},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			meters, metersErr := metric.New(t.Context(), nil)
+			if metersErr != nil {
+				t.Fatal(metersErr.Display())
+			}
+
+			core, logged := observer.New(zap.WarnLevel)
+
+			jobs := worker.New("worker", &statemocks.Jobs{Policy: tc.policy}, &config.Config{}, otelzap.New(zap.New(core)))
+			if exportErr := jobs.Export(meters); exportErr != nil {
+				t.Fatal(exportErr.Display())
+			}
+
+			for range 3 {
+				if watchErr := jobs.Watch(t.Context()); watchErr != nil {
+					t.Fatal(watchErr.Display())
+				}
+			}
+
+			recorder := httptest.NewRecorder()
+			meters.Handler().ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", http.NoBody))
+
+			if !slices.Contains(strings.Split(recorder.Body.String(), "\n"), tc.want) {
+				t.Errorf("the metrics lack %s:\n%s", tc.want, recorder.Body)
+			}
+
+			warnings := logged.FilterField(zap.String("alert", "eviction")).All()
+			if len(warnings) != tc.wantWarns {
+				t.Fatalf("%d warnings, want %d: %+v", len(warnings), tc.wantWarns, warnings)
+			}
+
+			if tc.wantWarns > 0 && (!strings.Contains(warnings[0].Message, tc.policy) || !strings.Contains(warnings[0].Message, "`maxmemory-policy` to `noeviction`")) {
+				t.Errorf("the warning doesn't say what to do: %s", warnings[0].Message)
 			}
 		})
 	}

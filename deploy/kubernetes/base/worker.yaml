@@ -57,7 +57,11 @@ spec:
             - { name: ca, mountPath: /etc/aigw/ca, readOnly: true }
       volumes:
         # The CA of Valkey's certificate, from the Terraform output
-        # valkey_ca_certificates. Optional, for a Valkey with a public CA.
+        # valkey_ca_certificates, and for admin and worker the one of the
+        # database, from database_ca_certificate. The config names the files:
+        # `state.redis.ca: file:///etc/aigw/ca/valkey.pem` and
+        # `store.postgres.ca: file:///etc/aigw/ca/database.pem`. Optional, for
+        # servers with a public CA.
         - name: ca
           configMap: { name: aigw-ca, optional: true }
 ---

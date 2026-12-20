@@ -24,6 +24,10 @@ const (
 	// Period is how long requests continue without Redis.
 	Period = 5 * time.Minute
 
+	// drainPause is the pause between attempts to settle what waits, when
+	// a replica stops.
+	drainPause = 100 * time.Millisecond
+
 	// probeInterval is the pause between attempts to reach Redis while it
 	// is away, so that not every request waits for a timeout.
 	probeInterval = time.Second
@@ -40,6 +44,9 @@ type Store struct {
 	logger    *otelzap.Logger
 	clock     func() time.Time
 	allowance cost.Micros
+
+	// flushing is held by the one Flush that runs.
+	flushing sync.Mutex
 
 	mutex     sync.Mutex
 	downSince time.Time
@@ -297,7 +304,15 @@ func (store *Store) Settle(ctx context.Context, settlement state.Settlement) hum
 }
 
 // Flush settles what waited. Call it again and again.
+//
+// Only one Flush runs at a time, and the others wait for it. A replica that
+// stops flushes a last time while its loop may be in the middle of doing
+// the same. Two of them at once would both send the first settlement and
+// then each take one off the list, so that the second one was never sent.
 func (store *Store) Flush(ctx context.Context) humane.Error {
+	store.flushing.Lock()
+	defer store.flushing.Unlock()
+
 	for {
 		store.mutex.Lock()
 
@@ -320,5 +335,28 @@ func (store *Store) Flush(ctx context.Context) humane.Error {
 		store.mutex.Lock()
 		store.queue = store.queue[1:]
 		store.mutex.Unlock()
+	}
+}
+
+// Drain settles what waited and tries again until nothing waits or ctx
+// ends, which the caller bounds. It is the last thing a replica does. On a
+// Redis that a worker is about to fill, one Flush would give up a moment
+// too early and leave the last requests in the log alone.
+func (store *Store) Drain(ctx context.Context) humane.Error {
+	for {
+		flushErr := store.Flush(ctx)
+		if flushErr == nil {
+			return nil
+		}
+
+		pause := time.NewTimer(drainPause) //nolint:golint-sl,nolintlint // A pause between two attempts. Nothing depends on when it ends.
+
+		select {
+		case <-ctx.Done():
+			pause.Stop()
+
+			return flushErr
+		case <-pause.C:
+		}
 	}
 }

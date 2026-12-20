@@ -59,24 +59,54 @@ const (
 
 // Serve runs the inference API until ctx ends.
 func (app *App) Serve(ctx context.Context, settings *config.Config) humane.Error {
-	signals, signalsErr := app.newSignals(ctx, "serve")
-	if signalsErr != nil {
-		return signalsErr
+	inference, openErr := app.openServe(ctx, settings, app.newConnections(settings))
+	if openErr != nil {
+		return openErr
 	}
-	defer signals.close(ctx)
+	defer inference.close(ctx)
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", private(settings.Server.PublicURL, inference.signals.meters.Handler()))
+	inference.register(mux)
+
+	runErr := lifecycle.NewServer(settings.Server.Listen, mux, inference.signals.Logger, serveOptions(settings, inference.ready)...).Run(ctx)
+
+	inference.flush(ctx)
+
+	return runErr
+}
+
+// serveOptions are how a server that answers inference requests starts and
+// stops.
+func serveOptions(settings *config.Config, ready func() bool) []lifecycle.Option {
+	return []lifecycle.Option{
+		lifecycle.WithReadiness(ready),
+		// Probes that were written for LiteLLM ask here.
+		lifecycle.WithProbePaths("/health/liveliness", "/health/readiness"),
+		lifecycle.WithDrainDelay(settings.Server.DrainDelay), lifecycle.WithDrainTimeout(settings.Server.DrainTimeout),
+	}
+}
+
+// openServe builds the inference API and starts what keeps it informed.
+func (app *App) openServe(ctx context.Context, settings *config.Config, connections *connections) (*role, humane.Error) {
+	inference, roleErr := app.newRole(ctx, "serve")
+	if roleErr != nil {
+		return nil, roleErr
+	}
+
+	signals := inference.signals
 
 	metrics, metricsErr := signals.meters.NewRequest()
 	if metricsErr != nil {
-		return metricsErr
+		return inference.failed(ctx, metricsErr)
 	}
 
-	connections := app.newConnections(settings)
-
-	store, storeErr := connections.newRedis(settings.State.Redis)
+	store, release, storeErr := connections.openRedis(settings.State.Redis)
 	if storeErr != nil {
-		return storeErr
+		return inference.failed(ctx, storeErr)
 	}
-	defer func() { _ = store.Close() }()
+
+	inference.later(release)
 
 	gate := retention.NewGate(residencies(settings))
 	watcher := snapshot.New(store, gate, signals.Logger)
@@ -86,7 +116,7 @@ func (app *App) Serve(ctx context.Context, settings *config.Config) humane.Error
 
 	handlers, handlersErr := serving.handlers(ctx)
 	if handlersErr != nil {
-		return handlersErr
+		return inference.failed(ctx, handlersErr)
 	}
 
 	lease := lifecycle.NewLease(func(ctx context.Context) humane.Error {
@@ -99,7 +129,7 @@ func (app *App) Serve(ctx context.Context, settings *config.Config) humane.Error
 	// The lease has to outlive ctx: while open streams finish, the replica
 	// must not count as dead.
 	background, stop := context.WithCancel(context.WithoutCancel(ctx))
-	defer stop()
+	inference.later(func(context.Context) { stop() })
 
 	go lifecycle.Loop(background, "renew lease", lifecycle.LeaseInterval, signals.Logger, lease.Renew)
 	go lifecycle.Loop(background, "refresh snapshot", snapshot.Interval, signals.Logger, watcher.Refresh)
@@ -107,33 +137,28 @@ func (app *App) Serve(ctx context.Context, settings *config.Config) humane.Error
 	go lifecycle.Loop(background, "count refusals", refused.Interval, signals.Logger, serving.refusals.Flush)
 	go handlers.mirror.Run(background)
 
-	mux := http.NewServeMux()
-	mux.Handle("GET /metrics", private(settings.Server.PublicURL, signals.meters.Handler()))
-	handlers.inference.Register(mux)
-	handlers.registerReplay(mux)
+	inference.register = func(mux *http.ServeMux) {
+		handlers.inference.Register(mux)
+		handlers.registerReplay(mux)
+	}
+	inference.ready = func() bool {
+		return watcher.Informed() && (lease.Held() || (shared.Away() && !shared.Expired()))
+	}
+	inference.flush = func(ctx context.Context) {
+		flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
+		defer cancel()
 
-	server := lifecycle.NewServer(settings.Server.Listen, mux, signals.Logger,
-		lifecycle.WithReadiness(func() bool {
-			return watcher.Informed() && (lease.Held() || (shared.Away() && !shared.Expired()))
-		}),
-		// Probes that were written for LiteLLM ask here.
-		lifecycle.WithProbePaths("/health/liveliness", "/health/readiness"),
-		lifecycle.WithDrainDelay(settings.Server.DrainDelay), lifecycle.WithDrainTimeout(settings.Server.DrainTimeout))
+		if countErr := serving.refusals.Flush(flushCtx); countErr != nil {
+			signals.Logger.Ctx(flushCtx).Warn("the last refused requests were not counted", zap.Error(countErr))
+		}
 
-	runErr := server.Run(ctx)
-
-	flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
-	defer cancel()
-
-	if countErr := serving.refusals.Flush(flushCtx); countErr != nil {
-		signals.Logger.Ctx(flushCtx).Warn("the last refused requests were not counted", zap.Error(countErr))
+		// On a Redis that a worker is about to fill, this waits for it.
+		if flushErr := shared.Drain(flushCtx); flushErr != nil {
+			signals.Logger.Ctx(flushCtx).Error("some requests could not be settled, see the log entries of each")
+		}
 	}
 
-	if flushErr := shared.Flush(flushCtx); flushErr != nil {
-		signals.Logger.Ctx(flushCtx).Error("some requests could not be settled, see the log entries of each")
-	}
-
-	return runErr
+	return inference, nil
 }
 
 // serving holds the parts of the `serve` role.

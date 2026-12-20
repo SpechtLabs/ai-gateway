@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/admin"
+	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/all"
 	configcmd "github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/config"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/dashboard"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/login"
@@ -79,6 +80,7 @@ func NewRoot(options ...Option) *cobra.Command {
 		worker.NewCommand(worker.WithApp(application)),
 		admin.NewCommand(admin.WithApp(application)),
 		migrate.NewCommand(migrate.WithApp(application)),
+		all.NewCommand(all.WithApp(application)),
 	)...)
 
 	root.AddCommand(support.Everyday(version.NewCommand(version.WithApp(application)))...)

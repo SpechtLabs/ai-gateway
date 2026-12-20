@@ -60,6 +60,7 @@ The workers all watch the same shared state, so combine them with `max` and not 
 | `aigw_spend_alert` | `window`, `level` | 1 while a spend alert is on |
 | `aigw_document_invalid` | `document` | 1 while the limits or policies can't be used and an older version is active |
 | `aigw_proof_valid` | `upstream` | 1 while an upstream is proven to keep nothing |
+| `aigw_redis_evicts` | `policy` | 1 while Redis drops keys when its memory is full, with its `maxmemory-policy` as the label. 0 with `noeviction`, which is what the gateway needs |
 | `aigw_quota_used_ratio` | `upstream`, `model` | Share of a quota used in the last minute. The base is the limit the gateway trusts right now, which is lower for a while after an unexpected 429 |
 
 ## Environment variables

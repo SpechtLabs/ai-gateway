@@ -1,6 +1,7 @@
 package mocks
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -33,6 +34,9 @@ type Jobs struct {
 
 	// Busy makes Lock fail, as if another worker had the job.
 	Busy bool
+
+	// Policy is what Eviction returns. Empty means state.EvictionNone.
+	Policy string
 
 	// Totals is what everyone spent, by day.
 	Totals map[string]cost.Micros
@@ -231,6 +235,14 @@ func (jobs *Jobs) Acknowledge(_ context.Context, identifiers []string) humane.Er
 	jobs.Waiting = jobs.Waiting[len(identifiers):]
 
 	return nil
+}
+
+// Eviction implements state.Jobs.
+func (jobs *Jobs) Eviction(context.Context) (string, humane.Error) {
+	jobs.mutex.Lock()
+	defer jobs.mutex.Unlock()
+
+	return cmp.Or(jobs.Policy, state.EvictionNone), nil
 }
 
 // Backlog implements state.Jobs.

@@ -26,7 +26,6 @@ configMapGenerator:
     literals:
       - AIGW_CONFIG=gs://example-config/config.yaml#1
       - OTEL_EXPORTER_OTLP_ENDPOINT=collector.observability:4317
-      - SSL_CERT_DIR=/etc/ssl/certs:/etc/aigw/ca
 
 images:
   - name: ghcr.io/spechtlabs/ai-gateway

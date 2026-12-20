@@ -29,7 +29,7 @@ cmd/aigw/
 
 `commands/root.go` composes two kinds of top-level command:
 
-- **Singleton** — a standalone root action with no noun/verb split: `login`, `logout`, `setup`, `status`, `run`, `token`, `serve`, `worker`, `admin`, `migrate`, `version`. Cobra adds `completion` and `help` itself.
+- **Singleton** — a standalone root action with no noun/verb split: `login`, `logout`, `setup`, `status`, `run`, `token`, `serve`, `worker`, `admin`, `all`, `migrate`, `version`. Cobra adds `completion` and `help` itself.
 - **Subject** — a noun in the subject-first grammar `aigw <subject> <verb>`: `config` (`validate`, `resolve`, `diff`, `schema`), `dashboard` (`get`), `models` (`get`, `explain`), `policy` (`check`, `test`, `eval`), `shadow` (`start`, `report`, `stop`), `usage` (`get`, `import`).
 
 Verb count does not decide this.
@@ -45,7 +45,7 @@ Both live in its `command.go`. Do not copy this for a new command: give it a sub
 
 - `GroupUse` ("Use a gateway"): `login`, `logout`, `setup`, `status`, `run`, `token`, `models`, `usage`.
 - `GroupOperate` ("Operate a gateway"): `config`, `dashboard`, `policy`, `shadow`.
-- `GroupRun` ("Run a gateway"): `serve`, `worker`, `admin`, `migrate`.
+- `GroupRun` ("Run a gateway"): `serve`, `worker`, `admin`, `all`, `migrate`.
 
 A command that reads no configuration file is wrapped in `support.Everyday`, which keeps `--config` out of its help.
 
@@ -71,7 +71,7 @@ Canonical: `commands/commands/version/{command,options}.go`.
 - `<verb>.go` per verb — `new<Verb>Command(opts *options) *cobra.Command` takes the already-resolved subject options, builds the verb's `cobra.Command`, and delegates to `run<Verb>`.
 - A verb with one or two flags keeps them as local variables of `new<Verb>Command`. More than that live in a `<verb>Config` struct at the top of `<verb>.go`; split it into `<verb>_options.go` once it grows beyond a handful of fields.
 - A verb holds no business logic. It reads flags, calls a brick from `pkg/` through the wiring in `internal/app`, and prints the result through `cmd/aigw/internal/support`.
-- `serve`, `admin`, and `worker` only build their role from `internal/app` and run it until the context ends.
+- `serve`, `admin`, `worker`, and `all` only build their role from `internal/app` and run it until the context ends.
 - `policy` hands its verbs to the Sigil CLI in `sigil.go`, which parses their flags and arguments itself.
 
 Canonical: `commands/commands/config/{command,options,validate}.go`.

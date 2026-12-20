@@ -99,6 +99,17 @@ func (meters *Meters) Handler() http.Handler {
 	return promhttp.HandlerFor(meters.registry, promhttp.HandlerOpts{})
 }
 
+// Together serves `/metrics` for a process that runs several roles, each
+// with meters of its own.
+func Together(all ...*Meters) http.Handler {
+	gatherers := make(prometheus.Gatherers, 0, len(all))
+	for _, meters := range all {
+		gatherers = append(gatherers, meters.registry)
+	}
+
+	return promhttp.HandlerFor(gatherers, promhttp.HandlerOpts{})
+}
+
 // Close sends what is still waiting.
 func (meters *Meters) Close(ctx context.Context) humane.Error {
 	if closeErr := meters.provider.Shutdown(ctx); closeErr != nil {

@@ -37,6 +37,9 @@ type connections struct {
 
 	// version is the release of this program.
 	version string
+
+	// pooled are the stores of a process that runs several roles.
+	pooled pooled
 }
 
 func (app *App) newConnections(settings *config.Config) *connections {
@@ -67,7 +70,15 @@ func (connections *connections) newRedis(settings config.Redis) (*redis.Store, h
 		return nil, passwordErr
 	}
 
-	return redis.New(redis.Settings{Address: settings.Address, Username: settings.Username, Password: password, TLS: settings.TLS}), nil
+	authorities, authoritiesErr := connections.password(settings.CA, "state.redis.ca")
+	if authoritiesErr != nil {
+		return nil, authoritiesErr
+	}
+
+	return redis.New(redis.Settings{
+		Address: settings.Address, Username: settings.Username, Password: password,
+		TLS: settings.TLS, CA: authorities, ServerName: settings.ServerName,
+	}), nil
 }
 
 // newProviders returns a guarded client for every upstream, and why some

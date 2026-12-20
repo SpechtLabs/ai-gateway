@@ -123,6 +123,7 @@ module "cloudrun" {
   subnet_id           = module.network.subnet_id
   service_accounts    = module.identity.emails
   valkey_ca           = module.valkey.ca_certificates
+  database_ca         = module.database.ca_certificate
   deletion_protection = var.deletion_protection
   migrate_timeout     = var.migrate_timeout
 

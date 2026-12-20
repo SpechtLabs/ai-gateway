@@ -210,12 +210,13 @@ run = [
   "cd deploy/terraform && tflint --init && tflint --recursive --config \"$PWD/.tflint.hcl\"",
   """
   set -e
-  for dir in deploy/terraform deploy/terraform/aws deploy/terraform/azure; do
+  for dir in deploy/terraform deploy/terraform/aws deploy/terraform/azure deploy/terraform/modules/small; do
     tofu -chdir="$dir" init -backend=false -input=false >/dev/null
     tofu -chdir="$dir" validate
   done
   """,
   "tofu -chdir=deploy/terraform test",
+  "tofu -chdir=deploy/terraform/modules/small test",
 ]
 
 [tasks."lint:kubernetes"]
@@ -237,12 +238,23 @@ run = "docker compose -f deploy/compose.test.yaml up -d --wait"
 
 [tasks."test:down"]
 description = "Stop the databases of the unit tests"
-run = "docker compose -f deploy/compose.test.yaml down --volumes"
+run = "docker compose -f deploy/compose.test.yaml --profile minimum down --volumes"
 
 [tasks.test]
 description = "Run unit and golden tests with the race detector and coverage"
 depends = ["test:up"]
 run = "go test -race -shuffle=on -covermode=atomic -coverprofile=coverage.txt ./..."
+
+[tasks."test:minimum"]
+description = "Run the tests that use Redis or Postgres against the oldest versions the gateway supports: Redis 7.2 and Postgres 17"
+run = [
+  "docker compose -f deploy/compose.test.yaml --profile minimum up -d --wait redis-min redis-app-min postgres-min",
+  """
+  AIGW_TEST_REDIS=localhost:6391 AIGW_TEST_REDIS_APP=localhost:6392 AIGW_TEST_REDIS_IMAGE=redis:7.2-alpine \
+  AIGW_TEST_POSTGRES='postgres://postgres:test@localhost:5435/aigw?sslmode=disable' AIGW_TEST_POSTGRES_IMAGE=postgres:17-alpine \
+  go test -race -shuffle=on -count=1 ./pkg/state/... ./pkg/store/... ./pkg/adminapi/... ./pkg/worker/... ./internal/app/...
+  """,
+]
 
 [tasks.bench]
 description = "Run the benchmarks of the request path"
@@ -290,6 +302,31 @@ run = "goreleaser check"
 [tasks."release:snapshot"]
 description = "Build the binaries and images as a release would, without publishing"
 run = "goreleaser release --snapshot --clean --skip=publish,sign"
+
+[tasks."image:push"]
+description = "Build the image of the gateway for linux/amd64 and linux/arm64 and push it to the repository you name"
+usage = 'arg "<repository>" help="Where to push, without a tag, such as registry.example.com/team/ai-gateway. There is no default"'
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+
+version=$(git describe --tags --always --dirty)
+image="${usage_repository:?Name the repository to push to: mise run image:push registry.example.com/team/ai-gateway}:${version}"
+
+# Docker's own builder makes one platform at a time, so this one stays on
+# the machine: `docker buildx rm aigw-image` removes it.
+docker buildx inspect aigw-image >/dev/null 2>&1 || docker buildx create --name aigw-image --driver docker-container >/dev/null
+
+docker buildx build --builder aigw-image --file deploy/Dockerfile --target gateway \
+  --platform linux/amd64,linux/arm64 \
+  --build-arg "VERSION=${version}" \
+  --build-arg "COMMIT=$(git rev-parse --verify HEAD)" \
+  --build-arg "DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --tag "${image}" --push .
+
+# Deploy by digest: a tag can be moved.
+echo "${usage_repository}@$(docker buildx imagetools inspect --builder aigw-image "${image}" --format '{{"{{"}}.Manifest.Digest{{"}}"}}')"
+"""
 
 # --- everything --------------------------------------------------------------
 

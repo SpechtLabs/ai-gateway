@@ -68,19 +68,53 @@ The role `serve`, which answers inference requests.
 ## `state`
 
 The shared state in Redis or Valkey, without cluster mode.
-Run it with `maxmemory-policy noeviction`: usage events wait there until a worker has stored them.
+The oldest versions the gateway is tested with are Redis 7.2 and Valkey 8.
+
+Run it with `maxmemory-policy noeviction`: usage events wait there until a worker has stored them, and the keys of open requests and of this window's spend have an end date, which makes them the first to go under any other rule.
+A managed Redis often starts with `volatile-lru`.
+The workers read the rule every 15 seconds and warn in the log while it is another one, and `aigw_redis_evicts` is 1.
+The gateway keeps running, because nothing is dropped before Redis is full.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `redis.address` | string | required | `host:port` |
+| `redis.address` | string | required | `host:port`. With TLS, the port that speaks TLS |
 | `redis.username` | string | empty | Optional |
 | `redis.password` | reference | empty | Optional |
-| `redis.tls` | boolean | `false` | Encrypts the connection |
+| `redis.tls` | boolean | `false` | Encrypts the connection and checks the certificate of Redis. Nothing turns the check off |
+| `redis.ca` | reference | empty | The certificate authorities that signed the certificate of Redis, as PEM with one or more certificates. Empty means the authorities of the system. Needs `tls: true` |
+| `redis.serverName` | string | host of `address` | The name or IP address the certificate has to be for. Needs `tls: true` |
+
+A managed Redis signs its certificate with authorities of its own, which no system knows, so it needs `redis.ca`.
+The reference is read again when a connection opens, at most once a minute, so new authorities count without a restart; connections that are open stay as they are.
+Providers add a new authority long before the old one ends: keep every authority they list in the bundle.
+If the bundle can't be read for a while, the last one that worked stays in use.
+
+With `redis.ca` set, the gateway checks Redis against that bundle and nothing else, and no other connection trusts it.
+The `SSL_CERT_DIR` environment variable with a directory that holds the certificate still works, and `redis.ca` can stay empty then. It widens the trust, though: every connection of the process accepts a certificate from that authority, the ones to providers and to the identity provider included.
+The same holds for `store.postgres.ca`.
+
+For Memorystore for Redis with in-transit encryption, the TLS port is 6378 and the password is the instance's AUTH string:
+
+```yaml
+state:
+  redis:
+    address: "10.0.0.3:6378"
+    password: "gcp-sm://my-project/redis-auth"
+    tls: true
+    ca: "gcp-sm://my-project/redis-ca"
+```
+
+Store every certificate that `gcloud redis instances describe NAME --region REGION` lists under `serverCaCerts` as the secret, one after the other.
+Memorystore for Valkey speaks TLS on its usual port, 6379, and lists its authorities with `gcloud memorystore instances get-certificate-authority`.
+Google's documentation doesn't say which names or addresses these certificates are for.
+Its own Go example dials the instance's IP address and sets no name, which only works if the certificate is for that address, so start without `redis.serverName`.
+If the gateway then reports that the certificate is for another name, the message lists the names it is for; set `redis.serverName` to one of them.
 
 ## `store`
 
 Postgres, which only the roles `admin`, `worker` and `migrate` use.
 `serve` never gets a login.
+The oldest version the gateway is tested with is Postgres 17.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -88,11 +122,31 @@ Postgres, which only the roles `admin`, `worker` and `migrate` use.
 | `postgres.database` | string | `aigw` | Name of the database |
 | `postgres.username` | string | empty | The login |
 | `postgres.password` | reference | empty | `gcp-iam://` signs in as the platform's identity |
-| `postgres.tls` | string | `verify-full` | `disable`, `require` or `verify-full` |
+| `postgres.tls` | string | `verify-full` | `disable`, `require`, `verify-ca` or `verify-full`. Only the last two check who answers: `verify-ca` that a known certificate authority signed the server's certificate, `verify-full` also that the certificate is for the server's name |
+| `postgres.ca` | reference | empty | The certificate authorities that signed the certificate of Postgres, as PEM with one or more certificates. Empty means the authorities of the system. Needs `verify-ca` or `verify-full`. Read again when a connection opens, like `state.redis.ca` |
+| `postgres.serverName` | string | host of `address` | The name the certificate has to be for. Needs `verify-full` |
 | `postgres.owner` | string | empty | Database role that owns the tables, if every role of the gateway has its own login. `aigw migrate` creates it |
 | `postgres.members` | list | empty | Logins that act as the owner. `aigw migrate` grants them the role |
 | `postgres.migrate` | string | `job` | Who brings the tables up to date. `job`: only `aigw migrate`, and the other roles refuse to start on tables that are too old. `auto`: the `admin` and `worker` roles do it when they start, which suits a small deployment |
 | `keepEvents` | duration | `9600h` | How long single usage events are kept, 400 days by default |
+
+A Cloud SQL instance signs its certificate with an authority of its own by default, one for each instance.
+Unless the instance uses Private Service Connect, that certificate carries no DNS name to check. Because the authority signs for this one instance, `verify-ca` proves the server:
+
+```yaml
+store:
+  postgres:
+    address: "10.0.0.5:5432"
+    username: "aigw"
+    password: "gcp-sm://my-project/aigw-db-password"
+    tls: verify-ca
+    ca: "file:///etc/aigw/server-ca.pem"
+```
+
+`gcloud sql instances describe NAME --format "value(serverCaCert.cert)"` prints the authority, and `gcloud sql ssl server-ca-certs list --format "value(cert)" --instance NAME` prints all of them during a rotation.
+An instance with the shared authority, or with one of your own, has a certificate for its DNS name: use `verify-full` there and set `postgres.serverName` to the name that `gcloud sql instances describe` shows under `dnsNames`, unless `address` already is that name.
+To sign in without a password, give the service account the role `roles/cloudsql.instanceUser`, add it as a database user, and set `username` to its email address without `.gserviceaccount.com` and `password` to `gcp-iam://`.
+No client certificate is needed unless the instance asks for trusted client certificates, which the gateway doesn't support.
 
 ## `sealing`
 

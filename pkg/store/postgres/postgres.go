@@ -16,6 +16,7 @@
 package postgres
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net"
@@ -29,6 +30,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
+	"github.com/spechtlabs/ai-gateway/pkg/credential/roots"
 	"github.com/spechtlabs/ai-gateway/pkg/store"
 )
 
@@ -59,8 +61,13 @@ type Settings struct {
 	// Username is the login.
 	Username string
 
-	// TLS is `disable`, `require` or `verify-full`. Sockets don't use it.
+	// TLS is `disable`, `require`, `verify-ca` or `verify-full`. Sockets
+	// don't use it.
 	TLS string
+
+	// ServerName is the name the certificate has to be for under
+	// `verify-full`. Empty means the host of Address.
+	ServerName string
 
 	// Owner is a role that owns the tables, if several logins share them.
 	// Every connection acts as it. Migrate creates it.
@@ -105,6 +112,7 @@ type Option func(*options)
 
 type options struct {
 	password       Password
+	authorities    *roots.Bundle
 	dialer         Dialer
 	sessionBudgets []string
 	binary         string
@@ -125,6 +133,13 @@ func WithProgress(progress func(message string)) Option {
 // WithPassword sets where passwords come from.
 func WithPassword(password Password) Option {
 	return func(settings *options) { settings.password = password }
+}
+
+// WithAuthorities sets the certificate authorities the server's certificate
+// is checked against, under `verify-ca` and `verify-full`. Without them the
+// ones of the system decide. They are read again for new connections.
+func WithAuthorities(authorities *roots.Bundle) Option {
+	return func(settings *options) { settings.authorities = authorities }
 }
 
 // WithDialer replaces the network connection.
@@ -168,16 +183,7 @@ func Open(ctx context.Context, settings Settings, opts ...Option) (*Database, hu
 		prepared.ConnConfig.DialFunc = pgconn.DialFunc(chosen.dialer)
 	}
 
-	prepared.BeforeConnect = func(connectCtx context.Context, connection *pgx.ConnConfig) error {
-		password, passwordErr := chosen.password(connectCtx)
-		if passwordErr != nil {
-			return passwordErr
-		}
-
-		connection.Password = password
-
-		return nil
-	}
+	prepared.BeforeConnect = connecting(settings, chosen, prepared.ConnConfig)
 
 	pool, poolErr := pgxpool.NewWithConfig(ctx, prepared)
 	if poolErr != nil {
@@ -188,6 +194,42 @@ func Open(ctx context.Context, settings Settings, opts ...Option) (*Database, hu
 		pool: pool, sessionBudgets: chosen.sessionBudgets, owner: settings.Owner, members: settings.Members,
 		binary: chosen.binary, progress: chosen.progress,
 	}, nil
+}
+
+// connecting returns what prepares every new connection: the password, and
+// under `verify-ca` and `verify-full` the certificate authorities to check
+// the server against, both as they are at that moment.
+func connecting(settings Settings, chosen *options, prepared *pgx.ConnConfig) func(ctx context.Context, connection *pgx.ConnConfig) error {
+	// A socket and `disable` have no TLS settings, and `require` checks
+	// nothing.
+	verifies := prepared.TLSConfig != nil && (settings.TLS == tlsVerifyCA || settings.TLS == tlsVerifyFull)
+	if verifies && settings.ServerName != "" {
+		prepared.TLSConfig.ServerName = settings.ServerName
+	}
+
+	name := cmp.Or(settings.ServerName, hostOf(settings.Address))
+
+	return func(ctx context.Context, connection *pgx.ConnConfig) error {
+		password, passwordErr := chosen.password(ctx)
+		if passwordErr != nil {
+			return passwordErr
+		}
+
+		connection.Password = password
+
+		if !verifies || chosen.authorities == nil {
+			return nil
+		}
+
+		encrypted, encryptedErr := checked(ctx, chosen.authorities, settings.TLS, name)
+		if encryptedErr != nil {
+			return encryptedErr
+		}
+
+		connection.TLSConfig = encrypted
+
+		return nil
+	}
 }
 
 // address writes the settings the way pgx reads them.

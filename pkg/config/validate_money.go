@@ -97,7 +97,7 @@ func (config *Config) checkServices(found *problems) {
 	oneOf("telemetry.content", config.Telemetry.Content, ContentNone, ContentRedacted, ContentFull)
 	oneOf("webSearch.provider", config.WebSearch.Provider, "", "agentcore", "mock")
 	oneOf("webSearch.retention", config.WebSearch.Retention, RetentionNone, RetentionAny)
-	oneOf("store.postgres.tls", config.Store.Postgres.TLS, "disable", "require", "verify-full")
+	oneOf("store.postgres.tls", config.Store.Postgres.TLS, "disable", "require", "verify-ca", "verify-full")
 	if support := config.Admin.Support.URL; support != "" && !strings.HasPrefix(support, "https://") && !strings.HasPrefix(support, "mailto:") {
 		found.addf("Set `admin.support.url` to an `https://` or a `mailto:` address, not %q.", support)
 	}

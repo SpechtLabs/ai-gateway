@@ -70,8 +70,32 @@ func (config *Config) checkServer(found *problems) {
 		found.addf("Set `state.redis.address`.")
 	}
 
+	if redis := config.State.Redis; !redis.TLS && (redis.CA != "" || redis.ServerName != "") {
+		found.addf("Set `state.redis.tls` to true, or remove `state.redis.ca` and `state.redis.serverName`: without TLS nothing checks a certificate, and the connection is not encrypted.")
+	}
+
+	config.checkPostgres(found)
+
 	if config.Worker.ReapInterval <= 0 || config.Worker.ProofInterval <= 0 {
 		found.addf("Set `worker.reapInterval` and `worker.proofInterval` above 0.")
+	}
+}
+
+// checkPostgres refuses settings that look like a checked connection and
+// are none.
+func (config *Config) checkPostgres(found *problems) {
+	postgres := config.Store.Postgres
+	if postgres.Address == "" {
+		return
+	}
+
+	checks := postgres.TLS == "verify-ca" || postgres.TLS == "verify-full"
+	if postgres.CA != "" && !checks {
+		found.addf("Set `store.postgres.tls` to `verify-ca` or `verify-full`, or remove `store.postgres.ca`: with %q nothing checks the certificate.", postgres.TLS)
+	}
+
+	if postgres.ServerName != "" && postgres.TLS != "verify-full" {
+		found.addf("Set `store.postgres.tls` to `verify-full`, or remove `store.postgres.serverName`: with %q nothing checks the name.", postgres.TLS)
 	}
 }
 

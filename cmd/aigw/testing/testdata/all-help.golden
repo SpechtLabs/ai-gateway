@@ -1,0 +1,31 @@
+Run what `aigw serve`, `aigw admin` and `aigw worker` run, in one process and
+on one address, `server.listen`. The web UI is under `/ui/`, its API under
+`/api/`, the sign-in under `/auth/`, and the inference API everywhere else.
+`admin.listen` and `worker.listen` are not used.
+
+This is for a trial or a small team. The three parts restart and scale
+together, so a new version of the web UI interrupts inference, and every
+further instance also runs the jobs. Run the three roles apart once that
+matters.
+
+The process has one login at Postgres, `store.postgres.username`, for the
+jobs and for the web UI. With `--migrate` that login also brings the database
+up to date before the process answers, as `aigw migrate` does, so it has to
+own the tables. Two instances that start together don't both do it: the
+second waits for the first.
+
+Usage:
+  aigw all [flags]
+
+Examples:
+  aigw all --config aigw.yaml --migrate
+
+Flags:
+  -h, --help      help for all
+      --migrate   bring the database up to date before answering
+
+Global Flags:
+      --config string   configuration file, or
+                        gs://bucket/object#generation (AIGW_CONFIG, or
+                        aigw.yaml)
+  -o, --output string   output format: text or json (default "text")
