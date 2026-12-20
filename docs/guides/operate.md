@@ -88,6 +88,14 @@ The default node, `HIGHMEM_MEDIUM`, takes 10.4 GB of keys, which is this long:
 | 200 | 10 hours | 14 hours |
 
 The alert on waiting events fires first, after 5 minutes, and the one on memory is the last warning before the gateway stops.
+
+The table is arithmetic on a measured event size, and it rests on two assumptions that nobody has checked on Memorystore:
+
+- that the alert's metric, `memory/maximum_utilization`, counts against the 10.4 GB that take keys and not against the node's 13 GB. If it counts against the node, the alert fires later than the table says, at about 88% of the space for keys,
+- that a full node refuses writes, which is what `maxmemory-policy: noeviction` asks for, and that the gateway then treats Valkey as away: 5 minutes on its own numbers, then refusals.
+
+The 10.4 GB itself is from Google's table of node sizes.
+
 Above 115 requests per second the node doesn't hold a full day: set `valkey.node_type` to `STANDARD_LARGE`, which takes twice as much.
 [What Redis keeps for a request](../understanding/budgets.md#what-redis-keeps-for-a-request) has the measurement behind the table.
 

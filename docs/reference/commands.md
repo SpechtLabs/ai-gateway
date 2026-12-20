@@ -12,7 +12,7 @@ Two flags work with every command:
 | Flag | Default | Meaning |
 |---|---|---|
 | `--config <file>` | `AIGW_CONFIG`, else `aigw.yaml` | The configuration: a path, or `gs://bucket/object#generation` |
-| `-o`, `--output <format>` | `text` | `json` prints data without decoration, for scripts |
+| `-o`, `--output <format>` | `text` | `json` prints data without decoration, for scripts. `aigw usage get` also takes `statusline`. A format a command doesn't have is refused with exit code 2 and the list of the ones it has |
 
 An error is printed once, with what to do about it and the cause after `because:`, and the command exits with a status other than 0.
 A mistake in the command itself, such as an unknown flag, exits with 2; every other failure exits with 1.
