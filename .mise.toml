@@ -38,6 +38,9 @@ kubeconform = "0.8.0"
 ldflags = "-X main.Version=$(git describe --tags --always --dirty 2>/dev/null || echo dev) -X main.Commit=$(git rev-parse --verify --quiet HEAD 2>/dev/null || echo none) -X main.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 compose = "docker compose -f deploy/compose.yaml"
 
+[env]
+_.file = ".env.local"
+
 # --- build -------------------------------------------------------------------
 
 [tasks.build]
