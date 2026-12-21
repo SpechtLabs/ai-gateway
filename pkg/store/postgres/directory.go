@@ -121,14 +121,18 @@ func (database *Database) CreateDirectoryUser(ctx context.Context, user store.Di
 }
 
 // insertUser stores a new user, in the row of the one it takes over if there
-// is one.
+// is one. Only the same external ID says that this is the same person. With
+// another one, a name went to somebody new, who must not have the account of
+// the one before.
 func insertUser(ctx context.Context, transaction pgx.Tx, user store.DirectoryUser, now time.Time) (store.DirectoryUser, error) {
 	rows, queryErr := transaction.Query(ctx, `
 		INSERT INTO directory_users (id, created_at, changed_at, active, external_id, user_name, email, display_name, resource)
 		VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (id) DO UPDATE SET
 			created_at = excluded.created_at, changed_at = excluded.changed_at, deleted_at = NULL, placeholder = false,
-			active = excluded.active, external_id = excluded.external_id, user_name = excluded.user_name, email = excluded.email,
+			active = excluded.active,
+			user_id = CASE WHEN directory_users.external_id <> '' AND directory_users.external_id = excluded.external_id THEN directory_users.user_id ELSE '' END,
+			external_id = excluded.external_id, user_name = excluded.user_name, email = excluded.email,
 			display_name = excluded.display_name, resource = excluded.resource
 		RETURNING id::text, external_id, user_name, email, display_name, active, user_id, resource, created_at, changed_at`,
 		user.ID, now, user.Active, user.ExternalID, user.UserName, user.Email, user.DisplayName, user.Resource)
@@ -334,7 +338,8 @@ func lockedUser(ctx context.Context, transaction pgx.Tx, identifier string) (sto
 	return found, readErr
 }
 
-// replaceUser stores what a user became.
+// replaceUser stores what a user became. A rename keeps the link: it is still
+// the same user of the identity provider.
 func replaceUser(ctx context.Context, transaction pgx.Tx, after store.DirectoryUser, now time.Time) (store.DirectoryUser, error) {
 	if absorbErr := absorb(ctx, transaction, after); absorbErr != nil {
 		return store.DirectoryUser{}, absorbErr
@@ -379,7 +384,7 @@ func (database *Database) DeleteDirectoryUser(ctx context.Context, identifier st
 }
 
 // CreateDirectoryGroup implements store.Directory.
-func (database *Database) CreateDirectoryGroup(ctx context.Context, group store.DirectoryGroup, entry v1alpha1.AuditEntry) (store.DirectoryGroup, humane.Error) {
+func (database *Database) CreateDirectoryGroup(ctx context.Context, group store.DirectoryGroup, members store.MemberChange, entry v1alpha1.AuditEntry) (store.DirectoryGroup, humane.Error) {
 	var created store.DirectoryGroup
 
 	createErr := database.transact(ctx, func(transaction pgx.Tx) error {
@@ -394,6 +399,12 @@ func (database *Database) CreateDirectoryGroup(ctx context.Context, group store.
 		var collectErr error
 		if created, collectErr = pgx.CollectExactlyOneRow(rows, scanDirectoryGroup); collectErr != nil {
 			return collectErr
+		}
+
+		if !members.Empty() {
+			if created, collectErr = replaceGroup(ctx, transaction, created, members, entry.At); collectErr != nil {
+				return collectErr
+			}
 		}
 
 		entry.Target = created.ID
@@ -573,17 +584,18 @@ func changeMembers(ctx context.Context, transaction pgx.Tx, group string, change
 		}
 	}
 
-	// An ID that isn't a UUID can't be a member, so removing it is done.
-	leaving := make([]string, 0, len(change.Remove))
-
-	for _, member := range change.Remove {
-		if uuid.Validate(member) == nil {
-			leaving = append(leaving, member)
+	// A member leaves by everything they can join by, see memberID.
+	if len(change.Remove) > 0 {
+		lowered := make([]string, 0, len(change.Remove))
+		for _, member := range change.Remove {
+			lowered = append(lowered, strings.ToLower(member))
 		}
-	}
 
-	if len(leaving) > 0 {
-		if _, removeErr := transaction.Exec(ctx, `DELETE FROM directory_members WHERE group_id = $1 AND member = ANY($2::uuid[])`, group, leaving); removeErr != nil {
+		if _, removeErr := transaction.Exec(ctx, `
+			DELETE FROM directory_members USING directory_users
+			WHERE directory_members.group_id = $1 AND directory_users.id = directory_members.member
+			  AND (directory_users.id::text = ANY($3::text[]) OR directory_users.external_id = ANY($2::text[]) OR lower(directory_users.user_name) = ANY($3::text[]))`,
+			group, change.Remove, lowered); removeErr != nil {
 			return removeErr
 		}
 	}
@@ -670,23 +682,44 @@ func (database *Database) DeleteDirectoryGroup(ctx context.Context, identifier s
 	return directoryProblem(deleteErr, "group", "The group could not be deleted.")
 }
 
+// objectID is a pattern of Postgres for a UUID with dashes, the form object
+// IDs have. See directory.IsObjectID.
+const objectID = `^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`
+
+// differ is a condition: two texts are both object IDs, and not the same.
+func differ(left, right string) string {
+	return `(` + left + ` ~* '` + objectID + `' AND ` + right + ` ~* '` + objectID + `' AND lower(` + left + `) <> lower(` + right + `))`
+}
+
 // links are the ways a provisioned user and a user who sent requests are the
 // same person, strongest first: the token's own ID is the external ID or the
-// user name, and only then the sign-in name is the user name or the email.
+// user name, and only then the sign-in name is the user name or the email. A
+// name says nothing if the two have different object IDs. An email is the
+// weakest claim: it links nobody whose sign-in name is a user name, or who is
+// linked already, because a deleted user would come back as somebody else.
+// Before all that, a link to somebody with another object ID ends: the user
+// was given to a new person.
+//
 // $1 is the issuer with its colon. Each is an equality, so Postgres joins
-// with a hash and not row by row.
+// with a hash and not row by row. directory.Book finds a caller by the same
+// rules.
 func links() []string {
 	const (
-		own    = `lower(substr(users.id, length($1) + 1))`
+		own    = `substr(users.id, length($1) + 1)`
 		unseen = `UPDATE directory_users SET user_id = users.id FROM users
 			WHERE directory_users.user_id = '' AND directory_users.deleted_at IS NULL AND starts_with(users.id, $1) AND `
 	)
 
+	named := unseen + `users.name <> '' AND NOT ` + differ(own, `directory_users.external_id`) + ` AND NOT ` + differ(own, `directory_users.user_name`) + ` AND `
+
 	return []string{
-		unseen + own + ` = lower(directory_users.external_id)`,
-		unseen + own + ` = lower(directory_users.user_name)`,
-		unseen + `users.name <> '' AND lower(users.name) = lower(directory_users.user_name)`,
-		unseen + `users.name <> '' AND directory_users.email <> '' AND lower(users.name) = lower(directory_users.email)`,
+		`UPDATE directory_users SET user_id = '' WHERE starts_with(user_id, $1) AND ` + differ(`substr(user_id, length($1) + 1)`, `external_id`),
+		unseen + `lower(` + own + `) = lower(directory_users.external_id)`,
+		unseen + `lower(` + own + `) = lower(directory_users.user_name)`,
+		named + `lower(users.name) = lower(directory_users.user_name)`,
+		named + `directory_users.email <> '' AND lower(users.name) = lower(directory_users.email)
+			AND NOT EXISTS (SELECT FROM directory_users AS other WHERE lower(other.user_name) = lower(users.name))
+			AND NOT EXISTS (SELECT FROM directory_users AS other WHERE other.user_id = users.id)`,
 	}
 }
 
@@ -712,13 +745,15 @@ func (database *Database) LinkDirectory(ctx context.Context, issuer string) huma
 
 // PublishedDirectory implements store.Directory.
 func (database *Database) PublishedDirectory(ctx context.Context, issuer string) (directory.Document, humane.Error) {
+	if linkErr := database.LinkDirectory(ctx, issuer); linkErr != nil {
+		return directory.Document{}, linkErr
+	}
+
 	var document directory.Document
 
-	readErr := database.transact(ctx, func(transaction pgx.Tx) error {
-		if linkErr := link(ctx, transaction, issuer); linkErr != nil {
-			return linkErr
-		}
-
+	// One view of all three tables. Otherwise a group that is created in
+	// between has members here and isn't in the document.
+	readErr := pgx.BeginTxFunc(ctx, database.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead}, func(transaction pgx.Tx) error {
 		places, groupsErr := publishedGroups(ctx, transaction, &document)
 		if groupsErr != nil {
 			return groupsErr
@@ -764,7 +799,7 @@ func publishedGroups(ctx context.Context, transaction pgx.Tx, document *director
 // their groups.
 func publishedUsers(ctx context.Context, transaction pgx.Tx, document *directory.Document, places map[string]int) error {
 	rows, queryErr := transaction.Query(ctx, `
-		SELECT external_id, user_name, email, NOT active, deleted_at IS NOT NULL,
+		SELECT external_id, user_id, user_name, email, NOT active, deleted_at IS NOT NULL,
 		       ARRAY(SELECT group_id::text FROM directory_members WHERE member = directory_users.id ORDER BY group_id)
 		FROM directory_users ORDER BY id`)
 	if queryErr != nil {
@@ -776,12 +811,15 @@ func publishedUsers(ctx context.Context, transaction pgx.Tx, document *directory
 		groups []string
 	)
 
-	_, usersErr := pgx.ForEachRow(rows, []any{&user.ExternalID, &user.UserName, &user.Email, &user.Inactive, &user.Deleted, &groups}, func() error {
+	_, usersErr := pgx.ForEachRow(rows, []any{&user.ExternalID, &user.Linked, &user.UserName, &user.Email, &user.Inactive, &user.Deleted, &groups}, func() error {
 		entry := user
 		entry.Groups = nil
 
 		for _, group := range groups {
-			entry.Groups = append(entry.Groups, places[group])
+			// Without the check, somebody would be in the first group.
+			if place, known := places[group]; known {
+				entry.Groups = append(entry.Groups, place)
+			}
 		}
 
 		document.Users = append(document.Users, entry)

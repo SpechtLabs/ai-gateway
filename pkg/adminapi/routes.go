@@ -186,10 +186,10 @@ func (handler *Handler) admit(route route, request *http.Request) (call, humane.
 func (handler *Handler) roleOf(ctx context.Context, principal identity.Principal, changes bool) (role, humane.Error) {
 	granted := roleAdmin
 
-	if !principal.InAny(handler.adminGroups) {
+	if !principal.HasRole(handler.adminGroups) {
 		granted = roleViewer
 
-		if !principal.InAny(handler.viewerGroups) {
+		if !principal.HasRole(handler.viewerGroups) {
 			return roleUser, nil
 		}
 	}

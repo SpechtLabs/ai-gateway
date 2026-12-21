@@ -1,6 +1,7 @@
 package adminapi
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -12,6 +13,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
+	"github.com/spechtlabs/ai-gateway/pkg/identity/directory"
 )
 
 const (
@@ -22,7 +24,31 @@ const (
 	// CodeNotProvisioned is the code of the answer to someone the identity
 	// provider never sent, on a gateway that lets in only those it sent.
 	CodeNotProvisioned = "account_not_provisioned"
+
+	// placeAdmins, placeViewers and placeReaders are the lists whose groups
+	// give a role in the gateway.
+	placeAdmins  = "auth.adminGroups"
+	placeViewers = "auth.viewerGroups"
+	placeReaders = "auth.contentReaders"
 )
+
+// isRolePlace reports whether a place in the configuration gives a role in
+// the gateway. A provisioned group counts there by its ID only. See
+// identity.Principal.HasRole.
+func isRolePlace(place string) bool {
+	return place == placeAdmins || place == placeViewers || place == placeReaders
+}
+
+// ruleID returns the ID rules can name a provisioned group by: the one of
+// the identity provider, and without one the ID the gateway gave.
+func ruleID(group v1alpha1.Group) string {
+	return cmp.Or(group.ExternalID, group.ID)
+}
+
+// givesRole reports whether a name in one of the role lists means a group.
+func givesRole(group v1alpha1.Group, name string) bool {
+	return group.Source != v1alpha1.GroupSourceSCIM || ruleID(group) == name
+}
 
 // NamedGroups returns the groups the rules of a configuration name, each
 // with the places that name it, sorted.
@@ -37,8 +63,9 @@ func NamedGroups(configuration *config.Config) map[string][]string {
 		}
 	}
 
-	add("auth.adminGroups", configuration.Auth.AdminGroups...)
-	add("auth.viewerGroups", configuration.Auth.ViewerGroups...)
+	add(placeAdmins, configuration.Auth.AdminGroups...)
+	add(placeViewers, configuration.Auth.ViewerGroups...)
+	add(placeReaders, configuration.Auth.ContentReaders...)
 
 	for _, route := range configuration.Routes {
 		add("routes", route.Groups...)
@@ -65,18 +92,16 @@ func NamedGroups(configuration *config.Config) map[string][]string {
 	return named
 }
 
-// usedBy returns the places in the configuration that name a group, by its
-// name or by an ID rules can use for it.
+// usedBy returns the places in the configuration that mean a group, by its
+// name or by an ID rules can use for it. The name of a provisioned group
+// means nothing where a role is given, and nothing at all if it looks like
+// the ID of a group.
 func (handler *Handler) usedBy(group v1alpha1.Group) []string {
 	places := slices.Clone(handler.config.Groups[group.Name])
 
 	if group.Source == v1alpha1.GroupSourceSCIM {
-		byID := group.ExternalID
-		if byID == "" {
-			byID = group.ID
-		}
-
-		places = append(places, handler.config.Groups[byID]...)
+		places = slices.DeleteFunc(places, func(place string) bool { return isRolePlace(place) || directory.IsObjectID(group.Name) })
+		places = append(places, handler.config.Groups[ruleID(group)]...)
 	}
 
 	slices.Sort(places)
@@ -131,6 +156,31 @@ func (handler *Handler) group(ctx context.Context, request call) (reply, humane.
 	return detail, nil
 }
 
+// roleNames warns about the display names of provisioned groups in the lists
+// that give a role, where only the ID of such a group counts.
+func (handler *Handler) roleNames() []string {
+	var warnings []string
+
+	if handler.config.OnlyNamed == nil {
+		return nil
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(handler.config.Groups)) {
+		if !handler.config.OnlyNamed(name) {
+			continue
+		}
+
+		for _, place := range handler.config.Groups[name] {
+			if isRolePlace(place) {
+				warnings = append(warnings, place+": "+name+" is the display name of a provisioned group, which doesn't count here. "+
+					"Use the ID the identity provider has for the group. A role of the token with this name counts.")
+			}
+		}
+	}
+
+	return warnings
+}
+
 // groupWarnings names the rules that are for a group nobody has. They are
 // asked for only where an identity provider sends groups: without that, a
 // role nobody signed in with yet is nothing to warn about.
@@ -138,6 +188,8 @@ func (handler *Handler) groupWarnings(ctx context.Context, caller identity.Princ
 	if handler.config.KnownGroup == nil {
 		return nil, nil
 	}
+
+	warnings := handler.roleNames()
 
 	var unknown []string
 
@@ -150,7 +202,7 @@ func (handler *Handler) groupWarnings(ctx context.Context, caller identity.Princ
 	}
 
 	if len(unknown) == 0 {
-		return nil, nil
+		return warnings, nil
 	}
 
 	// A group of tokens is no group of the directory, and Postgres knows
@@ -159,8 +211,6 @@ func (handler *Handler) groupWarnings(ctx context.Context, caller identity.Princ
 	if unusedErr != nil {
 		return nil, unusedErr
 	}
-
-	warnings := make([]string, 0, min(len(unused), maxWarnings)+1)
 
 	for _, name := range unused[:min(len(unused), maxWarnings)] {
 		for _, place := range handler.config.Groups[name] {

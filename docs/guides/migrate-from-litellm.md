@@ -163,13 +163,13 @@ auth:
 modelAccess:
   grants:
     - { group: ci, models: [] }                             # a token alone gets nothing
-    - { user: example-org/code-review, models: [sonnet] }   # only the ones named here
+    - { user: "github-actions:example-org/code-review", models: [sonnet] }   # only the ones named here
 
 budgets:
   - name: pipelines                                         # no default: only for the ones listed
     window: { type: fixed, every: month }
     limits:
-      - { user: example-org/code-review, limit: 2000 }
+      - { user: "github-actions:example-org/code-review", limit: 2000 }
 ```
 
 A repository of your organisation that nobody listed gets status 403 for every model.

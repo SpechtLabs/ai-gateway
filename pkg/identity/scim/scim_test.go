@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,8 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/scim"
+	"github.com/spechtlabs/ai-gateway/pkg/store"
+	storemocks "github.com/spechtlabs/ai-gateway/pkg/store/mocks"
 	"github.com/spechtlabs/ai-gateway/pkg/store/postgres"
 	"github.com/spechtlabs/ai-gateway/pkg/store/postgres/postgrestest"
 )
@@ -419,6 +422,7 @@ func TestRequests(t *testing.T) {
 		{name: "no operations", method: http.MethodPatch, target: users + "/" + user, body: `{"Operations":[]}`, wantStatus: http.StatusBadRequest, wantScimType: "invalidSyntax"},
 		{name: "a patch that removes the user name", method: http.MethodPatch, target: users + "/" + user, body: `{"Operations":[{"op":"remove","path":"userName"}]}`, wantStatus: http.StatusBadRequest, wantScimType: "invalidValue"},
 		{name: "an unknown member, on a strict server", method: http.MethodPatch, target: groups + "/" + group.text("id"), body: `{"Operations":[{"op":"add","path":"members","value":[{"value":"nobody"}]}]}`, wantStatus: http.StatusBadRequest, wantScimType: "invalidValue"},
+		{name: "a new group with an unknown member, on a strict server", method: http.MethodPost, target: groups, body: `{"displayName":"Security","members":[{"value":"nobody"}]}`, wantStatus: http.StatusBadRequest, wantScimType: "invalidValue"},
 		{name: "a member without a value", method: http.MethodPatch, target: groups + "/" + group.text("id"), body: `{"Operations":[{"op":"add","path":"members","value":[{}]}]}`, wantStatus: http.StatusBadRequest, wantScimType: "invalidValue"},
 		{name: "an address that doesn't exist", method: http.MethodGet, target: scim.Path + "Devices", wantStatus: http.StatusNotFound},
 		{name: "a count that is no number", method: http.MethodGet, target: users + "?count=many", wantStatus: http.StatusBadRequest, wantScimType: "invalidValue"},
@@ -430,6 +434,12 @@ func TestRequests(t *testing.T) {
 			t.Errorf("%s: answer = %v, want scimType %q and a detail", tc.name, got.body, tc.wantScimType)
 		}
 	}
+
+	t.Run("a group that was refused doesn't exist", func(t *testing.T) {
+		if found := made.want(http.StatusOK, http.MethodGet, filter("Groups", `displayName eq "Security"`), ""); len(found.resources()) != 0 {
+			t.Errorf("the group exists without the member that was refused: %v", found.body)
+		}
+	})
 
 	t.Run("a refused patch changes nothing", func(t *testing.T) {
 		made.want(http.StatusBadRequest, http.MethodPatch, users+"/"+user, `{"Operations":[{"op":"replace","path":"title","value":"Engineer"},{"op":"remove"}]}`)
@@ -490,6 +500,105 @@ func TestRequests(t *testing.T) {
 		made.want(http.StatusOK, http.MethodGet, scim.Path+"Schemas/urn:ietf:params:scim:schemas:core:2.0:Group", "")
 		made.want(http.StatusNotFound, http.MethodGet, scim.Path+"Schemas/urn:example:none", "")
 	})
+}
+
+// Whether somebody may come in is never guessed. A value that is neither
+// true nor false is refused, and a request that doesn't say it changes
+// nothing.
+func TestActive(t *testing.T) {
+	t.Parallel()
+
+	made := newTenant(t)
+	users := scim.Path + "Users"
+
+	patch := func(value string) string {
+		return `{"Operations":[{"op":"replace","path":"active","value":` + value + `}]}`
+	}
+
+	for number, value := range []string{`0`, `1`, `""`, `"no"`, `[{"value":"False"}]`, `{"value":false}`, `[]`} {
+		made.want(http.StatusBadRequest, http.MethodPost, users, `{"userName":"refused-`+strconv.Itoa(number)+`@example.com","active":`+value+`}`)
+	}
+
+	created := made.want(http.StatusCreated, http.MethodPost, users, `{"userName":"ada@example.com"}`)
+	if created.body["active"] != true {
+		t.Errorf("a new user that says nothing = %v, want an active one", created.body)
+	}
+
+	user := users + "/" + created.text("id")
+
+	steps := []struct {
+		name       string
+		method     string
+		body       string
+		wantStatus int
+		want       bool
+	}{
+		{name: "text, as Microsoft Entra sends it", method: http.MethodPatch, body: patch(`"False"`), wantStatus: http.StatusOK},
+		{name: "a put without it", method: http.MethodPut, body: `{"userName":"ada@example.com","title":"Engineer"}`, wantStatus: http.StatusOK},
+		{name: "a put with null", method: http.MethodPut, body: `{"userName":"ada@example.com","active":null}`, wantStatus: http.StatusOK},
+		{name: "a patch of something else", method: http.MethodPatch, body: `{"Operations":[{"op":"replace","path":"title","value":"Admiral"}]}`, wantStatus: http.StatusOK},
+		{name: "a patch that removes it", method: http.MethodPatch, body: `{"Operations":[{"op":"remove","path":"active"}]}`, wantStatus: http.StatusOK},
+		{name: "a patch to null", method: http.MethodPatch, body: patch(`null`), wantStatus: http.StatusOK},
+		{name: "a patch to a number", method: http.MethodPatch, body: patch(`1`), wantStatus: http.StatusBadRequest},
+		{name: "a patch to a list", method: http.MethodPatch, body: patch(`[{"value":"False"}]`), wantStatus: http.StatusBadRequest},
+		{name: "a put with a word", method: http.MethodPut, body: `{"userName":"ada@example.com","active":"yes"}`, wantStatus: http.StatusBadRequest},
+		{name: "enabled again", method: http.MethodPatch, body: patch(`"TRUE"`), wantStatus: http.StatusOK, want: true},
+		{name: "a put without it, for an active user", method: http.MethodPut, body: `{"userName":"ada@example.com"}`, wantStatus: http.StatusOK, want: true},
+		{name: "a put with a boolean", method: http.MethodPut, body: `{"userName":"ada@example.com","active":false}`, wantStatus: http.StatusOK},
+	}
+
+	for _, step := range steps {
+		if got := made.want(step.wantStatus, step.method, user, step.body); step.wantStatus == http.StatusBadRequest && got.text("scimType") != "invalidValue" {
+			t.Errorf("%s: %v, want invalidValue", step.name, got.body)
+		}
+
+		if read := made.want(http.StatusOK, http.MethodGet, user, ""); read.body["active"] != step.want {
+			t.Errorf("%s: active = %v, want %t", step.name, read.body["active"], step.want)
+		}
+	}
+}
+
+// repeating is a directory whose database stopped the first attempt of
+// every change, as Postgres does when two of them wait for each other.
+type repeating struct {
+	*storemocks.Directory
+}
+
+func (kept repeating) ChangeDirectoryGroup(ctx context.Context, identifier string,
+	change func(store.DirectoryGroup) (store.DirectoryGroup, store.MemberChange, *v1alpha1.AuditEntry, humane.Error),
+) (store.DirectoryGroup, humane.Error) {
+	return kept.Directory.ChangeDirectoryGroup(ctx, identifier, func(before store.DirectoryGroup) (store.DirectoryGroup, store.MemberChange, *v1alpha1.AuditEntry, humane.Error) {
+		_, _, _, _ = change(before)
+
+		return change(before)
+	})
+}
+
+// A change of a group is worked out again when the database starts over, and
+// has to come out the same.
+func TestRepeatedGroupChange(t *testing.T) {
+	t.Parallel()
+
+	kept := repeating{Directory: &storemocks.Directory{}}
+	made := &tenant{t: t, server: scim.New(kept, scim.NewAccess(scim.WithSecrets(fixed(secret))))}
+
+	user := made.want(http.StatusCreated, http.MethodPost, scim.Path+"Users", `{"userName":"ada@example.com"}`).text("id")
+	group := made.want(http.StatusCreated, http.MethodPost, scim.Path+"Groups", `{"displayName":"Engineering"}`).text("id")
+
+	for _, step := range []struct {
+		method, body string
+		wantStatus   int
+	}{
+		{method: http.MethodPut, wantStatus: http.StatusOK, body: `{"displayName":"Platform","members":[{"value":"` + user + `"}]}`},
+		{method: http.MethodPatch, wantStatus: http.StatusNoContent, body: `{"Operations":[{"op":"add","path":"members","value":[{"value":"` + user + `"}]}]}`},
+	} {
+		made.want(step.wantStatus, step.method, scim.Path+"Groups/"+group, step.body)
+
+		read := made.want(http.StatusOK, http.MethodGet, scim.Path+"Groups/"+group, "")
+		if members, _ := read.body["members"].([]any); len(members) != 1 || read.text("displayName") != "Platform" {
+			t.Errorf("after a repeated %s = %v, want the name and the member", step.method, read.body)
+		}
+	}
 }
 
 // A member the identity provider names before it sent the user is kept, and

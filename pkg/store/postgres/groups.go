@@ -30,11 +30,11 @@ const (
 			GROUP BY directory_members.group_id) AS counted ON counted.group_id = directory_groups.id `
 
 	// provisionedNames are the names rules can use for a provisioned group:
-	// its name, the ID of the identity provider, and without one the ID
-	// the gateway gave. None of them is ever NULL, so Postgres can hash
-	// them for a NOT IN.
+	// its name, unless that looks like an object ID, the ID of the identity
+	// provider, and without one the ID the gateway gave. None of them is
+	// ever NULL, so Postgres can hash them for a NOT IN.
 	provisionedNames = `
-		SELECT display_name FROM directory_groups
+		SELECT display_name FROM directory_groups WHERE display_name !~* '` + objectID + `'
 		UNION ALL SELECT external_id FROM directory_groups WHERE external_id <> ''
 		UNION ALL SELECT id::text FROM directory_groups WHERE external_id = ''`
 

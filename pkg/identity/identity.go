@@ -40,14 +40,30 @@ type Principal struct {
 	// Issuer is the configured name of the issuer.
 	Issuer string
 
-	// Groups come from the token and the issuer's configuration.
+	// Groups come from the token and the issuer's configuration, and from
+	// the directory if an identity provider sends one.
 	Groups []string
+
+	// Named are those of the Groups the caller has only because a group of
+	// the directory has this display name. They count for models, budgets
+	// and policies. They give no role in the gateway: whoever may name a
+	// group at the identity provider would hand out that role.
+	Named []string
 }
 
 // InAny reports whether the caller is in at least one of the groups.
 func (principal Principal) InAny(groups []string) bool {
 	return slices.ContainsFunc(groups, func(group string) bool {
 		return slices.Contains(principal.Groups, group)
+	})
+}
+
+// HasRole reports whether one of the groups gives the caller a role in the
+// gateway, such as that of an admin. A group of the directory does so by its
+// ID only, and a group of the token by its name. See Named.
+func (principal Principal) HasRole(groups []string) bool {
+	return slices.ContainsFunc(groups, func(group string) bool {
+		return slices.Contains(principal.Groups, group) && !slices.Contains(principal.Named, group)
 	})
 }
 

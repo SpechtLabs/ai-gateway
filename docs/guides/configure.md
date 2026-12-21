@@ -104,6 +104,9 @@ Error: The configuration has 3 problem(s).
   - Budget "weekly" counts the model group "frontier", which is not in `modelGroups`.
 ```
 
+It also prints warnings, for what is allowed and probably not meant.
+With several issuers in `auth.issuers`, a rule such as `{ user: ada@example.com }` is for whoever has this name at any of them, so write the whole ID with the issuer: `{ user: "entra:<object ID>" }`.
+
 `aigw config schema > aigw.schema.json` writes a JSON Schema, which gives an editor completion and marks unknown keys while you type.
 
 ## Look up prices and names

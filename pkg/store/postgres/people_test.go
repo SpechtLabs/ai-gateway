@@ -261,6 +261,21 @@ func TestGroupsFromSCIMAndTokens(t *testing.T) {
 		}
 	})
 
+	t.Run("a display name that looks like an object ID is a name nobody has", func(t *testing.T) {
+		const disguised = "0A21F0F2-8d2a-4f8e-bf98-7363c4aed4ef"
+
+		group := mustGroup(t, made.database, disguised, "group-3")
+
+		unused, unusedErr := made.database.UnusedGroups(t.Context(), []string{disguised, "group-3"})
+		if unusedErr != nil || !slices.Equal(unused, []string{disguised}) {
+			t.Errorf("unused = %v, %v, want the display name", unused, unusedErr)
+		}
+
+		if deleteErr := made.database.DeleteDirectoryGroup(t.Context(), group.ID, entry("scim.group.delete")); deleteErr != nil {
+			t.Fatal(deleteErr.Display())
+		}
+	})
+
 	t.Run("names nobody has", func(t *testing.T) {
 		unused, unusedErr := made.database.UnusedGroups(t.Context(), []string{"Engineering", "group-1", made.empty.ID, "Design", "role.reader", "engineering", "sales", made.team.ID})
 		if unusedErr != nil {

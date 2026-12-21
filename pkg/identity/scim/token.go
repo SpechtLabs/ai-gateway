@@ -20,9 +20,18 @@ const (
 	// answered in a minute. An identity provider asks about once an hour.
 	DefaultTokenRequests = 10
 
-	// maxSources bounds what the limit remembers. Beyond it, a source that
-	// isn't known yet is refused until the others' spans are over.
+	// maxSources bounds what the limit remembers. Beyond it, all sources
+	// that aren't known yet share one span until the others' are over.
 	maxSources = 4096
+
+	// maxRefusals is how many refusals of all sources together go into the
+	// audit log in a minute. Somebody with many addresses could fill it
+	// otherwise. The log of the process has them all.
+	maxRefusals = 100
+
+	// networkBits is the part of an IPv6 address that names a network. One
+	// machine has all the addresses in it.
+	networkBits = 64
 
 	// The actions of the audit log.
 	actionIssue  = "scim.token.issue"
@@ -64,14 +73,29 @@ type limiter struct {
 
 	mutex sync.Mutex
 	spans map[string]*span
+
+	// shared is the span of every source there was no room to remember, and
+	// recorded counts the refusals of all sources in the audit log.
+	shared, recorded *span
 }
 
 func newLimiter(most int, per time.Duration) *limiter {
-	return &limiter{most: max(most, 1), per: max(per, time.Second), spans: map[string]*span{}}
+	return &limiter{most: max(most, 1), per: max(per, time.Second), spans: map[string]*span{}, shared: &span{}, recorded: &span{}}
 }
 
-// current returns the span of a source, or nil if there is no room to
-// remember another one.
+// network is what a source is counted as: an IPv4 address by itself, and an
+// IPv6 address with every other one of its network.
+func network(source string) string {
+	address, parseErr := netip.ParseAddr(source)
+	if parseErr != nil || address.Is4() || address.Is4In6() {
+		return source
+	}
+
+	return netip.PrefixFrom(address.WithZone(""), networkBits).Masked().String()
+}
+
+// current returns the span of a source, which is the shared one if there is
+// no room to remember another source.
 func (limit *limiter) current(source string, now time.Time) *span {
 	if known, found := limit.spans[source]; found && now.Sub(known.start) < limit.per {
 		return known
@@ -86,12 +110,33 @@ func (limit *limiter) current(source string, now time.Time) *span {
 	}
 
 	if _, found := limit.spans[source]; !found && len(limit.spans) >= maxSources {
-		return nil
+		return limit.renewed(&limit.shared, now)
 	}
 
 	limit.spans[source] = &span{start: now}
 
 	return limit.spans[source]
+}
+
+// renewed returns a span, or a new one in its place if its time is over.
+func (limit *limiter) renewed(kept **span, now time.Time) *span {
+	if now.Sub((*kept).start) >= limit.per {
+		*kept = &span{start: now}
+	}
+
+	return *kept
+}
+
+// record says whether a refusal goes into the audit log, and whether it is
+// the last one for this span.
+func (limit *limiter) record(now time.Time) (wanted, last bool) {
+	limit.mutex.Lock()
+	defer limit.mutex.Unlock()
+
+	known := limit.renewed(&limit.recorded, now)
+	known.refused++
+
+	return known.refused <= maxRefusals, known.refused == maxRefusals
 }
 
 // count adds a request to what a source did, and says whether that is still
@@ -100,10 +145,7 @@ func (limit *limiter) count(source string, issued bool, now time.Time) (verdict,
 	limit.mutex.Lock()
 	defer limit.mutex.Unlock()
 
-	known := limit.current(source, now)
-	if known == nil {
-		return over, limit.per
-	}
+	known := limit.current(network(source), now)
 
 	counter := &known.refused
 	if issued {
@@ -171,7 +213,8 @@ func Forwarded(trusted int) func(request *http.Request) string {
 // token answers TokenPath. Every answer leaves an entry in the audit log,
 // which names the source and the client and never the signed token. A
 // source that keeps being refused gets one entry for the rest of its span,
-// so that nobody can fill the log.
+// and all refusals together a limited number, so that nobody can fill the
+// log.
 func (server *Server) token(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Content-Type", "application/json")
 	writer.Header().Set("Cache-Control", "no-store")
@@ -193,7 +236,7 @@ func (server *Server) token(writer http.ResponseWriter, request *http.Request) {
 	}
 
 	if answer.client == "" {
-		server.record(request, v1alpha1.AuditEntry{At: now.UTC(), Actor: anonymous, Action: actionRefuse, Target: answer.clientID,
+		server.refused(request, v1alpha1.AuditEntry{At: now.UTC(), Actor: anonymous, Action: actionRefuse, Target: answer.clientID,
 			Details: map[string]string{"source": source, "reason": answer.code, "problem": printable(answer.description)}})
 		refuseToken(writer, answer)
 
@@ -237,19 +280,39 @@ func (server *Server) hand(writer http.ResponseWriter, request *http.Request, so
 // limited answers a source that used up its span.
 func (server *Server) limited(writer http.ResponseWriter, request *http.Request, source string, answer grant, first bool, wait time.Duration) {
 	if first {
-		actor := anonymous
-		if answer.client != "" {
-			actor = "scim:" + answer.client
-		}
+		entry := v1alpha1.AuditEntry{At: server.clock().UTC(), Actor: anonymous, Action: actionLimit, Target: answer.clientID,
+			Details: map[string]string{"source": source, "retryAfter": wait.Round(time.Second).String()}}
 
-		server.record(request, v1alpha1.AuditEntry{At: server.clock().UTC(), Actor: actor, Action: actionLimit, Target: answer.clientID,
-			Details: map[string]string{"source": source, "retryAfter": wait.Round(time.Second).String()}})
+		if answer.client != "" {
+			entry.Actor = "scim:" + answer.client
+			server.record(request, entry)
+		} else {
+			server.refused(request, entry)
+		}
 	}
 
 	server.logger.Ctx(request.Context()).Warn("scim token request over the limit", zap.String("source", source), zap.Bool("valid", answer.client != ""))
 
 	writer.Header().Set("Retry-After", strconv.Itoa(max(int(wait.Round(time.Second).Seconds()), 1)))
 	refuseToken(writer, denied(http.StatusTooManyRequests, "temporarily_unavailable", "Too many token requests. Wait before the next one."))
+}
+
+// refused stores an entry about a request that proved nothing, unless there
+// were too many of them already.
+func (server *Server) refused(request *http.Request, entry v1alpha1.AuditEntry) {
+	wanted, last := server.attempts.record(entry.At)
+	if !wanted {
+		server.logger.Ctx(request.Context()).Warn("scim token request refused and not recorded, because there are too many",
+			zap.String("source", entry.Details["source"]))
+
+		return
+	}
+
+	if last {
+		entry.Details["more"] = "The next refusals of this minute are only in the log of the gateway."
+	}
+
+	server.record(request, entry)
 }
 
 // record stores an entry about a request that got no token. The answer is

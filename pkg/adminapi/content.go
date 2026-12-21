@@ -65,7 +65,7 @@ type readerCount struct {
 // readsContent reports whether the caller may read stored content: an admin
 // who is in one of the reader groups as well.
 func (handler *Handler) readsContent(request call) bool {
-	return handler.content.On && request.role == roleAdmin && len(handler.content.Readers) > 0 && request.principal.InAny(handler.content.Readers)
+	return handler.content.On && request.role == roleAdmin && len(handler.content.Readers) > 0 && request.principal.HasRole(handler.content.Readers)
 }
 
 // storedContent answers what a request carried. The store writes the read
@@ -204,7 +204,7 @@ func (handler *Handler) countReaders(ctx context.Context) int {
 	for _, group := range handler.content.Readers {
 		// A group nobody has signed in with has no people yet.
 		detail, groupErr := handler.store.Group(ctx, group)
-		if groupErr != nil {
+		if groupErr != nil || !givesRole(detail.Group, group) {
 			continue
 		}
 
@@ -226,5 +226,13 @@ func (handler *Handler) isAdmin(ctx context.Context, person v1alpha1.GroupMember
 		return false
 	}
 
-	return identity.Principal{ID: user.ID, Groups: user.Groups}.InAny(handler.adminGroups)
+	// The groups of the last token hold the display names of provisioned
+	// groups, which give no role. Whether the token had a role of the same
+	// name as well isn't known here, so such a person isn't counted.
+	principal := identity.Principal{ID: user.ID, Groups: user.Groups}
+	for _, group := range user.ProvisionedGroups {
+		principal.Named = append(principal.Named, group.Name)
+	}
+
+	return principal.HasRole(handler.adminGroups)
 }

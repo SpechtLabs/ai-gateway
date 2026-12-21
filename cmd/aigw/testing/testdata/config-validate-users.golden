@@ -1,0 +1,3 @@
+warning  modelAccess.grants: the user "ada@example.com" has no issuer, so the rule is for whoever has this ID or name at any of the 2 issuers. Write "mock:<ID>" with the user's ID.
+Groups the rules use: admin, engineering, sales, viewer. Compare them with the app roles of your identity provider.
+loose.yaml is valid: 8 models at 5 upstreams.

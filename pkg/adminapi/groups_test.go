@@ -6,12 +6,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
+	"github.com/spechtlabs/ai-gateway/pkg/identity/session"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
 // An account the identity provider disabled or never sent has a token that
@@ -58,10 +61,11 @@ func TestAccountRefusals(t *testing.T) {
 
 func groupRules() *config.Config {
 	return &config.Config{
-		Auth:         config.Auth{AdminGroups: []string{"admin"}, ViewerGroups: []string{"viewer", "Engineering"}},
+		Auth: config.Auth{AdminGroups: []string{"admin", "group-1"}, ViewerGroups: []string{"viewer", "Engineering"},
+			ContentReaders: []string{"admin", "Engineering"}},
 		Routes:       []config.Route{{Groups: []string{"Engineering"}}},
 		DataPolicies: []config.DataPolicy{{Groups: []string{"group-1", "sales"}}},
-		ModelAccess:  config.ModelAccess{Grants: []config.Grant{{Group: "Engineering"}, {Group: "group-1"}, {Group: "design-id"}, {User: "eva@example.com"}}},
+		ModelAccess:  config.ModelAccess{Grants: []config.Grant{{Group: "Engineering"}, {Group: "group-1"}, {Group: "design-id"}, {Group: "11111111-0000-4000-8000-000000000001"}, {User: "eva@example.com"}}},
 		Budgets:      []config.Budget{{Name: "weekly", Limits: []config.BudgetLimit{{Group: "sales"}, {Group: "role.reader"}, {User: "eva@example.com"}}}},
 	}
 }
@@ -70,13 +74,15 @@ func TestNamedGroups(t *testing.T) {
 	t.Parallel()
 
 	want := map[string][]string{
-		"admin":       {"auth.adminGroups"},
+		"admin":       {"auth.adminGroups", "auth.contentReaders"},
 		"viewer":      {"auth.viewerGroups"},
-		"Engineering": {"auth.viewerGroups", "modelAccess.grants", "routes"},
-		"group-1":     {"dataPolicies", "modelAccess.grants"},
+		"Engineering": {"auth.contentReaders", "auth.viewerGroups", "modelAccess.grants", "routes"},
+		"group-1":     {"auth.adminGroups", "dataPolicies", "modelAccess.grants"},
 		"design-id":   {"modelAccess.grants"},
-		"sales":       {"budgets.weekly", "dataPolicies"},
-		"role.reader": {"budgets.weekly"},
+
+		"11111111-0000-4000-8000-000000000001": {"modelAccess.grants"},
+		"sales":                                {"budgets.weekly", "dataPolicies"},
+		"role.reader":                          {"budgets.weekly"},
 	}
 
 	got := NamedGroups(groupRules())
@@ -92,13 +98,19 @@ func TestNamedGroups(t *testing.T) {
 }
 
 func groupWorld(known func(string) bool) *world {
-	test := newWorld(WithConfig(ConfigView{YAML: "a: 1\n", Groups: NamedGroups(groupRules()), KnownGroup: known}))
+	view := ConfigView{YAML: "a: 1\n", Groups: NamedGroups(groupRules()), KnownGroup: known}
+	if known != nil {
+		view.OnlyNamed = func(group string) bool { return group == "Engineering" }
+	}
+
+	test := newWorld(WithConfig(view))
 	test.stored.Circles = []v1alpha1.GroupDetail{
 		{ID: "0190", Name: "Design", Source: v1alpha1.GroupSourceSCIM},
 		{ID: "0191", ExternalID: "group-1", Name: "Engineering", Source: v1alpha1.GroupSourceSCIM, Members: 2,
 			People: []v1alpha1.GroupMember{{ID: "entra:ada", Name: "Ada", Active: true}, {ID: "scim:0192", Name: "Grace"}}},
 		{ID: "token:role.reader", Name: "role.reader", Source: v1alpha1.GroupSourceSignIn, Members: 1},
 		{ID: "token:group-1", Name: "group-1", Source: v1alpha1.GroupSourceSignIn},
+		{ID: "0193", ExternalID: "group-3", Name: "11111111-0000-4000-8000-000000000001", Source: v1alpha1.GroupSourceSCIM},
 	}
 
 	return test
@@ -118,8 +130,9 @@ func TestGroups(t *testing.T) {
 	decodeInto(t, body, &list)
 
 	// A provisioned group is used by the rules that name it and by those
-	// that name its ID. A token group has only its name.
-	want := [][]string{{}, {"auth.viewerGroups", "dataPolicies", "modelAccess.grants", "routes"}, {"budgets.weekly"}, {"dataPolicies", "modelAccess.grants"}}
+	// that name its ID, but only the ID gives a role: nothing says that it
+	// is used by the viewers. A token group has only its name.
+	want := [][]string{{}, {"auth.adminGroups", "dataPolicies", "modelAccess.grants", "routes"}, {"budgets.weekly"}, {"auth.adminGroups", "dataPolicies", "modelAccess.grants"}, {}}
 
 	for place, group := range list.Items {
 		if !slices.Equal(group.UsedBy, want[place]) || group.UsedBy == nil {
@@ -135,7 +148,7 @@ func TestGroups(t *testing.T) {
 		want       []string
 	}{
 		{name: "one group with its people", user: "viewer-1", path: "/api/v1/groups/0191", wantStatus: http.StatusOK,
-			want: []string{`"id":"0191","externalId":"group-1","name":"Engineering","source":"scim","members":2`, `"usedBy":["auth.viewerGroups","dataPolicies","modelAccess.grants","routes"]`,
+			want: []string{`"id":"0191","externalId":"group-1","name":"Engineering","source":"scim","members":2`, `"usedBy":["auth.adminGroups","dataPolicies","modelAccess.grants","routes"]`,
 				`"people":[{"id":"entra:ada","name":"Ada","active":true},{"id":"scim:0192","name":"Grace","active":false}]`}},
 		{name: "a group nobody is in has an empty list", user: "admin-1", path: "/api/v1/groups/0190", wantStatus: http.StatusOK, want: []string{`"people":[]`, `"usedBy":[]`}},
 		{name: "a group of tokens", user: "viewer-1", path: "/api/v1/groups/token:role.reader", wantStatus: http.StatusOK, want: []string{`"source":"token"`, `"usedBy":["budgets.weekly"]`}},
@@ -170,15 +183,16 @@ func TestGroupWarnings(t *testing.T) {
 		want     []string
 		wantNone []string
 	}{
-		{name: "without SCIM", wantNone: []string{"nobody has the group"}},
+		{name: "without SCIM", wantNone: []string{"nobody has the group", "display name"}},
 		{name: "the directory knows some, and tokens some of the rest", known: func(group string) bool { return group == "Engineering" },
 			want: []string{
+				"auth.viewerGroups: Engineering is the display name of a provisioned group", "auth.contentReaders: Engineering is the display name",
 				"auth.adminGroups: nobody has the group admin.", "modelAccess.grants: nobody has the group design-id.",
 				"budgets.weekly: nobody has the group sales.", "dataPolicies: nobody has the group sales. The identity provider sent no group with this name or ID",
 				"Check the name, or use the ID the identity provider has for the group.",
 			},
 			// The caller is a viewer, so somebody has that group.
-			wantNone: []string{"the group Engineering", "the group group-1", "the group role.reader", "the group viewer"}},
+			wantNone: []string{"the group Engineering", "the group group-1", "the group role.reader", "the group viewer", "routes: Engineering", "modelAccess.grants: Engineering"}},
 		{name: "a directory that isn't loaded leaves it to the store", known: func(string) bool { return false }, wantNone: []string{"the group Engineering", "the group group-1"}},
 	}
 
@@ -206,6 +220,58 @@ func TestGroupWarnings(t *testing.T) {
 				if strings.Contains(warnings, unwanted) {
 					t.Errorf("the warnings have %q:\n%s", unwanted, warnings)
 				}
+			}
+		})
+	}
+}
+
+// groupCallers are callers whose groups are partly from the directory.
+type groupCallers map[string]identity.Principal
+
+func (callers groupCallers) Authenticate(request *http.Request) (session.Caller, humane.Error) {
+	return session.Caller{Principal: callers[request.Header.Get("X-Test-User")]}, nil
+}
+
+// The display name of a provisioned group gives nobody a role here, neither
+// that of an admin or a viewer nor the right to read content.
+func TestNamedGroupsGiveNoRole(t *testing.T) {
+	t.Parallel()
+
+	content := ContentStore{On: true, Keep: time.Hour, Readers: []string{"readers", "readers-id"}}
+
+	cases := []struct {
+		name     string
+		groups   []string
+		named    []string
+		wantRole role
+		wantRead int
+	}{
+		{name: "roles of the token", groups: []string{"admin", "readers"}, wantRole: roleAdmin, wantRead: http.StatusOK},
+		{name: "a provisioned group with the name of the admins", groups: []string{"admin", "readers"}, named: []string{"admin"}, wantRole: roleUser, wantRead: http.StatusForbidden},
+		{name: "a provisioned group with the name of the viewers", groups: []string{"viewer"}, named: []string{"viewer"}, wantRole: roleUser, wantRead: http.StatusForbidden},
+		{name: "a provisioned group with the name of the readers", groups: []string{"admin", "readers"}, named: []string{"readers"}, wantRole: roleAdmin, wantRead: http.StatusForbidden},
+		{name: "a provisioned group by its ID", groups: []string{"admin-id", "admin", "readers", "readers-id"}, named: []string{"admin", "readers"}, wantRole: roleAdmin, wantRead: http.StatusOK},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			test := newWorld(WithContentStore(content), WithAdminGroups([]string{"admin", "admin-id"}))
+			test.handler.callers = groupCallers{"ada": {ID: "entra:ada", Groups: tc.groups, Named: tc.named}}
+			test.stored.Contents = map[string]state.Content{"kept": {}}
+
+			_, body := send(t, test.handler, "ada", http.MethodGet, "/api/v1/me", "", nil)
+
+			var me v1alpha1.Me
+			decodeInto(t, body, &me)
+
+			if me.Role != string(tc.wantRole) {
+				t.Errorf("role = %q, want %q", me.Role, tc.wantRole)
+			}
+
+			if status, answer := send(t, test.handler, "ada", http.MethodGet, "/api/v1/usage/events/kept/content", "", nil); status != tc.wantRead {
+				t.Errorf("reading content = %d %s, want %d", status, answer, tc.wantRead)
 			}
 		})
 	}

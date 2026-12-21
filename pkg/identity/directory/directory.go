@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/google/uuid"
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
@@ -45,6 +46,11 @@ type User struct {
 	// ExternalID is the ID the identity provider chose to send, often the
 	// object ID.
 	ExternalID string `json:"externalId,omitempty"`
+
+	// Linked is the ID of the person this user was found to be, as in
+	// identity.Principal. It is empty until they sent a request. The person
+	// is still found by it after their sign-in name changed.
+	Linked string `json:"linked,omitempty"`
 
 	// UserName is the SCIM user name, often the sign-in name.
 	UserName string `json:"userName"`
@@ -106,8 +112,13 @@ type Entry struct {
 	// Inactive and Deleted are as in User.
 	Inactive, Deleted bool
 
-	// Groups are the names and the IDs of the caller's groups, sorted.
+	// Groups are the names and the IDs of the caller's groups, sorted. A
+	// name that looks like an object ID is left out.
 	Groups []string
+
+	// Named are those of the Groups that are only the name of a group, and
+	// not the ID of one.
+	Named []string
 }
 
 // index is a document prepared for searching. It never changes.
@@ -115,14 +126,21 @@ type index struct {
 	groups []Group
 	users  []User
 
-	// byID finds users by external ID and by user name, byName by user
-	// name and by email. All keys are in lower case. Where two users share
-	// a key, the one that isn't deleted wins, then the first.
-	byID, byName map[string]int
+	// byLink finds users by the person they are linked to. Several can be
+	// linked to one, see closest.
+	byLink map[string][]int
+
+	// byID finds users by external ID and by user name, byName by user name
+	// and byEmail by email. All keys are in lower case. Where two users
+	// share a key, the one that isn't deleted wins, then the first.
+	byID, byName, byEmail map[string]int
 }
 
 func newIndex(document Document) *index {
-	built := &index{groups: document.Groups, users: document.Users, byID: map[string]int{}, byName: map[string]int{}}
+	built := &index{
+		groups: document.Groups, users: document.Users,
+		byLink: map[string][]int{}, byID: map[string]int{}, byName: map[string]int{}, byEmail: map[string]int{},
+	}
 
 	keep := func(found map[string]int, key string, place int) {
 		key = strings.ToLower(key)
@@ -137,16 +155,20 @@ func newIndex(document Document) *index {
 		found[key] = place
 	}
 
-	// A user name is the stronger claim to a name than an email, so all
-	// user names go in first.
 	for place, user := range built.users {
+		if linked := strings.ToLower(user.Linked); linked != "" {
+			built.byLink[linked] = append(built.byLink[linked], place)
+		}
+
 		keep(built.byID, user.ExternalID, place)
 		keep(built.byName, user.UserName, place)
+		keep(built.byEmail, user.Email, place)
 	}
 
+	// An external ID is the stronger claim to an ID than a user name, so
+	// all external IDs went in first.
 	for place, user := range built.users {
 		keep(built.byID, user.UserName, place)
-		keep(built.byName, user.Email, place)
 	}
 
 	return built
@@ -180,24 +202,18 @@ func (book *Book) Loaded() bool {
 	return book.current.Load() != nil
 }
 
-// Find returns the provisioned user a caller is, if any. The caller's own
-// ID decides first: it has to equal the external ID or the user name. Only
-// then the sign-in name counts, against the user name and the email. Case
-// never matters. So one person is one user, whichever attribute the identity
-// provider was told to send.
+// Find returns the provisioned user a caller is, if any. The one linked to
+// the caller's ID decides first, and then the one whose external ID or user
+// name is that ID. Only then the sign-in name counts, against the user name
+// and after that the email. Case never matters. So one person is one user,
+// whichever attribute the identity provider was told to send.
 func (book *Book) Find(principal identity.Principal) (Entry, bool) {
 	current := book.current.Load()
 	if current == nil {
 		return Entry{}, false
 	}
 
-	_, own, _ := strings.Cut(principal.ID, ":")
-
-	place, found := current.byID[strings.ToLower(own)]
-	if !found && principal.Name != "" {
-		place, found = current.byName[strings.ToLower(principal.Name)]
-	}
-
+	place, found := current.find(principal)
 	if !found {
 		return Entry{}, false
 	}
@@ -206,22 +222,132 @@ func (book *Book) Find(principal identity.Principal) (Entry, bool) {
 	entry := Entry{Inactive: user.Inactive, Deleted: user.Deleted, Groups: make([]string, 0, 2*len(user.Groups))}
 
 	for _, group := range user.Groups {
-		entry.Groups = append(entry.Groups, current.groups[group].Name, current.groups[group].ID)
+		entry.Groups = append(entry.Groups, current.groups[group].ID)
+	}
+
+	for _, group := range user.Groups {
+		if name := current.groups[group].Name; !IsObjectID(name) && !slices.Contains(entry.Groups, name) {
+			entry.Groups, entry.Named = append(entry.Groups, name), append(entry.Named, name)
+		}
 	}
 
 	slices.Sort(entry.Groups)
+	slices.Sort(entry.Named)
 	entry.Groups = slices.Compact(entry.Groups)
 
 	return entry, true
 }
 
-// Known reports whether a name from the configuration is a group of the
-// directory, by name or by ID.
-func (book *Book) Known(group string) bool {
-	current := book.current.Load()
-	if current == nil {
+// find returns the place of the user a caller is.
+func (current *index) find(principal identity.Principal) (int, bool) {
+	_, own, _ := strings.Cut(principal.ID, ":")
+
+	if linked := current.byLink[strings.ToLower(principal.ID)]; len(linked) > 0 {
+		return current.closest(linked, own, principal.Name), true
+	}
+
+	if place, found := current.byID[strings.ToLower(own)]; found {
+		return place, true
+	}
+
+	if principal.Name == "" {
+		return 0, false
+	}
+
+	for _, names := range []map[string]int{current.byName, current.byEmail} {
+		if place, found := names[strings.ToLower(principal.Name)]; found && !current.users[place].isSomebodyElse(own) {
+			return place, true
+		}
+	}
+
+	return 0, false
+}
+
+// closest chooses between the users that are linked to one caller. That
+// happens when an identity provider deletes a user and sends another one for
+// the same person, or when the email of one is the sign-in name of the other.
+func (current *index) closest(places []int, own, name string) int {
+	distance := func(place int) int {
+		user := current.users[place]
+
+		switch {
+		case strings.EqualFold(user.ExternalID, own) || strings.EqualFold(user.UserName, own):
+			return 0
+		case !user.Deleted && strings.EqualFold(user.UserName, name):
+			return 1
+		case !user.Deleted:
+			return 2 //nolint:mnd // The third of four places.
+		default:
+			return 3 //nolint:mnd // The last of four places.
+		}
+	}
+
+	return slices.MinFunc(places, func(left, right int) int { return distance(left) - distance(right) })
+}
+
+// isSomebodyElse reports whether a user has an object ID, and it isn't the
+// one of the caller. An equal name says nothing then: the identity provider
+// gave a name that became free to someone new.
+func (user User) isSomebodyElse(own string) bool {
+	if !IsObjectID(own) {
 		return false
 	}
 
-	return slices.ContainsFunc(current.groups, func(known Group) bool { return known.Name == group || known.ID == group })
+	return slices.ContainsFunc([]string{user.ExternalID, user.UserName}, func(sent string) bool {
+		return IsObjectID(sent) && !strings.EqualFold(sent, own)
+	})
+}
+
+// IsObjectID reports whether a text has the form of an object ID, a UUID
+// with dashes. A group may not claim one as its display name, because rules
+// name groups by their ID as well.
+func IsObjectID(text string) bool {
+	const length = 36
+
+	return len(text) == length && uuid.Validate(text) == nil
+}
+
+// Disguised returns the IDs of the groups whose display name looks like an
+// object ID. Rules can name them by their ID only.
+func (document Document) Disguised() []string {
+	var disguised []string
+
+	for _, group := range document.Groups {
+		if IsObjectID(group.Name) {
+			disguised = append(disguised, group.ID)
+		}
+	}
+
+	return disguised
+}
+
+// Known reports whether a name from the configuration is a group of the
+// directory, by name or by ID.
+func (book *Book) Known(group string) bool {
+	byID, byName := book.known(group)
+
+	return byID || byName
+}
+
+// OnlyNamed reports whether a name from the configuration is the display
+// name of a group of the directory and not the ID of one. Such a name gives
+// nobody a role in the gateway.
+func (book *Book) OnlyNamed(group string) bool {
+	byID, byName := book.known(group)
+
+	return byName && !byID
+}
+
+func (book *Book) known(group string) (byID, byName bool) {
+	current := book.current.Load()
+	if current == nil {
+		return false, false
+	}
+
+	for _, known := range current.groups {
+		byID = byID || known.ID == group
+		byName = byName || known.Name == group && !IsObjectID(group)
+	}
+
+	return byID, byName
 }

@@ -435,6 +435,20 @@ func TestGolden(t *testing.T) {
 		t.Fatal(writeErr)
 	}
 
+	// The local configuration has two issuers, so a rule for a user has to
+	// say whose user it is.
+	content, readErr := os.ReadFile(local)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+
+	loose := filepath.Join(t.TempDir(), "loose.yaml")
+	rules := strings.Replace(string(content), "  grants:\n", "  grants:\n    - { user: ada@example.com, models: [fable] }\n    - { user: \"mock:eva\", models: [fable] }\n", 1)
+
+	if writeErr := os.WriteFile(loose, []byte(rules), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+
 	cases := []struct {
 		name string
 		// signedOut is a machine without a session. The others are signed
@@ -490,6 +504,7 @@ func TestGolden(t *testing.T) {
 
 		{name: "config-validate", args: []string{"config", "validate", "--config", local}},
 		{name: "config-validate-broken", args: []string{"config", "validate", "--config", broken}, wantExit: 1},
+		{name: "config-validate-users", args: []string{"config", "validate", "--config", loose}},
 		{name: "config-validate-missing", args: []string{"config", "validate", "--config", "nowhere.yaml"}, wantExit: 1},
 		{name: "config-bundle-remote", args: []string{"config", "bundle", "--config", "gs://example-config/aigw.yaml#17"}, wantExit: 1},
 		{name: "config-diff-same", args: []string{"config", "diff", local, "--config", local}},
@@ -707,7 +722,7 @@ func TestGolden(t *testing.T) {
 				t.Errorf("exit code = %d, want %d:\n%s", exit, tc.wantExit, output)
 			}
 
-			compare(t, tc.name, scrub(t, output, machine, broken, "broken.yaml", address, "http://gateway.test", strings.TrimPrefix(address, "http://"), "gateway.test"))
+			compare(t, tc.name, scrub(t, output, machine, broken, "broken.yaml", loose, "loose.yaml", address, "http://gateway.test", strings.TrimPrefix(address, "http://"), "gateway.test"))
 		})
 	}
 }

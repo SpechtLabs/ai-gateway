@@ -85,8 +85,7 @@ func describe(verifyErr error) humane.Error {
 			"Get a new one with `aigw token`.")
 	}
 
-	// go-oidc keeps this cause only as text. A test notices if it changes.
-	if strings.Contains(verifyErr.Error(), "fetching keys") {
+	if isFetchFailure(verifyErr) {
 		return unreachable(verifyErr)
 	}
 

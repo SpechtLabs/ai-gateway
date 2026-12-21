@@ -264,11 +264,12 @@ func (handler *Handler) serve(format protocol.Format, operation protocol.Operati
 	}
 }
 
-// unknown answers every other path.
+// unknown answers every other path. Nobody has signed in here, so the answer
+// doesn't say which formats there are.
 func (handler *Handler) unknown(writer http.ResponseWriter, request *http.Request) {
 	handler.refuse(writer, request, codecs.For(codecOf(request)), protocol.Failure{Status: http.StatusNotFound, Code: protocol.CodeUnknownEndpoint,
 		Problem: humane.New("This gateway has no such endpoint.",
-			"It serves `/v1/messages`, `/v1/responses`, `/v1/chat/completions`, `/v1/systemone` and `/v1/models`.")}, newRequestID(writer))
+			"Check the path, and the address your program is set to.")}, newRequestID(writer))
 }
 
 // authenticate verifies the token. Tools for Anthropic's API send it in one

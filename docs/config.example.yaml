@@ -56,6 +56,8 @@ auth:
       match: { repository_owner_id: "<numeric-id>" }
       userClaim: repository              # each repository has its own budget
       groups: [ci]
+  # Roles of the token by name. A group that arrives by SCIM counts in these
+  # two by its object ID only.
   adminGroups: [admin]
   viewerGroups: [viewer]
   # `users.create: provisioned` lets in only people the identity provider
@@ -210,8 +212,9 @@ modelAccess:
     # Pipelines and applications: every token of the organisation is in the
     # group `ci`, which gets nothing. Only the ones named here get models.
     - { group: ci, models: [] }
-    - { user: example-org/code-review, models: [sonnet] }
-    - { user: example-org/release-notes, models: [haiku] }
+    # With several issuers, a user is written with the name of theirs.
+    - { user: "github-actions:example-org/code-review", models: [sonnet] }
+    - { user: "github-actions:example-org/release-notes", models: [haiku] }
 
 budgets:                                 # US dollars per user
   - name: session
@@ -224,13 +227,13 @@ budgets:                                 # US dollars per user
     default: 150
     limits:
       - { group: engineering, limit: 600 }
-      - { user: user-a@example.com, limit: 5000 }
+      - { user: "entra:<object-id>", limit: 5000 }
       - { group: ci, limit: unlimited }
   - name: pipelines                      # no default: only for the ones listed
     window: { type: fixed, every: month, timezone: Europe/Berlin }
     limits:
-      - { user: example-org/code-review, limit: 2000 }
-      - { user: example-org/release-notes, limit: 100 }
+      - { user: "github-actions:example-org/code-review", limit: 2000 }
+      - { user: "github-actions:example-org/release-notes", limit: 100 }
   - name: fable-weekly
     models: fable
     window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }

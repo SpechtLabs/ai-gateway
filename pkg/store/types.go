@@ -266,8 +266,8 @@ type MemberChange struct {
 	// Replace removes everyone first.
 	Replace bool
 
-	// Add and Remove are IDs of users. Adding a member twice and removing
-	// one who isn't in the group change nothing.
+	// Add and Remove are IDs of users, external IDs or user names. Adding a
+	// member twice and removing one who isn't in the group change nothing.
 	Add, Remove []string
 
 	// Strict refuses to add a member the gateway doesn't know. Otherwise

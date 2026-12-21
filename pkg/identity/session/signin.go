@@ -29,6 +29,10 @@ const (
 	// requestTimeout bounds every request to the issuer.
 	requestTimeout = 15 * time.Second
 
+	// maxReturn is the longest path kept to come back to. Anybody can start
+	// a sign-in, and each one is stored for signInTimeout.
+	maxReturn = 2048
+
 	// assertionType is the fixed name of signed tokens as client
 	// credentials, from RFC 7523.
 	assertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
@@ -289,8 +293,13 @@ func redirect(writer http.ResponseWriter, request *http.Request, target string) 
 }
 
 // localPath returns the path to go to after the sign-in. Browsers read `//`
-// and `/\` as another host, and drop control characters first.
+// and `/\` as another host, and drop control characters first. A path that is
+// too long to keep is dropped, and the person starts at the first page.
 func localPath(wanted string) string {
+	if len(wanted) > maxReturn {
+		return "/"
+	}
+
 	parsed, parseErr := url.Parse(wanted)
 
 	unsafe := strings.ContainsFunc(wanted, func(char rune) bool { return char <= ' ' || char == '\\' || char == 0x7f })

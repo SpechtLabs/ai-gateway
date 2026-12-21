@@ -9,12 +9,52 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/spechtlabs/go-otel-utils/otelzap"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/directory"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/directory/mocks"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
+
+// A display name that looks like an object ID is ignored. The log says so
+// once for each version, also when the worker was faster to publish it.
+func TestNamesThatLookLikeIDs(t *testing.T) {
+	t.Parallel()
+
+	source, shelf := &mocks.Source{}, &mocks.Shelf{}
+	core, logged := observer.New(zap.WarnLevel)
+	publisher := directory.NewPublisher(source, shelf, "entra", otelzap.New(zap.New(core)))
+
+	plain := directory.Document{Groups: []directory.Group{{ID: "group-1", Name: "Engineering"}}}
+	disguised := directory.Document{Groups: []directory.Group{{ID: "group-1", Name: "Engineering"}, {ID: "group-2", Name: objectID}}}
+	another := directory.Document{Groups: disguised.Groups, Users: []directory.User{{UserName: signIn}}}
+
+	steps := []struct {
+		name     string
+		document directory.Document
+		want     int
+	}{
+		{name: "ordinary names", document: plain},
+		{name: "a name that looks like an ID", document: disguised, want: 1},
+		{name: "the same version again", document: disguised, want: 1},
+		{name: "the next version", document: another, want: 2},
+	}
+
+	for _, step := range steps {
+		source.Set(step.document)
+
+		for range 2 {
+			if publishErr := publisher.Publish(t.Context()); publishErr != nil {
+				t.Fatal(publishErr.Display())
+			}
+		}
+
+		if entries := logged.FilterMessageSnippet("look like object IDs").All(); len(entries) != step.want {
+			t.Errorf("%s: %d lines in the log, want %d", step.name, len(entries), step.want)
+		}
+	}
+}
 
 func TestPublish(t *testing.T) {
 	t.Parallel()

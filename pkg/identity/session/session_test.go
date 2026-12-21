@@ -388,7 +388,12 @@ func TestReturnPath(t *testing.T) {
 
 	test := newSetup(t)
 
+	// Every sign-in that starts is stored, and nobody has to be anybody for
+	// it, so what is stored has to be small.
+	longest := "/" + strings.Repeat("a", 2047)
+
 	for wanted, want := range map[string]string{
+		longest: longest, longest + "a": "/",
 		"/sessions/view?id=a%2Fb": "/sessions/view?id=a%2Fb", "": "/", "https://evil.example": "/", "//evil.example": "/",
 		`/\evil.example`: "/", "/\t/evil.example": "/", "evil.example": "/", "javascript:alert(1)": "/", "/\n/evil.example": "/",
 	} {

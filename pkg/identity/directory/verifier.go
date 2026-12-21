@@ -72,6 +72,25 @@ func who(principal identity.Principal) identity.Principal {
 	return identity.Principal{ID: principal.ID, Name: principal.Name, Issuer: principal.Issuer}
 }
 
+// join adds the groups of the directory to a caller. A name the token has as
+// well goes on counting as the token's.
+func join(principal identity.Principal, entry Entry) identity.Principal {
+	named := slices.Clone(principal.Named)
+
+	for _, name := range entry.Named {
+		if !slices.Contains(principal.Groups, name) {
+			named = append(named, name)
+		}
+	}
+
+	principal.Named = named
+	principal.Groups = slices.Concat(principal.Groups, entry.Groups)
+	slices.Sort(principal.Groups)
+	principal.Groups = slices.Compact(principal.Groups)
+
+	return principal
+}
+
 // Apply does to a caller who is already known what Verify does after the
 // token is checked. A session that outlives its token uses it.
 func (verifier *Verifier) Apply(principal identity.Principal) (identity.Principal, humane.Error) {
@@ -89,11 +108,7 @@ func (verifier *Verifier) Apply(principal identity.Principal) (identity.Principa
 		return who(principal), refuse(identity.ErrDeactivated, "Your account is disabled.",
 			"Ask an administrator to enable it or to assign you to the gateway in the identity provider.")
 	case provisioned:
-		principal.Groups = slices.Concat(principal.Groups, entry.Groups)
-		slices.Sort(principal.Groups)
-		principal.Groups = slices.Compact(principal.Groups)
-
-		return principal, nil
+		return join(principal, entry), nil
 	case verifier.settings.Create == CreateProvisioned && !slices.ContainsFunc(verifier.settings.ServiceAccounts, principal.Is):
 		return who(principal), refuse(identity.ErrNotProvisioned, "Your account isn't set up for this gateway.",
 			"Ask an administrator to assign you to the gateway in the identity provider. It can take up to 40 minutes until that arrives here.")

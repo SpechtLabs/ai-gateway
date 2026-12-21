@@ -22,6 +22,11 @@ const (
 	// headerTimeout bounds how long a client may take to send its headers.
 	headerTimeout = 10 * time.Second
 
+	// maxHeader bounds the request line and the headers of a request. A
+	// token and the cookies of a browser need a few kB. Go allows 1 MB
+	// unless told otherwise, before anybody has signed in.
+	maxHeader = 64 << 10
+
 	// idleTimeout closes unused connections.
 	idleTimeout = 2 * time.Minute
 )
@@ -79,7 +84,10 @@ func NewServer(address string, mux *http.ServeMux, logger *otelzap.Logger, optio
 	server := &Server{
 		ready:  func() bool { return true },
 		logger: logger,
-		server: &http.Server{Addr: address, Handler: mux, Protocols: protocols, ReadHeaderTimeout: headerTimeout, IdleTimeout: idleTimeout},
+		server: &http.Server{
+			Addr: address, Handler: mux, Protocols: protocols,
+			ReadHeaderTimeout: headerTimeout, IdleTimeout: idleTimeout, MaxHeaderBytes: maxHeader,
+		},
 	}
 
 	for _, option := range options {

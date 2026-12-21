@@ -3,6 +3,7 @@ package scim_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -348,6 +349,91 @@ func TestTokenLimit(t *testing.T) {
 	}
 	if got := actions(log.Entries()); !slices.Equal(got, want) {
 		t.Errorf("audit log = %v, want %v", got, want)
+	}
+}
+
+// crowded is a token endpoint, with a request that gets a token and one that
+// doesn't.
+func crowded(most int) (*scim.Server, *storemocks.Directory, url.Values, url.Values) {
+	assertion := "entra.signed.assertion"
+	kept := &values{now: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
+	log := &storemocks.Directory{}
+	access := scim.NewAccess(scim.WithFederation(scim.Federation{
+		Assertions: &mocks.Verifier{Principals: map[string]identity.Principal{assertion: {ID: "federation:sync", Issuer: "federation"}}}, Issued: kept,
+	}))
+
+	valid := url.Values{
+		"grant_type":            {"client_credentials"},
+		"client_assertion_type": {"urn:ietf:params:oauth:client-assertion-type:jwt-bearer"}, "client_assertion": {assertion},
+	}
+	forged := maps.Clone(valid)
+	forged.Set("client_assertion", "forged.signed.assertion")
+
+	return scim.New(log, access, scim.WithClock(func() time.Time { return kept.now }), scim.WithTokenLimit(most, time.Minute)), log, valid, forged
+}
+
+// One machine has every address of its IPv6 network, so they count as one.
+func TestTokenLimitOfANetwork(t *testing.T) {
+	t.Parallel()
+
+	server, log, _, forged := crowded(2)
+
+	for place, step := range []struct {
+		from string
+		want int
+	}{
+		{from: "[2001:db8:1:1::1]:1000", want: http.StatusUnauthorized},
+		{from: "[2001:db8:1:1::2]:1000", want: http.StatusUnauthorized},
+		{from: "[2001:db8:1:1:ffff::3]:1000", want: http.StatusTooManyRequests},
+		{from: "[2001:db8:1:2::1]:1000", want: http.StatusUnauthorized},
+		{from: "192.0.2.1:1000", want: http.StatusUnauthorized},
+		{from: "192.0.2.2:1000", want: http.StatusUnauthorized},
+		{from: "192.0.2.3:1000", want: http.StatusUnauthorized},
+	} {
+		if status, _ := post(t, server, step.from, forged); status != step.want {
+			t.Errorf("request %d, from %s = %d, want %d", place+1, step.from, status, step.want)
+		}
+	}
+
+	if got := actions(log.Entries()); !slices.Contains(got, "scim.token.refuse 2001:db8:1:1::2") {
+		t.Errorf("the audit log = %v, want the whole address in it", got)
+	}
+}
+
+// Somebody with thousands of addresses can't keep the identity provider from
+// its token, and can't fill the audit log.
+func TestTokenLimitOfACrowd(t *testing.T) {
+	t.Parallel()
+
+	server, log, valid, forged := crowded(2)
+
+	for number := range 5000 {
+		from := fmt.Sprintf("10.0.%d.%d:1000", number/250, number%250)
+
+		// The first 4,096 have a span each and the rest share one.
+		want := http.StatusUnauthorized
+		if number >= 4096+2 {
+			want = http.StatusTooManyRequests
+		}
+
+		if status, _ := post(t, server, from, forged); status != want {
+			t.Fatalf("request %d = %d, want %d", number, status, want)
+		}
+	}
+
+	if status, _ := post(t, server, "192.0.2.7:1000", valid); status != http.StatusOK {
+		t.Errorf("the identity provider got %d from an address nobody saw before, want its token", status)
+	}
+
+	entries := log.Entries()
+	if len(entries) != 100+1 || entries[100].Action != "scim.token.issue" {
+		t.Fatalf("%d entries in the audit log, want 100 refusals and the token", len(entries))
+	}
+
+	for place, recorded := range entries[:100] {
+		if _, isLast := recorded.Details["more"]; isLast != (place == 99) {
+			t.Errorf("entry %d says that there are more = %t: %+v", place, isLast, recorded)
+		}
 	}
 }
 

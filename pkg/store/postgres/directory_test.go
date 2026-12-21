@@ -2,7 +2,9 @@ package postgres_test
 
 import (
 	"errors"
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,7 +39,7 @@ func mustUser(t *testing.T, database *postgres.Database, user store.DirectoryUse
 func mustGroup(t *testing.T, database *postgres.Database, name, external string, members ...string) store.DirectoryGroup {
 	t.Helper()
 
-	created, createErr := database.CreateDirectoryGroup(t.Context(), store.DirectoryGroup{ExternalID: external, DisplayName: name, Resource: []byte(`{}`)}, entry("scim.group.create"))
+	created, createErr := database.CreateDirectoryGroup(t.Context(), store.DirectoryGroup{ExternalID: external, DisplayName: name, Resource: []byte(`{}`)}, store.MemberChange{}, entry("scim.group.create"))
 	if createErr != nil {
 		t.Fatal(createErr.Display())
 	}
@@ -236,7 +238,7 @@ func TestDirectoryGroups(t *testing.T) {
 
 	t.Run("a second group with the name or the external ID is a conflict", func(t *testing.T) {
 		for _, again := range []store.DirectoryGroup{{DisplayName: "engineering", Resource: []byte(`{}`)}, {DisplayName: "Other", ExternalID: "group-1", Resource: []byte(`{}`)}} {
-			_, createErr := database.CreateDirectoryGroup(t.Context(), again, entry("scim.group.create"))
+			_, createErr := database.CreateDirectoryGroup(t.Context(), again, store.MemberChange{}, entry("scim.group.create"))
 			if _, isConflict := errors.AsType[*store.ConflictError](createErr); !isConflict {
 				t.Errorf("creating %+v = %v, want a conflict", again, createErr)
 			}
@@ -255,6 +257,9 @@ func TestDirectoryGroups(t *testing.T) {
 				want: []string{"grace@example.com"}},
 			{name: "replace all", change: store.MemberChange{Replace: true, Add: []string{ada.ID}}, want: []string{"ada@example.com"}},
 			{name: "a member by external ID is the user who has it", change: store.MemberChange{Add: []string{"object-grace"}}, want: []string{"ada@example.com", "grace@example.com"}},
+			{name: "a member who joined by external ID leaves by it", change: store.MemberChange{Remove: []string{"object-grace"}}, want: []string{"ada@example.com"}},
+			{name: "or by user name, in any case", change: store.MemberChange{Remove: []string{"ADA@example.com"}}, want: []string{}},
+			{name: "or by ID, in any case", change: store.MemberChange{Add: []string{ada.ID, grace.ID}, Remove: []string{strings.ToUpper(ada.ID)}}, want: []string{"ada@example.com", "grace@example.com"}},
 			{name: "remove all", change: store.MemberChange{Replace: true}, want: []string{}},
 		}
 
@@ -292,6 +297,29 @@ func TestDirectoryGroups(t *testing.T) {
 
 		if loadErr := loaded.Load(content); loadErr != nil {
 			t.Fatal(loadErr.Display())
+		}
+
+		inTeam := func() bool {
+			published, publishErr := database.PublishedDirectory(t.Context(), "entra")
+			if publishErr != nil {
+				t.Fatal(publishErr.Display())
+			}
+
+			return slices.ContainsFunc(published.Users, func(user directory.User) bool { return user.ExternalID == "object-later" && len(user.Groups) > 0 })
+		}
+
+		// Whoever adds a member by an ID the gateway doesn't know removes
+		// them by the same one.
+		if !inTeam() {
+			t.Fatal("the placeholder isn't in the group")
+		}
+
+		if changeErr := join(t, database, team.ID, store.MemberChange{Remove: []string{"object-later"}}); changeErr != nil || inTeam() {
+			t.Fatalf("the placeholder is still in the group: %v", changeErr)
+		}
+
+		if changeErr := join(t, database, team.ID, store.MemberChange{Add: []string{"object-later"}}); changeErr != nil {
+			t.Fatal(changeErr.Display())
 		}
 
 		// The user arrives, and is the placeholder with its membership.
@@ -333,6 +361,239 @@ func TestDirectoryGroups(t *testing.T) {
 			t.Errorf("directory = %+v, want no group and no membership", document)
 		}
 	})
+}
+
+// A group and its members are one thing: if a member can't be added, there is
+// no group, and creating it again isn't a conflict.
+func TestGroupWithMembersIsOneStep(t *testing.T) {
+	t.Parallel()
+
+	database := postgrestest.New(t)
+	ada := mustUser(t, database, person("ada@example.com", "object-ada"))
+	team := store.DirectoryGroup{DisplayName: "Engineering", Resource: []byte(`{}`)}
+
+	_, refusedErr := database.CreateDirectoryGroup(t.Context(), team, store.MemberChange{Add: []string{ada.ID, "nobody"}, Strict: true}, entry("scim.group.create"))
+	if _, isInvalid := errors.AsType[*store.InvalidError](refusedErr); !isInvalid {
+		t.Fatalf("error = %v, want an invalid request", refusedErr)
+	}
+
+	if _, total, _ := database.DirectoryGroups(t.Context(), store.DirectoryFilter{}, false); total != 0 {
+		t.Errorf("%d groups exist after a create that was refused", total)
+	}
+
+	created, createErr := database.CreateDirectoryGroup(t.Context(), team, store.MemberChange{Add: []string{ada.ID}, Strict: true}, entry("scim.group.create"))
+	if createErr != nil {
+		t.Fatal(createErr.Display())
+	}
+
+	if names := memberNames(t, database, created.ID); created.MemberCount != 1 || !slices.Equal(names, []string{"ada@example.com"}) {
+		t.Errorf("the group = %+v with %v, want one member", created, names)
+	}
+}
+
+// A group and its member can be stored while the directory is read. The
+// member must not end up in another group for that.
+func TestDirectoryIsReadAtOnce(t *testing.T) {
+	t.Parallel()
+
+	settings, password := postgrestest.Empty(t)
+
+	database, openErr := postgres.Open(t.Context(), settings, password)
+	if openErr != nil {
+		t.Fatal(openErr.Display())
+	}
+
+	t.Cleanup(database.Close)
+
+	if migrateErr := database.Migrate(t.Context()); migrateErr != nil {
+		t.Fatal(migrateErr.Display())
+	}
+
+	ada := mustUser(t, database, person("ada@example.com", "object-ada"))
+	mustGroup(t, database, "Admins", "group-admins")
+
+	// The lock stops the reader between the groups and the members.
+	writer, watcher := postgrestest.Connect(t, settings), postgrestest.Connect(t, settings)
+
+	transaction, beginErr := writer.Begin(t.Context())
+	if beginErr != nil {
+		t.Fatal(beginErr)
+	}
+
+	if _, lockErr := transaction.Exec(t.Context(), `LOCK TABLE directory_members IN ACCESS EXCLUSIVE MODE`); lockErr != nil {
+		t.Fatal(lockErr)
+	}
+
+	read := make(chan directory.Document, 1)
+
+	go func() {
+		document, readErr := database.PublishedDirectory(t.Context(), "entra")
+		if readErr != nil {
+			t.Error(readErr.Display())
+		}
+
+		read <- document
+	}()
+
+	for waiting := 0; waiting == 0; time.Sleep(5 * time.Millisecond) {
+		if countErr := watcher.QueryRow(t.Context(), `SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = 'directory_members'::regclass`).Scan(&waiting); countErr != nil {
+			t.Fatal(countErr)
+		}
+	}
+
+	if _, insertErr := transaction.Exec(t.Context(), `
+		WITH made AS (INSERT INTO directory_groups (id, created_at, changed_at, display_name) VALUES (gen_random_uuid(), now(), now(), 'Engineering') RETURNING id)
+		INSERT INTO directory_members (group_id, member, added_at) SELECT id, $1::uuid, now() FROM made`, ada.ID); insertErr != nil {
+		t.Fatal(insertErr)
+	}
+
+	if commitErr := transaction.Commit(t.Context()); commitErr != nil {
+		t.Fatal(commitErr)
+	}
+
+	document := <-read
+	if len(document.Groups) != 1 || len(document.Users) != 1 || len(document.Users[0].Groups) != 0 {
+		t.Errorf("directory = %+v, want one group and nobody in it", document)
+	}
+
+	document, _ = database.PublishedDirectory(t.Context(), "entra")
+	if len(document.Groups) != 2 || len(document.Users[0].Groups) != 1 || document.Groups[document.Users[0].Groups[0]].Name != "Engineering" {
+		t.Errorf("directory = %+v, want the user in the new group", document)
+	}
+}
+
+// The link is what lets a replica find somebody after a rename, so it must
+// stay with the person and never go to somebody else.
+func TestLinksStayWithThePerson(t *testing.T) {
+	t.Parallel()
+
+	const (
+		ada = "0a21f0f2-8d2a-4f8e-bf98-7363c4aed4ef"
+		ben = "0a21f0f2-8d2a-4f8e-bf98-7363c4aed4f0"
+	)
+
+	change := func(t *testing.T, database *postgres.Database, identifier string, work func(user *store.DirectoryUser)) {
+		t.Helper()
+
+		_, changeErr := database.ChangeDirectoryUser(t.Context(), identifier, func(before store.DirectoryUser) (store.DirectoryUser, *v1alpha1.AuditEntry, humane.Error) {
+			recorded := entry("scim.user.update")
+
+			work(&before)
+
+			return before, &recorded, nil
+		})
+		if changeErr != nil {
+			t.Fatal(changeErr.Display())
+		}
+	}
+
+	remove := func(t *testing.T, database *postgres.Database, identifier string) {
+		t.Helper()
+
+		if deleteErr := database.DeleteDirectoryUser(t.Context(), identifier, entry("scim.user.delete")); deleteErr != nil {
+			t.Fatal(deleteErr.Display())
+		}
+	}
+
+	// Ada signed in as ada@example.com. first is the user the identity
+	// provider sent for her, who is linked before anything else happens.
+	cases := []struct {
+		name  string
+		first store.DirectoryUser
+		then  func(t *testing.T, database *postgres.Database, first string)
+		want  map[string]string
+	}{
+		{name: "a rename keeps it", first: person("ada@example.com", "ada"),
+			then: func(t *testing.T, database *postgres.Database, first string) {
+				t.Helper()
+				change(t, database, first, func(user *store.DirectoryUser) {
+					user.UserName, user.Email, user.ExternalID = "left@example.com", "", "left"
+				})
+			},
+			want: map[string]string{"left@example.com": "entra:" + ada}},
+		{name: "the object ID of somebody else ends it", first: person("ada@example.com", "ada"),
+			then: func(t *testing.T, database *postgres.Database, first string) {
+				t.Helper()
+				change(t, database, first, func(user *store.DirectoryUser) { user.ExternalID = ben })
+			},
+			want: map[string]string{"ada@example.com": ""}},
+		{name: "a new person with the name of a deleted one doesn't get it", first: person("ada@example.com", ada),
+			then: func(t *testing.T, database *postgres.Database, first string) {
+				t.Helper()
+				remove(t, database, first)
+				mustUser(t, database, person("ada@example.com", ben))
+			},
+			want: map[string]string{"ada@example.com": ""}},
+		{name: "nor does one whose external ID is no object ID", first: person("ada@example.com", "ada"),
+			then: func(t *testing.T, database *postgres.Database, first string) {
+				t.Helper()
+				change(t, database, first, func(user *store.DirectoryUser) { user.UserName, user.Email = "team-lead@example.com", "" })
+				remove(t, database, first)
+				mustUser(t, database, person("team-lead@example.com", "ben"))
+			},
+			want: map[string]string{"team-lead@example.com": ""}},
+		{name: "the same person gets it back", first: person("ada@example.com", "ada"),
+			then: func(t *testing.T, database *postgres.Database, first string) {
+				t.Helper()
+				remove(t, database, first)
+				mustUser(t, database, person("new@example.com", "ada"))
+			},
+			want: map[string]string{"new@example.com": "entra:" + ada}},
+		{name: "somebody whose email is the name of a deleted person doesn't get it", first: person("ada@example.com", "ada"),
+			then: func(t *testing.T, database *postgres.Database, first string) {
+				t.Helper()
+				remove(t, database, first)
+				mustUser(t, database, store.DirectoryUser{ExternalID: "ben", UserName: "ben@example.com", Email: "ada@example.com", Active: true, Resource: []byte(`{}`)})
+			},
+			want: map[string]string{"ada@example.com": "entra:" + ada, "ben@example.com": ""}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			settings, password := postgrestest.Empty(t)
+
+			database, openErr := postgres.Open(t.Context(), settings, password)
+			if openErr != nil {
+				t.Fatal(openErr.Display())
+			}
+
+			t.Cleanup(database.Close)
+
+			if migrateErr := database.Migrate(t.Context()); migrateErr != nil {
+				t.Fatal(migrateErr.Display())
+			}
+
+			if _, insertErr := postgrestest.Connect(t, settings).Exec(t.Context(),
+				`INSERT INTO users (id, name, first_seen, last_seen) VALUES ($1, 'ada@example.com', now(), now())`, "entra:"+ada); insertErr != nil {
+				t.Fatal(insertErr)
+			}
+
+			first := mustUser(t, database, tc.first)
+
+			document, readErr := database.PublishedDirectory(t.Context(), "entra")
+			if readErr != nil || len(document.Users) != 1 || document.Users[0].Linked != "entra:"+ada {
+				t.Fatalf("directory = %+v, %v, want Ada linked", document, readErr)
+			}
+
+			tc.then(t, database, first.ID)
+
+			document, readErr = database.PublishedDirectory(t.Context(), "entra")
+			if readErr != nil {
+				t.Fatal(readErr.Display())
+			}
+
+			got := map[string]string{}
+			for _, user := range document.Users {
+				got[user.UserName] = user.Linked
+			}
+
+			if !maps.Equal(got, tc.want) {
+				t.Errorf("links = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }
 
 // The link between a provisioned user and the user who sent requests is

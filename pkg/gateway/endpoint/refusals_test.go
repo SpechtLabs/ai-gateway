@@ -17,6 +17,29 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
+// A path nobody serves is answered without a sign-in, so the answer names no
+// format, no version and no model.
+func TestUnknownPathSaysNothing(t *testing.T) {
+	t.Parallel()
+
+	fleet := newFleet(respond(200, "application/json", answered), respond(200, "application/json", answered), func(*config.Config) {})
+
+	for _, path := range []string{"/v1/embeddings", "/", "/v1", "/v2/messages/x"} {
+		recorder := httptest.NewRecorder()
+		fleet.handler.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader("{}")))
+
+		if recorder.Code != http.StatusNotFound {
+			t.Errorf("%s = %d", path, recorder.Code)
+		}
+
+		for _, name := range []string{"/v1", "messages", "responses", "completions", "systemone", "models", "opus", "gpt"} {
+			if strings.Contains(recorder.Body.String(), name) {
+				t.Errorf("%s: the answer names %q: %s", path, name, recorder.Body)
+			}
+		}
+	}
+}
+
 // Every way the gateway says no has a code that programs can match on, in
 // the header and in the body of each format. A request that is refused
 // before it starts leaves no usage event, so it is counted instead, once.

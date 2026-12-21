@@ -191,9 +191,9 @@ Keep an old one for 90 days after it was last active, because a lost key loses c
 | Key | Type | Meaning |
 |---|---|---|
 | `issuers` | list | The accepted OIDC issuers. At least one |
-| `adminGroups` | list | Groups that may change things in the admin API and the web UI |
-| `viewerGroups` | list | Groups that may read everyone's usage |
-| `contentReaders` | list | Groups whose admins may read the prompts and answers that `store.content` keeps. Empty means nobody. Every read is written to the audit log |
+| `adminGroups` | list | Groups that may change things in the admin API and the web UI: roles of the token by name, and SCIM groups [by object ID only](../understanding/users-and-groups.md#where-groups-come-from) |
+| `viewerGroups` | list | Groups that may read everyone's usage, named like `adminGroups` |
+| `contentReaders` | list | Groups whose admins may read the prompts and answers that `store.content` keeps, named like `adminGroups`. Empty means nobody. Every read is written to the audit log |
 | `login` | object | The app people sign in to the web UI with. What it leaves out comes from the first issuer and its first audience |
 | `cli` | object | The public app `aigw login` uses. What it leaves out comes from `login` |
 | `users.create` | string | `signIn` or `provisioned`. `signIn`, the default, makes everyone with a valid token a user at their first request. `provisioned` refuses a valid token of a person the identity provider didn't send by SCIM, with the code `account_not_provisioned`. It needs `scim` |
@@ -205,7 +205,7 @@ Keep an old one for 90 days after it was last active, because a lost key loses c
 |---|---|---|
 | `name` | string | Identifies the issuer in user IDs and logs, without a colon. A user ID is `name:claim` |
 | `issuer` | string | The exact `iss` claim. It needs `https` outside `development` |
-| `jwksURL` | string | Where the signing keys are. Empty asks the issuer's discovery document |
+| `jwksURL` | string | Where the signing keys are. Empty asks the issuer's discovery document. The keys are loaded again every hour, and for a token with an unknown signature at most once in 10 seconds |
 | `audiences` | list | Accepted `aud` values, of which one has to match. Required |
 | `userClaim` | string | The claim that identifies a person for good, such as `oid` for Entra. Required |
 | `nameClaim` | string | The claim shown to people |
@@ -380,7 +380,7 @@ No upstream qualifies for `efs` yet, so such a rule refuses every request it mat
 | `modelAccess.restricted` | list | Model groups that only a grant by name opens, whatever else matches |
 | `modelAccess.default` | list | Model groups of people that no grant matches |
 | `modelAccess.grants[].group` | string | A group from the token, or a SCIM group by its display name or its ID at the identity provider |
-| `modelAccess.grants[].user` | string | A user's ID or sign-in name, in place of a group |
+| `modelAccess.grants[].user` | string | A user's ID or sign-in name, in place of a group. With several issuers write the whole ID, such as `entra:<object ID>`: anything else means the user of every issuer with this ID or name, and `aigw config validate` warns about it |
 | `modelAccess.grants[].models` | list | Names of model groups. Grants add up |
 
 ## `budgets`
@@ -402,6 +402,7 @@ Every budget that matches a request has to have room; [How budgets are counted](
 
 `userLimits` is a path or `gs://bucket/object` of a CSV file with the columns `user,budget,limit`.
 A row means the same as a `user` entry under `limits`, and the same user and budget in both places is an error.
+A `user` in either place is an ID or a sign-in name, with the same advice for several issuers as in [`modelAccess.grants[].user`](#modelgroups-and-modelaccess).
 
 ## `spendAlerts`
 

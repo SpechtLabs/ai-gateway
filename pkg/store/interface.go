@@ -203,8 +203,9 @@ type Directory interface {
 	// deleted.
 	DeleteDirectoryUser(ctx context.Context, identifier string, entry v1alpha1.AuditEntry) humane.Error
 
-	// CreateDirectoryGroup stores a group without members.
-	CreateDirectoryGroup(ctx context.Context, group DirectoryGroup, entry v1alpha1.AuditEntry) (DirectoryGroup, humane.Error)
+	// CreateDirectoryGroup stores a group with the members a change adds. If
+	// one of them can't be added, there is no group either.
+	CreateDirectoryGroup(ctx context.Context, group DirectoryGroup, members MemberChange, entry v1alpha1.AuditEntry) (DirectoryGroup, humane.Error)
 
 	// DirectoryGroup returns one group, with its members if asked.
 	DirectoryGroup(ctx context.Context, identifier string, members bool) (DirectoryGroup, humane.Error)

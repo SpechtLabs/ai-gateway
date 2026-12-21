@@ -42,10 +42,10 @@ func (known provisioned) watch(watcher *snapshot.Watcher) {
 	}
 }
 
-// show adds to what the admin API shows of the configuration the single
-// users and the groups its rules name. The limits file is asked every time,
-// because it changes. Only with SCIM the API also says which groups nobody
-// has.
+// show adds to what the admin API shows of the configuration its warnings,
+// and the single users and the groups its rules name. The limits file is
+// asked every time, because it changes. Only with SCIM the API also says
+// which groups nobody has.
 func (known provisioned) show(view *adminapi.ConfigView, settings *config.Config, limited *atomic.Pointer[budget.Limits]) {
 	view.People = func() map[string]string {
 		if limits := limited.Load(); limits != nil {
@@ -56,9 +56,10 @@ func (known provisioned) show(view *adminapi.ConfigView, settings *config.Config
 	}
 
 	view.Groups = adminapi.NamedGroups(settings)
+	view.Warnings = append(view.Warnings, settings.Warnings()...)
 
 	if known.book != nil {
-		view.KnownGroup = known.book.Known
+		view.KnownGroup, view.OnlyNamed = known.book.Known, known.book.OnlyNamed
 	}
 }
 

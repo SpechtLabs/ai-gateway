@@ -142,7 +142,7 @@ Without a role you see your own usage, a viewer sees everyone's, and only an adm
 | `GET /api/v1/health` | viewer | How the providers did over a span of time, and [whose failure each failed request was](#whose-failure-it-was) |
 | `GET /api/v1/config` | viewer | The active configuration, without secrets |
 | `GET /api/v1/grants`, `/audit`, `/shadow/reports` | viewer | Extra budgets, the audit log and shadow reports |
-| `POST` and `DELETE /api/v1/users/{id}/block` | admin | Blocks and unblocks a user |
+| `POST` and `DELETE /api/v1/users/{id}/block` | admin | Blocks and unblocks a user, but not [one who never sent a request](#people-and-groups) |
 | `POST /api/v1/grants`, `DELETE /api/v1/grants/{id}` | admin | Adds and revokes an extra budget |
 | `POST /api/v1/shadow/runs`, `DELETE /api/v1/shadow/runs/{id}` | admin | Starts and stops a shadow run |
 
@@ -155,6 +155,7 @@ A user in `/api/v1/users` has a `source`: `signIn` for someone who sent a reques
 Someone with the source `scim` has no `firstSeen` and no `lastSeen`, and the ID `scim:` followed by the ID the gateway gave them.
 After their first request the ID is `issuer:user` as for everyone, and the old one still finds them.
 It can take a minute after that request until the two are one entry.
+Until then nobody knows the ID their token will have, so `POST /api/v1/users/{id}/block` answers 409 for them: disable them in the identity provider.
 
 | Field | Meaning |
 |---|---|
@@ -171,10 +172,13 @@ A group with the source `scim` was sent by the identity provider and has `member
 A group with the source `token` is a role from the tokens of people who sent a request; its ID is `token:` and the name, and its members are the people whose last request carried it.
 A token role with the name of a provisioned group is that group, and isn't listed a second time.
 
-`usedBy` names the places in the configuration that name the group: `auth.adminGroups`, `auth.viewerGroups`, `routes`, `dataPolicies`, `modelAccess.grants`, or `budgets.<name>`.
+`usedBy` names the places in the configuration that mean the group: `auth.adminGroups`, `auth.viewerGroups`, `auth.contentReaders`, `routes`, `dataPolicies`, `modelAccess.grants`, or `budgets.<name>`.
+The three of `auth` are there for a provisioned group only if they name its ID, because [its display name gives no role](../understanding/users-and-groups.md#where-groups-come-from).
 `/api/v1/groups/{id}` takes the ID, the external ID or the name, and adds `people`, the first 1,000 members by name.
 
 With `scim` set up, `/api/v1/config` warns about every rule that names a group nobody has: no provisioned group has the name or the ID, and no person who sent a request has it as a role.
+It also warns when one of the three lists of `auth` has the display name of a provisioned group.
+With several issuers, it warns about every rule for a user that doesn't say whose user it is, as `aigw config validate` does.
 
 ## Whose failure it was
 

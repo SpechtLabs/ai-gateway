@@ -44,6 +44,8 @@ func TestBlock(t *testing.T) {
 		{name: "no reason", body: `{"reason":" "}`, want: 400, wantText: "reason"},
 		{name: "no body", body: `x`, want: 400},
 		{name: "a stranger", path: "/api/v1/users/entra:nobody/block", want: 404},
+		{name: "someone who never sent a request", path: "/api/v1/users/scim:0192/block", want: 409, wantText: "disable them in the identity provider"},
+		{name: "the same, and Postgres is away", path: "/api/v1/users/scim:0192/block", storeAway: true, want: 409, wantText: "disable them in the identity provider"},
 	}
 
 	for _, tc := range cases {
@@ -52,6 +54,7 @@ func TestBlock(t *testing.T) {
 
 			test := newWorld()
 			test.state.failing = tc.redisAway
+			test.stored.People = append(test.stored.People, v1alpha1.User{ID: "scim:0192", Name: "Grace"})
 
 			if tc.storeAway {
 				test.stored.Reader.Problem, test.stored.Writer.Problem = away(), away()
@@ -70,8 +73,8 @@ func TestBlock(t *testing.T) {
 				t.Errorf("answer = %d %s", status, body)
 			}
 
-			if _, blocked := test.state.blocked["entra:user-1"]; blocked != tc.wantBlocked {
-				t.Errorf("blocked = %t", blocked)
+			if _, blocked := test.state.blocked["entra:user-1"]; blocked != tc.wantBlocked || (!blocked && len(test.state.blocked) > 0) {
+				t.Errorf("blocked = %v", test.state.blocked)
 			}
 
 			entries := test.stored.Recorded()

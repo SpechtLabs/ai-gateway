@@ -194,6 +194,12 @@ func TestContentIsMarked(t *testing.T) {
 		// People of a reader group who are no admins can't read, and don't count.
 		{name: "a reader group without admins has no readers", caller: "admin-1", content: ContentStore{On: true, Keep: time.Hour, Readers: []string{"auditors"}}, wantMark: "restricted", wantAsked: true,
 			wantNotice: &v1alpha1.ContentStorage{RetentionHours: 1}},
+		// The names of provisioned groups give no role, see
+		// TestNamedGroupsGiveNoRole, so nobody is counted for them.
+		{name: "the display name of a provisioned group", caller: "user-1", content: ContentStore{On: true, Keep: time.Hour, Readers: []string{"Operations"}}, wantMark: "restricted", wantAsked: true,
+			wantNotice: &v1alpha1.ContentStorage{RetentionHours: 1}},
+		{name: "its ID, for one admin and one who is in a group of the same name", caller: "user-1", content: ContentStore{On: true, Keep: time.Hour, Readers: []string{"operations-id"}}, wantMark: "restricted", wantAsked: true,
+			wantNotice: &v1alpha1.ContentStorage{RetentionHours: 1, Readers: 1}},
 		{name: "no reader groups", caller: "admin-1", content: ContentStore{On: true, Keep: time.Hour}, wantMark: "restricted", wantAsked: true, wantNotice: &v1alpha1.ContentStorage{RetentionHours: 1}},
 	}
 
@@ -203,9 +209,11 @@ func TestContentIsMarked(t *testing.T) {
 
 			test := newWorld(WithContentStore(tc.content))
 			reader := test.stored.Reader
-			reader.People = append(reader.People, v1alpha1.User{ID: "entra:admin-1", Name: "Ada", Groups: []string{"admin"}}, v1alpha1.User{ID: "entra:auditor-1", Name: "Ben", Groups: []string{"auditors"}})
+			reader.People = append(reader.People, v1alpha1.User{ID: "entra:admin-1", Name: "Ada", Groups: []string{"admin"}}, v1alpha1.User{ID: "entra:auditor-1", Name: "Ben", Groups: []string{"auditors"}},
+				v1alpha1.User{ID: "entra:named-1", Name: "Cy", Groups: []string{"admin"}, ProvisionedGroups: []v1alpha1.GroupReference{{ID: "0190", Name: "admin"}}})
 			reader.Circles = []v1alpha1.GroupDetail{
 				{ID: "admin", Name: "admin", People: []v1alpha1.GroupMember{{ID: "entra:admin-1", Name: "Ada", Active: true}}},
+				{ID: "0191", ExternalID: "operations-id", Name: "Operations", Source: v1alpha1.GroupSourceSCIM, People: []v1alpha1.GroupMember{{ID: "entra:admin-1", Name: "Ada", Active: true}, {ID: "entra:named-1", Name: "Cy", Active: true}}},
 				{ID: "auditors", Name: "auditors", People: []v1alpha1.GroupMember{{ID: "entra:auditor-1", Name: "Ben", Active: true}}},
 			}
 			reader.Stored = map[string]bool{"kept": true}

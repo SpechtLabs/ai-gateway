@@ -115,20 +115,15 @@ func (server *Server) createGroup(request call) (reply, *failure) {
 		return reply{}, groupFailure
 	}
 
-	created, createErr := server.directory.CreateDirectoryGroup(request.ctx(), group, server.entry(request, actionGroupCreate, "", map[string]string{keyName: group.DisplayName}))
-	if createErr != nil {
-		return reply{}, failed(createErr)
+	details := map[string]string{keyName: group.DisplayName}
+	if len(members) > 0 {
+		details["added"] = strconv.Itoa(len(members))
 	}
 
-	if len(members) > 0 {
-		filled, fillFailure := server.changeGroup(request, created.ID, func(kept object) (object, store.MemberChange, *failure) {
-			return kept, store.MemberChange{Add: members}, nil
-		})
-		if fillFailure != nil {
-			return reply{}, fillFailure
-		}
-
-		created = filled
+	created, createErr := server.directory.CreateDirectoryGroup(request.ctx(), group, store.MemberChange{Add: members, Strict: server.strict},
+		server.entry(request, actionGroupCreate, "", details))
+	if createErr != nil {
+		return reply{}, failed(createErr)
 	}
 
 	server.changed()
@@ -313,16 +308,18 @@ func (server *Server) replaceGroup(request call) (reply, *failure) {
 		return reply{}, decodeFailure
 	}
 
-	changed, changeFailure := server.changeGroup(request, request.request.PathValue("id"), func(object) (object, store.MemberChange, *failure) {
-		// groupOf takes the members out of the resource, so read them from
-		// a copy and leave the resource whole for the caller.
-		_, members, groupFailure := groupOf(stored(encode(replacement)))
-		if groupFailure != nil {
-			return nil, store.MemberChange{}, groupFailure
-		}
+	_, members, groupFailure := groupOf(replacement)
+	if groupFailure != nil {
+		return reply{}, groupFailure
+	}
 
+	// The store can ask for the change again after a conflict, so each time
+	// gets a copy: what it returns is changed on the way.
+	content := encode(replacement)
+
+	changed, changeFailure := server.changeGroup(request, request.request.PathValue("id"), func(object) (object, store.MemberChange, *failure) {
 		// A PUT says what the group is, so members it doesn't name leave.
-		return replacement, store.MemberChange{Replace: true, Add: members}, nil
+		return stored(content), store.MemberChange{Replace: true, Add: members}, nil
 	})
 	if changeFailure != nil {
 		return reply{}, changeFailure

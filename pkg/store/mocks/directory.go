@@ -271,7 +271,7 @@ func (kept *Directory) DeleteDirectoryUser(_ context.Context, identifier string,
 }
 
 // CreateDirectoryGroup implements store.Directory.
-func (kept *Directory) CreateDirectoryGroup(_ context.Context, group store.DirectoryGroup, entry v1alpha1.AuditEntry) (store.DirectoryGroup, humane.Error) {
+func (kept *Directory) CreateDirectoryGroup(_ context.Context, group store.DirectoryGroup, members store.MemberChange, entry v1alpha1.AuditEntry) (store.DirectoryGroup, humane.Error) {
 	defer kept.mutex.Unlock()
 
 	if problem := kept.begin("CreateDirectoryGroup"); problem != nil {
@@ -282,13 +282,18 @@ func (kept *Directory) CreateDirectoryGroup(_ context.Context, group store.Direc
 		return store.DirectoryGroup{}, store.Conflict("There is a group with this name or external ID already.", "Change the one that exists instead of creating it again.")
 	}
 
+	joined, joinErr := kept.join(nil, members, entry.At)
+	if joinErr != nil {
+		return store.DirectoryGroup{}, joinErr
+	}
+
 	group.ID, group.Created, group.Changed, group.Members, group.MemberCount = id.New(), entry.At, entry.At, nil, 0
-	kept.groups[group.ID] = &circle{DirectoryGroup: group, members: map[string]bool{}}
+	kept.groups[group.ID] = &circle{DirectoryGroup: group, members: joined}
 
 	entry.Target = group.ID
 	kept.entries = append(kept.entries, entry)
 
-	return group, nil
+	return kept.shown(kept.groups[group.ID], false), nil
 }
 
 // taken reports whether another group has the name or the external ID.
@@ -411,9 +416,9 @@ func (kept *Directory) join(before map[string]bool, change store.MemberChange, n
 		}
 	}
 
-	for _, member := range change.Remove {
-		delete(after, member)
-	}
+	maps.DeleteFunc(after, func(identifier string, _ bool) bool {
+		return slices.ContainsFunc(change.Remove, func(leaving string) bool { return kept.isMeant(identifier, leaving) })
+	})
 
 	for _, member := range change.Add {
 		known := kept.member(member)
@@ -431,6 +436,14 @@ func (kept *Directory) join(before map[string]bool, change store.MemberChange, n
 	}
 
 	return after, nil
+}
+
+// isMeant reports whether a member value means a user, by ID, external ID or
+// user name.
+func (kept *Directory) isMeant(identifier, value string) bool {
+	user := kept.users[identifier]
+
+	return strings.EqualFold(identifier, value) || user.ExternalID == value || strings.EqualFold(user.UserName, value)
 }
 
 // member returns the ID of the user a member value means, or nothing.

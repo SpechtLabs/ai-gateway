@@ -68,7 +68,8 @@ function About({ group, now }: { group: GroupDetail; now: number }) {
           <dd className="min-w-0">
             <Id value={group.externalId} what="the external ID" />
             <p className="text-sm text-muted-foreground">
-              A rule can name the group by this ID, which stays when the group is renamed.
+              A rule can name the group by this ID, which stays when the group is renamed. The lists of admins, viewers
+              and content readers take only the ID.
             </p>
           </dd>
         </>

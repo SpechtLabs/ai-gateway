@@ -90,6 +90,9 @@ An entry names the address the request came from and the client ID, and never th
 
 The token URL answers each source ten requests a minute that it refuses and ten that get a token, and turns away the rest with status 429 and one entry `scim.token.limit`.
 The two are counted apart, so that somebody without a valid assertion can't use up what Entra needs.
+All IPv6 addresses of one /64 network are one source.
+The gateway remembers 4,096 sources a minute, and the ones after that share one limit.
+At most 100 refusals a minute go into the audit log, and the last of them says so; the log of the process has the rest.
 A source is the address the connection comes from, which behind a load balancer is the load balancer, so that all callers share the two counts.
 `scim.trustedProxies` tells the gateway how many addresses your proxies add to the end of `X-Forwarded-For`; it then takes the address in front of them, which is the one your outermost proxy saw.
 Count what your proxies add and no more: with a number that is too high, a sender writes its own address into the header and gets a fresh limit with every request.
@@ -144,13 +147,22 @@ The gateway matches a SCIM user to a signed-in person by two attributes, in this
 | `externalId` | The `oid` claim of the token | `objectId` |
 | `userName` | The `preferred_username` claim, without regard to case | `userPrincipalName` |
 
-Entra's usual mapping sends `userPrincipalName` as `userName` and `mailNickname` as `externalId`.
-That works: the person is matched by their sign-in name.
-Changing the source of `externalId` to `objectId` is the stronger match, because the object ID never changes and a sign-in name can.
-If you change a mapping later, Entra starts a new initial cycle, and the gateway keeps every user.
+::: warning Change the source of `externalId` to `objectId`
+Entra's usual mapping sends `mailNickname` as `externalId`, and then people are matched by their sign-in name alone.
+Change it to `objectId` before the first cycle.
+:::
+
+The object ID never changes and nobody else ever gets it.
+A sign-in name can change, and can go to somebody else, and with the usual mapping that has consequences:
+
+- A person who is renamed and disabled in one step, before they ever sent a request, still gets in with a token from before the rename.
+- A new colleague who gets the address of somebody who left can get their groups until the next cycle.
+
+With `objectId` neither can happen, because a name never matches two people whose object IDs differ.
+If you change the mapping later, Entra starts a new initial cycle, and the gateway keeps every user.
 
 For groups, keep `displayName`, `members` and `objectId` to `externalId`.
-The display name is what your rules use, and the object ID is the group's stable ID.
+The display name is what your rules for models and budgets can use, and the object ID is the group's stable ID and the only thing that gives an admin role.
 
 ## Assign people and start
 
@@ -186,7 +198,19 @@ modelAccess:
     - { group: "9f6c1b1e-52d0-4a6e-8d6a-0c2f6f0f6e11", models: [restricted] }   # stays right when the group is renamed
 ```
 
-A token role and a SCIM group of the same name are the same group for every rule.
+A token role and a SCIM group of the same name are the same group for these rules.
+
+To make a SCIM group the admins, the viewers or the content readers of the gateway, name its object ID.
+Its display name doesn't count there, since whoever may rename a group in Entra could make its members admins:
+
+```yaml
+auth:
+  adminGroups:
+    - admin                                    # an app role in the token
+    - "9f6c1b1e-52d0-4a6e-8d6a-0c2f6f0f6e11"   # a SCIM group, by its object ID
+```
+
+The **Configuration** page warns when one of these lists has the display name of a SCIM group.
 
 ## Let in only provisioned people
 
@@ -214,6 +238,7 @@ Switch this on after the first full cycle, or everyone waits for it.
 | The account is enabled or assigned again | `active: true` | They get in again, with the groups they had |
 | The account is deleted for good, 30 days after it was deleted | `DELETE` | The same refusal. The user stays in history, marked as deleted, so that a token that is still valid doesn't bring them back |
 | A person joins or leaves a group | `PATCH` of the group's members | The group applies or stops applying within seconds, without a new sign-in |
+| A person is renamed | `PATCH` of `userName` | They stay the same person once they have sent a request, or from the start with `objectId` as `externalId` |
 | A group is renamed | `PATCH` of `displayName` | Rules that use the old name stop matching. Rules that use the object ID go on |
 | A group is deleted | `DELETE` | Nobody has the group any more |
 
@@ -227,5 +252,6 @@ If it can't reach Redis, it keeps the last one for five minutes and then refuses
 ## If Entra reports a problem
 
 - **Invalid credentials.** The answer to a wrong or missing credential is 401. Check that the secret in Entra and the reference in `scim.tokens` hold the same value, or the four federation values. The gateway's log line `scim request refused` names the reason and never the credential.
+- **Status 400 for `active`.** The value has to be true or false, as a boolean or as text. A request without `active` leaves it as it was.
 - **Quarantine.** Entra quarantines an application that answers many requests with errors. The audit log and the gateway's logs show what was refused. After a fix, restart provisioning in Entra.
 - **Status 409 for a create.** A user with this `userName` or `externalId` exists already, or a group with this `displayName` or `externalId`; upper and lower case make no difference to a name. Entra asks for the user by the matching attribute before it creates one, so a 409 means the matching attribute in Entra's mappings isn't one the gateway can filter by: use `userName` or `externalId` for users and `displayName` for groups.

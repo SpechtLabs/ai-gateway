@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"sync/atomic"
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -25,6 +26,9 @@ const (
 
 	// publishTimeout bounds one publication.
 	publishTimeout = 30 * time.Second
+
+	// maxDisguised is how many groups one line of the log names.
+	maxDisguised = 20
 )
 
 // Read returns the directory as the bytes to publish.
@@ -44,6 +48,9 @@ type Publisher struct {
 	issuer  string
 	logger  *otelzap.Logger
 	pending chan struct{}
+
+	// named is the last version whose display names were looked at.
+	named atomic.Pointer[string]
 }
 
 // NewPublisher returns a publisher for the users of one issuer.
@@ -61,14 +68,21 @@ func (publisher *Publisher) Changed() {
 
 // Publish publishes the directory if it differs from what is published.
 func (publisher *Publisher) Publish(ctx context.Context) humane.Error {
-	content, readErr := Read(ctx, publisher.source, publisher.issuer)
+	known, readErr := publisher.source.PublishedDirectory(ctx, publisher.issuer)
 	if readErr != nil {
 		return readErr
+	}
+
+	content, encodeErr := known.Encode()
+	if encodeErr != nil {
+		return encodeErr
 	}
 
 	// The worker publishes the same content under the same version.
 	sum := sha256.Sum256(content)
 	document := state.Document{Name: state.DocumentDirectory, Version: hex.EncodeToString(sum[:8]), Content: content}
+
+	publisher.checkNames(ctx, known, document.Version)
 
 	current, currentErr := publisher.shelf.Published(ctx, document.Name)
 	if currentErr != nil {
@@ -91,6 +105,21 @@ func (publisher *Publisher) Publish(ctx context.Context) humane.Error {
 	publisher.Changed()
 
 	return nil
+}
+
+// checkNames says once for each version which groups have a display name that
+// looks like an object ID. Such a name is ignored, and nobody would find out
+// why a rule for it does nothing. The worker may publish a version first, so
+// this doesn't wait for a publication of its own.
+func (publisher *Publisher) checkNames(ctx context.Context, document Document, version string) {
+	if last := publisher.named.Swap(&version); last != nil && *last == version {
+		return
+	}
+
+	if disguised := document.Disguised(); len(disguised) > 0 {
+		publisher.logger.Ctx(ctx).Warn("the display names of some groups look like object IDs and are ignored, rules can name these groups by their ID",
+			zap.Int("groups", len(disguised)), zap.Strings("ids", disguised[:min(len(disguised), maxDisguised)]))
+	}
 }
 
 // Follow publishes after every change, and once a minute, until ctx ends. A

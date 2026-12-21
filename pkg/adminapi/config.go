@@ -40,6 +40,11 @@ type ConfigView struct {
 	// looked for.
 	KnownGroup func(group string) bool
 
+	// OnlyNamed reports whether this is the display name of a group an
+	// identity provider sent, and not the ID of one. Such a name gives no
+	// role. Without it, nothing is said about names in the role lists.
+	OnlyNamed func(group string) bool
+
 	// Warnings are shown as they are.
 	Warnings []string
 }

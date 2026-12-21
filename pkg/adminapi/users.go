@@ -3,6 +3,8 @@ package adminapi
 import (
 	"context"
 	"errors"
+	"net/http"
+	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"go.uber.org/zap"
@@ -10,6 +12,10 @@ import (
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/store"
 )
+
+// scimPrefix starts the ID of someone an identity provider sent who never
+// sent a request.
+const scimPrefix = "scim:"
 
 func (handler *Handler) users(ctx context.Context, request call) (reply, humane.Error) {
 	parameters := request.URL.Query()
@@ -58,9 +64,21 @@ func (handler *Handler) block(ctx context.Context, request call) (reply, humane.
 		return nil, reasonErr
 	}
 
-	user, userErr := handler.known(ctx, request.PathValue("id"))
+	identifier := request.PathValue("id")
+	if strings.HasPrefix(identifier, scimPrefix) {
+		handler.link(ctx)
+	}
+
+	user, userErr := handler.known(ctx, identifier)
 	if userErr != nil {
 		return nil, userErr
+	}
+
+	// Nobody knows which ID their token will have, so there is nothing to
+	// block. An answer that says they are blocked would be wrong.
+	if strings.HasPrefix(user.ID, scimPrefix) {
+		return nil, refusal(http.StatusConflict, humane.New("The gateway can't block someone it knows only from the identity provider.",
+			"To keep them out, disable them in the identity provider. Once they sent a request, they have an ID that can be blocked."))
 	}
 
 	entry := handler.entry(request, "user.block", user.ID, map[string]string{"reason": reason})

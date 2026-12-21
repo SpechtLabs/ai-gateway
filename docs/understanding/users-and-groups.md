@@ -35,18 +35,33 @@ A person's groups are the union of three sources:
 - the fixed `groups` of the issuer, which everyone of that issuer has,
 - the SCIM groups the person is a direct member of, each under its display name and under its Entra object ID.
 
-`modelAccess`, budgets, policies and the admin roles all read this one list, so a rule doesn't say where a group comes from.
+`modelAccess`, budgets, policies and routes all read this one list, so a rule doesn't say where a group comes from.
 A rule that names the object ID survives a rename of the group, and a rule that names the display name is easier to read.
+
+`auth.adminGroups`, `auth.viewerGroups` and `auth.contentReaders` are stricter: a SCIM group counts there by its object ID only.
+The owner of a group in Entra can give it any name, so a group that is renamed to `admin` would otherwise make all of its members admins of the gateway.
+Names in these three lists mean roles of the token and the fixed `groups` of an issuer, which only somebody who may change the app registration or this file can hand out.
+
+A display name that has the form of an object ID is ignored everywhere, because it could be the ID of another group.
+Each time the directory changes, the `admin` role logs how many groups have such a name, and their IDs.
 
 ## One person, one user
 
 A token and a SCIM user are the same person when, in this order,
 
+1. the gateway linked the two before, or
 1. the token's user claim equals the SCIM `externalId` or `userName`, or
-1. the token's name claim equals the SCIM `userName` or work email, compared without regard to case.
+1. the token's name claim equals the SCIM `userName`, or else the work email, compared without regard to case.
 
-The first rule matches when Entra maps `objectId` to `externalId`.
-The second matches Entra's usual mapping, which sends the user principal name as `userName`: it's the `preferred_username` of the token.
+The second rule matches when Entra maps `objectId` to `externalId`.
+The third matches Entra's usual mapping, which sends the user principal name as `userName`: it's the `preferred_username` of the token.
+It never matches two people with different object IDs, so somebody who gets the old address of a colleague doesn't get their groups.
+
+The link is made about a minute after the person's first request, and it stays when their name changes.
+Without it, a person who is renamed and disabled in one step would be a stranger to the third rule, and a stranger with a valid token gets in.
+The link goes away when the identity provider creates a user with the same name and another `externalId`, or gives a user another object ID, because that is somebody new.
+Until a person has sent a request there is no link, so [map `objectId` to `externalId`](../guides/provision-users-and-groups.md#set-the-attribute-mappings): then the second rule matches from the start and no name matters.
+
 Every replica makes this match for every request, from the directory it has in memory, so it makes no difference whether the person signed in first or SCIM sent them first.
 There is never a second record to merge: usage and budgets are always counted under the ID of the token, and the SCIM user only adds groups and the active flag to it.
 
@@ -55,7 +70,7 @@ An application that signs in with client credentials has no name claim, so only 
 ## How a change arrives
 
 The `admin` role answers SCIM, writes each change to Postgres with an entry in the audit log, and publishes the whole directory to Redis within about a second.
-For 5,000 users in 300 groups that document is about 750 kB.
+For 5,000 users in 300 groups that document is about 750 kB, and about 1 MB once all of them have sent a request.
 Replicas of `serve` and `admin` load it every two seconds, so a disabled account or a new membership applies within a few seconds of the identity provider's request, on every replica, without a new token.
 Entra itself runs a cycle about every 40 minutes, which is the larger part of the wait.
 
@@ -63,6 +78,11 @@ No request reads Postgres for this.
 A lookup in the loaded directory takes about a third of a microsecond on a laptop, in the benchmark next to the code.
 
 The cookie session of the web UI holds what the token said at sign-in and asks the directory again at every request, so a disabled person is out of the web UI as fast as out of the API.
+
+A role of the token is different, because the gateway only learns of a change from a new token.
+Somebody who loses an app role keeps it at the inference API until their token ends, and in the web UI until their session does: after an hour without a click, and after 12 hours at the latest.
+That includes the role of an admin.
+To take a role away at once, block the person or disable their account, or give the role to a SCIM group by its object ID in place of an app role.
 
 If Redis loses its data, the worker publishes the directory again from Postgres within a minute.
 A replica that can't reach Redis keeps the directory it has for five minutes and then refuses requests, which is the rule for all shared state.

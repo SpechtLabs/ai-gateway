@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -114,6 +115,43 @@ func awaitStatus(t *testing.T, address string, want int) {
 	}
 
 	t.Fatalf("%s = %d, want %d", address, last, want)
+}
+
+// A request that is mostly headers is refused before anything reads it. Go
+// takes 1 MB unless told otherwise.
+func TestHeadersAreBounded(t *testing.T) {
+	t.Parallel()
+
+	listener, listenErr := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if listenErr != nil {
+		t.Fatal(listenErr)
+	}
+
+	address := listener.Addr().String()
+	_ = listener.Close()
+
+	ctx, stop := context.WithCancel(t.Context())
+	finished := make(chan humane.Error, 1)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /", func(http.ResponseWriter, *http.Request) {})
+
+	server := lifecycle.NewServer(address, mux, newLogger(), lifecycle.WithDrainDelay(0), lifecycle.WithDrainTimeout(time.Second))
+	go func() { finished <- server.Run(ctx) }()
+
+	awaitStatus(t, "http://"+address+"/readyz", http.StatusOK)
+
+	for size, want := range map[int]int{32 << 10: http.StatusOK, 80 << 10: http.StatusRequestHeaderFieldsTooLarge} {
+		if status, _ := get(t, "http://"+address+"/?return="+strings.Repeat("a", size)); status != want {
+			t.Errorf("a request line of %d kB = %d, want %d", size>>10, status, want)
+		}
+	}
+
+	stop()
+
+	if runErr := <-finished; runErr != nil {
+		t.Errorf("Run() = %v", runErr)
+	}
 }
 
 func TestNotReady(t *testing.T) {

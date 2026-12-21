@@ -23,14 +23,37 @@ const (
 // only passes on errors of its own kind.
 var errRefused = humane.New("The request was refused.", "See the answer to the request.")
 
+// isActive reads whether a user may come in. A resource that doesn't say it
+// leaves that as it was. A value that means nothing is refused: it must not
+// let in somebody who was disabled.
+func isActive(resource object, before bool) (bool, *failure) {
+	given, said := resource[find(resource, "active")]
+	if !said {
+		return before, nil
+	}
+
+	switch active := given.(type) {
+	case bool:
+		return active, nil
+	case string:
+		// Microsoft Entra sends the text "False" unless a flag is set.
+		if strings.EqualFold(active, "true") || strings.EqualFold(active, "false") {
+			return strings.EqualFold(active, "true"), nil
+		}
+	}
+
+	return false, refuse(http.StatusBadRequest, "invalidValue", "The value of `active` has to be true or false.")
+}
+
 // userOf reads from a resource what the gateway works with, and leaves the
-// resource in the form it is kept in.
-func userOf(resource object) (store.DirectoryUser, *failure) {
+// resource in the form it is kept in. active is whether the user could come
+// in so far, for a resource that doesn't say it.
+func userOf(resource object, active bool) (store.DirectoryUser, *failure) {
 	protect(resource)
 
 	user := store.DirectoryUser{
 		UserName: strings.TrimSpace(text(resource, "userName")), ExternalID: text(resource, "externalId"),
-		DisplayName: text(resource, "displayName"), Email: workEmail(resource), Active: true,
+		DisplayName: text(resource, "displayName"), Email: workEmail(resource),
 	}
 
 	if user.UserName == "" {
@@ -41,12 +64,9 @@ func userOf(resource object) (store.DirectoryUser, *failure) {
 		user.DisplayName = text(name, "formatted")
 	}
 
-	// Microsoft Entra sends the text "False" unless a flag is set.
-	switch active := resource[find(resource, "active")].(type) {
-	case bool:
-		user.Active = active
-	case string:
-		user.Active = strings.EqualFold(active, "true")
+	var activeFailure *failure
+	if user.Active, activeFailure = isActive(resource, active); activeFailure != nil {
+		return store.DirectoryUser{}, activeFailure
 	}
 
 	delete(resource, find(resource, "active"))
@@ -107,7 +127,7 @@ func (server *Server) createUser(request call) (reply, *failure) {
 		return reply{}, decodeFailure
 	}
 
-	user, userFailure := userOf(resource)
+	user, userFailure := userOf(resource, true)
 	if userFailure != nil {
 		return reply{}, userFailure
 	}
@@ -254,7 +274,7 @@ func (server *Server) changeUser(request call, work func(resource object) (objec
 				return before, nil, errRefused
 			}
 
-			after, userErr := userOf(resource)
+			after, userErr := userOf(resource, before.Active)
 			if userErr != nil {
 				problem = userErr
 

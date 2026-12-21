@@ -20,6 +20,9 @@ type validation struct {
 	Upstreams int               `json:"upstreams"`
 	Groups    []string          `json:"groups"`
 	Warnings  []catalog.Warning `json:"warnings"`
+
+	// RuleWarnings are about the file alone. See config.Config.Warnings.
+	RuleWarnings []string `json:"ruleWarnings,omitempty"`
 }
 
 func newValidateCommand(opts *options) *cobra.Command {
@@ -45,7 +48,7 @@ func runValidate(cmd *cobra.Command, opts *options, online bool) error {
 		return loadErr
 	}
 
-	result := validation{File: path, Models: len(settings.Models), Upstreams: len(settings.Upstreams), Groups: groupsOf(settings)}
+	result := validation{File: path, Models: len(settings.Models), Upstreams: len(settings.Upstreams), Groups: groupsOf(settings), RuleWarnings: settings.Warnings()}
 	blocking := 0
 
 	if online {
@@ -57,7 +60,7 @@ func runValidate(cmd *cobra.Command, opts *options, online bool) error {
 		result.Warnings = warnings
 	}
 
-	lines := make([]string, 0, len(result.Warnings)+2)
+	lines := make([]string, 0, len(result.Warnings)+len(result.RuleWarnings)+2)
 
 	for _, warning := range result.Warnings {
 		if warning.Blocking {
@@ -65,6 +68,10 @@ func runValidate(cmd *cobra.Command, opts *options, online bool) error {
 		}
 
 		lines = append(lines, fmt.Sprintf("%s  %s: %s", warning.Upstream, warning.Model, warning.Message))
+	}
+
+	for _, warning := range result.RuleWarnings {
+		lines = append(lines, "warning  "+warning)
 	}
 
 	lines = append(lines, "Groups the rules use: "+strings.Join(result.Groups, ", ")+". Compare them with the app roles of your identity provider.",
@@ -84,7 +91,7 @@ func runValidate(cmd *cobra.Command, opts *options, online bool) error {
 // groupsOf lists every group a rule names. One that nobody has grants
 // nothing, so a typo only shows up here.
 func groupsOf(settings *config.Config) []string {
-	groups := append(slices.Clone(settings.Auth.AdminGroups), settings.Auth.ViewerGroups...)
+	groups := slices.Concat(settings.Auth.AdminGroups, settings.Auth.ViewerGroups, settings.Auth.ContentReaders)
 
 	for _, grant := range settings.ModelAccess.Grants {
 		groups = append(groups, grant.Group)
