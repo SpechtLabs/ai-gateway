@@ -5,6 +5,8 @@ import (
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
+
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
 const (
@@ -98,6 +100,64 @@ func (worker *Worker) ingestAll(ctx context.Context) humane.Error {
 	return nil
 }
 
+// maintain also deletes stored content whose time has ended. It does so
+// whatever `store.content` says now: content that was stored while it was on
+// must still end after it was turned off.
 func (worker *Worker) maintain(ctx context.Context) humane.Error {
+	if expireErr := worker.database.ExpireContent(ctx, worker.clock()); expireErr != nil {
+		return expireErr
+	}
+
 	return worker.database.Maintain(ctx, worker.clock(), worker.settings.Store.KeepEvents)
+}
+
+const (
+	// contentInterval is how often the content of requests is copied.
+	contentInterval = 2 * time.Second
+
+	// contentBatch is how many requests' content one step copies. Each can
+	// be large.
+	contentBatch = 20
+)
+
+// StoreContent copies what requests carried from Redis to Postgres, where
+// `store.content` is on. Two workers may copy the same ones, which changes
+// nothing. With the setting off, what still waits is thrown away.
+func (worker *Worker) StoreContent(ctx context.Context) humane.Error {
+	for ctx.Err() == nil {
+		waiting, readErr := worker.contents.Waiting(ctx, contentBatch)
+		if readErr != nil || len(waiting) == 0 {
+			return readErr
+		}
+
+		if saveErr := worker.saveContent(ctx, waiting); saveErr != nil {
+			return saveErr
+		}
+	}
+
+	return nil
+}
+
+// saveContent stores one batch and takes it out of Redis.
+func (worker *Worker) saveContent(ctx context.Context, waiting []state.Kept) humane.Error {
+	identifiers, contents := make([]string, 0, len(waiting)), make([]state.Content, 0, len(waiting))
+
+	for _, kept := range waiting {
+		identifiers = append(identifiers, kept.ID)
+
+		// An entry nobody could read has no request.
+		if kept.Content.RequestID != "" {
+			contents = append(contents, kept.Content)
+		}
+	}
+
+	if worker.settings.Store.StoresContent() && len(contents) > 0 {
+		now := worker.clock()
+
+		if saveErr := worker.database.SaveContent(ctx, contents, now, now.Add(worker.settings.Store.KeepContent)); saveErr != nil {
+			return humane.Wrap(saveErr, "The content of requests can't be stored.", "It waits in Redis, which keeps the last thousand. Check the connection to Postgres.")
+		}
+	}
+
+	return worker.contents.Forget(ctx, identifiers)
 }

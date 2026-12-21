@@ -3,10 +3,12 @@ package mocks
 import (
 	"context"
 	"sync"
+	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/store"
 )
 
@@ -17,6 +19,9 @@ type Writer struct {
 
 	// Revocable is the grant RevokeGrant finds.
 	Revocable *store.Grant
+
+	// Contents is what requests carried, by request ID.
+	Contents map[string]state.Content
 
 	mutex   sync.Mutex
 	entries []v1alpha1.AuditEntry
@@ -42,6 +47,16 @@ func (writer *Writer) record(entry v1alpha1.AuditEntry) humane.Error {
 // Block implements store.Writer.
 func (writer *Writer) Block(_ context.Context, _, _ string, entry v1alpha1.AuditEntry) humane.Error {
 	return writer.record(entry)
+}
+
+// ReadContent implements store.Writer.
+func (writer *Writer) ReadContent(_ context.Context, requestID string, _ time.Time, entry v1alpha1.AuditEntry) (state.Content, humane.Error) {
+	content, known := writer.Contents[requestID]
+	if !known {
+		return state.Content{}, store.NotFound("Nothing is stored for this request.", "Use one the test knows.")
+	}
+
+	return content, writer.record(entry)
 }
 
 // Unblock implements store.Writer.

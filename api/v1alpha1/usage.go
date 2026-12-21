@@ -61,6 +61,9 @@ type UsageEvent struct {
 	// AgentParent is the agent that started this subagent, as that one's `agent`. It is empty for a subagent of the main agent, and where the program doesn't say.
 	AgentParent string `json:"agentParent,omitempty"`
 
+	// Content says whether the gateway keeps what this request carried: `readable` when the caller may open it, `restricted` when it is kept but not for them. It is missing when nothing is kept.
+	Content string `json:"content,omitempty"`
+
 	// Endpoint is the API that was called.
 	Endpoint string `json:"endpoint"`
 

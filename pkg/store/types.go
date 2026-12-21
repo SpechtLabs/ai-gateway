@@ -5,6 +5,7 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/store/filter"
 )
 
@@ -41,6 +42,26 @@ type Scope struct {
 
 	// Filter is what people typed into the search.
 	Filter filter.Filter
+}
+
+// Decision is a request with the trace of how it was routed.
+type Decision struct {
+	// User is the ID of the caller, to decide who may read it.
+	User string
+
+	// RequestedModel is the name the client sent.
+	RequestedModel string
+
+	// Model is the model behind it.
+	Model string
+
+	// Tried are the calls as the event lists them. They stand in where
+	// Trace is nil.
+	Tried []state.Attempt
+
+	// Trace is nil for a request from before traces were kept, and for one
+	// whose replica died before it ended.
+	Trace *state.Trace
 }
 
 // EventFilter selects usage events.

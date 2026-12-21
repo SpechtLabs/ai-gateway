@@ -3,6 +3,7 @@ package mocks
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -36,6 +37,14 @@ type Reader struct {
 
 	// Circles are the known groups, with the people in them.
 	Circles []v1alpha1.GroupDetail
+
+	// Decisions are the traces of requests, by request ID.
+	Decisions map[string]store.Decision
+
+	// Stored names the requests whose content is stored.
+	Stored map[string]bool
+
+	asked atomic.Int64
 
 	// Given are the grants.
 	Given []v1alpha1.Grant
@@ -134,6 +143,40 @@ func (reader *Reader) Groups(context.Context) ([]v1alpha1.Group, humane.Error) {
 	}
 
 	return groups, reader.Problem
+}
+
+// AskedStored counts the calls of StoredContent.
+func (reader *Reader) AskedStored() int {
+	return int(reader.asked.Load())
+}
+
+// StoredContent implements store.Reader.
+func (reader *Reader) StoredContent(_ context.Context, requestIDs []string, _ time.Time) (map[string]bool, humane.Error) {
+	stored := map[string]bool{}
+
+	reader.asked.Add(1)
+
+	for _, id := range requestIDs {
+		if reader.Stored[id] {
+			stored[id] = true
+		}
+	}
+
+	return stored, reader.Problem
+}
+
+// Decision implements store.Reader.
+func (reader *Reader) Decision(_ context.Context, requestID string) (store.Decision, humane.Error) {
+	if reader.Problem != nil {
+		return store.Decision{}, reader.Problem
+	}
+
+	found, known := reader.Decisions[requestID]
+	if !known {
+		return store.Decision{}, store.NotFound("There is no such request.", "Use one the test knows.")
+	}
+
+	return found, nil
 }
 
 // Group implements store.Reader.

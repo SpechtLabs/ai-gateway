@@ -122,6 +122,7 @@ func TestSchemasMatchTypes(t *testing.T) {
 		v1alpha1.UpstreamList{}, v1alpha1.AuditEntry{}, v1alpha1.AuditList{}, v1alpha1.Model{}, v1alpha1.ModelList{}, v1alpha1.Config{},
 		v1alpha1.ShadowRun{}, v1alpha1.ShadowDifference{}, v1alpha1.ShadowReport{}, v1alpha1.ShadowReportList{}, v1alpha1.Error{},
 		v1alpha1.Attempt{}, v1alpha1.HealthReport{}, v1alpha1.HealthBucket{}, v1alpha1.SideCounts{}, v1alpha1.KindCounts{}, v1alpha1.Failover{}, v1alpha1.Break{}, v1alpha1.Refusal{},
+		v1alpha1.DecisionReason{}, v1alpha1.DecisionCandidate{}, v1alpha1.DecisionAttempt{}, v1alpha1.DecisionBudget{}, v1alpha1.Decision{}, v1alpha1.StoredBody{}, v1alpha1.StoredContent{}, v1alpha1.ContentStorage{},
 	}
 
 	for _, value := range types {

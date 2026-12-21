@@ -1,0 +1,104 @@
+package adminapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+
+	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
+	"github.com/spechtlabs/ai-gateway/pkg/store"
+)
+
+func TestDecision(t *testing.T) {
+	t.Parallel()
+
+	traced := store.Decision{
+		User: "entra:user-1", RequestedModel: "fast", Model: "sonnet",
+		Trace: &state.Trace{
+			Renamed: state.Reason{Code: state.ReasonAlias, Name: "sonnet"},
+			Allowed: state.Reason{Code: state.ReasonGrantGroup, Name: "everyday", Detail: "engineering"},
+			Candidates: []state.TraceCandidate{
+				{Upstream: "bedrock", ModelID: "sonnet-at-bedrock", Outcome: state.OutcomeSkipped, Reason: state.Reason{Code: state.ReasonQuota, Used: 950, Limit: 1000, Percent: 90}},
+				{Upstream: "direct", ModelID: "sonnet-direct", Outcome: state.OutcomeCalled, Reason: state.Reason{Code: state.ReasonOverflow}},
+			},
+			Calls: []state.TraceCall{
+				{Upstream: "direct", ModelID: "sonnet-direct", Format: "messages", Status: 529, Error: state.FailureServer, DurationMillis: 40, Next: state.Reason{Code: state.ReasonRetry, Detail: "server_error"}},
+				{Upstream: "direct", ModelID: "sonnet-direct", Format: "messages", Status: 200, FirstByteMillis: 300, DurationMillis: 2100, RequestID: "req_provider"},
+			},
+			Changes: []state.Reason{{Code: state.ReasonParameterDropped, Name: "top_k"}},
+			Budgets: []state.TraceBudget{{Name: "weekly", Reserved: 5000, Settled: 4200}},
+		},
+	}
+	old := store.Decision{User: "entra:user-1", RequestedModel: "sonnet", Model: "sonnet", Tried: []state.Attempt{{Upstream: "direct", Status: 200, Millis: 120}}}
+	foreign := store.Decision{User: "entra:someone-else", RequestedModel: "sonnet", Model: "sonnet"}
+
+	cases := []struct {
+		name, caller, id string
+		wantStatus       int
+		check            func(t *testing.T, decision v1alpha1.Decision)
+	}{
+		{name: "the owner reads every part", caller: "user-1", id: "traced", wantStatus: http.StatusOK, check: func(t *testing.T, decision v1alpha1.Decision) {
+			t.Helper()
+
+			if decision.Renamed == nil || decision.Renamed.Code != "alias" || decision.Allowed == nil || decision.Allowed.Sentence != `The group "engineering" is granted the models of "everyday".` {
+				t.Errorf("renamed = %+v, allowed = %+v", decision.Renamed, decision.Allowed)
+			}
+
+			skipped := decision.Candidates[0]
+			if skipped.Outcome != "skipped" || skipped.RunsAs != "sonnet-at-bedrock" || skipped.Reason.Sentence != "Its quota is at 950 of 1000 tokens a minute, and with this request it would pass the mark of 90%." {
+				t.Errorf("the skipped candidate = %+v, %+v", skipped, skipped.Reason)
+			}
+
+			first, last := decision.Attempts[0], decision.Attempts[1]
+			if first.Next == nil || first.Next.Code != "retry" || first.Error != "server_error" || last.Next != nil || last.ProviderRequestID != "req_provider" || last.FirstByteMillis != 300 {
+				t.Errorf("attempts = %+v, %+v", first, last)
+			}
+
+			if len(decision.Changes) != 1 || decision.Changes[0].Sentence != `The parameter "top_k" was left out, because the upstream rejects it.` {
+				t.Errorf("changes = %+v", decision.Changes)
+			}
+
+			if len(decision.Budgets) != 1 || decision.Budgets[0] != (v1alpha1.DecisionBudget{Name: "weekly", ReservedMicros: 5000, SettledMicros: 4200}) {
+				t.Errorf("budgets = %+v", decision.Budgets)
+			}
+		}},
+		{name: "a viewer reads other people's", caller: "viewer-1", id: "foreign", wantStatus: http.StatusOK},
+		{name: "an admin reads other people's", caller: "admin-1", id: "foreign", wantStatus: http.StatusOK},
+		// Not a 403: that would say the request exists.
+		{name: "nobody else's exists for a person", caller: "user-1", id: "foreign", wantStatus: http.StatusNotFound},
+		{name: "an unknown request", caller: "admin-1", id: "nothing", wantStatus: http.StatusNotFound},
+		{name: "a request from before traces has its calls", caller: "user-1", id: "old", wantStatus: http.StatusOK, check: func(t *testing.T, decision v1alpha1.Decision) {
+			t.Helper()
+
+			if decision.Candidates == nil || len(decision.Candidates) != 0 || len(decision.Attempts) != 1 || decision.Attempts[0].DurationMillis != 120 {
+				t.Errorf("decision = %+v", decision)
+			}
+		}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			test := newWorld()
+			test.stored.Decisions = map[string]store.Decision{"traced": traced, "old": old, "foreign": foreign}
+
+			status, body := send(t, test.handler, tc.caller, http.MethodGet, "/api/v1/usage/events/"+tc.id+"/decision", "", nil)
+			if status != tc.wantStatus {
+				t.Fatalf("status = %d, want %d: %s", status, tc.wantStatus, body)
+			}
+
+			if tc.check == nil {
+				return
+			}
+
+			var decision v1alpha1.Decision
+			if decodeErr := json.Unmarshal([]byte(body), &decision); decodeErr != nil {
+				t.Fatal(decodeErr)
+			}
+
+			tc.check(t, decision)
+		})
+	}
+}

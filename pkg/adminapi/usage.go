@@ -100,6 +100,10 @@ func (handler *Handler) usageEvents(ctx context.Context, request call) (reply, h
 		cursor = events[len(events)-1].Cursor
 	}
 
+	if markErr := handler.markContent(ctx, request, events); markErr != nil {
+		return nil, markErr
+	}
+
 	return v1alpha1.UsageEventList{Items: events, NextCursor: cursor}, nil
 }
 

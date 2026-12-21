@@ -6,7 +6,7 @@ import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useApi } from "@/lib/api/hooks";
-import type { EventWithContent, StoredBody, StoredContent } from "@/lib/api/pending";
+import type { StoredBody, StoredContent, UsageEvent } from "@/lib/api/types.gen";
 import { bytes, foldAbove, type Part, readable, startOf, type Turn } from "@/lib/content";
 import { count } from "@/lib/format";
 import { formatNames } from "@/lib/models";
@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
  * when the person asks for it, because the gateway writes every reading into
  * its audit log. Without stored content nothing is shown at all.
  */
-export function Carried({ event }: { event: EventWithContent }) {
+export function Carried({ event }: { event: UsageEvent }) {
   const [asked, setAsked] = useState(false);
   const loaded = useApi<StoredContent>(
     asked ? `/api/v1/usage/events/${encodeURIComponent(event.requestId)}/content` : null,
@@ -67,6 +67,7 @@ export function Bodies({ content }: { content: StoredContent }) {
       </TabsList>
       <TabsContent value="sent">
         <Body stored={content.sent} what="what was sent" />
+        <Headers headers={content.sent.headers} />
       </TabsContent>
       {content.forwarded && (
         <TabsContent value="forwarded">
@@ -79,6 +80,27 @@ export function Bodies({ content }: { content: StoredContent }) {
         </TabsContent>
       )}
     </Tabs>
+  );
+}
+
+/** The headers the program sent. The gateway keeps none that carries a credential. */
+function Headers({ headers }: { headers?: Record<string, string[]> }) {
+  const names = Object.keys(headers ?? {}).sort((left, right) => left.localeCompare(right));
+  if (!headers || names.length === 0) return null;
+  return (
+    <details className="mt-3 max-w-5xl">
+      <summary className="link w-fit cursor-pointer text-sm">
+        {names.length === 1 ? "1 header" : `${names.length} headers`}, without the credentials
+      </summary>
+      <dl className="mt-2 grid gap-x-4 gap-y-1 font-mono text-sm sm:grid-cols-[minmax(0,auto)_minmax(0,1fr)]">
+        {names.map((name) => (
+          <div key={name} className="contents">
+            <dt className="text-muted-foreground">{name}</dt>
+            <dd className="[overflow-wrap:anywhere] max-sm:mb-1">{headers[name].join(", ")}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }
 
@@ -108,8 +130,8 @@ function Body({ stored, what }: { stored: StoredBody; what: string }) {
         <p className="border-l-4 border-warning-fill pl-3 text-pretty">
           <strong className="font-bold">Only the start was kept.</strong> The gateway stores{" "}
           {bytes(new Blob([stored.body]).size)}
-          {stored.bytes !== undefined && ` of the ${bytes(stored.bytes)}`} this body had, so it ends in the middle
-          {!parsed && " and can only be shown as text"}.
+          {stored.bytes !== undefined && ` of the ${bytes(stored.bytes)}`} this body had,{" "}
+          {parsed ? "so some of its texts are cut short" : "so it ends in the middle and can only be shown as text"}.
         </p>
       )}
       {raw ? (

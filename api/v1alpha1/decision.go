@@ -1,0 +1,147 @@
+package v1alpha1
+
+// DecisionReason is why the gateway did something with a request.
+type DecisionReason struct {
+	// Code names the reason for programs. A code never changes its meaning.
+	Code string `json:"code"`
+
+	// Sentence says it to a person, with the numbers it was decided on.
+	Sentence string `json:"sentence"`
+}
+
+// DecisionCandidate is a provider the model of a request could have run at.
+type DecisionCandidate struct {
+	// Upstream is the provider.
+	Upstream string `json:"upstream"`
+
+	// RunsAs is the name the model has there. It is missing for a provider
+	// that was ruled out before the request started.
+	RunsAs string `json:"runsAs,omitempty"`
+
+	// Outcome is `called` for a provider that got at least one call,
+	// `skipped` for one that was ruled out, and `unused` for one that was
+	// never needed.
+	Outcome string `json:"outcome"`
+
+	// Reason says why.
+	Reason *DecisionReason `json:"reason,omitempty"`
+}
+
+// DecisionAttempt is one call to a provider, with what followed it.
+type DecisionAttempt struct {
+	// Upstream is the provider that was called.
+	Upstream string `json:"upstream"`
+
+	// ModelID is the name of the model the provider received.
+	ModelID string `json:"modelId,omitempty"`
+
+	// Endpoint is the API of the provider, where it has more than one.
+	Endpoint string `json:"endpoint,omitempty"`
+
+	// Format is the format the request was sent in.
+	Format string `json:"format,omitempty"`
+
+	// Status is what the provider answered with, or 0 if it didn't.
+	Status int `json:"status"`
+
+	// Error is how the call failed: `rate_limit`, `server_error`,
+	// `timeout`, `auth`, or `stream` for an answer that broke off.
+	Error string `json:"error,omitempty"`
+
+	// FirstByteMillis is the time until the provider began to answer.
+	FirstByteMillis int64 `json:"firstByteMillis,omitempty"`
+
+	// DurationMillis is the time until the call ended.
+	DurationMillis int64 `json:"durationMillis"`
+
+	// ProviderRequestID is the ID the provider gave the call.
+	ProviderRequestID string `json:"providerRequestId,omitempty"`
+
+	// Next says why another call followed, or why none did after a failure.
+	Next *DecisionReason `json:"next,omitempty"`
+}
+
+// DecisionBudget is what a request took from one budget.
+type DecisionBudget struct {
+	// Name is the budget.
+	Name string `json:"name"`
+
+	// ReservedMicros was held back when the request started, in millionths
+	// of a US dollar.
+	ReservedMicros int64 `json:"reservedMicros"`
+
+	// SettledMicros was charged when it ended.
+	SettledMicros int64 `json:"settledMicros"`
+}
+
+// Decision says why a request went where it went.
+type Decision struct {
+	// RequestedModel is the name the program sent.
+	RequestedModel string `json:"requestedModel"`
+
+	// Model is the model behind it.
+	Model string `json:"model"`
+
+	// Renamed says how the name became the model. It is missing when the
+	// program sent the model's own name.
+	Renamed *DecisionReason `json:"renamed,omitempty"`
+
+	// Allowed says what let the person use the model.
+	Allowed *DecisionReason `json:"allowed,omitempty"`
+
+	// Candidates are the providers of the model in the order of its route.
+	// The list is empty for a request from before the gateway kept this.
+	Candidates []DecisionCandidate `json:"candidates"`
+
+	// Attempts are the calls to providers in order.
+	Attempts []DecisionAttempt `json:"attempts"`
+
+	// Changes are what the gateway changed about the request or the answer.
+	Changes []DecisionReason `json:"changes,omitempty"`
+
+	// Budgets are the budgets the request was held against.
+	Budgets []DecisionBudget `json:"budgets,omitempty"`
+}
+
+// StoredBody is one body of a request as it was on the wire.
+type StoredBody struct {
+	// Format is the API format: `messages`, `responses` or `chat`.
+	Format string `json:"format"`
+
+	// Body is the JSON text. It ends early when `truncated` is set, and
+	// with the setting `redacted` it has no secrets and no personal data.
+	Body string `json:"body"`
+
+	// Truncated is set when the gateway kept only the start.
+	Truncated bool `json:"truncated,omitempty"`
+
+	// Bytes is the size of the whole body, where it was cut.
+	Bytes int `json:"bytes,omitempty"`
+
+	// Headers are the headers that came with it, without credentials.
+	Headers map[string][]string `json:"headers,omitempty"`
+}
+
+// StoredContent is what a request carried. Every read of it is written to
+// the audit log.
+type StoredContent struct {
+	// Sent is the request as the program sent it.
+	Sent StoredBody `json:"sent"`
+
+	// Forwarded is the request as the provider got it, where the gateway
+	// translated or changed it.
+	Forwarded *StoredBody `json:"forwarded,omitempty"`
+
+	// Answer is the answer as the program got it. A stream is put together
+	// into its final message.
+	Answer *StoredBody `json:"answer,omitempty"`
+}
+
+// ContentStorage says that the gateway keeps prompts and answers.
+type ContentStorage struct {
+	// RetentionHours is how long they are kept.
+	RetentionHours int `json:"retentionHours"`
+
+	// Readers is how many people the gateway knows who may read them.
+	Readers int `json:"readers"`
+}

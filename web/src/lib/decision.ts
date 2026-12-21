@@ -2,7 +2,7 @@
 // first provider, are answered on the first try and are changed by nothing.
 // Those get one line. Only a decision in which something happened is told
 // step by step.
-import type { Decision } from "./api/pending";
+import type { Decision, DecisionAttempt } from "./api/types.gen";
 
 /** Whether nothing happened that a person would need to follow. */
 export function isPlain(decision: Decision): boolean {
@@ -10,7 +10,7 @@ export function isPlain(decision: Decision): boolean {
   return (
     !decision.renamed &&
     decision.attempts.length <= 1 &&
-    (decision.attempts[0]?.status ?? 200) < 400 &&
+    decision.attempts.every((attempt) => !resultOf(attempt).failed) &&
     !decision.changes?.length &&
     decision.candidates.every(({ outcome }) => outcome !== "skipped") &&
     called.length <= 1 &&
@@ -18,9 +18,31 @@ export function isPlain(decision: Decision): boolean {
   );
 }
 
-/** The provider that answered, or that was called last. */
-export function chosenOf(decision: Decision) {
-  return decision.candidates.findLast(({ outcome }) => outcome === "called");
+/**
+ * The provider that answered, or that was called last. A request from before
+ * the gateway kept its candidates only has its calls.
+ */
+export function chosenOf(decision: Decision): { upstream: string; first: boolean } | undefined {
+  const called = decision.candidates.findLast(({ outcome }) => outcome === "called");
+  if (called) return { upstream: called.upstream, first: decision.candidates[0] === called };
+  const last = decision.attempts.at(-1);
+  return last && { upstream: last.upstream, first: false };
+}
+
+const failures: Record<NonNullable<DecisionAttempt["error"]>, string> = {
+  rate_limit: "too busy",
+  server_error: "an error",
+  timeout: "no answer in time",
+  auth: "login refused",
+  stream: "broke off",
+};
+
+/** How a call ended, in a few words. A call without a status got no answer at all. */
+export function resultOf(attempt: DecisionAttempt): { words: string; failed: boolean } {
+  const failed = attempt.status === 0 || attempt.status >= 400 || attempt.error !== undefined;
+  const how = attempt.error ? failures[attempt.error] : undefined;
+  if (attempt.status === 0) return { words: how ?? "no answer", failed };
+  return { words: how ? `status ${attempt.status}, ${how}` : `status ${attempt.status}`, failed };
 }
 
 /** The whole decision as text, for pasting into a ticket. Codes are included, because support searches by them. */
@@ -37,8 +59,10 @@ export function decisionText(decision: Decision): string {
   decision.attempts.forEach((attempt, index) => {
     const id = attempt.providerRequestId ? `, provider's ID ${attempt.providerRequestId}` : "";
     const next = attempt.next ? `. Then: ${attempt.next.sentence} [${attempt.next.code}]` : "";
+    const as = attempt.modelId ? ` as ${attempt.modelId}` : "";
+    const at = attempt.endpoint ? ` on ${attempt.endpoint}` : "";
     lines.push(
-      `Try ${index + 1}, ${attempt.upstream}: status ${attempt.status} after ${attempt.durationMillis} ms${id}${next}`,
+      `Try ${index + 1}, ${attempt.upstream}${as}${at}: ${resultOf(attempt).words} after ${attempt.durationMillis} ms${id}${next}`,
     );
   });
   for (const change of decision.changes ?? []) reason("Changed", change);

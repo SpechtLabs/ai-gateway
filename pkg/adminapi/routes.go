@@ -78,6 +78,10 @@ func (handler *Handler) routes() []route {
 		{pattern: "GET /api/v1/models", need: roleUser, handle: handler.models},
 		{pattern: "GET /api/v1/connect", need: roleUser, handle: handler.connect},
 		{pattern: "GET /api/v1/usage/events", need: roleUser, handle: handler.usageEvents},
+		{pattern: "GET /api/v1/usage/events/{id}/decision", need: roleUser, handle: handler.decision},
+		// The handler asks for more than a role: an admin who is a reader of
+		// content too.
+		{pattern: "GET /api/v1/usage/events/{id}/content", need: roleUser, handle: handler.storedContent},
 		{pattern: "GET /api/v1/usage/summary", need: roleUser, handle: handler.usageSummary},
 		{pattern: "GET /api/v1/sessions", need: roleUser, handle: handler.sessions},
 		{pattern: "GET /api/v1/sessions/{id}", need: roleUser, handle: handler.session},
@@ -213,10 +217,11 @@ func (handler *Handler) unknown(writer http.ResponseWriter, request *http.Reques
 	handler.refuse(writer, request, refusal(http.StatusNotFound, humane.New("There is no such endpoint.", "Check the method and the path.")))
 }
 
-func (handler *Handler) me(_ context.Context, request call) (reply, humane.Error) { //nolint:golint-sl,nolintlint // Everything is known already.
+func (handler *Handler) me(ctx context.Context, request call) (reply, humane.Error) { //nolint:golint-sl,nolintlint // Nothing here can fail.
 	return v1alpha1.Me{
 		User: request.principal.ID, Name: request.principal.Name,
 		Groups: append([]string{}, request.principal.Groups...), Role: string(request.role), Support: handler.support,
+		ContentStorage: handler.contentStorage(ctx),
 	}, nil
 }
 

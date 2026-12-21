@@ -267,6 +267,81 @@ var _ = Describe("providers", func() {
 		Expect(stream.body).To(HaveSuffix("data: [DONE]\n\n"))
 	})
 
+	It("says why a request went where it went, to its owner and to admins", func() {
+		user := unique("why")
+		bearer := token(user, "")
+
+		sent := ask(bearer, "/v1/responses", `{"model":"claude-sonnet-5-5","input":"[[say:hello]]"}`)
+		Expect(sent.status).To(Equal(http.StatusOK), sent.body)
+
+		var id string
+
+		Eventually(func() string {
+			id = mine(user, "/usage/events").get("items.0.requestId")
+
+			return id
+		}).ShouldNot(BeEmpty())
+
+		decision := mine(user, "/usage/events/"+id+"/decision")
+		Expect(decision.status).To(Equal(http.StatusOK), decision.body)
+		Expect(decision.get("requestedModel")).To(Equal("claude-sonnet-5-5"))
+		Expect(decision.get("allowed.code")).To(HavePrefix("grant_"), decision.body)
+		Expect(decision.get("allowed.sentence")).NotTo(BeEmpty())
+		Expect(decision.get(`candidates.#(outcome=="called")#.upstream`)).To(Equal(`["mock"]`), decision.body)
+		Expect(decision.get(`candidates.#(outcome=="called").reason.code`)).NotTo(BeEmpty())
+		Expect(decision.get(`candidates.#(outcome=="called").runsAs`)).NotTo(BeEmpty())
+		Expect(decision.get("attempts.#")).To(Equal("1"))
+		Expect(decision.get("attempts.0.status")).To(Equal("200"))
+		Expect(decision.get("attempts.0.format")).To(Equal("messages"))
+		Expect(decision.get(`changes.#(code=="translated").sentence`)).To(ContainSubstring(`from "responses" to "messages"`), decision.body)
+		Expect(decision.get(`budgets.#(name=="weekly").settledMicros`)).NotTo(BeEmpty(), decision.body)
+
+		// The trace holds nothing of the request.
+		Expect(decision.body).NotTo(ContainSubstring("hello"))
+
+		Expect(admin(http.MethodGet, "/usage/events/"+id+"/decision", "").status).To(Equal(http.StatusOK))
+		Expect(mine(unique("stranger"), "/usage/events/"+id+"/decision").status).To(Equal(http.StatusNotFound))
+	})
+
+	// The local stack keeps content, which deploy/local/aigw.yaml turns on
+	// for the demo.
+	It("keeps what a request carried for the readers of content, and logs each read", func() {
+		user := unique("kept")
+		bearer := token(user, "")
+
+		sent := call(http.MethodPost, gatewayURL+"/v1/responses", bearer, `{"model":"claude-sonnet-5-5","input":"[[say:kept-answer]]"}`, map[string]string{"X-Upstream-Token": "kept-secret"})
+		Expect(sent.status).To(Equal(http.StatusOK), sent.body)
+
+		var id string
+
+		// A worker stores the content a moment after the event.
+		Eventually(func() string {
+			events := mine(user, "/usage/events")
+			id = events.get("items.0.requestId")
+
+			return events.get("items.0.content")
+		}).Should(Equal("restricted"), "the owner is told that it is kept, and can't open it")
+
+		Expect(mine(user, "/usage/events").body).NotTo(ContainSubstring("kept-answer"), "the list never carries a body")
+		Expect(mine(user, "/me").get("contentStorage.retentionHours")).To(Equal("72"))
+		Expect(mine(user, "/usage/events/"+id+"/content").status).To(Equal(http.StatusForbidden))
+
+		content := admin(http.MethodGet, "/usage/events/"+id+"/content", "")
+		Expect(content.status).To(Equal(http.StatusOK), content.body)
+		Expect(content.get("sent.format")).To(Equal("responses"))
+		Expect(content.get("sent.body")).To(ContainSubstring("[[say:kept-answer]]"))
+		Expect(content.get("forwarded.format")).To(Equal("messages"), content.body)
+		Expect(content.get("forwarded.body")).To(ContainSubstring("[[say:kept-answer]]"))
+		Expect(content.get("answer.body")).To(ContainSubstring("kept-answer"), content.body)
+		Expect(content.get("sent.headers.Content-Type")).NotTo(BeEmpty(), content.body)
+		Expect(content.body).NotTo(ContainSubstring("kept-secret"), "no credential is kept")
+		Expect(content.body).NotTo(ContainSubstring(bearer))
+
+		audit := admin(http.MethodGet, "/audit", "")
+		Expect(audit.get(`items.#(target=="`+id+`").action`)).To(Equal("content.read"), audit.body)
+		Expect(audit.get(`items.#(target=="` + id + `").actor`)).NotTo(BeEmpty())
+	})
+
 	It("says which upstreams are the fake provider", func() {
 		list := admin(http.MethodGet, "/upstreams", "")
 		Expect(list.status).To(Equal(http.StatusOK))

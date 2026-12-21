@@ -2,7 +2,7 @@
 // which tools were called and what they returned. The three formats differ in
 // where they keep that, and this reads all three. What it doesn't know stays
 // visible as raw JSON, so nothing is hidden by a format the UI is behind on.
-import type { StoredBody } from "./api/pending";
+import type { StoredBody } from "./api/types.gen";
 
 export interface Part {
   kind: "text" | "thinking" | "tool_call" | "tool_result" | "other";

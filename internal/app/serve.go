@@ -24,6 +24,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/endpoint"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/keep"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/refused"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/screen"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
@@ -111,7 +112,7 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 	gate := retention.NewGate(residencies(settings))
 	watcher := snapshot.New(store, gate, signals.Logger)
 	shared := grace.New(stateotel.New(store, signals.Tracer), watcher.Blocked, signals.Logger)
-	serving := &serving{settings: settings, connections: connections, gate: gate, watcher: watcher, shared: shared, metrics: metrics, signals: signals, counters: store, replica: processID(), version: app.build.Version}
+	serving := &serving{settings: settings, connections: connections, gate: gate, watcher: watcher, shared: shared, metrics: metrics, signals: signals, counters: store, contents: store, replica: processID(), version: app.build.Version}
 	serving.refusals = refused.New(store, serving.replica)
 
 	handlers, handlersErr := serving.handlers(ctx)
@@ -171,6 +172,7 @@ type serving struct {
 	metrics     *metric.Request
 	signals     *signals
 	counters    state.Counters
+	contents    state.Contents
 	refusals    *refused.Tally
 	replica     string
 	version     string
@@ -252,7 +254,10 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 		logger, serving.signals.Tracer, limits, endpoint.WithRules(screening), endpoint.WithAutoModels(serving.shared),
 		endpoint.WithPublicURL(settings.Server.PublicURL), endpoint.WithMetrics(serving.metrics), endpoint.WithRefusals(serving.refusals),
 		endpoint.WithDiscovery(discoveryOf(settings, serving.version)), endpoint.WithCodexCatalog(catalog),
-		endpoint.WithContent(content.New(settings.Telemetry.Content, content.WithScanner(newScanner(config.Secrets{}, keys)))))
+		endpoint.WithContent(content.New(settings.Telemetry.Content, content.WithScanner(newScanner(config.Secrets{}, keys)))),
+		// With `store.content: none` this is nil, and no body is copied.
+		endpoint.WithKeeper(keep.New(serving.contents, settings.Store.Content, settings.Store.MaxContentBytes,
+			keep.WithScanner(newScanner(config.Secrets{}, keys)), keep.WithLogger(logger))))
 
 	if len(settings.Shadow.Senders) == 0 {
 		return found, nil

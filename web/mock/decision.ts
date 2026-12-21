@@ -1,14 +1,14 @@
 // Why a request went where it went, and what it carried, invented from the
 // request's own facts so that the same request always tells the same story.
 import type {
-  Candidate,
   Decision,
   DecisionAttempt,
-  Reason,
+  DecisionCandidate,
+  DecisionReason,
   StoredBody,
   StoredContent,
-} from "../src/lib/api/pending.ts";
-import type { UsageEvent } from "../src/lib/api/types.gen.ts";
+  UsageEvent,
+} from "../src/lib/api/types.gen.ts";
 
 /** A number from a text, the same on every run. */
 export function hashOf(text: string): number {
@@ -17,7 +17,11 @@ export function hashOf(text: string): number {
   return hash >>> 0;
 }
 
-const reason = (code: string, sentence: string): Reason => ({ code, sentence });
+const reason = (code: string, sentence: string): DecisionReason => ({ code, sentence });
+
+/** The name a model has at a provider. */
+const modelIdAt = (upstream: string, model: string) =>
+  upstream.startsWith("bedrock") && model.startsWith("claude") ? `eu.anthropic.${model}-v1:0` : model;
 
 const clock = (time: number) => new Date(time).toISOString().slice(11, 16);
 
@@ -50,9 +54,19 @@ export function decisionOf(event: UsageEvent): Decision {
   const attempts: DecisionAttempt[] = tried.map((attempt, index): DecisionAttempt => {
     const last = index === tried.length - 1;
     const id = `req_${hashOf(`${event.requestId}${index}`).toString(36)}`;
+    const where = {
+      modelId: modelIdAt(attempt.upstream, event.model),
+      endpoint: attempt.upstream.startsWith("bedrock")
+        ? event.model.startsWith("claude")
+          ? "runtime"
+          : "mantle"
+        : undefined,
+      format: event.model.startsWith("claude") ? "messages" : "responses",
+    };
     if (!attempt.kind) {
       return {
         upstream: attempt.upstream,
+        ...where,
         status: last ? event.status : 200,
         firstByteMillis: attempt.millis,
         durationMillis: last ? event.durationMillis : attempt.millis,
@@ -63,6 +77,8 @@ export function decisionOf(event: UsageEvent): Decision {
     const next = tried[index + 1];
     return {
       upstream: attempt.upstream,
+      ...where,
+      error: attempt.kind,
       status: attempt.status ?? status,
       durationMillis: attempt.millis,
       providerRequestId: attempt.kind === "timeout" ? undefined : id,
@@ -70,13 +86,14 @@ export function decisionOf(event: UsageEvent): Decision {
         ? next.upstream === attempt.upstream
           ? reason(`${code}_retry`, `${sentence}, so the gateway tried the same provider once more.`)
           : reason(`${code}_failover`, `${sentence}, so the gateway went to the next provider.`)
-        : reason(`${code}_final`, `${sentence}, and no provider was left to try.`),
+        : reason("stopped_nowhere", `${sentence}, and no provider was left to try.`),
     };
   });
 
   const names = [...new Set(tried.map(({ upstream }) => upstream))];
-  const candidates: Candidate[] = names.map((upstream, index) => ({
+  const candidates: DecisionCandidate[] = names.map((upstream, index) => ({
     upstream,
+    runsAs: modelIdAt(upstream, event.model),
     outcome: "called",
     reason:
       index === 0
@@ -84,7 +101,7 @@ export function decisionOf(event: UsageEvent): Decision {
         : reason("next_in_route", "It is the next provider that could take the request."),
   }));
   // Now and then a provider further up was ruled out before anything was sent.
-  const ruledOut: Record<number, Candidate> = {
+  const ruledOut: Record<number, DecisionCandidate> = {
     0: {
       upstream: "bedrock-zdr",
       outcome: "skipped",
@@ -121,7 +138,7 @@ export function decisionOf(event: UsageEvent): Decision {
     candidates.push({ upstream: spare, outcome: "unused" });
   }
 
-  const changes: Reason[] = [];
+  const changes: DecisionReason[] = [];
   const format = formatOf(event);
   if (translated(event)) {
     const [from, to] =
@@ -302,7 +319,16 @@ export function contentOf(event: UsageEvent): StoredContent {
   const content: StoredContent = {
     sent: cut
       ? { format, body: sent.slice(0, Math.round(sent.length * 0.6)), truncated: true, bytes: 1_480_000 }
-      : { format, body: sent, bytes: sent.length },
+      : {
+          format,
+          body: sent,
+          bytes: sent.length,
+          headers: {
+            "Content-Type": ["application/json"],
+            "User-Agent": [`${event.client ?? "unknown"}/${event.clientVersion ?? "1.0.0"}`],
+            ...(format === "messages" ? { "Anthropic-Beta": ["context-management-2025-06-27"] } : {}),
+          },
+        },
   };
   if (translated(event)) {
     const other = format === "messages" ? "responses" : "messages";

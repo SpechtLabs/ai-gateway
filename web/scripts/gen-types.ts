@@ -17,6 +17,10 @@ const unions: Record<string, string> = {
   "Break.kind": '"rate_limit" | "server_error" | "timeout" | "auth" | "stream"',
   "User.source": '"signIn" | "scim" | "both"',
   "Group.source": '"scim" | "token"',
+  "DecisionCandidate.outcome": '"called" | "skipped" | "unused"',
+  "UsageEvent.content": '"readable" | "restricted"',
+  "DecisionAttempt.error": '"rate_limit" | "server_error" | "timeout" | "auth" | "stream"',
+  "StoredBody.format": '"messages" | "responses" | "chat"',
   "Error.code": '"account_deactivated" | "account_not_provisioned"',
 };
 

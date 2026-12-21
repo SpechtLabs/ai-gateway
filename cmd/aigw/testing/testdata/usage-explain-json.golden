@@ -1,0 +1,84 @@
+{
+  "requestedModel": "opus",
+  "model": "claude-opus-5-5",
+  "renamed": {
+    "code": "alias",
+    "sentence": "`opus` is an alias of claude-opus-5-5."
+  },
+  "allowed": {
+    "code": "grant",
+    "sentence": "The group engineering may use the model group general."
+  },
+  "candidates": [
+    {
+      "upstream": "bedrock",
+      "runsAs": "eu.anthropic.claude-opus-5-5",
+      "outcome": "called",
+      "reason": {
+        "code": "first",
+        "sentence": "It is first in the route and had 40% of its quota left."
+      }
+    },
+    {
+      "upstream": "foundry",
+      "runsAs": "claude-opus-5-5",
+      "outcome": "called",
+      "reason": {
+        "code": "next",
+        "sentence": "The call before it failed."
+      }
+    },
+    {
+      "upstream": "vertex",
+      "outcome": "skipped",
+      "reason": {
+        "code": "residency",
+        "sentence": "It processes data outside of the EU."
+      }
+    },
+    {
+      "upstream": "direct",
+      "runsAs": "claude-opus-5-5",
+      "outcome": "unused"
+    }
+  ],
+  "attempts": [
+    {
+      "upstream": "bedrock",
+      "modelId": "eu.anthropic.claude-opus-5-5",
+      "status": 429,
+      "error": "rate_limit",
+      "durationMillis": 120,
+      "next": {
+        "code": "retry_elsewhere",
+        "sentence": "A rate limit is tried once at the next provider."
+      }
+    },
+    {
+      "upstream": "foundry",
+      "modelId": "claude-opus-5-5",
+      "status": 200,
+      "firstByteMillis": 840,
+      "durationMillis": 12400,
+      "providerRequestId": "req_0123"
+    }
+  ],
+  "changes": [
+    {
+      "code": "cache_point",
+      "sentence": "A cache point was added after the tools."
+    }
+  ],
+  "budgets": [
+    {
+      "name": "weekly",
+      "reservedMicros": 500000,
+      "settledMicros": 421190
+    },
+    {
+      "name": "session",
+      "reservedMicros": 500000,
+      "settledMicros": 421190
+    }
+  ]
+}

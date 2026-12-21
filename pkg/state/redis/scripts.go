@@ -116,13 +116,14 @@ local function room(c, running, estimate)
     return true
   end
   if not running then redis.call('SET', flag, 1, 'EX', SPAN * 2) end
-  return false, oldest and (oldest + SPAN - now) or STEP
+  return false, oldest and (oldest + SPAN - now) or STEP,
+    {code = 'quota_full', used = used, limit = limit, percent = math.floor(until_share * 100 + 0.5)}
 end
 
 -- Picks the upstream: the session's own first, then in order. Upstreams that
 -- are out after errors come last, because trying one beats refusing.
 local function choose(tried)
-  local skipped, wait, last = {}, nil, nil
+  local skipped, why, wait, last = {}, {}, nil, nil
   local session = arg.session ~= '' and ('aigw:session:' .. arg.session) or nil
   local field = 'upstream:' .. arg.model
   local home = session and redis.call('HGET', session, field) or nil
@@ -148,22 +149,29 @@ local function choose(tried)
   local chosen
   for _, i in ipairs(order) do
     local c = arg.candidates[i]
-    if tried[c.upstream] then skipped[c.upstream] = 'it failed for this request'
+    if tried[c.upstream] then
+      skipped[c.upstream] = 'it failed for this request'
+      why[c.upstream] = {code = 'failed_before'}
     else
-      local free, seconds = true, nil
-      if c.pool then free, seconds = room(c, running and c.upstream == sticky, estimate(c)) end
+      local free, seconds, full = true, nil, nil
+      if c.pool then free, seconds, full = room(c, running and c.upstream == sticky, estimate(c)) end
       if not free then
         skipped[c.upstream] = 'its quota is used up'
+        why[c.upstream] = full
         wait = math.min(wait or seconds, seconds)
       elseif redis.call('EXISTS', breaker(c)) == 1 then
         skipped[c.upstream] = 'it is out after errors'
+        why[c.upstream] = {code = 'breaker_open', since = num(redis.call('HGET', model_key('broke', c), 'openedAt'))}
         local left = redis.call('TTL', breaker(c))
         if not last or left < last.left then last = {index = i, left = left} end
       else chosen = i; break end
     end
   end
-  if not chosen and last then chosen = last.index end
-  if not chosen then return nil, skipped, wait end
+  -- What the answer says about the choice, for the trace of the request.
+  local told = {skipped = skipped, home = home, reads = sticky ~= home and sticky or nil}
+  if next(why) then told.why = why end
+  if not chosen and last then chosen = last.index; told.lastResort = true end
+  if not chosen then return nil, told, wait end
   local c = arg.candidates[chosen]
   local reserved
   if c.pool then
@@ -188,7 +196,7 @@ local function choose(tried)
     redis.call('HSET', session, 'input:' .. arg.model, int(arg.inputTokens))
     redis.call('EXPIRE', session, 86400)
   end
-  return chosen, skipped, wait, reserved
+  return chosen, told, wait, reserved
 end
 
 local function give_back(reserved, used)
@@ -223,14 +231,16 @@ end
 local concurrent = 'aigw:concurrent:' .. arg.user
 if num(redis.call('GET', concurrent)) >= arg.maxConcurrent then return answer({verdict = 'busy', budgets = states}) end
 
-local chosen, skipped, wait, reserved = choose({})
-if not chosen then return answer({verdict = wait and 'full' or 'none', retryAfter = wait, skipped = skipped, budgets = states}) end
+local chosen, told, wait, reserved = choose({})
+told.budgets = states
+if not chosen then told.verdict, told.retryAfter = wait and 'full' or 'none', wait; return answer(told) end
 
 local held = encode({charges = charges_of(arg.user, arg.budgets), reserved = reserved, estimate = arg.estimate, chosen = arg.candidates[chosen]})
 redis.call('HSET', 'aigw:inflight:' .. arg.replica, arg.id, held .. '\n' .. ARGV[2])
 redis.call('INCR', concurrent)
 redis.call('SADD', 'aigw:replicas', arg.replica)
-return answer({verdict = 'ok', candidate = chosen - 1, budgets = states, skipped = skipped})`)
+told.verdict, told.candidate = 'ok', chosen - 1
+return answer(told)`)
 }
 
 // newNextScript moves a running request to another upstream.
@@ -247,14 +257,15 @@ if raw then
   give_back(held.reserved, 0)
   held.reserved = nil
 end
-local chosen, skipped, wait, reserved = choose(tried)
+local chosen, told, wait, reserved = choose(tried)
 if held then
   held.reserved = reserved
   if chosen then held.chosen = arg.candidates[chosen] end
   redis.call('HSET', inflight, arg.id, encode(held) .. '\n' .. event)
 end
-if not chosen then return answer({verdict = wait and 'full' or 'none', retryAfter = wait, skipped = skipped}) end
-return answer({verdict = 'ok', candidate = chosen - 1, skipped = skipped})`)
+if not chosen then told.verdict, told.retryAfter = wait and 'full' or 'none', wait; return answer(told) end
+told.verdict, told.candidate = 'ok', chosen - 1
+return answer(told)`)
 }
 
 // newFailScript counts an error of a model at an upstream.

@@ -115,6 +115,7 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 
 	handler := adminapi.New(database, shared, manager, budgets, newCatalog(settings),
 		adminapi.WithAdminGroups(settings.Auth.AdminGroups), adminapi.WithViewerGroups(settings.Auth.ViewerGroups),
+		adminapi.WithContentStore(adminapi.ContentStore{On: settings.Store.StoresContent(), Keep: settings.Store.KeepContent, Readers: settings.Auth.ContentReaders}),
 		adminapi.WithConfig(view), listsProvisioned(settings, database), adminapi.WithSupport(settings.Admin.Support.Name, settings.Admin.Support.URL), adminapi.WithDiscovery(discoveryOf(settings, app.build.Version)), adminapi.WithLogger(signals.Logger), adminapi.WithSignIn(signIn), adminapi.WithWebUI(web.NewHandler()),
 		adminapi.WithShadowCandidates(slices.Sorted(maps.Keys(settings.Shadow.Candidates))), adminapi.WithShadowNumbers(&numbers{counters: shared}),
 	)

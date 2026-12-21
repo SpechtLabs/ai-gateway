@@ -32,6 +32,11 @@ store:
       password: "env://AIGW_POSTGRES_PASSWORD",
       tls: disable,
     }
+  # For this demo stack only: every prompt and answer is kept for three days,
+  # so that the web UI can show what a request carried. A real gateway keeps
+  # `none` unless its users know. See docs/understanding/data.md.
+  content: full
+  keepContent: 72h
 
 admin:
   listen: ":8082"
@@ -74,6 +79,9 @@ shadow:
 auth:
   adminGroups: [admin, "${AIGW_ADMIN_GROUP:-admin}"]
   viewerGroups: [viewer]
+  # Who may read stored content: the admins of this stack. Each read is in the
+  # audit log.
+  contentReaders: [admin, "${AIGW_ADMIN_GROUP:-admin}"]
   # People sign in at the mock, or at your own issuer with the AIGW_OIDC_*
   # settings in deploy/.env. `aigw login <gateway>` uses the same app.
   login:

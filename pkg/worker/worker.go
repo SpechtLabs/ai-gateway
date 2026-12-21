@@ -51,6 +51,7 @@ type Worker struct {
 	prices    Prices
 	health    Health
 	quotas    []Quota
+	contents  state.Contents
 	logger    *otelzap.Logger
 	clock     func() time.Time
 	numbers   *numbers
@@ -100,6 +101,12 @@ func WithQuotas(health Health, quotas ...Quota) Option {
 	return func(worker *Worker) { worker.health, worker.quotas = health, quotas }
 }
 
+// WithContents stores what requests carried, which the replicas hand over
+// where `store.content` is on.
+func WithContents(contents state.Contents) Option {
+	return func(worker *Worker) { worker.contents = contents }
+}
+
 // WithPrices refreshes the prices.
 func WithPrices(prices Prices) Option {
 	return func(worker *Worker) { worker.prices = prices }
@@ -141,6 +148,11 @@ func (worker *Worker) Run(ctx context.Context) {
 		loop("maintain the database", maintainInterval, worker.maintain)
 		loop("store the history of the upstreams", breakInterval, worker.StoreBreaks)
 		loop("store the refused requests", breakInterval, worker.StoreRefusals)
+
+		if worker.contents != nil {
+			loop("store the content of requests", contentInterval, worker.StoreContent)
+		}
+
 		// Ingest waits for events itself.
 		loop("store usage events", ingestInterval, worker.ingestAll)
 	}

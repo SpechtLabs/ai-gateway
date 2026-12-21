@@ -38,6 +38,7 @@ func (executor *Executor) call(ctx context.Context, writer http.ResponseWriter, 
 
 	current := run.candidate(started.Candidate)
 	executor.enter(run, current)
+	run.tracing.chose(started, current, "")
 
 	for {
 		result := executor.persist(callCtx, ctx, run, current)
@@ -49,6 +50,7 @@ func (executor *Executor) call(ctx context.Context, writer http.ResponseWriter, 
 			return
 		case ctx.Err() != nil:
 			run.event.Status = statusClientGone
+			run.tracing.then(state.ReasonClientLeft, outcome{})
 
 			// A call the gateway ended itself because the client left is
 			// no failure of the provider. One that failed before stays.
@@ -58,6 +60,7 @@ func (executor *Executor) call(ctx context.Context, writer http.ResponseWriter, 
 
 			return
 		case result.final || (result.kind != "" && current.Target.NoFailover):
+			run.tracing.then(stopped(result), result)
 			executor.giveUp(ctx, writer, run, result)
 
 			return
@@ -67,16 +70,29 @@ func (executor *Executor) call(ctx context.Context, writer http.ResponseWriter, 
 
 		next, found := executor.next(ctx, run, tried, result)
 		if !found {
+			run.tracing.then(state.ReasonStoppedNowhere, result)
 			executor.giveUp(ctx, writer, run, result)
 
 			return
 		}
+
+		run.tracing.then(state.ReasonMoved, result)
 
 		executor.metrics.Failover(ctx, current.Target.Upstream, next.Target.Upstream, result.reason())
 
 		current = next
 		executor.enter(run, current)
 	}
+}
+
+// stopped names why a failure ended the request where another upstream was
+// left.
+func stopped(failed outcome) state.ReasonCode {
+	if failed.final {
+		return state.ReasonStoppedFinal
+	}
+
+	return state.ReasonStoppedNoFailover
 }
 
 // persist calls one upstream until it answers, the client leaves, or
@@ -91,6 +107,8 @@ func (executor *Executor) persist(callCtx, client context.Context, run *run, can
 		}
 
 		if result.again {
+			run.tracing.then(state.ReasonReconvert, outcome{})
+
 			continue
 		}
 
@@ -103,6 +121,8 @@ func (executor *Executor) persist(callCtx, client context.Context, run *run, can
 		}
 
 		retried[result.kind]++
+
+		run.tracing.then(state.ReasonRetry, result)
 	}
 }
 
@@ -125,6 +145,7 @@ func (executor *Executor) next(ctx context.Context, run *run, tried []string, fa
 	}
 
 	next := run.candidate(started.Candidate)
+	run.tracing.chose(started, next, tried[len(tried)-1])
 
 	executor.logger.Ctx(ctx).Warn("request moves to another upstream", zap.String("request_id", run.job.RequestID),
 		zap.String("from", tried[len(tried)-1]), zap.String("to", next.Target.Upstream), zap.String("reason", failed.reason()))
@@ -201,7 +222,12 @@ func (executor *Executor) attempt(ctx context.Context, run *run, candidate decid
 		run.recording.Sent(prepared.body)
 	}
 
+	if run.job.Sent != nil {
+		run.job.Sent(candidate.Format, prepared.body)
+	}
+
 	began := executor.clock()
+	run.tracing.began = began
 	result := executor.ask(ctx, run, candidate, prepared)
 	run.note(candidate, result, executor.clock().Sub(began))
 

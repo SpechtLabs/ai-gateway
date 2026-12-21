@@ -125,11 +125,13 @@ Without a role you see your own usage, a viewer sees everyone's, and only an adm
 
 | Address | Least role | Returns or does |
 |---|---|---|
-| `GET /api/v1/me` | user | Who you are |
+| `GET /api/v1/me` | user | Who you are, and `contentStorage` while the gateway keeps prompts and answers |
 | `GET /api/v1/budgets/me` | user | What is left of your budgets |
 | `GET /api/v1/models` | user | The models you may use, with price, limits and the providers in the order they are tried. `?all=true` adds the ones you may not use, with the groups that may. Viewers also see quota and the provider's own model ID |
 | `GET /api/v1/connect` | user | What a program needs to use the gateway: addresses, sign-in, formats and version |
 | `GET /api/v1/usage/events` | user | Single requests, for polling |
+| `GET /api/v1/usage/events/{id}/decision` | user | [Why one request went where it went](../understanding/request-path.md#why-a-request-went-where-it-went). Your own requests, or all with the viewer or admin role |
+| `GET /api/v1/usage/events/{id}/content` | admin and content reader | The request as the program sent it, as the provider got it, and the answer, where [`store.content` is on](../understanding/data.md#stored-content-is-a-setting). Needs a group of `auth.contentReaders` besides the admin role, and each read is written to the audit log as `content.read`. A 404 when nothing is stored for the request |
 | `GET /api/v1/usage/summary` | user | Totals by `user`, `group`, `model`, `upstream`, `client`, `session`, `day` or `hour`, with the time spent, the failures a provider caused and the requests that needed a second provider. `top=N` keeps the N most expensive values of the first dimension and adds the rest up in rows whose key for it is empty |
 | `GET /api/v1/sessions`, `/sessions/{id}` | user | Conversations and their cost |
 | `GET /api/v1/filter/properties` | user | The names and types a filter expression can use, for the search field of the web UI and for `aigw usage get` |

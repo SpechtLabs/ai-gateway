@@ -85,6 +85,94 @@ The body is edited in place and never decoded and written again, so unknown fiel
 A translated request keeps what both formats can express.
 A lost optimisation, such as a cache hint, is dropped and named in the usage event; a lost meaning, such as a server tool the other side lacks, is a 400 that names the feature.
 
+## Why a request went where it went
+
+Every request that started keeps a trace of its way, next to its usage event: how the name the program sent became a model, what let the person use it, each provider of the model in the order of its route with the reason it was called or left out, every call with what followed it, what the gateway changed, and the budgets it was held against.
+The trace has names, numbers and codes, and nothing of the prompt or the answer.
+It is bounded: 12 providers, 16 calls, 24 changes and 8 budgets.
+
+`GET /api/v1/usage/events/{id}/decision` returns it, with the `requestId` of the event as the ID.
+Everybody may open their own requests, and the viewer and admin roles every request.
+A request that was refused before it started has no usage event and so no trace; its error says why.
+A request whose replica died is charged with an estimate and has no trace either.
+
+Each reason is a code and a sentence.
+A code never changes its meaning, so a program can rely on it.
+The sentence is for people: the API fills in the numbers the decision was made on, such as the tokens a quota was at, and its wording can change.
+The tables show each sentence in its general form.
+
+### How the name became a model
+
+| Code | What it says |
+| --- | --- |
+| `alias` | The name is an alias. |
+| `auto_rule` | A rule of the automatic model picked the model, from the size of the request, its tools and its effort. |
+| `auto_default` | No rule of the automatic model fit, so its default ran. |
+| `auto_session` | The session keeps the model the automatic model picked for it earlier. |
+
+### What let the person use it
+
+| Code | What it says |
+| --- | --- |
+| `grant_group` | A grant to one of the person's groups covers the model. |
+| `grant_user` | A grant to the person covers the model. |
+| `grant_default` | No grant names the person, and the default covers the model. |
+
+### Why a provider was left out
+
+| Code | What it says |
+| --- | --- |
+| `upstream_unavailable` | The gateway can't use this upstream right now: it has no credential or no client for it. |
+| `residency` | The data has to stay in a region, and this upstream is somewhere else. |
+| `retention_unproven` | Nothing proves the retention the request needs for this upstream right now. |
+| `format_not_offered` | It can't take a request in this format. |
+| `model_not_offered` | It doesn't offer a further model the request names. |
+| `quota_full` | Its quota is used up to the mark at which it takes no more. |
+| `breaker_open` | It is out after errors. |
+| `failed_before` | It failed for this request already. |
+| `session_elsewhere` | The session runs at another upstream, which comes first for it. |
+| `not_needed` | An upstream before it answered. |
+
+### Why a provider was called
+
+| Code | What it says |
+| --- | --- |
+| `first_in_order` | It is the first upstream in order. |
+| `session` | The session runs here, and moving it would lose the provider's cache. |
+| `reads_content` | It can read the encrypted content of the request. |
+| `quota_overflow` | The quota of the upstreams before it is used up. |
+| `next_in_order` | It is the first upstream in order that isn't out. |
+| `last_resort` | Every upstream is out after errors, and this one comes back first. Trying it beats refusing. |
+| `failover` | The request moved here after another upstream failed. |
+
+### What followed a call
+
+| Code | What it says |
+| --- | --- |
+| `retry` | The same upstream was called again. |
+| `reconvert` | The upstream refused encrypted content, so it was called again with all of it converted. |
+| `moved` | The request moved to another upstream. |
+| `stopped_final` | Another upstream would have answered the same, so the request ended here. |
+| `stopped_no_failover` | This upstream has `failover: off`, so its answer went to the client as it was. |
+| `stopped_nowhere` | No other upstream was left. |
+| `client_left` | The client hung up. |
+
+### What the gateway changed
+
+| Code | What it says |
+| --- | --- |
+| `translated` | The request was translated into the format of the upstream, and the answer back. |
+| `parameter_dropped` | A parameter was left out, because the upstream rejects it. |
+| `betas_dropped` | Betas were left out, because the upstream doesn't know them. |
+| `betas_moved` | Betas went into the body, where the upstream reads them. |
+| `cache_points_added` | Cache points were added. |
+| `default_max_output` | An output limit was set, because the upstream's format needs one. |
+| `web_search_intercepted` | The gateway ran the web searches itself, because the upstream has no web search. |
+| `reasoning_opened` | Sealed reasoning was opened or replaced, because the upstream could not have read it. |
+| `reasoning_sealed` | The reasoning in the answer was sealed, so that only this person's later requests can use it. |
+| `secret_redacted` | A secret in the request was replaced before it left. |
+| `state_unavailable` | The shared state did not answer, so this replica decided by itself. |
+
 ## Where the time goes
 
 The targets are 5 ms at the median and 15 ms at the 99th percentile between the arrival of a request and the call to the provider, for same-format traffic.

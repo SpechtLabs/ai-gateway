@@ -56,6 +56,19 @@ type redactor struct {
 	left int
 }
 
+// Redact returns a document without secrets, e-mail addresses, phone
+// numbers and the person's names, as the mode `redacted` records it. At most
+// limit bytes of its texts are kept. The document is JSON, a whole stream of
+// events or a plain text. Without a scanner nothing is returned: when in
+// doubt, nothing is kept.
+func Redact(scanner *secret.Scanner, person Person, text string, limit int) string {
+	if scanner == nil {
+		return ""
+	}
+
+	return newRedactor(scanner, person, limit).document(text)
+}
+
 func newRedactor(scanner *secret.Scanner, person Person, limit int) *redactor {
 	return &redactor{scanner: scanner, names: namePattern(person.Names), left: limit}
 }

@@ -84,6 +84,19 @@ func (gate *Gate) Clear(upstream string, requirement Requirement) (Clearance, st
 	return Clearance{upstream: upstream, requirement: requirement, level: level, source: source}, ""
 }
 
+// Elsewhere names the region the data has to stay in, if the upstream is
+// outside it. Clear refuses such an upstream before it looks at anything
+// else.
+func (gate *Gate) Elsewhere(upstream string, requirement Requirement) (string, bool) {
+	for _, residency := range requirement.Residency {
+		if gate.residency[upstream] != residency {
+			return residency, true
+		}
+	}
+
+	return "", false
+}
+
 // StillValid checks a clearance again, because a proof can expire between the
 // decision and the call.
 func (gate *Gate) StillValid(clearance Clearance) bool {

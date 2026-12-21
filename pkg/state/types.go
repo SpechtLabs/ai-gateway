@@ -168,6 +168,20 @@ type Started struct {
 	// Skipped says why upstreams before the chosen one were left out.
 	Skipped map[string]string `json:"skipped"`
 
+	// Why says the same with a code and its numbers, for the trace.
+	Why map[string]Reason `json:"why,omitempty"`
+
+	// Home is the upstream the session runs at, if it has one.
+	Home string `json:"home,omitempty"`
+
+	// Reads is the upstream that was preferred because it can read the
+	// encrypted content of the request, where that isn't Home.
+	Reads string `json:"reads,omitempty"`
+
+	// LastResort is set when the chosen upstream is out after errors, like
+	// every other one.
+	LastResort bool `json:"lastResort,omitempty"`
+
 	// Degraded is set when Redis didn't answer and the replica decided by
 	// itself.
 	Degraded bool `json:"degraded"`
@@ -480,6 +494,10 @@ type Event struct {
 
 	// Tried lists the calls to providers in order, at most MaxTried.
 	Tried []Attempt `json:"tried,omitempty"`
+
+	// Trace says why the request went where it went. A request that never
+	// started has none.
+	Trace *Trace `json:"trace,omitempty"`
 
 	// Searches counts web searches the gateway ran.
 	Searches int `json:"searches,omitempty"`

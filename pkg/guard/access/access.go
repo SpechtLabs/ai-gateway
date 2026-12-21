@@ -69,6 +69,66 @@ func (policy *Policy) granted(principal identity.Principal) []string {
 	return groups
 }
 
+// Grant is what lets a person use a model.
+type Grant struct {
+	// Models is the model group that covers the model.
+	Models string
+
+	// Group is the group of people the grant is for. It is empty for a
+	// grant to the person and for the default.
+	Group string
+
+	// Default is set when no grant names the person.
+	Default bool
+}
+
+// Grant returns what lets the person use the model. The second result is
+// what Allows returns.
+func (policy *Policy) Grant(principal identity.Principal, model string) (Grant, bool) {
+	if !policy.Allows(principal, model) {
+		return Grant{}, false
+	}
+
+	restricted := policy.Restricted(model)
+
+	covers := func(group string) bool {
+		return match.Any(policy.groups[group], model) && (!restricted || slices.Contains(policy.rules.Restricted, group))
+	}
+
+	matched := false
+
+	for _, grant := range policy.rules.Grants {
+		group, applies := grantedTo(grant, principal)
+		if !applies {
+			continue
+		}
+
+		matched = true
+
+		if at := slices.IndexFunc(grant.Models, covers); at >= 0 {
+			return Grant{Models: grant.Models[at], Group: group}, true
+		}
+	}
+
+	if !matched {
+		if at := slices.IndexFunc(policy.rules.Default, covers); at >= 0 {
+			return Grant{Models: policy.rules.Default[at], Default: true}, true
+		}
+	}
+
+	return Grant{}, true
+}
+
+// grantedTo reports whether a grant is for the person, and names the group
+// it reaches them through, if it is one.
+func grantedTo(grant config.Grant, principal identity.Principal) (string, bool) {
+	if grant.Group != "" && slices.Contains(principal.Groups, grant.Group) {
+		return grant.Group, true
+	}
+
+	return "", grant.User != "" && principal.Is(grant.User)
+}
+
 // Restricted reports whether the model is in a group that is only open to
 // people granted it by name.
 func (policy *Policy) Restricted(model string) bool {

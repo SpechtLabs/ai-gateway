@@ -35,8 +35,8 @@ Nothing else in the gateway holds it.
 | Logs | One line per request: request ID, user ID and name, groups, client and version, session, model, upstream, the provider's request ID, status, tokens, cost, time to first byte, the names of dropped parameters, and what policies and secret detection reported | Prompts, answers, tool arguments, credentials of any kind, the values of dropped parameters |
 | Traces | The same facts as span attributes under `aigw.*`, with spans for each call to a provider and each search | Content, unless you set `telemetry.content` |
 | Metrics | Counts by model, upstream, status and program | Any user, session or request ID |
-| Redis | Spend per person and window, sessions with their upstream, quota pools, usage events until a worker stored them | Content |
-| Postgres | Users with their display name, usage events, sessions, hourly and daily totals, grants, blocks, prices, the audit log, shadow reports, and the last valid limits and policies | Content |
+| Redis | Spend per person and window, sessions with their upstream, quota pools, usage events until a worker stored them | Content, unless you set `store.content`: then the content of the last thousand requests waits there for a worker |
+| Postgres | Users with their display name, usage events, sessions, hourly and daily totals, grants, blocks, prices, the audit log, shadow reports, and the last valid limits and policies | Content, unless you set `store.content` |
 
 The log also names people.
 That is why sending it away is a choice of its own: logs go to stderr, and leave through OTLP only with `OTEL_LOGS_EXPORTER=otlp`.
@@ -63,6 +63,42 @@ With `none`, the code that could read content for a trace is never asked for it,
 Redaction is a safety net and not a promise: it can't know the names of other people in a prompt, for example.
 
 For requests under a data policy with `retention: none`, the setting is ignored and nothing is recorded.
+
+## Stored content is a setting
+
+The gateway can keep what requests carried in its own database.
+It doesn't unless somebody sets `store.content`, and it exists for two jobs: showing a gateway to people who haven't seen one, and finding out what a request that went wrong really sent.
+
+| Value | Postgres holds, for each request |
+|---|---|
+| `none`, the default | Nothing |
+| `redacted` | The three bodies below after the removal of secrets, e-mail addresses, phone numbers and the names from the user's own token |
+| `full` | The three bodies as they were |
+
+The three bodies are the request as the program sent it, the request as the provider got it after translation, and the answer as the program received it; a stream is put together into its final message with its tool calls.
+The request's headers are kept without any that names a key, a token, a cookie or a signature.
+Each body is cut at `store.maxContentBytes`, 256 KiB by default, and says so.
+
+With `none`, the code that copies a body doesn't exist in the running gateway, and nothing is ever asked for one.
+
+Be plain with your users about what the other two values mean.
+Every prompt and every answer of every person sits in a database that your operators run, for `store.keepContent`, which is 72 hours by default; a worker deletes it after that, also once the setting is back at `none`.
+A provider that keeps nothing doesn't change this: zero data retention is a promise about the provider's store, and this is yours.
+`redacted` lowers the risk and doesn't remove it, for the reasons in the section above.
+
+Four things limit the damage.
+
+- A request under a data policy with `retention: none` is never stored, whatever the setting says. Neither is a call that only counts tokens.
+- Reading needs two memberships: an admin group and one of the groups in `auth.contentReaders`. Nobody can read while that list is empty, and `full` without it is refused when the gateway starts. The owner of a request can't read its stored content through the gateway either; they have it already.
+- Every read is written to the audit log as `content.read`, with the reader and the request ID, in the same transaction as the read. A read that can't be logged returns nothing.
+- `/api/v1/me` tells everybody who signs in that content is kept, for how long and by how many people it can be read, and the web UI shows that as a notice. The list of events says only whether content exists for a request; it never carries a body.
+
+Content travels from the replicas to a worker through Redis, which keeps the last thousand requests' worth and drops the oldest beyond that.
+So a worker that is away for long loses content instead of filling the store every request depends on, and Redis needs room for it: up to a thousand times three bodies of `store.maxContentBytes` in the worst case.
+Content that can't be handed over is lost, and the request it belonged to is unaffected.
+
+Database backups hold what the database held.
+If yours are kept for longer than `store.keepContent`, so is the content in them.
 
 ## Zero data retention
 

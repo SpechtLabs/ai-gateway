@@ -1,0 +1,25 @@
+Show what the gateway decided about one request: which model the name meant
+and what let you use it, which providers could have run it and why each was
+called, skipped or never needed, every call with what followed it, what the
+gateway changed, and what the request took from your budgets.
+
+The request ID is in the `X-Aigw-Request-Id` header of every answer and in the
+web UI. You can look at your own requests. Viewers and admins can look at
+everyone's.
+
+A request from before the gateway kept its decisions shows its calls only.
+
+Usage:
+  aigw usage explain <request ID> [flags]
+
+Examples:
+  aigw usage explain 019b76da-a800-7a1a-8000-0000000000a1
+  aigw usage explain 019b76da-a800-7a1a-8000-0000000000a1 --output json
+
+Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -h, --help             help for explain
+
+Global Flags:
+  -o, --output string   output format: text or json (default "text")

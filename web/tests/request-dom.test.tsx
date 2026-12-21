@@ -6,8 +6,7 @@ import { Bodies } from "@/components/content";
 import { Story } from "@/components/decision";
 import { RequestTable } from "@/components/request-table";
 import { Id } from "@/components/values";
-import type { Decision, EventWithContent, MeWithContent, StoredContent } from "@/lib/api/pending";
-import type { AuditList, UsageEventList } from "@/lib/api/types.gen";
+import type { AuditList, Decision, Me, StoredContent, UsageEvent, UsageEventList } from "@/lib/api/types.gen";
 import { bytes, readable, startOf } from "@/lib/content";
 import { decisionText, isPlain } from "@/lib/decision";
 import { createMock, type MockRequest } from "../mock/api";
@@ -36,7 +35,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const events = (q: string) =>
-  get<UsageEventList>(`/api/v1/usage/events?limit=1000&q=${encodeURIComponent(q)}`).items as EventWithContent[];
+  get<UsageEventList>(`/api/v1/usage/events?limit=1000&q=${encodeURIComponent(q)}`).items as UsageEvent[];
 const decisionOf = (id: string) => get<Decision>(`/api/v1/usage/events/${id}/decision`);
 
 test("a request that went the usual way gets one line, and one that didn't gets its steps", () => {
@@ -114,19 +113,19 @@ test("stored content is fetched only when asked for, and the reading is written 
 test("content that is kept from the viewer is one line, and none is nothing", async () => {
   const user = userEvent.setup();
   cookies = { mock_role: "viewer" };
-  const other = events("status == 200").find(({ content }) => content === "restricted") as EventWithContent;
+  const other = events("status == 200").find(({ content }) => content === "restricted") as UsageEvent;
   render(<RequestTable events={[other]} now={now} />);
   await user.click(screen.getByRole("button", { name: /Details/ }));
   expect(screen.getByText("The gateway keeps what was sent and what came back, but you may not read it.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Show what was sent/ })).toBeNull();
   expect(() => get(`/api/v1/usage/events/${other.requestId}/content`)).toThrow("403");
-  expect(get<MeWithContent>("/api/v1/me").contentStorage).toEqual({ retentionHours: 72, readers: 4 });
+  expect(get<Me>("/api/v1/me").contentStorage).toEqual({ retentionHours: 72, readers: 4 });
   cleanup();
 
   cookies = { mock_content: "off" };
   const [bare] = events("status == 200");
   expect(bare.content).toBeUndefined();
-  expect(get<MeWithContent>("/api/v1/me").contentStorage).toBeUndefined();
+  expect(get<Me>("/api/v1/me").contentStorage).toBeUndefined();
   render(<RequestTable events={[bare]} now={now} />);
   await user.click(screen.getByRole("button", { name: /Details/ }));
   await screen.findByText("Why it went here");
@@ -138,7 +137,7 @@ test("a body reads as a conversation in all three formats, with the raw JSON a p
   const user = userEvent.setup();
   const all = events("status == 200");
   const contentOf = (id: string) => get<StoredContent>(`/api/v1/usage/events/${id}/content`);
-  const whole = (event: EventWithContent) => contentOf(event.requestId);
+  const whole = (event: UsageEvent) => contentOf(event.requestId);
 
   for (const client of ["claude-code", "codex"]) {
     const content = all
@@ -214,4 +213,74 @@ test("an ID stays whole for copying and on one line for reading", () => {
   expect([...shown.children].map((part) => part.textContent)).toEqual([value.slice(0, -6), value.slice(-6)]);
   expect(shown.children[0].className).toContain("truncate");
   expect(screen.getByRole("button", { name: "Copy the session ID" })).toBeTruthy();
+});
+
+test("a request from before the gateway kept its candidates is told by its calls", () => {
+  const old: Decision = {
+    requestedModel: "gpt-6.2-sol",
+    model: "gpt-6.2-sol",
+    candidates: [],
+    attempts: [
+      {
+        upstream: "bedrock",
+        modelId: "gpt-6.2-sol",
+        endpoint: "mantle",
+        status: 200,
+        firstByteMillis: 900,
+        durationMillis: 4_000,
+      },
+    ],
+  };
+  expect(isPlain(old)).toBe(true);
+  render(<Story decision={old} />);
+  expect(screen.getByText(/which answered on the first try/).textContent).toBe(
+    "It went to bedrock, which answered on the first try after 900 ms. The gateway changed nothing about it.",
+  );
+  expect(screen.getByText("Providers").parentElement?.textContent).toContain("didn't keep which providers");
+  expect(screen.getByText("The call").parentElement?.textContent).toContain("as gpt-6.2-sol on mantle");
+});
+
+test("a call without an answer says how it failed, and a failed last call says why nothing followed", () => {
+  const failed: Decision = {
+    requestedModel: "gpt-6.2-sol",
+    model: "gpt-6.2-sol",
+    candidates: [{ upstream: "bedrock", outcome: "called" }],
+    attempts: [
+      {
+        upstream: "bedrock",
+        status: 0,
+        error: "timeout",
+        durationMillis: 10_000,
+        next: { code: "stopped_nowhere", sentence: "No other provider has the model." },
+      },
+    ],
+  };
+  expect(isPlain(failed)).toBe(false);
+  render(<Story decision={failed} />);
+  const call = screen.getByText("The call").parentElement as HTMLElement;
+  expect(call.textContent).toContain("no answer in time");
+  expect(call.textContent).not.toContain("status 0");
+  expect(call.textContent).toContain("No other provider has the model. stopped_nowhere");
+  expect(decisionText(failed)).toContain(
+    "Try 1, bedrock: no answer in time after 10000 ms. Then: No other provider has the model. [stopped_nowhere]",
+  );
+});
+
+test("the headers of what was sent are a fold below the body", () => {
+  const [event] = events('status == 200 && client == "claude-code"');
+  const content = { ...get<StoredContent>(`/api/v1/usage/events/${event.requestId}/content`) };
+  content.sent = {
+    ...content.sent,
+    headers: { "User-Agent": ["claude-code/2.1.0"], "Content-Type": ["application/json"] },
+  };
+  render(<Bodies content={content} />);
+  expect(screen.getByText("2 headers, without the credentials")).toBeTruthy();
+  expect(screen.getByText("User-Agent").nextElementSibling?.textContent).toBe("claude-code/2.1.0");
+});
+
+test("a request the gateway kept no decision of says so, and doesn't claim that no provider was called", () => {
+  render(<Story decision={{ requestedModel: "gpt-6.2-sol", model: "gpt-6.2-sol", candidates: [], attempts: [] }} />);
+  expect(screen.getByText("The gateway kept no record of how it chose a provider for this request.")).toBeTruthy();
+  expect(screen.queryByText("No provider was called.")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Copy as text" })).toBeNull();
 });

@@ -18,6 +18,10 @@ type Me struct {
 
 	// Support is whom to ask for help, if the configuration names somebody.
 	Support *Support `json:"support,omitempty"`
+
+	// ContentStorage is set while the gateway keeps prompts and answers,
+	// so that everybody who signs in can be told.
+	ContentStorage *ContentStorage `json:"contentStorage,omitempty"`
 }
 
 // Support is whom people ask when the gateway refuses them.

@@ -203,6 +203,28 @@ aigw usage get 'side == "provider" && "bedrock" in tried' --everyone --since 1d 
 It asks the gateway at most once in three minutes, keeps the answer in `aigw/statusline.json` below your cache directory (`$XDG_CACHE_HOME` if set), and prints nothing with exit code 0 while you are signed out or the gateway doesn't answer.
 [Connect your coding agents](../getting-started/connect-a-client.md#your-budget-in-the-status-line) shows how to put it into Claude Code.
 
+### `aigw usage explain <request ID>`
+
+Shows what the gateway decided about one request, in the order it happened:
+
+- which model the name meant, and what let you use it
+- every provider of the route, with whether it was called, skipped or never needed, and why
+- every call, with its status, its times and what the gateway did after it
+- what the gateway changed in the request
+- what the request held back from each budget, and what it was charged in the end
+
+The request ID is in the `X-Aigw-Request-Id` header of every answer and in the web UI.
+You can look at your own requests.
+Viewers and admins can look at everyone's.
+A request from before the gateway kept its decisions shows its calls only.
+
+```bash
+aigw usage explain 019b76da-a800-7a1a-8000-0000000000a1
+aigw usage explain 019b76da-a800-7a1a-8000-0000000000a1 --output json
+```
+
+`--output json` prints the `Decision` of [the API](api.md).
+
 ### `aigw usage import`
 
 Reads log lines from stdin and charges the requests in them that the shared state never saw.

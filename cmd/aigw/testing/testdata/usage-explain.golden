@@ -1,0 +1,22 @@
+Model:      claude-opus-5-5
+Asked for:  opus
+Renamed:    `opus` is an alias of claude-opus-5-5.
+Allowed:    The group engineering may use the model group general.
+
+Providers, in the order of the route:
+  bedrock  called   eu.anthropic.claude-opus-5-5  It is first in the route and had 40% of its quota left.
+  foundry  called   claude-opus-5-5               The call before it failed.
+  vertex   skipped                                It processes data outside of the EU.
+  direct   unused   claude-opus-5-5
+
+Calls:
+  1. bedrock as eu.anthropic.claude-opus-5-5, status 429 (rate_limit), done after 120ms
+     A rate limit is tried once at the next provider.
+  2. foundry as claude-opus-5-5, status 200, first byte after 840ms, done after 12.4s, provider's ID req_0123
+
+Changes:
+  A cache point was added after the tools.
+
+Budgets:
+  weekly   held back $0.5000  charged $0.4212
+  session  held back $0.5000  charged $0.4212

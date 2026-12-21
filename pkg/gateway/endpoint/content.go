@@ -8,6 +8,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/keep"
+	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/telemetry/content"
 )
 
@@ -33,6 +35,29 @@ func (handler *Handler) recordContent(span trace.Span, writer http.ResponseWrite
 	copied := &copyingWriter{ResponseWriter: writer}
 
 	return copied, func() { handler.content.Output(span, person, copied.answer) }
+}
+
+// keep starts the stored copy of a request. A request under a rule of zero
+// data retention is stored by nobody, the gateway included, and neither is
+// a call that only counts tokens.
+func (handler *Handler) keep(job *execute.Job) *keep.Record {
+	if handler.keeper == nil || job.Decision.ZeroRetention || job.Operation == protocol.OperationCountTokens {
+		return nil
+	}
+
+	_, short, _ := strings.Cut(job.Principal.ID, ":")
+	original := job.Request.Body.Source()
+
+	record := handler.keeper.Begin(keep.Request{
+		ID: job.RequestID, ReceivedAt: job.ReceivedAt, User: job.Principal.ID, Names: []string{job.Principal.Name, short},
+		Format: job.Request.Format, Body: original, Header: job.Header,
+	})
+
+	// The body is compared while it is still the request's: providers are
+	// called before it is given back.
+	job.Sent = func(format protocol.Format, body []byte) { record.Forwarded(format, body, original) }
+
+	return record
 }
 
 // copyingWriter keeps a copy of the answer.

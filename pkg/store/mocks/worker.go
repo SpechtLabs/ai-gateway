@@ -26,6 +26,9 @@ type Worker struct {
 	breaks   []state.Break
 	refusals []state.Refusal
 	waiting  []state.Charged
+	contents []state.Content
+	until    time.Time
+	expired  int
 }
 
 // SaveRefusals implements store.Worker.
@@ -94,6 +97,47 @@ func (worker *Worker) Ingest(_ context.Context, events []state.Charged) humane.E
 	worker.events = append(worker.events, events...)
 
 	return nil
+}
+
+// SaveContent implements store.Worker.
+func (worker *Worker) SaveContent(_ context.Context, contents []state.Content, _, until time.Time) humane.Error {
+	if worker.Problem != nil {
+		return worker.Problem
+	}
+
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	worker.contents, worker.until = append(worker.contents, contents...), until
+
+	return nil
+}
+
+// Contents returns what SaveContent got, and until when the last of it is
+// kept.
+func (worker *Worker) Contents() ([]state.Content, time.Time) {
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	return slices.Clone(worker.contents), worker.until
+}
+
+// ExpireContent implements store.Worker.
+func (worker *Worker) ExpireContent(context.Context, time.Time) humane.Error {
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	worker.expired++
+
+	return worker.Problem
+}
+
+// Expired counts the calls of ExpireContent.
+func (worker *Worker) Expired() int {
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	return worker.expired
 }
 
 // Restore implements store.Worker.

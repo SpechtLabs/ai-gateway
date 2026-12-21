@@ -206,6 +206,10 @@ type Auth struct {
 	// ViewerGroups may read everyone's usage.
 	ViewerGroups []string `mapstructure:"viewerGroups"`
 
+	// ContentReaders may read the prompts and answers that `store.content`
+	// keeps, if they are admins as well. Nobody may while it is empty.
+	ContentReaders []string `mapstructure:"contentReaders"`
+
 	// Users says who becomes a user of the gateway.
 	Users Users `mapstructure:"users"`
 
@@ -842,6 +846,26 @@ type Store struct {
 
 	// KeepEvents is how long single usage events are kept.
 	KeepEvents time.Duration `mapstructure:"keepEvents"`
+
+	// Content says whether the gateway keeps prompts and answers in
+	// Postgres: `none`, `redacted` or `full`. It is `none` unless someone
+	// turns it on, and then every request and its answer is readable by the
+	// people in `auth.contentReaders` until `keepContent` has passed. A
+	// provider that keeps nothing changes nothing about this copy.
+	Content string `mapstructure:"content"`
+
+	// KeepContent is how long stored content is kept.
+	KeepContent time.Duration `mapstructure:"keepContent"`
+
+	// MaxContentBytes is how much of each body is kept: the request, the
+	// request as the provider got it, and the answer. What is longer is cut
+	// and marked.
+	MaxContentBytes int `mapstructure:"maxContentBytes"`
+}
+
+// StoresContent reports whether prompts and answers are kept.
+func (store Store) StoresContent() bool {
+	return store.Content == ContentRedacted || store.Content == ContentFull
 }
 
 // Postgres configures the connection to Postgres.

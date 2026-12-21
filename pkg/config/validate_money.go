@@ -95,6 +95,8 @@ func (config *Config) checkServices(found *problems) {
 
 	oneOf("secrets.mode", config.Secrets.Mode, SecretsOff, SecretsFlag, SecretsEnforce)
 	oneOf("telemetry.content", config.Telemetry.Content, ContentNone, ContentRedacted, ContentFull)
+	oneOf("store.content", config.Store.Content, "", ContentNone, ContentRedacted, ContentFull)
+	config.checkStoredContent(found)
 	oneOf("webSearch.provider", config.WebSearch.Provider, "", "agentcore", "mock")
 	oneOf("webSearch.retention", config.WebSearch.Retention, RetentionNone, RetentionAny)
 	oneOf("store.postgres.tls", config.Store.Postgres.TLS, "disable", "require", "verify-ca", "verify-full")
@@ -121,6 +123,30 @@ func (config *Config) checkServices(found *problems) {
 	}
 
 	config.checkClientLogin(found)
+}
+
+// maxStoredContent bounds `store.maxContentBytes`. Content waits in Redis
+// for a worker, and Redis has to hold it.
+const maxStoredContent = 4 << 20
+
+// checkStoredContent refuses a store of prompts and answers that nobody
+// could account for.
+func (config *Config) checkStoredContent(found *problems) {
+	if !config.Store.StoresContent() {
+		return
+	}
+
+	if config.Store.Content == ContentFull && len(config.Auth.ContentReaders) == 0 {
+		found.addf("Set `auth.contentReaders`, or set `store.content` to `none`: with `full` the gateway keeps every prompt and answer, and without readers it would keep them for nobody.")
+	}
+
+	if config.Store.KeepContent <= 0 {
+		found.addf("Set `store.keepContent` to a duration above zero, such as `72h`: stored content has to end.")
+	}
+
+	if config.Store.MaxContentBytes <= 0 || config.Store.MaxContentBytes > maxStoredContent {
+		found.addf("Set `store.maxContentBytes` between 1 and %d.", maxStoredContent)
+	}
 }
 
 func (config *Config) checkSealing(found *problems) {

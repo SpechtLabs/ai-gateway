@@ -126,6 +126,11 @@ The audience is the one Microsoft documents for every application that isn't fro
 The provisioning service of every Entra tenant in the world sends this same audience to a custom SCIM application.
 The tenant ID in `issuer` is therefore the only thing that keeps another company's tenant from changing your users.
 
+Know what such a token proves, and what it doesn't.
+It proves that the provisioning service of your tenant sent the request.
+It doesn't prove which application in your tenant the request is for: the audience is the same for every custom application, so anybody who may create an enterprise application in your tenant can point its provisioning at the gateway and write users and groups.
+With a static token or with federation, only whoever holds the secret or runs the named application can do that.
+
 The gateway refuses to start with an issuer of Microsoft that names no tenant: `common`, `organizations`, a domain name or a placeholder in place of the ID.
 Copy the tenant ID from the overview page of Entra, and check it twice.
 

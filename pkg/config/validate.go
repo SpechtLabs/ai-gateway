@@ -213,9 +213,18 @@ func (config *Config) checkSCIMIssuers(found *problems) {
 	}
 }
 
-// microsoftIssuers are the hosts of Microsoft Entra's issuers, in every
-// cloud Microsoft lists under "national clouds". All of them issue for
-// every tenant, and the first part of the path says for which.
+// microsoftIssuers are the hosts of Microsoft Entra's issuers. All of them
+// issue for every tenant, and the first part of the path says for which.
+// The three `login.microsoftonline` hosts are the authentication endpoints
+// of the global service, the US Government cloud and the cloud that
+// 21Vianet operates in China, as Microsoft lists them under "National
+// clouds":
+// https://learn.microsoft.com/entra/identity-platform/authentication-national-cloud
+// `sts.windows.net` is the issuer of version 1 tokens, which the
+// provisioning service sends. The other three are older names for the same
+// services that the page doesn't list. They are here so that an issuer
+// written with one of them is checked too, and a host that issues nothing
+// costs nothing.
 var microsoftIssuers = []string{
 	"sts.windows.net", "login.microsoftonline.com", "login.windows.net", "login.microsoftonline.us",
 	"login.partner.microsoftonline.cn", "login.chinacloudapi.cn", "sts.chinacloudapi.cn",

@@ -211,6 +211,14 @@ func (client *Client) call(ctx context.Context, method, path string, body, answe
 	return nil
 }
 
+// Decision returns why one request went where it went. People read their
+// own requests, viewers and admins everyone's.
+func (client *Client) Decision(ctx context.Context, request string) (v1alpha1.Decision, humane.Error) {
+	var decision v1alpha1.Decision
+
+	return decision, client.call(ctx, http.MethodGet, "/api/v1/usage/events/"+url.PathEscape(request)+"/decision", nil, &decision)
+}
+
 // Users returns everyone the gateway knows whose name, ID, user name,
 // external ID or email has the text in it, page by page until the end.
 func (client *Client) Users(ctx context.Context, text string) ([]v1alpha1.User, humane.Error) {

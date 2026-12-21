@@ -125,7 +125,8 @@ state:
 The gateway then signs in as the user `default` with an access token of the service account, and asks for a current token for every connection it opens.
 A token is valid for an hour and a connection signs in once, so the gateway replaces every connection after half an hour.
 Keep `tls: true`: without it the token crosses the network in the clear.
-Memorystore limits how many connections may sign in at once, so replicas that all start in the same second can see a few refused connections before the next attempt works.
+Other projects that sign in this way report that Memorystore throttles sign-ins with a token, for example the [README of Envoy's rate limit service](https://github.com/envoyproxy/ratelimit/blob/main/README.md).
+We haven't measured it, so take it as an assumption: replicas that all start in the same second may see a few refused connections before the next attempt works.
 
 ## `store`
 
@@ -146,6 +147,9 @@ The oldest version the gateway is tested with is Postgres 17.
 | `postgres.members` | list | empty | Logins that act as the owner. `aigw migrate` grants them the role |
 | `postgres.migrate` | string | `job` | Who brings the tables up to date. `job`: only `aigw migrate`, and the other roles refuse to start on tables that are too old. `auto`: the `admin` and `worker` roles do it when they start, which suits a small deployment |
 | `keepEvents` | duration | `9600h` | How long single usage events are kept, 400 days by default |
+| `content` | string | `none` | Whether the gateway keeps prompts and answers in Postgres: `none`, `redacted` or `full`. Read [stored content is a setting](../understanding/data.md#stored-content-is-a-setting) before you change it. `full` needs `auth.contentReaders` |
+| `keepContent` | duration | `72h` | How long stored content is kept. A worker deletes it after that |
+| `maxContentBytes` | integer | `262144` | How much of each stored body is kept, up to 4194304. A longer one is cut and marked |
 
 A Cloud SQL instance signs its certificate with an authority of its own by default, one for each instance.
 Unless the instance uses Private Service Connect, that certificate carries no DNS name to check. Because the authority signs for this one instance, `verify-ca` proves the server:
@@ -187,6 +191,7 @@ Keep an old one for 90 days after it was last active, because a lost key loses c
 | `issuers` | list | The accepted OIDC issuers. At least one |
 | `adminGroups` | list | Groups that may change things in the admin API and the web UI |
 | `viewerGroups` | list | Groups that may read everyone's usage |
+| `contentReaders` | list | Groups whose admins may read the prompts and answers that `store.content` keeps. Empty means nobody. Every read is written to the audit log |
 | `login` | object | The app people sign in to the web UI with. What it leaves out comes from the first issuer and its first audience |
 | `cli` | object | The public app `aigw login` uses. What it leaves out comes from `login` |
 | `users.create` | string | `signIn` or `provisioned`. `signIn`, the default, makes everyone with a valid token a user at their first request. `provisioned` refuses a valid token of a person the identity provider didn't send by SCIM, with the code `account_not_provisioned`. It needs `scim` |

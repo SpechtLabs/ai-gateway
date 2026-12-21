@@ -1,0 +1,2 @@
+Error: `aigw usage explain` has no output format "statusline".
+  - Use `--output text` or `--output json`.

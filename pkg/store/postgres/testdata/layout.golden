@@ -138,6 +138,15 @@ table refusal_minutes
   code text not null
   source text not null
   CREATE UNIQUE INDEX refusal_minutes_pkey ON refusal_minutes USING btree (minute, side, code, source)
+table request_content
+  request_id uuid not null
+  user_id text not null
+  started_at timestamp with time zone not null
+  stored_at timestamp with time zone not null
+  expires_at timestamp with time zone not null
+  content text not null
+  CREATE INDEX request_content_expires_at ON request_content USING btree (expires_at)
+  CREATE UNIQUE INDEX request_content_pkey ON request_content USING btree (request_id)
 table schema_migrations
   version integer not null
   name text not null
@@ -237,6 +246,7 @@ table usage_events partitioned by RANGE (started_at)
   tags text[] not null default '{}'::text[]
   agent_name text not null default ''::text
   agent_parent text not null default ''::text
+  decision jsonb
   CREATE INDEX usage_events_by_cursor ON usage_events USING btree (cursor)
   CREATE INDEX usage_events_by_session ON usage_events USING btree (session, user_id, started_at) WHERE (session <> ''::text)
   CREATE INDEX usage_events_by_time ON usage_events USING brin (started_at)

@@ -20,6 +20,7 @@ store:                                   # usage, only for the admin and worker 
     members: ["aigw-worker@<project>.iam", "aigw-admin@<project>.iam"]
     migrate: job                         # `aigw migrate` changes the tables, as a job before a rollout; `auto` lets worker and admin do it
   keepEvents: 9600h                      # 400 days
+  content: none                          # keep it: `redacted` and `full` put every prompt and answer into this database, see docs/understanding/data.md
 
 # admin: { publicURL: "https://ai-admin.example.com" }   # only if the web UI has its own address
 admin:

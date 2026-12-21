@@ -1,0 +1,4 @@
+Error: `aigw usage explain` needs the ID of one request.
+  - Usage: aigw usage explain <request ID> [flags]
+  - For example: `aigw usage explain 019b76da-a800-7a1a-8000-0000000000a1`
+  - Run `aigw usage explain --help` for more.

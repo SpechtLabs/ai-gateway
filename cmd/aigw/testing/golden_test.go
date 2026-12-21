@@ -65,6 +65,28 @@ func adminRole(t *testing.T) string {
 			{Key: map[string]string{"model": "claude-opus-5-5"}, Requests: 120, Errors: 2, CostMicros: 4_211_900},
 			{Key: map[string]string{"model": "gpt-6.2-sol"}, Requests: 30, CostMicros: 130_050},
 		}},
+		"GET /api/v1/usage/events/019b76da-a800-7a1a-8000-0000000000a1/decision": v1alpha1.Decision{
+			RequestedModel: "opus", Model: "claude-opus-5-5",
+			Renamed: &v1alpha1.DecisionReason{Code: "alias", Sentence: "`opus` is an alias of claude-opus-5-5."},
+			Allowed: &v1alpha1.DecisionReason{Code: "grant", Sentence: "The group engineering may use the model group general."},
+			Candidates: []v1alpha1.DecisionCandidate{
+				{Upstream: "bedrock", RunsAs: "eu.anthropic.claude-opus-5-5", Outcome: "called", Reason: &v1alpha1.DecisionReason{Code: "first", Sentence: "It is first in the route and had 40% of its quota left."}},
+				{Upstream: "foundry", RunsAs: "claude-opus-5-5", Outcome: "called", Reason: &v1alpha1.DecisionReason{Code: "next", Sentence: "The call before it failed."}},
+				{Upstream: "vertex", Outcome: "skipped", Reason: &v1alpha1.DecisionReason{Code: "residency", Sentence: "It processes data outside of the EU."}},
+				{Upstream: "direct", RunsAs: "claude-opus-5-5", Outcome: "unused"},
+			},
+			Attempts: []v1alpha1.DecisionAttempt{
+				{Upstream: "bedrock", ModelID: "eu.anthropic.claude-opus-5-5", Status: 429, Error: "rate_limit", DurationMillis: 120,
+					Next: &v1alpha1.DecisionReason{Code: "retry_elsewhere", Sentence: "A rate limit is tried once at the next provider."}},
+				{Upstream: "foundry", ModelID: "claude-opus-5-5", Status: 200, FirstByteMillis: 840, DurationMillis: 12_400, ProviderRequestID: "req_0123"},
+			},
+			Changes: []v1alpha1.DecisionReason{{Code: "cache_point", Sentence: "A cache point was added after the tools."}},
+			Budgets: []v1alpha1.DecisionBudget{{Name: "weekly", ReservedMicros: 500_000, SettledMicros: 421_190}, {Name: "session", ReservedMicros: 500_000, SettledMicros: 421_190}},
+		},
+		"GET /api/v1/usage/events/019b76da-a800-7a1a-8000-0000000000b2/decision": v1alpha1.Decision{
+			RequestedModel: "gpt-6.2-sol", Model: "gpt-6.2-sol", Candidates: []v1alpha1.DecisionCandidate{},
+			Attempts: []v1alpha1.DecisionAttempt{{Upstream: "foundry", Status: 0, Error: "timeout", DurationMillis: 60_000}},
+		},
 		"GET /api/v1/users": v1alpha1.UserList{Items: []v1alpha1.User{
 			{ID: "entra:object-ada", Name: "ada@example.com", Source: v1alpha1.UserSourceBoth, Active: true, Groups: []string{"engineering", "group-1"},
 				ProvisionedGroups: []v1alpha1.GroupReference{{ID: "019b76da-a800-7000-8000-00000000000a", Name: "engineering"}}, LastSeen: &started},
@@ -111,6 +133,14 @@ func adminRole(t *testing.T) string {
 		}
 
 		answer, known := answers[request.Method+" "+request.URL.Path]
+		if !known && strings.HasSuffix(request.URL.Path, "/decision") {
+			// What the admin role says about a request it doesn't have, or that isn't the caller's.
+			writer.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(writer).Encode(v1alpha1.Error{Message: "There is no such request.", Advice: []string{"Check the request ID. You can open your own requests only."}})
+
+			return
+		}
+
 		if !known {
 			writer.WriteHeader(http.StatusNotFound)
 			_ = json.NewEncoder(writer).Encode(v1alpha1.Error{Message: "There is no " + request.URL.Path + ".", Advice: []string{"Check the address."}})
@@ -488,6 +518,13 @@ func TestGolden(t *testing.T) {
 		{name: "setup-dry-run-signed-out", signedOut: true, programs: true, args: []string{"setup", "--dry-run", "--gateway", "https://ai.example.com", "claude-code"}},
 		{name: "config-help", args: []string{"config", "--help"}},
 		{name: "config-schema-help", args: []string{"config", "schema", "--help"}},
+		{name: "usage-explain-help", args: []string{"usage", "explain", "--help"}},
+		{name: "usage-explain", args: []string{"usage", "explain", "019b76da-a800-7a1a-8000-0000000000a1"}},
+		{name: "usage-explain-json", args: []string{"usage", "explain", "019b76da-a800-7a1a-8000-0000000000a1", "-o", "json"}},
+		{name: "usage-explain-old-request", args: []string{"usage", "explain", "019b76da-a800-7a1a-8000-0000000000b2"}},
+		{name: "usage-explain-unknown", args: []string{"usage", "explain", "019b76da-a800-7a1a-8000-0000000000ff"}, wantExit: 1},
+		{name: "usage-explain-nothing", args: []string{"usage", "explain"}, wantExit: 2},
+		{name: "usage-explain-statusline", args: []string{"usage", "explain", "x", "-o", "statusline"}, wantExit: 2},
 		{name: "users-help", args: []string{"users", "--help"}},
 		{name: "users-get-help", args: []string{"users", "get", "--help"}},
 		{name: "users-list", args: []string{"users", "list", "--address", address}},

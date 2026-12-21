@@ -439,13 +439,13 @@ const insertEvent = `
 		session, agent, endpoint, requested_model, model, upstream, model_id, upstream_request_id,
 		retention, proof, status, error, attempts, searches, first_byte_ms, duration_ms,
 		input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens,
-		web_searches, cost_micros, kind, findings, side, tried, tried_upstreams, tags, agent_name, agent_parent)
+		web_searches, cost_micros, kind, findings, side, tried, tried_upstreams, tags, agent_name, agent_parent, decision)
 	VALUES (
 		@started_at, @request_id, @cursor, @stream_ms, @stream_seq, @user_id, @user_name, @groups, @client, @client_version,
 		@session, @agent, @endpoint, @requested_model, @model, @upstream, @model_id, @upstream_request_id,
 		@retention, @proof, @status, @error, @attempts, @searches, @first_byte_ms, @duration_ms,
 		@input_tokens, @output_tokens, @cache_read_tokens, @cache_write_tokens, @cache_write_1h_tokens,
-		@web_searches, @cost_micros, @kind, @findings, @side, @tried, @tried_upstreams, @tags, @agent_name, @agent_parent)
+		@web_searches, @cost_micros, @kind, @findings, @side, @tried, @tried_upstreams, @tags, @agent_name, @agent_parent, @decision)
 	ON CONFLICT (request_id, started_at) DO NOTHING`
 
 // updateEvent gives the event a new cursor, so that pollers get it again.
@@ -461,7 +461,7 @@ const updateEvent = `
 		cache_write_tokens = @cache_write_tokens, cache_write_1h_tokens = @cache_write_1h_tokens,
 		web_searches = @web_searches, cost_micros = @cost_micros, kind = @kind, findings = @findings,
 		side = @side, tried = @tried, tried_upstreams = @tried_upstreams, tags = @tags,
-		agent_name = @agent_name, agent_parent = @agent_parent
+		agent_name = @agent_name, agent_parent = @agent_parent, decision = coalesce(@decision, decision)
 	WHERE request_id = @request_id AND started_at = @started_at`
 
 func eventArguments(event row) (pgx.NamedArgs, error) {
@@ -475,8 +475,23 @@ func eventArguments(event row) (pgx.NamedArgs, error) {
 		return nil, encodeErr
 	}
 
+	// An estimate for a request whose replica died knows no trace. Nil
+	// keeps the column empty.
+	var decision *string
+
+	if event.Trace != nil {
+		encoded, traceErr := json.Marshal(event.Trace)
+		if traceErr != nil {
+			return nil, traceErr
+		}
+
+		text := string(encoded)
+		decision = &text
+	}
+
 	return pgx.NamedArgs{
-		"side": string(event.Side), "tried": string(tried), "tried_upstreams": triedUpstreams(event.Tried), "tags": event.Tags,
+		"decision": decision,
+		"side":     string(event.Side), "tried": string(tried), "tried_upstreams": triedUpstreams(event.Tried), "tags": event.Tags,
 		"started_at": event.StartedAt, "request_id": event.RequestID, "cursor": event.cursor,
 		"stream_ms": event.streamMillis, "stream_seq": event.streamSeq,
 		userColumn: event.User, "user_name": event.UserName, "groups": event.Groups,

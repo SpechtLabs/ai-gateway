@@ -4,6 +4,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/convert"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/chat"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/translate"
 )
 
@@ -60,6 +61,8 @@ func (executor *Executor) stages(run *run, candidate decide.Candidate, prepared 
 	}
 
 	if executor.converter != nil {
+		run.tracing.changed(state.Reason{Code: state.ReasonSealed})
+
 		found = append(found, sealing{answer: executor.converter.Answer(convert.AnswerOptions{
 			Origin: candidate.Target.Origin, UserID: run.job.Principal.ID, Summary: summary, PlainTools: prepared.plainTools,
 		})})

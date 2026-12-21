@@ -13,6 +13,8 @@ export interface Me {
   role: "user" | "viewer" | "admin";
   /** Support is whom to ask for help, if the configuration names somebody. */
   support?: Support;
+  /** ContentStorage is set while the gateway keeps prompts and answers, so that everybody who signs in can be told. */
+  contentStorage?: ContentStorage;
 }
 
 /** Support is whom people ask when the gateway refuses them. */
@@ -447,6 +449,112 @@ export interface Error {
   code?: "account_deactivated" | "account_not_provisioned";
 }
 
+/** DecisionReason is why the gateway did something with a request. */
+export interface DecisionReason {
+  /** Code names the reason for programs. A code never changes its meaning. */
+  code: string;
+  /** Sentence says it to a person, with the numbers it was decided on. */
+  sentence: string;
+}
+
+/** DecisionCandidate is a provider the model of a request could have run at. */
+export interface DecisionCandidate {
+  /** Upstream is the provider. */
+  upstream: string;
+  /** RunsAs is the name the model has there. It is missing for a provider that was ruled out before the request started. */
+  runsAs?: string;
+  /** Outcome is `called` for a provider that got at least one call, `skipped` for one that was ruled out, and `unused` for one that was never needed. */
+  outcome: "called" | "skipped" | "unused";
+  /** Reason says why. */
+  reason?: DecisionReason;
+}
+
+/** DecisionAttempt is one call to a provider, with what followed it. */
+export interface DecisionAttempt {
+  /** Upstream is the provider that was called. */
+  upstream: string;
+  /** ModelID is the name of the model the provider received. */
+  modelId?: string;
+  /** Endpoint is the API of the provider, where it has more than one. */
+  endpoint?: string;
+  /** Format is the format the request was sent in. */
+  format?: string;
+  /** Status is what the provider answered with, or 0 if it didn't. */
+  status: number;
+  /** Error is how the call failed: `rate_limit`, `server_error`, `timeout`, `auth`, or `stream` for an answer that broke off. */
+  error?: "rate_limit" | "server_error" | "timeout" | "auth" | "stream";
+  /** FirstByteMillis is the time until the provider began to answer. */
+  firstByteMillis?: number;
+  /** DurationMillis is the time until the call ended. */
+  durationMillis: number;
+  /** ProviderRequestID is the ID the provider gave the call. */
+  providerRequestId?: string;
+  /** Next says why another call followed, or why none did after a failure. */
+  next?: DecisionReason;
+}
+
+/** DecisionBudget is what a request took from one budget. */
+export interface DecisionBudget {
+  /** Name is the budget. */
+  name: string;
+  /** ReservedMicros was held back when the request started, in millionths of a US dollar. */
+  reservedMicros: number;
+  /** SettledMicros was charged when it ended. */
+  settledMicros: number;
+}
+
+/** Decision says why a request went where it went. */
+export interface Decision {
+  /** RequestedModel is the name the program sent. */
+  requestedModel: string;
+  /** Model is the model behind it. */
+  model: string;
+  /** Renamed says how the name became the model. It is missing when the program sent the model's own name. */
+  renamed?: DecisionReason;
+  /** Allowed says what let the person use the model. */
+  allowed?: DecisionReason;
+  /** Candidates are the providers of the model in the order of its route. The list is empty for a request from before the gateway kept this. */
+  candidates: DecisionCandidate[];
+  /** Attempts are the calls to providers in order. */
+  attempts: DecisionAttempt[];
+  /** Changes are what the gateway changed about the request or the answer. */
+  changes?: DecisionReason[];
+  /** Budgets are the budgets the request was held against. */
+  budgets?: DecisionBudget[];
+}
+
+/** StoredBody is one body of a request as it was on the wire. */
+export interface StoredBody {
+  /** Format is the API format: `messages`, `responses` or `chat`. */
+  format: "messages" | "responses" | "chat";
+  /** Body is the JSON text. It ends early when `truncated` is set, and with the setting `redacted` it has no secrets and no personal data. */
+  body: string;
+  /** Truncated is set when the gateway kept only the start. */
+  truncated?: boolean;
+  /** Bytes is the size of the whole body, where it was cut. */
+  bytes?: number;
+  /** Headers are the headers that came with it, without credentials. */
+  headers?: Record<string, string[]>;
+}
+
+/** StoredContent is what a request carried. Every read of it is written to the audit log. */
+export interface StoredContent {
+  /** Sent is the request as the program sent it. */
+  sent: StoredBody;
+  /** Forwarded is the request as the provider got it, where the gateway translated or changed it. */
+  forwarded?: StoredBody;
+  /** Answer is the answer as the program got it. A stream is put together into its final message. */
+  answer?: StoredBody;
+}
+
+/** ContentStorage says that the gateway keeps prompts and answers. */
+export interface ContentStorage {
+  /** RetentionHours is how long they are kept. */
+  retentionHours: number;
+  /** Readers is how many people the gateway knows who may read them. */
+  readers: number;
+}
+
 /** Discovery is what a program needs to know to use a gateway, given nothing but its address. The gateway serves the addresses and the sign-in at `/.well-known/ai-gateway` to anyone, because a program reads them before it can sign in. Everything else, and above all the list of models, is only for people who signed in. */
 export interface Discovery {
   /** Gateway is the address for requests to models. */
@@ -643,6 +751,8 @@ export interface UsageEvent {
   agentName?: string;
   /** AgentParent is the agent that started this subagent, as that one's `agent`. It is empty for a subagent of the main agent, and where the program doesn't say. */
   agentParent?: string;
+  /** Content says whether the gateway keeps what this request carried: `readable` when the caller may open it, `restricted` when it is kept but not for them. It is missing when nothing is kept. */
+  content?: "readable" | "restricted";
   /** Endpoint is the API that was called. */
   endpoint: string;
   /** RequestedModel is the name the client sent. */
@@ -793,8 +903,12 @@ export interface SessionDetail extends Session {
 export const arrayFields: ReadonlySet<string> = new Set([
   "advice",
   "aliases",
+  "attempts",
   "breaks",
   "buckets",
+  "budgets",
+  "candidates",
+  "changes",
   "differences",
   "effort",
   "events",

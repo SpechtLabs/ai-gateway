@@ -79,6 +79,13 @@ func (executor *Executor) prepare(run *run, candidate decide.Candidate) (prepare
 
 		result.body, result.translated, result.response = translated.Body, true, translated.Response
 		run.event.Dropped = translated.Dropped
+
+		var limit int64
+		if candidate.Format == protocol.FormatMessages && request.MaxOutput == 0 {
+			limit = executor.defaultOutput(run, candidate)
+		}
+
+		run.tracing.translated(request.Format, candidate.Format, limit)
 	}
 
 	edited, editErr := edit(run, candidate, &result)
@@ -141,7 +148,7 @@ func edit(run *run, candidate decide.Candidate, result *prepared) ([]byte, human
 	generate := run.job.Operation == protocol.OperationGenerate || run.job.Operation == ""
 
 	if generate && candidate.Target.CachePoints && !result.translated && candidate.Format == protocol.FormatMessages {
-		changes = append(changes, cachePoints(object)...)
+		changes = append(changes, run.cached(cachePoints(object))...)
 	}
 
 	if generate && (candidate.Format == protocol.FormatResponses || (candidate.Format == protocol.FormatChat && object.Get("store").Bool())) {

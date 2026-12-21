@@ -1,0 +1,151 @@
+package adminapi
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+
+	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/identity"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
+	"github.com/spechtlabs/ai-gateway/pkg/store"
+)
+
+// The words an event says about its stored content.
+const (
+	contentReadable   = "readable"
+	contentRestricted = "restricted"
+)
+
+// ContentStore says whether the gateway keeps prompts and answers, and for
+// whom.
+type ContentStore struct {
+	// On is set while `store.content` isn't `none`.
+	On bool
+
+	// Keep is how long content is kept.
+	Keep time.Duration
+
+	// Readers are the groups whose admins may read it. Nobody may while it
+	// is empty.
+	Readers []string
+}
+
+// WithContentStore tells the API about stored content. Without it, the API
+// says that nothing is kept and reads nothing.
+func WithContentStore(content ContentStore) Option {
+	return func(handler *Handler) { handler.content = content }
+}
+
+// readsContent reports whether the caller may read stored content: an admin
+// who is in one of the reader groups as well.
+func (handler *Handler) readsContent(request call) bool {
+	return handler.content.On && request.role == roleAdmin && len(handler.content.Readers) > 0 && request.principal.InAny(handler.content.Readers)
+}
+
+// storedContent answers what a request carried. The store writes the read
+// to the audit log in the same step.
+func (handler *Handler) storedContent(ctx context.Context, request call) (reply, humane.Error) {
+	if !handler.content.On {
+		return nil, store.NotFound("This gateway keeps no prompts and no answers.", "An operator can turn it on with `store.content`.")
+	}
+
+	if !handler.readsContent(request) {
+		return nil, refusal(http.StatusForbidden, humane.New("You may not read what requests carried.", "Ask an operator to add one of your groups to `auth.contentReaders`."))
+	}
+
+	id := request.PathValue("id")
+
+	found, readErr := handler.store.ReadContent(ctx, id, handler.clock(), handler.entry(request, "content.read", id, nil))
+	if readErr != nil {
+		return nil, readErr
+	}
+
+	content := v1alpha1.StoredContent{Sent: bodyOf(found.Sent)}
+
+	if found.Forwarded != nil {
+		forwarded := bodyOf(*found.Forwarded)
+		content.Forwarded = &forwarded
+	}
+
+	if found.Answer != nil {
+		answer := bodyOf(*found.Answer)
+		content.Answer = &answer
+	}
+
+	return content, nil
+}
+
+func bodyOf(body state.Body) v1alpha1.StoredBody {
+	return v1alpha1.StoredBody{Format: body.Format, Body: body.Text, Truncated: body.Truncated, Bytes: body.Bytes, Headers: body.Headers}
+}
+
+// markContent says on each event whether its content is kept, and whether
+// the caller may open it. It asks nothing while nothing is kept.
+func (handler *Handler) markContent(ctx context.Context, request call, events []v1alpha1.UsageEvent) humane.Error {
+	if !handler.content.On || len(events) == 0 {
+		return nil
+	}
+
+	identifiers := make([]string, 0, len(events))
+	for _, event := range events {
+		identifiers = append(identifiers, event.RequestID)
+	}
+
+	stored, storedErr := handler.store.StoredContent(ctx, identifiers, handler.clock())
+	if storedErr != nil {
+		return storedErr
+	}
+
+	word := contentRestricted
+	if handler.readsContent(request) {
+		word = contentReadable
+	}
+
+	for index := range events {
+		if stored[events[index].RequestID] {
+			events[index].Content = word
+		}
+	}
+
+	return nil
+}
+
+// contentStorage is what everybody is told while content is kept: for how
+// long, and how many people the gateway knows who may read it.
+func (handler *Handler) contentStorage(ctx context.Context) *v1alpha1.ContentStorage {
+	if !handler.content.On {
+		return nil
+	}
+
+	readers := map[string]bool{}
+
+	for _, group := range handler.content.Readers {
+		// A group nobody has signed in with has no people yet.
+		detail, groupErr := handler.store.Group(ctx, group)
+		if groupErr != nil {
+			continue
+		}
+
+		for _, person := range detail.People {
+			// Only an admin can read, whatever the group says.
+			if handler.isAdmin(ctx, person) {
+				readers[person.ID] = true
+			}
+		}
+	}
+
+	return &v1alpha1.ContentStorage{RetentionHours: int(handler.content.Keep.Round(time.Hour) / time.Hour), Readers: len(readers)}
+}
+
+// isAdmin reports whether a person of a group is in an admin group too.
+func (handler *Handler) isAdmin(ctx context.Context, person v1alpha1.GroupMember) bool {
+	user, userErr := handler.store.User(ctx, person.ID, handler.clock())
+	if userErr != nil {
+		return false
+	}
+
+	return identity.Principal{ID: user.ID, Groups: user.Groups}.InAny(handler.adminGroups)
+}

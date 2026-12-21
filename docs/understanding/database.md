@@ -19,6 +19,7 @@ With an ORM, the queries that matter here (partition pruning, upserts into total
 ## One request, one row
 
 `usage_events` has a row for every request: who, which model, which provider, tokens, cost, status, timings.
+Its column `decision` holds [why the request went where it went](request-path.md#why-a-request-went-where-it-went) as one JSON document, read only when someone opens that request.
 It has no prompt and no answer.
 The tags a client sent with a request are in `tags`, an array of at most eight short strings.
 It is by far the largest table, so three decisions are about it.

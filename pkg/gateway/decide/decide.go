@@ -20,6 +20,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/match"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/routing/route"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
 // Request is what a decision depends on.
@@ -69,6 +70,13 @@ type Drop struct {
 
 	// Reason is meant for operators, not for the caller.
 	Reason string
+
+	// Why is the same as a code with its facts.
+	Why state.Reason
+
+	// Position is the place of the upstream in the order of the route,
+	// counted from 0 over candidates and dropped ones.
+	Position int
 }
 
 // Decision is where a request goes.
@@ -87,6 +95,9 @@ type Decision struct {
 
 	// Dropped lists the upstreams that were ruled out.
 	Dropped []Drop
+
+	// Allowed says what lets the caller use the model.
+	Allowed state.Reason
 }
 
 // Refusal is the reason why a request goes nowhere.
@@ -170,7 +181,7 @@ func (decider *Decider) Decide(request Request) (Decision, *Refusal) {
 				strings.Join(unknown, ", ")), "Turn these features off or use another model. An administrator can allow a feature in `dataPolicies`.")}
 	}
 
-	decision := Decision{Model: named[0], Others: named[1:], ZeroRetention: strict}
+	decision := Decision{Model: named[0], Others: named[1:], ZeroRetention: strict, Allowed: decider.allowed(request.Principal, named[0])}
 	ruled := decider.rule(request, named, requirement, &decision)
 
 	switch {
@@ -194,24 +205,25 @@ type ruledOut struct {
 func (decider *Decider) rule(request Request, named []string, requirement retention.Requirement, decision *Decision) ruledOut {
 	var ruled ruledOut
 
-	for _, target := range decider.routes.Load().Candidates(request.Principal, named[0]) {
-		clearance, reason := decider.clear(target, requirement)
+	for position, target := range decider.routes.Load().Candidates(request.Principal, named[0]) {
+		clearance, reason, why := decider.clear(target, requirement)
 		ruled.unproven = ruled.unproven || reason != ""
 
 		format, speaks := formatFor(target, request)
 		if reason == "" && !speaks {
 			ruled.unsuited++
 			reason = fmt.Sprintf("it can't take a request in the format %q", request.Format)
+			why = state.Reason{Code: state.ReasonFormat, Name: string(request.Format)}
 		}
 
 		var others []route.Target
 
 		if reason == "" {
-			others, reason = decider.others(target.Upstream, named[1:])
+			others, reason, why = decider.others(target.Upstream, named[1:])
 		}
 
 		if reason != "" {
-			decision.Dropped = append(decision.Dropped, Drop{Upstream: target.Upstream, Reason: reason})
+			decision.Dropped = append(decision.Dropped, Drop{Upstream: target.Upstream, Reason: reason, Why: why, Position: position})
 
 			continue
 		}
@@ -313,20 +325,51 @@ type Facts struct {
 // Auto proposes the real model for an auto model. The second result is false
 // for every other name.
 func (decider *Decider) Auto(principal identity.Principal, name string, facts Facts) (string, bool) {
+	model, _, isAuto := decider.Pick(principal, name, facts)
+
+	return model, isAuto
+}
+
+// Pick is Auto, and says which rule picked with the facts it used.
+func (decider *Decider) Pick(principal identity.Principal, name string, facts Facts) (string, state.Reason, bool) {
 	model, exists := decider.models[decider.resolve(name)]
 	if !exists || model.Auto == nil {
-		return "", false
+		return "", state.Reason{}, false
 	}
 
-	for _, rule := range model.Auto.Rules {
+	for index, rule := range model.Auto.Rules {
 		fits := (rule.MaxPromptBytes == 0 || facts.PromptBytes <= rule.MaxPromptBytes) && (rule.Tools == nil || *rule.Tools == facts.Tools) &&
 			(len(rule.Effort) == 0 || slices.Contains(rule.Effort, facts.Effort))
 		if fits && decider.access.Allows(principal, rule.Model) {
-			return rule.Model, true
+			return rule.Model, state.Reason{Code: state.ReasonAutoRule, Name: rule.Model, Number: int64(index + 1), Used: facts.PromptBytes, Detail: facts.words()}, true
 		}
 	}
 
-	return model.Auto.Default, true
+	return model.Auto.Default, state.Reason{Code: state.ReasonAutoDefault, Name: model.Auto.Default}, true
+}
+
+// words lists the facts besides the size, separated by commas.
+func (facts Facts) words() string {
+	switch {
+	case facts.Tools && facts.Effort != "":
+		return "tools,effort " + facts.Effort
+	case facts.Tools:
+		return "tools"
+	case facts.Effort != "":
+		return "no tools,effort " + facts.Effort
+	default:
+		return "no tools"
+	}
+}
+
+// Renamed says how a name became the model behind it. It is empty for a
+// model's own name.
+func (decider *Decider) Renamed(name string) state.Reason {
+	if model := decider.resolve(name); model != name {
+		return state.Reason{Code: state.ReasonAlias, Name: model}
+	}
+
+	return state.Reason{}
 }
 
 // Offer is a model a person may use, with what client tools show about it.
@@ -501,20 +544,43 @@ func (decider *Decider) suggestion(principal identity.Principal) string {
 }
 
 // clear checks everything that can rule out an upstream for the main model.
-func (decider *Decider) clear(target route.Target, requirement retention.Requirement) (retention.Clearance, string) {
+func (decider *Decider) clear(target route.Target, requirement retention.Requirement) (retention.Clearance, string, state.Reason) {
 	if reason, broken := decider.unavailable[target.Upstream]; broken {
-		return retention.Clearance{}, reason
+		return retention.Clearance{}, reason, state.Reason{Code: state.ReasonUnavailable}
 	}
 
-	return decider.gate.Clear(target.Upstream, requirement)
+	clearance, reason := decider.gate.Clear(target.Upstream, requirement)
+	if reason == "" {
+		return clearance, "", state.Reason{}
+	}
+
+	if place, elsewhere := decider.gate.Elsewhere(target.Upstream, requirement); elsewhere {
+		return clearance, reason, state.Reason{Code: state.ReasonResidency, Name: place}
+	}
+
+	return clearance, reason, state.Reason{Code: state.ReasonRetention, Name: string(requirement.Retention)}
+}
+
+// allowed says what lets the person use the model.
+func (decider *Decider) allowed(principal identity.Principal, model string) state.Reason {
+	grant, _ := decider.access.Grant(principal, model)
+
+	switch {
+	case grant.Default:
+		return state.Reason{Code: state.ReasonGrantDefault, Name: grant.Models}
+	case grant.Group != "":
+		return state.Reason{Code: state.ReasonGrantGroup, Name: grant.Models, Detail: grant.Group}
+	default:
+		return state.Reason{Code: state.ReasonGrantUser, Name: grant.Models}
+	}
 }
 
 // others returns the further models at the upstream, or explains which of
 // them it doesn't list. The provider picks them itself, so they have to run
 // at the same upstream.
-func (decider *Decider) others(upstream string, names []string) ([]route.Target, string) {
+func (decider *Decider) others(upstream string, names []string) ([]route.Target, string, state.Reason) {
 	if len(names) == 0 {
-		return nil, ""
+		return nil, "", state.Reason{}
 	}
 
 	targets := make([]route.Target, 0, len(names))
@@ -522,11 +588,11 @@ func (decider *Decider) others(upstream string, names []string) ([]route.Target,
 	for _, name := range names {
 		target, offered := decider.routes.Load().Get(upstream, name)
 		if !offered {
-			return nil, fmt.Sprintf("it doesn't offer %q", name)
+			return nil, fmt.Sprintf("it doesn't offer %q", name), state.Reason{Code: state.ReasonOtherModel, Name: name}
 		}
 
 		targets = append(targets, target)
 	}
 
-	return targets, ""
+	return targets, "", state.Reason{}
 }

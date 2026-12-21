@@ -4,9 +4,8 @@ import type { ReactNode } from "react";
 import { CopyButton } from "@/components/copy";
 import { Id } from "@/components/values";
 import { useApi } from "@/lib/api/hooks";
-import type { Candidate, Decision, DecisionAttempt, Reason } from "@/lib/api/pending";
-import type { UsageEvent } from "@/lib/api/types.gen";
-import { chosenOf, decisionText, isPlain } from "@/lib/decision";
+import type { Decision, DecisionAttempt, DecisionCandidate, DecisionReason, UsageEvent } from "@/lib/api/types.gen";
+import { chosenOf, decisionText, isPlain, resultOf } from "@/lib/decision";
 import { duration, money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -53,6 +52,16 @@ function Frame({ children, action }: { children: ReactNode; action?: ReactNode }
 }
 
 export function Story({ decision }: { decision: Decision }) {
+  // A request from before the gateway kept this has neither list. Saying "no provider was called" would be wrong.
+  if (decision.candidates.length === 0 && decision.attempts.length === 0) {
+    return (
+      <Frame>
+        <p className="max-w-prose text-muted-foreground">
+          The gateway kept no record of how it chose a provider for this request.
+        </p>
+      </Frame>
+    );
+  }
   const copy = (
     <CopyButton text={decisionText(decision)} what="the decision, with its codes">
       Copy as text
@@ -66,8 +75,8 @@ export function Story({ decision }: { decision: Decision }) {
         <p className="max-w-prose text-pretty">
           {chosen ? (
             <>
-              It went to <strong className="font-bold">{chosen.upstream}</strong>, the first provider of{" "}
-              {decision.model}, which answered on the first try
+              It went to <strong className="font-bold">{chosen.upstream}</strong>
+              {chosen.first && `, the first provider of ${decision.model}`}, which answered on the first try
               {attempt?.firstByteMillis !== undefined && ` after ${duration(attempt.firstByteMillis)}`}. The gateway
               changed nothing about it.
             </>
@@ -109,11 +118,17 @@ function Steps({ decision }: { decision: Decision }) {
         </Step>
       )}
       <Step name="Providers">
-        <ol className="space-y-1">
-          {candidates.map((candidate, index) => (
-            <CandidateLine key={candidate.upstream} candidate={candidate} number={index + 1} />
-          ))}
-        </ol>
+        {candidates.length ? (
+          <ol className="space-y-1">
+            {candidates.map((candidate, index) => (
+              <CandidateLine key={candidate.upstream} candidate={candidate} number={index + 1} />
+            ))}
+          </ol>
+        ) : (
+          <span className="text-muted-foreground">
+            The gateway didn't keep which providers it weighed when this request ran. The calls are below.
+          </span>
+        )}
       </Step>
       <Step name={attempts.length === 1 ? "The call" : "The calls"}>
         {attempts.length === 0 ? (
@@ -121,8 +136,16 @@ function Steps({ decision }: { decision: Decision }) {
         ) : (
           <ol className="space-y-2">
             {attempts.map((attempt, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the same provider can be called twice, and the order is the story.
-              <AttemptLine key={index} attempt={attempt} number={index + 1} />
+              <AttemptLine
+                // biome-ignore lint/suspicious/noArrayIndexKey: the same provider can be called twice, and the order is the story.
+                key={index}
+                attempt={attempt}
+                number={index + 1}
+                // The list of providers above already says what the model is called there.
+                named={candidates.some(
+                  ({ upstream, runsAs }) => upstream === attempt.upstream && runsAs === attempt.modelId,
+                )}
+              />
             ))}
           </ol>
         )}
@@ -169,7 +192,7 @@ function Step({ name, children }: { name: string; children: ReactNode }) {
 }
 
 /** The sentence of a reason, with its code in small print: support searches by the code. */
-function Because({ reason }: { reason: Reason }) {
+function Because({ reason }: { reason: DecisionReason }) {
   return (
     <span>
       {reason.sentence} <code className="font-mono text-xs whitespace-nowrap text-muted-foreground">{reason.code}</code>
@@ -177,13 +200,13 @@ function Because({ reason }: { reason: Reason }) {
   );
 }
 
-const outcomes: Record<Candidate["outcome"], string> = {
+const outcomes: Record<DecisionCandidate["outcome"], string> = {
   called: "Called.",
   skipped: "Skipped.",
   unused: "Not needed.",
 };
 
-function CandidateLine({ candidate, number }: { candidate: Candidate; number: number }) {
+function CandidateLine({ candidate, number }: { candidate: DecisionCandidate; number: number }) {
   const skipped = candidate.outcome === "skipped";
   return (
     <li
@@ -194,7 +217,13 @@ function CandidateLine({ candidate, number }: { candidate: Candidate; number: nu
     >
       <span className="text-muted-foreground tabular-nums">{number}</span>
       <span>
-        <strong className="font-bold">{candidate.upstream}</strong>{" "}
+        <strong className="font-bold">{candidate.upstream}</strong>
+        {candidate.runsAs && (
+          <>
+            <span className="text-muted-foreground"> as </span>
+            <code className="font-mono text-sm break-all">{candidate.runsAs}</code>
+          </>
+        )}{" "}
         <span className={cn(skipped && "font-semibold text-warning")}>{outcomes[candidate.outcome]}</span>{" "}
         {candidate.reason && <Because reason={candidate.reason} />}
       </span>
@@ -202,17 +231,32 @@ function CandidateLine({ candidate, number }: { candidate: Candidate; number: nu
   );
 }
 
-function AttemptLine({ attempt, number }: { attempt: DecisionAttempt; number: number }) {
-  const failed = attempt.status === 0 || attempt.status >= 400 || attempt.next !== undefined;
+function AttemptLine({ attempt, number, named }: { attempt: DecisionAttempt; number: number; named: boolean }) {
+  const modelId = named ? undefined : attempt.modelId;
+  const { words, failed } = resultOf(attempt);
   return (
     <li className="grid grid-cols-[1.25rem_minmax(0,1fr)]">
       <span className="text-muted-foreground tabular-nums">{number}</span>
       <div className="min-w-0">
         <p className="flex flex-wrap items-baseline gap-x-4">
           <strong className="font-bold">{attempt.upstream}</strong>
-          <span className={cn(failed && "font-semibold text-warning")}>
-            {attempt.status === 0 ? "no answer" : `status ${attempt.status}`}
-          </span>
+          {(modelId || attempt.endpoint) && (
+            <span>
+              {modelId && (
+                <>
+                  <span className="text-muted-foreground">as </span>
+                  <code className="font-mono text-sm break-all">{modelId}</code>
+                </>
+              )}
+              {attempt.endpoint && (
+                <span className="text-muted-foreground">
+                  {modelId ? " on " : "on "}
+                  {attempt.endpoint}
+                </span>
+              )}
+            </span>
+          )}
+          <span className={cn(failed && "font-semibold text-warning")}>{words}</span>
           <span>
             <span className="text-muted-foreground">first words </span>
             {attempt.firstByteMillis === undefined ? "never" : `after ${duration(attempt.firstByteMillis)}`}

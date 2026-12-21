@@ -11,6 +11,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/scan"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
 const (
@@ -136,6 +137,8 @@ func betas(run *run, candidate decide.Candidate, object scan.Object, translated 
 
 	// Names of betas are plain words, and anything else is still JSON.
 	raw, _ := json.Marshal(kept) //nolint:errchkjson // Strings always encode.
+
+	run.tracing.changed(state.Reason{Code: state.ReasonBetasMoved, Name: strings.Join(kept, ", ")})
 
 	return append(changes, scan.Change{Name: betaField, Raw: string(raw)})
 }

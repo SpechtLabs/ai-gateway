@@ -21,7 +21,7 @@ Use a gateway:
   setup       Connect your coding agents to the gateway
   status      Check the sign-in, the gateway and your coding agents
   token       Print a fresh token for the gateway
-  usage       Show usage, or import it from a log
+  usage       Show usage, explain one request, or import usage from a log
 
 Operate a gateway:
   config      Work with the configuration file

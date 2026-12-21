@@ -89,10 +89,14 @@ func (handler *Handler) decide(request *http.Request, job *execute.Job, size int
 // realModel replaces an auto model by a real one, always the same within a
 // session: another model would lose the cache and the reasoning.
 func (handler *Handler) realModel(request *http.Request, job *execute.Job, size int) string {
-	proposed, isAuto := handler.decider.Auto(job.Principal, job.Request.Model, decide.Facts{PromptBytes: int64(size), Tools: job.Request.Tools, Effort: job.Request.Effort})
+	proposed, picked, isAuto := handler.decider.Pick(job.Principal, job.Request.Model, decide.Facts{PromptBytes: int64(size), Tools: job.Request.Tools, Effort: job.Request.Effort})
 	if !isAuto {
+		job.Renamed = handler.decider.Renamed(job.Request.Model)
+
 		return job.Request.Model
 	}
+
+	job.Renamed = picked
 
 	if handler.autos == nil {
 		return proposed
@@ -105,6 +109,10 @@ func (handler *Handler) realModel(request *http.Request, job *execute.Job, size 
 		handler.logger.Ctx(request.Context()).Warn("the session's model is unknown", zap.Error(chooseErr))
 
 		return proposed
+	}
+
+	if chosen != proposed {
+		job.Renamed = state.Reason{Code: state.ReasonAutoSession, Name: chosen}
 	}
 
 	return chosen

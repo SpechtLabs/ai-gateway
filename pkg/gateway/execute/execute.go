@@ -86,6 +86,13 @@ type Job struct {
 	// Decision says where the request can go.
 	Decision decide.Decision
 
+	// Renamed says how the name the client sent became the model.
+	Renamed state.Reason
+
+	// Sent is called with the format and the body of every call to a
+	// provider, where the operator keeps content. It is nil otherwise.
+	Sent func(format protocol.Format, body []byte)
+
 	// Findings are what the request policy reported.
 	Findings []state.Finding
 }
@@ -293,6 +300,9 @@ type run struct {
 
 	// called is set once a provider was asked.
 	called bool
+
+	// tracing collects why the request went where it went.
+	tracing tracing
 }
 
 func (run *run) candidate(index int) decide.Candidate {
@@ -323,6 +333,8 @@ func (executor *Executor) Execute(ctx context.Context, writer http.ResponseWrite
 		run.recording = executor.mirror.Begin(job, run.start, started)
 	}
 
+	run.tracing.open(job)
+
 	if blocked := executor.inspect(ctx, run); blocked != nil {
 		executor.refuse(ctx, writer, run, *blocked)
 	} else {
@@ -332,6 +344,7 @@ func (executor *Executor) Execute(ctx context.Context, writer http.ResponseWrite
 	run.event.DurationMillis = executor.clock().Sub(job.ReceivedAt).Milliseconds()
 	run.event.Side = sideOf(run.event.Status, run.event.Error)
 	run.bill.fill(&run.event)
+	run.closeTrace(executor.clock())
 	executor.settle(ctx, run)
 	executor.metrics.Finish(ctx, run.event)
 

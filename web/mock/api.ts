@@ -2,23 +2,25 @@
 // web/README.md, including the filter language, so the real server can be
 // compared with it. Cookies switch it into other states, see the README.
 
-import type { Decision, EventWithContent, MeWithContent, StoredContent } from "../src/lib/api/pending.ts";
 import type {
   AuditEntry,
   AuditList,
   Budget,
   BudgetList,
   Config,
+  Decision,
   Discovery,
   FilterPropertyList,
   Grant,
   GrantList,
   GroupDetail,
   GroupList,
+  Me,
   ModelList,
   SessionDetail,
   SessionList,
   ShadowReportList,
+  StoredContent,
   UpstreamList,
   UsageEvent,
   UsageEventList,
@@ -185,8 +187,9 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
 
   // Whether this gateway keeps prompts and answers, and whether the caller may read them.
   const keeps = cookies.mock_content !== "off";
-  const flagged = (event: UsageEvent): EventWithContent =>
-    keeps ? { ...event, content: role === "admin" || event.user === me ? "readable" : "restricted" } : event;
+  // Only an admin among the content readers may; the person who sent a request may not read it back here either.
+  const flagged = (event: UsageEvent): UsageEvent =>
+    keeps ? { ...event, content: role === "admin" ? "readable" : "restricted" } : event;
 
   const path = url.pathname.split("/").slice(3).map(decodeURIComponent);
   const endpoint = `${method} ${path[0]}${path.length > 1 ? `/${["usage", "budgets", "shadow", "filter"].includes(path[0]) ? path.slice(1, 2) : "*"}` : ""}${path.length > 2 ? "/*" : ""}`;
@@ -204,7 +207,7 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
           params.get("mock_support") === "0"
             ? undefined
             : { name: "the platform team", url: "https://chat.example.com/ai-gateway" },
-      } satisfies MeWithContent;
+      } satisfies Me;
     }
     case "GET budgets/me":
       return budgets(data, me, now, empty);

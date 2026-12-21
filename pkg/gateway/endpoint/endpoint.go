@@ -27,6 +27,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/clients/codex"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/keep"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/refused"
 	"github.com/spechtlabs/ai-gateway/pkg/id"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
@@ -104,6 +105,7 @@ type Handler struct {
 	metrics  *metric.Request
 	refusals *refused.Tally
 	content  *content.Recorder
+	keeper   *keep.Keeper
 	logger   *otelzap.Logger
 	tracer   trace.Tracer
 	clock    func() time.Time
@@ -157,6 +159,12 @@ func WithMetrics(metrics *metric.Request) Option {
 // zero data retention. A nil recorder records nothing.
 func WithContent(recorder *content.Recorder) Option {
 	return func(handler *Handler) { handler.content = recorder }
+}
+
+// WithKeeper stores prompts and answers for the workers, except for
+// requests that nobody may store. A nil keeper stores nothing.
+func WithKeeper(keeper *keep.Keeper) Option {
+	return func(handler *Handler) { handler.keeper = keeper }
 }
 
 // New returns the handler of the inference API.
@@ -229,8 +237,10 @@ func (handler *Handler) serve(format protocol.Format, operation protocol.Operati
 		job.ReceivedAt = received
 
 		answering, finish := handler.recordContent(span, writer, job)
-		event := handler.executor.Execute(ctx, answering, job)
+		kept := handler.keep(job)
+		event := handler.executor.Execute(ctx, kept.Writer(answering), job)
 
+		kept.End(ctx)
 		finish()
 		annotate(span, event)
 		handler.logger.Ctx(ctx).Info("request", zap.Any("event", event), zap.Any("ruled_out", job.Decision.Dropped))

@@ -20,13 +20,15 @@ const maxMessage = 200
 
 // note adds a call to a provider to the event.
 func (run *run) note(candidate decide.Candidate, result outcome, took time.Duration) {
-	if len(run.event.Tried) >= state.MaxTried {
-		return
-	}
-
 	status := result.status
 	if result.response != nil {
 		status = result.response.Status
+	}
+
+	run.tracing.called(candidate, result, status, took)
+
+	if len(run.event.Tried) >= state.MaxTried {
+		return
 	}
 
 	run.event.Tried = append(run.event.Tried, state.Attempt{

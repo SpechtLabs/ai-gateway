@@ -41,6 +41,13 @@ type Worker interface {
 	// answer once, whether they were stored already or not.
 	Restore(ctx context.Context, now time.Time, waiting []state.Charged) (state.Restored, humane.Error)
 
+	// SaveContent stores what requests carried, until the given moment.
+	// Nothing calls it while `store.content` is `none`.
+	SaveContent(ctx context.Context, contents []state.Content, now, until time.Time) humane.Error
+
+	// ExpireContent deletes the content whose time has ended.
+	ExpireContent(ctx context.Context, now time.Time) humane.Error
+
 	// Maintain creates the partitions of the next days and removes usage
 	// events older than keep.
 	Maintain(ctx context.Context, now time.Time, keep time.Duration) humane.Error
@@ -103,6 +110,12 @@ type Reader interface {
 	// in. UsedBy is left to the caller, who knows the configuration.
 	Groups(ctx context.Context) ([]v1alpha1.Group, humane.Error)
 
+	// StoredContent says for which of the requests content is stored.
+	StoredContent(ctx context.Context, requestIDs []string, now time.Time) (map[string]bool, humane.Error)
+
+	// Decision returns why a request went where it went, or NotFoundError.
+	Decision(ctx context.Context, requestID string) (Decision, humane.Error)
+
 	// Group returns one group with the people in it, or NotFoundError. The
 	// identifier is an ID of Groups, the ID an identity provider has for
 	// the group, or its name.
@@ -127,6 +140,11 @@ type Reader interface {
 type Writer interface {
 	// Block records that a user is blocked.
 	Block(ctx context.Context, user, reason string, entry v1alpha1.AuditEntry) humane.Error
+
+	// ReadContent returns what a request carried, or NotFoundError, and
+	// writes the entry to the audit log in the same step: no read without
+	// its record.
+	ReadContent(ctx context.Context, requestID string, now time.Time, entry v1alpha1.AuditEntry) (state.Content, humane.Error)
 
 	// Unblock records that a user isn't blocked anymore.
 	Unblock(ctx context.Context, user string, entry v1alpha1.AuditEntry) humane.Error

@@ -1,0 +1,155 @@
+package adminapi
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+
+	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
+	"github.com/spechtlabs/ai-gateway/pkg/store"
+)
+
+func TestStoredContent(t *testing.T) {
+	t.Parallel()
+
+	kept := state.Content{
+		RequestID: "kept", User: "entra:user-1",
+		Sent:      state.Body{Format: "messages", Text: `{"prompt":"the marker"}`, Headers: map[string][]string{"User-Agent": {"a-program/1.0"}}},
+		Forwarded: &state.Body{Format: "responses", Text: `{"input":[]}`, Truncated: true, Bytes: 9000},
+		Answer:    &state.Body{Format: "messages", Text: `{"content":[]}`},
+	}
+
+	on := ContentStore{On: true, Keep: 72 * time.Hour, Readers: []string{"admin"}}
+
+	cases := []struct {
+		name, caller, id string
+		content          ContentStore
+		wantStatus       int
+		wantAudited      bool
+	}{
+		{name: "a reader reads it, and the log says so", caller: "admin-1", id: "kept", content: on, wantStatus: http.StatusOK, wantAudited: true},
+		{name: "nothing is stored for the request", caller: "admin-1", id: "other", content: on, wantStatus: http.StatusNotFound},
+		{name: "an admin outside the reader groups", caller: "admin-1", id: "kept", content: ContentStore{On: true, Readers: []string{"auditors"}}, wantStatus: http.StatusForbidden},
+		{name: "nobody reads without reader groups", caller: "admin-1", id: "kept", content: ContentStore{On: true}, wantStatus: http.StatusForbidden},
+		// A reader group gives nothing to somebody who is no admin.
+		{name: "a viewer in a reader group", caller: "viewer-1", id: "kept", content: ContentStore{On: true, Readers: []string{"viewer"}}, wantStatus: http.StatusForbidden},
+		{name: "the owner of the request", caller: "user-1", id: "kept", content: ContentStore{On: true, Readers: []string{"user"}}, wantStatus: http.StatusForbidden},
+		{name: "a gateway that keeps nothing", caller: "admin-1", id: "kept", content: ContentStore{Readers: []string{"admin"}}, wantStatus: http.StatusNotFound},
+		{name: "nobody signed in", id: "kept", content: on, wantStatus: http.StatusUnauthorized},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			test := newWorld(WithContentStore(tc.content))
+			test.stored.Contents = map[string]state.Content{"kept": kept}
+
+			status, body := send(t, test.handler, tc.caller, http.MethodGet, "/api/v1/usage/events/"+tc.id+"/content", "", nil)
+			if status != tc.wantStatus {
+				t.Fatalf("status = %d, want %d: %s", status, tc.wantStatus, body)
+			}
+
+			if status != http.StatusOK && strings.Contains(body, "the marker") {
+				t.Errorf("a refusal carries the prompt: %s", body)
+			}
+
+			recorded := test.stored.Recorded()
+			if !tc.wantAudited {
+				if len(recorded) != 0 {
+					t.Errorf("the log got %+v, want nothing: nothing was read", recorded)
+				}
+
+				return
+			}
+
+			if len(recorded) != 1 || recorded[0].Action != "content.read" || recorded[0].Actor != "entra:admin-1" || recorded[0].Target != "kept" {
+				t.Errorf("the log got %+v, want the read by the admin of the request", recorded)
+			}
+
+			var content v1alpha1.StoredContent
+
+			decodeInto(t, body, &content)
+
+			if content.Sent.Body != kept.Sent.Text || content.Sent.Headers["User-Agent"] == nil || content.Forwarded == nil || !content.Forwarded.Truncated || content.Forwarded.Bytes != 9000 || content.Answer == nil || content.Answer.Format != "messages" {
+				t.Errorf("content = %+v", content)
+			}
+		})
+	}
+}
+
+// TestContentIsMarked checks what the list of events and `/me` say about
+// stored content. The list never carries a body.
+func TestContentIsMarked(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name, caller string
+		content      ContentStore
+		wantMark     string
+		wantAsked    bool
+		wantNotice   *v1alpha1.ContentStorage
+	}{
+		{name: "a gateway that keeps nothing says nothing and asks nothing", caller: "admin-1", content: ContentStore{Readers: []string{"admin"}}},
+		{name: "a reader may open it", caller: "admin-1", content: ContentStore{On: true, Keep: 72 * time.Hour, Readers: []string{"admin"}}, wantMark: "readable", wantAsked: true,
+			wantNotice: &v1alpha1.ContentStorage{RetentionHours: 72, Readers: 1}},
+		{name: "its owner is told that it is kept", caller: "user-1", content: ContentStore{On: true, Keep: 36 * time.Hour, Readers: []string{"admin"}}, wantMark: "restricted", wantAsked: true,
+			wantNotice: &v1alpha1.ContentStorage{RetentionHours: 36, Readers: 1}},
+		// People of a reader group who are no admins can't read, and don't count.
+		{name: "a reader group without admins has no readers", caller: "admin-1", content: ContentStore{On: true, Keep: time.Hour, Readers: []string{"auditors"}}, wantMark: "restricted", wantAsked: true,
+			wantNotice: &v1alpha1.ContentStorage{RetentionHours: 1}},
+		{name: "no reader groups", caller: "admin-1", content: ContentStore{On: true, Keep: time.Hour}, wantMark: "restricted", wantAsked: true, wantNotice: &v1alpha1.ContentStorage{RetentionHours: 1}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			test := newWorld(WithContentStore(tc.content))
+			reader := test.stored.Reader
+			reader.People = append(reader.People, v1alpha1.User{ID: "entra:admin-1", Name: "Ada", Groups: []string{"admin"}}, v1alpha1.User{ID: "entra:auditor-1", Name: "Ben", Groups: []string{"auditors"}})
+			reader.Circles = []v1alpha1.GroupDetail{
+				{ID: "admin", Name: "admin", People: []v1alpha1.GroupMember{{ID: "entra:admin-1", Name: "Ada", Active: true}}},
+				{ID: "auditors", Name: "auditors", People: []v1alpha1.GroupMember{{ID: "entra:auditor-1", Name: "Ben", Active: true}}},
+			}
+			reader.Stored = map[string]bool{"kept": true}
+			reader.EventsFunc = func(store.EventFilter) ([]v1alpha1.UsageEvent, humane.Error) {
+				return []v1alpha1.UsageEvent{{RequestID: "kept"}, {RequestID: "ended"}}, nil
+			}
+
+			status, body := send(t, test.handler, tc.caller, http.MethodGet, "/api/v1/usage/events", "", nil)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d: %s", status, body)
+			}
+
+			var list v1alpha1.UsageEventList
+
+			decodeInto(t, body, &list)
+
+			if len(list.Items) != 2 || list.Items[0].Content != tc.wantMark || list.Items[1].Content != "" {
+				t.Errorf("the events say %q and %q, want %q and nothing", list.Items[0].Content, list.Items[1].Content, tc.wantMark)
+			}
+
+			if asked := reader.AskedStored() > 0; asked != tc.wantAsked {
+				t.Errorf("the store was asked for content: %v, want %v", asked, tc.wantAsked)
+			}
+
+			status, body = send(t, test.handler, tc.caller, http.MethodGet, "/api/v1/me", "", nil)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d: %s", status, body)
+			}
+
+			var me v1alpha1.Me
+
+			decodeInto(t, body, &me)
+
+			if (me.ContentStorage == nil) != (tc.wantNotice == nil) || (tc.wantNotice != nil && *me.ContentStorage != *tc.wantNotice) {
+				t.Errorf("contentStorage = %+v, want %+v", me.ContentStorage, tc.wantNotice)
+			}
+		})
+	}
+}
