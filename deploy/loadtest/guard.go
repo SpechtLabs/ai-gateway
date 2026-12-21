@@ -43,7 +43,7 @@ const (
 type command func(ctx context.Context, name string, arguments ...string) ([]byte, error)
 
 func execute(ctx context.Context, name string, arguments ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, name, arguments...).CombinedOutput()
+	return exec.CommandContext(ctx, name, arguments...).CombinedOutput() //nolint:gosec // G204: the two callers pass constants of this package, never input.
 }
 
 // guard is what keeps a run from costing money or filling the disk.

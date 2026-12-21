@@ -166,6 +166,17 @@ mise run loadtest
 ```
 
 By default it starts 150 requests per second with bodies of 400 KiB, which keeps about 1,900 streams open.
+Before the first request it says how many requests it sends, how much stored content they write at most, and how much room the Docker disk has.
+
+It refuses to start in three cases:
+
+- The running stack has a key of a real provider, which `deploy/local/providers.sh --mock-only` finds out. No flag gets past this.
+- The gateway stores content (`store.content`), unless you pass `-keep-content`. At the defaults that is up to 6.9 GiB: 9,000 requests of 400 KiB, kept as sent and as forwarded.
+- The Docker disk would be left with less than `-min-free`, which is 10 GiB unless you say otherwise.
+
+It looks at the disk every five seconds while it runs, and stops early below `-min-free`.
+Run it from the root of the repository, as `mise run loadtest` does.
+
 It fails when the gateway adds more than 5 ms at p50 or 15 ms at p99, or when the machine is too busy to tell.
 In that case lower `-rate` or `-stream`:
 

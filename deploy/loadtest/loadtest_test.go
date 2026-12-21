@@ -3,28 +3,20 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"net/http/httptest"
+	"io"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/spechtlabs/ai-gateway/pkg/mockprovider"
 )
 
 // The mock stands in for the gateway too: it serves the same API.
 func TestLoad(t *testing.T) {
-	mock, mockErr := mockprovider.New("http://localhost")
-	if mockErr != nil {
-		t.Fatal(mockErr)
-	}
+	server := newStack(t, `{"subject":"load-0","role":"user"}`)
 
-	server := httptest.NewServer(mock.Handler())
-	defer server.Close()
-
-	measured, loadErr := load(t.Context(), settings{
+	measured, loadErr := load(t.Context(), io.Discard, settings{
 		gateway: server.URL, mock: server.URL, rate: 50, length: 300 * time.Millisecond,
 		stream: 200 * time.Millisecond, bodyKiB: 20, users: 3,
-	})
+	}, guard{run: docker{free: "50000000"}.run, every: time.Hour})
 	if loadErr != nil {
 		t.Fatal(loadErr)
 	}
