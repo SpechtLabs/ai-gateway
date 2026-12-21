@@ -8,14 +8,6 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 )
 
-// webSearchRegions are where Bedrock runs the web search tool itself.
-// https://docs.aws.amazon.com/bedrock/latest/userguide/web-search.html
-var webSearchRegions = []string{"us-east-1", "us-east-2", "us-west-2"}
-
-// beforeWebSearch are the GPT models on Bedrock without the tool, which came
-// with GPT-5.4.
-var beforeWebSearch = []string{"gpt-5", "gpt-5-1", "gpt-5-2", "gpt-5-3"}
-
 // Formats returns the API formats a model has at an upstream, the native one
 // first. Formats in the configuration win. Nothing means that the gateway
 // doesn't know the provider.
@@ -139,7 +131,12 @@ func Capabilities(upstream config.Upstream, entry config.UpstreamModel) config.C
 		// https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool
 		return webSearch(true)
 	case config.UpstreamBedrock:
-		return webSearch(bedrockSearches(upstream.Region, entry.Model))
+		// Claude has no server tools there. Newer GPT models have the tool
+		// in some regions, but it needs the bedrock-websearch permissions,
+		// and without them an answer may not say that it failed. So it takes
+		// `capabilities.webSearch: true`, and the gateway searches otherwise.
+		// https://docs.aws.amazon.com/bedrock/latest/userguide/web-search.html
+		return webSearch(false)
 	case config.UpstreamFoundry:
 		// Deployments hosted on Azure only have the basic version of the
 		// tool. For GPT the pages that were read don't say.
@@ -161,15 +158,6 @@ func Capabilities(upstream config.Upstream, entry config.UpstreamModel) config.C
 	default:
 		return config.Capabilities{}
 	}
-}
-
-// bedrockSearches reports whether Bedrock runs web searches, which it does in
-// the Responses API only. Claude has no server tools there.
-func bedrockSearches(region, model string) bool {
-	key := Key(model)
-	offered := (IsGPT(model) && !slices.Contains(beforeWebSearch, key)) || key == "ergo-1-0"
-
-	return offered && slices.Contains(webSearchRegions, region)
 }
 
 func webSearch(supported bool) config.Capabilities {

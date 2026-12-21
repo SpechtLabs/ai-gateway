@@ -159,6 +159,8 @@ The tables show each sentence in its general form.
 | --- | --- |
 | `retry` | The same upstream was called again. |
 | `reconvert` | The upstream refused encrypted content, so it was called again with all of it converted. |
+| `simplified` | The upstream refused a part of the request, so it was called again without what only some providers take. |
+| `moved_refused` | The upstream refused something another one may take, so the request moved there. |
 | `moved` | The request moved to another upstream. |
 | `stopped_final` | Another upstream would have answered the same, so the request ended here. |
 | `stopped_no_failover` | This upstream has `failover: off`, so its answer went to the client as it was. |
@@ -176,6 +178,7 @@ The tables show each sentence in its general form.
 | `cache_points_added` | Cache points were added. |
 | `default_max_output` | An output limit was set, because the upstream's format needs one. |
 | `web_search_intercepted` | The gateway ran the web searches itself, because the upstream has no web search. |
+| `web_search_only` | The client asked for web searches only. No upstream was needed. |
 | `reasoning_opened` | Sealed reasoning was opened or replaced, because the upstream could not have read it. |
 | `reasoning_sealed` | The reasoning in the answer was sealed, so that only this person's later requests can use it. |
 | `secret_redacted` | A secret in the request was replaced before it left. |

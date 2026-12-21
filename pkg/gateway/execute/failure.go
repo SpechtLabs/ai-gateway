@@ -36,8 +36,13 @@ type outcome struct {
 	response *provider.Response
 	prepared prepared
 
-	// again asks for another attempt at the same upstream.
+	// again asks for another attempt at the same upstream, and why says
+	// what for.
 	again bool
+	why   state.ReasonCode
+
+	// complaint is what the upstream refused that another one may take.
+	complaint string
 
 	// final means that other upstreams wouldn't answer differently.
 	final bool

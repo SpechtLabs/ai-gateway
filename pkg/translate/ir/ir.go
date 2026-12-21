@@ -154,6 +154,11 @@ type Reasoning struct {
 	// OpenAI is an item of the Responses format, as it was received.
 	OpenAI string
 
+	// Chat is the field that the reasoning had in Chat Completions. The
+	// whole reasoning is in the summary then. It is set from the start of a
+	// stream.
+	Chat string
+
 	// Summary is readable text, if the provider gave any.
 	Summary []string
 
@@ -432,6 +437,9 @@ func sizeOf(blocks []Block) int {
 			size += sizeOf(block.Result.Blocks)
 		case block.Reasoning != nil:
 			size += len(block.Reasoning.Claude) + len(block.Reasoning.OpenAI)
+			if block.Reasoning.Chat != "" {
+				size += len(strings.Join(block.Reasoning.Summary, ""))
+			}
 		}
 	}
 

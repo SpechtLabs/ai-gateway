@@ -57,6 +57,13 @@ func TestMapping(t *testing.T) {
 		{"large budget", messages, chat, "", `"thinking":{"type":"enabled","budget_tokens":32000},` + hello, "reasoning_effort", "high", "thinking.budget_tokens"},
 		{"summary", messages, responses, "", `"thinking":{"type":"adaptive","display":"summarized"},` + hello, "reasoning.summary", "", "thinking.display"},
 
+		{"the advisor", messages, responses, "", `"tools":[{"type":"advisor_20260301","name":"advisor","model":"m"},{"name":"f","input_schema":{}}],` + hello, "tools.#", "1", "tools[].advisor_20260301"},
+		{
+			"earlier advice", messages, chat, "",
+			`"messages":[{"role":"user","content":"Hi."},{"role":"assistant","content":[{"type":"server_tool_use","id":"s1","name":"advisor","input":{}},` +
+				`{"type":"advisor_tool_result","tool_use_id":"s1","content":{"type":"advisor_result","text":"x"}},{"type":"text","text":"Done."}]},{"role":"user","content":"Go on."}]`,
+			"messages.1.content", "Done.", "messages[].content[].server_tool_use",
+		},
 		{"choice auto", messages, responses, "", messagesTool + `,"tool_choice":{"type":"auto"},` + hello, "tool_choice", "auto", ""},
 		{"choice none", messages, chat, "", messagesTool + `,"tool_choice":{"type":"none"},` + hello, "tool_choice", "none", ""},
 		{"choice any", messages, chat, "", messagesTool + `,"tool_choice":{"type":"any"},` + hello, "tool_choice", "required", ""},

@@ -10,6 +10,10 @@ import (
 // those that the provider runs itself.
 const webSearch = "web_search"
 
+// gatewaySearch is the ordinary tool that the gateway offers instead in the
+// Responses format.
+const gatewaySearch = "search_web"
+
 // tool is one that the request offers.
 type tool struct {
 	name, namespace string

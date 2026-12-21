@@ -1,8 +1,13 @@
 package mockprovider
 
-import "github.com/tidwall/gjson"
+import (
+	"github.com/tidwall/gjson"
 
-// chat is Chat Completions. Its answers show no reasoning.
+	"github.com/spechtlabs/ai-gateway/pkg/metering/catalog/known"
+)
+
+// chat is Chat Completions. Models other than GPT return their reasoning in
+// `reasoning_content`, and like DeepSeek's they want it back.
 type chat struct{}
 
 var _ format = chat{}
@@ -60,7 +65,11 @@ func (chat chat) answer(exchange *exchange) {
 			message["content"] = block.text
 		case blockCall:
 			calls = append(calls, map[string]any{"id": id("call_"), "type": "function", "function": map[string]string{"name": block.tool.name, "arguments": block.text}})
-		case blockReasoning, blockSearch, blockCompaction:
+		case blockReasoning:
+			if showsReasoning(exchange) {
+				message["reasoning_content"] = block.text
+			}
+		case blockSearch, blockCompaction:
 		}
 	}
 
@@ -115,7 +124,13 @@ func (chat) stream(exchange *exchange) {
 			piece = func(text string) map[string]any {
 				return map[string]any{"tool_calls": []any{map[string]any{"index": index, "function": map[string]string{"arguments": text}}}}
 			}
-		case blockReasoning, blockSearch, blockCompaction:
+		case blockReasoning:
+			if !showsReasoning(exchange) {
+				continue
+			}
+
+			piece = func(text string) map[string]any { return map[string]any{"reasoning_content": text} }
+		case blockSearch, blockCompaction:
 			continue
 		}
 
@@ -139,6 +154,10 @@ func (chat) stream(exchange *exchange) {
 	}
 
 	exchange.events.raw("", "[DONE]")
+}
+
+func showsReasoning(exchange *exchange) bool {
+	return !known.IsGPT(exchange.body.Get("model").String())
 }
 
 func chatObject(exchange *exchange, identifier, kind string) map[string]any {

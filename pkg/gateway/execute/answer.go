@@ -36,8 +36,26 @@ func (executor *Executor) answer(ctx, client context.Context, writer http.Respon
 	run.event.UpstreamRequestID = upstreamRequestID(good.response.Header)
 	run.event.FirstByteMillis = executor.clock().Sub(run.job.ReceivedAt).Milliseconds()
 
-	meter := codecs.For(candidate.Format).NewMeter()
-	response := executor.intercept(ctx, run, candidate, good)
+	untranslated := func() {
+		executor.refuse(client, writer, run, protocol.Failure{Status: http.StatusBadGateway, Code: protocol.CodeAnswerUntranslated, Problem: humane.New("The answer could not be translated.", "Report this as a bug.")})
+	}
+
+	response, interceptErr := executor.intercept(ctx, run, candidate, good)
+	if interceptErr != nil {
+		_ = good.response.Body.Close()
+
+		untranslated()
+
+		return
+	}
+
+	// After a search, the answer is in the client's format already.
+	format := candidate.Format
+	if good.prepared.searching {
+		format, good.prepared.translated = run.job.Request.Format, false
+	}
+
+	meter := codecs.For(format).NewMeter()
 
 	defer func() { _ = response.Body.Close() }()
 
@@ -47,7 +65,7 @@ func (executor *Executor) answer(ctx, client context.Context, writer http.Respon
 
 	stages, stagesErr := executor.stages(run, candidate, good.prepared, executor.newSummary(ctx, run, candidate, good.prepared))
 	if stagesErr != nil {
-		executor.refuse(client, writer, run, protocol.Failure{Status: http.StatusBadGateway, Code: protocol.CodeAnswerUntranslated, Problem: humane.New("The answer could not be translated.", "Report this as a bug.")})
+		untranslated()
 
 		return
 	}
@@ -55,7 +73,7 @@ func (executor *Executor) answer(ctx, client context.Context, writer http.Respon
 	// Nothing is sent again after this point, and open streams would
 	// otherwise hold their conversation for minutes.
 	size := len(run.body)
-	run.free(candidate)
+	run.free()
 
 	passing := &passing{executor: executor, client: client, writer: writer, run: run, response: response, meter: meter, stages: stages}
 
@@ -88,8 +106,7 @@ func (executor *Executor) answer(ctx, client context.Context, writer http.Respon
 		run.charge(candidate, single, size, client.Err() != nil)
 	}
 
-	run.event.Searches = run.answered.Searches()
-	run.bill.total += executor.search.searchCost(run.event.Searches)
+	executor.chargeSearches(client, run, run.answered.Searches(), run.answered.Failures())
 }
 
 // judge records an answer that failed after it began. The client already
@@ -114,8 +131,8 @@ func (executor *Executor) judge(ctx context.Context, run *run, reported string, 
 }
 
 // free gives up the conversation, unless a later step needs it.
-func (run *run) free(candidate decide.Candidate) {
-	if run.compacts() || run.searches(candidate) {
+func (run *run) free() {
+	if run.compacts() || run.answered != nil {
 		return
 	}
 

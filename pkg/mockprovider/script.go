@@ -12,7 +12,7 @@ import (
 //
 //	[[tool:NAME {"a":1}]]  call this tool, several are called at once
 //	[[tool:NAME "text"]]   the same for a tool with free text as its input
-//	[[search:QUERY]]       call the tool web_search, if there is one
+//	[[search:QUERY]]       call the web search, if there is one
 //	[[say:TEXT]]           answer exactly this, after the results of any tools
 //	[[compact]]            answer with a compaction, in Responses only
 //	[[chunks:N]]           send N pieces of the usual answer

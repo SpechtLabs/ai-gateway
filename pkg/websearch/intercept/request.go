@@ -8,6 +8,7 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/tidwall/gjson"
 
+	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/scan"
 	"github.com/spechtlabs/ai-gateway/pkg/translate/wire"
 )
@@ -60,10 +61,56 @@ type Settings struct {
 
 	// UserLocation is the zero value if the client doesn't say.
 	UserLocation Location
+
+	// MaxResults is how many pages the client wants for one search. Zero
+	// leaves it to the Interceptor.
+	MaxResults int
+
+	// Sources is set when the client wants the addresses that a search
+	// found, which the Responses format leaves out by default.
+	Sources bool
 }
 
-// Request returns the body as a model without a web search of its own
-// understands it, and the settings for Run. Without a web search in the
+// Prepare returns the body as the upstream understands it, and the settings
+// for Run. The body is in the client's format: Messages or Responses. An
+// upstream that searches itself keeps the tool, and only gets the results of
+// the gateway's earlier searches as text.
+//
+// The result depends on nothing but the arguments, so the same conversation
+// gives the same bytes on every turn.
+func Prepare(format protocol.Format, body []byte, native bool) ([]byte, Settings, humane.Error) {
+	switch {
+	case format == protocol.FormatResponses:
+		return prepareResponses(body, native)
+	case native:
+		return ownHistory(body)
+	default:
+		return Request(body)
+	}
+}
+
+// ownHistory replaces the gateway's earlier searches in a request in the
+// Messages format, and nothing else.
+func ownHistory(body []byte) ([]byte, Settings, humane.Error) {
+	if !bytes.Contains(body, []byte(ownContent)) {
+		return body, Settings{}, nil
+	}
+
+	object, parseErr := scan.Parse(body)
+	if parseErr != nil {
+		return nil, Settings{}, parseErr
+	}
+
+	converted, isChanged := convertHistory(object.Get("messages"), true)
+	if !isChanged {
+		return body, Settings{}, nil
+	}
+
+	return object.Edit(scan.Change{Name: "messages", Raw: converted}), Settings{}, nil
+}
+
+// Request returns a body in the Messages format as a model without a web
+// search of its own understands it, and the settings for Run. Without a web search in the
 // tools or the conversation it returns the same slice.
 //
 // The result depends on nothing but the body, so the same conversation gives
@@ -91,7 +138,7 @@ func Request(body []byte) ([]byte, Settings, humane.Error) {
 		changes = append(changes, scan.Change{Name: "tools", Raw: tools})
 	}
 
-	if converted, isChanged := convertHistory(messages); isChanged {
+	if converted, isChanged := convertHistory(messages, false); isChanged {
 		changes = append(changes, scan.Change{Name: "messages", Raw: converted})
 	}
 
@@ -148,10 +195,10 @@ func replaceTools(tools gjson.Result) (string, Settings, humane.Error) {
 	return edited.String(), settings, nil
 }
 
-// ordinaryTool returns the definition the model gets. What the client set
-// about the place and the domains goes into the description, so that the
-// model can write better queries.
-func ordinaryTool(tool gjson.Result, settings Settings) string {
+// describeTool returns the description the model gets. What the client set
+// about the place and the domains goes into it, so that the model can write
+// better queries.
+func describeTool(settings Settings) string {
 	text := description
 
 	var place []string
@@ -173,6 +220,13 @@ func ordinaryTool(tool gjson.Result, settings Settings) string {
 	if len(settings.AllowedDomains) > 0 {
 		text += " It only returns pages of: " + strings.Join(settings.AllowedDomains, ", ") + "."
 	}
+
+	return text
+}
+
+// ordinaryTool returns the definition the model gets.
+func ordinaryTool(tool gjson.Result, settings Settings) string {
+	text := describeTool(settings)
 
 	writer := wire.NewWriter(len(text) + len(schema) + 128)
 	writer.Object()
@@ -198,15 +252,8 @@ func readSettings(tool gjson.Result) (Settings, humane.Error) {
 		BlockedDomains: texts(tool.Get("blocked_domains")),
 	}
 
-	if len(settings.AllowedDomains) > 0 && len(settings.BlockedDomains) > 0 {
-		return Settings{}, humane.New("The web search tool has both `allowed_domains` and `blocked_domains`.", "Use only one of them.")
-	}
-
-	for _, domain := range append(append([]string{}, settings.AllowedDomains...), settings.BlockedDomains...) {
-		if !validDomain(domain) {
-			return Settings{}, humane.New("The web search tool has a domain that is not valid.",
-				"Write domains without `https://`, such as `example.com` or `example.com/blog`. `*` is only allowed in the path.")
-		}
+	if problem := settings.checkDomains(); problem != nil {
+		return Settings{}, problem
 	}
 
 	if limit := tool.Get("max_uses"); limit.Exists() && limit.Type != gjson.Null {
@@ -217,14 +264,32 @@ func readSettings(tool gjson.Result) (Settings, humane.Error) {
 		settings.MaxUses = int(limit.Int())
 	}
 
-	if place := tool.Get("user_location"); place.IsObject() {
-		settings.UserLocation = Location{
-			City: place.Get("city").String(), Region: place.Get("region").String(),
-			Country: place.Get("country").String(), Timezone: place.Get("timezone").String(),
+	settings.UserLocation = locationOf(tool.Get("user_location"))
+
+	return settings, nil
+}
+
+func (settings Settings) checkDomains() humane.Error {
+	if len(settings.AllowedDomains) > 0 && len(settings.BlockedDomains) > 0 {
+		return humane.New("The web search tool has both `allowed_domains` and `blocked_domains`.", "Use only one of them.")
+	}
+
+	for _, domain := range slices.Concat(settings.AllowedDomains, settings.BlockedDomains) {
+		if !validDomain(domain) {
+			return humane.New("The web search tool has a domain that is not valid.",
+				"Write domains without `https://`, such as `example.com` or `example.com/blog`. `*` is only allowed in the path.")
 		}
 	}
 
-	return settings, nil
+	return nil
+}
+
+// locationOf reads the place, which looks the same in both formats.
+func locationOf(place gjson.Result) Location {
+	return Location{
+		City: place.Get("city").String(), Region: place.Get("region").String(),
+		Country: place.Get("country").String(), Timezone: place.Get("timezone").String(),
+	}
 }
 
 func texts(list gjson.Result) []string {

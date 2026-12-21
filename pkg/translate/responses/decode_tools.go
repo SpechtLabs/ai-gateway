@@ -20,11 +20,22 @@ func (decode *decoder) topTool(tool gjson.Result) humane.Error {
 	}
 
 	namespace := tool.Get("name").String()
-	decode.report.DropUnknown(toolPath, tool, "type", "name", "tools")
+	decode.report.DropUnknown(toolPath, tool, "type", "name", "description", "tools")
 
-	return ir.Each(tool.Get("tools"), func(member gjson.Result) humane.Error {
+	first := len(decode.request.Tools)
+
+	problem := ir.Each(tool.Get("tools"), func(member gjson.Result) humane.Error {
 		return decode.tool(member, namespace)
 	})
+
+	// Other formats have no namespaces, so the first tool says what is true
+	// for all of them. For an MCP server these are its instructions.
+	if about := tool.Get("description").String(); about != "" && len(decode.request.Tools) > first {
+		member := &decode.request.Tools[first]
+		member.Description = strings.TrimSpace(member.Description + "\n\nAbout all tools of " + namespace + ": " + about)
+	}
+
+	return problem
 }
 
 func (decode *decoder) tool(tool gjson.Result, namespace string) humane.Error {

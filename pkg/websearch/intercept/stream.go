@@ -25,7 +25,7 @@ func (loop *loop) stream(ctx context.Context) humane.Error {
 	for isFirst := true; ; isFirst = false {
 		reader := &events{loop: loop, offset: offset, next: offset, isFirst: isFirst, round: round{usage: counts{}}}
 
-		if readErr := loop.read(ctx, body, reader); readErr != nil || !reader.stopped {
+		if readErr := loop.read(ctx, body, reader.event, &reader.output, reader.over); readErr != nil || !reader.stopped {
 			return readErr
 		}
 
@@ -66,29 +66,30 @@ func plain(writeErr error) humane.Error {
 	return humane.Wrap(writeErr, "The answer is no longer being read.", "Nothing to do.")
 }
 
-// read passes the events of one call on.
-func (loop *loop) read(ctx context.Context, body io.ReadCloser, reader *events) humane.Error {
+// read hands the events of one call to handle, and passes on what that adds
+// to the output, until it is over.
+func (loop *loop) read(ctx context.Context, body io.ReadCloser, handle func(data []byte), output *[]byte, over func() bool) humane.Error {
 	defer guard(ctx, body)()
 
-	parser := wire.NewEvents(reader.event)
+	parser := wire.NewEvents(handle)
 	buffer := make([]byte, streamBuffer)
 
 	for {
 		count, readErr := body.Read(buffer)
 		isWhole := parser.Feed(buffer[:count])
 
-		if len(reader.output) > 0 {
-			if _, writeErr := loop.output.Write(reader.output); writeErr != nil {
+		if len(*output) > 0 {
+			if _, writeErr := loop.output.Write(*output); writeErr != nil {
 				return plain(writeErr)
 			}
 
-			reader.output = reader.output[:0]
+			*output = (*output)[:0]
 		}
 
 		switch {
 		case !isWhole:
 			return humane.New("The upstream sent an event that is too large.", "Try again.")
-		case reader.stopped || reader.failed || errors.Is(readErr, io.EOF):
+		case over() || errors.Is(readErr, io.EOF):
 			return nil
 		case readErr != nil:
 			return humane.Wrap(readErr, "The upstream's stream broke off.", "Check the provider's status page.")
@@ -152,6 +153,9 @@ type events struct {
 	// stopped is set by message_stop, failed by an error event.
 	stopped, failed bool
 }
+
+// over reports whether nothing of interest follows.
+func (events *events) over() bool { return events.stopped || events.failed }
 
 func (events *events) event(data []byte) {
 	if events.stopped || events.failed {

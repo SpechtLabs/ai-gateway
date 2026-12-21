@@ -92,6 +92,7 @@ export function codexConfig(gateway: string): string {
 name = "AI gateway"
 base_url = "${gateway}/v1"
 wire_api = "responses"
+supports_standalone_web_search = true
 
 [model_providers.aigw.auth]
 command = "aigw"

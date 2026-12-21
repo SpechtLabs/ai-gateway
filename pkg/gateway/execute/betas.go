@@ -32,6 +32,9 @@ const (
 	// in the body: the SDK moves it to the header.
 	clientBetaField = "betas"
 
+	// advisorBeta goes with the advisor tool.
+	advisorBeta = "advisor-tool-2026-03-01"
+
 	// fallbackField names the models to try after a refusal, at providers
 	// that have the fallback.
 	fallbackField = "fallbacks"
@@ -67,12 +70,22 @@ func fallbackBetas() []string {
 // https://platform.claude.com/docs/en/agents-and-tools/mcp-connector
 // https://platform.claude.com/docs/en/build-with-claude/skills-guide
 // https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool
+//
+// The last three are on no list. Bedrock's runtime endpoint was seen to
+// refuse them, read on 2026-12-21.
+// https://github.com/Agenta-AI/agenta/pull/8777
 func notOnBedrock() []string {
 	return []string{
 		"files-api-2025-04-14", "code-execution-2025-05-22",
 		"mcp-client-2026-11-21", "mcp-client-2026-09-15", "mcp-client-2025-11-20", "mcp-client-2025-04-04",
-		"skills-2025-10-02", "advisor-tool-2026-03-01",
+		"skills-2025-10-02", advisorBeta,
+		"prompt-caching-scope-2026-01-05", "message-threads-2026-08-12", "oauth-2025-04-20",
 	}
+}
+
+// missing reports whether the upstream is known not to have a beta.
+func missing(candidate decide.Candidate, name string) bool {
+	return (candidate.Target.BetasInBody && slices.Contains(notOnBedrock(), name)) || (candidate.Target.NoAdvisor && name == advisorBeta)
 }
 
 // betas sends the betas a client asked for the way the upstream reads
@@ -104,7 +117,7 @@ func betas(run *run, candidate decide.Candidate, object scan.Object, translated 
 		}
 	case len(asked) > 0:
 		// Another format has other features, and none of these names.
-		run.event.Dropped = append(run.event.Dropped, droppedBetaHeader)
+		run.drop(droppedBetaHeader)
 		run.setsBetas = true
 	}
 
@@ -118,6 +131,8 @@ func betas(run *run, candidate decide.Candidate, object scan.Object, translated 
 
 	wanted = unique(wanted)
 
+	wanted = run.available(candidate, wanted, object.Get(fallbackField).Exists())
+
 	if !candidate.Target.BetasInBody {
 		// The provider reads the header. It only has to be written anew
 		// when it differs from what the client sent.
@@ -130,7 +145,7 @@ func betas(run *run, candidate decide.Candidate, object scan.Object, translated 
 
 	run.setsBetas = len(asked) > 0
 
-	kept := unique(append(texts(object.Get(betaField)), run.available(wanted, object.Get(fallbackField).Exists())...))
+	kept := unique(append(texts(object.Get(betaField)), wanted...))
 	if len(kept) == 0 || slices.Equal(kept, texts(object.Get(betaField))) {
 		return changes
 	}
@@ -143,8 +158,8 @@ func betas(run *run, candidate decide.Candidate, object scan.Object, translated 
 	return append(changes, scan.Change{Name: betaField, Raw: string(raw)})
 }
 
-// available leaves out the betas of what Bedrock doesn't have, and says
-// so in the event.
+// available leaves out the betas of what the upstream doesn't have, and says
+// so in the event. After a refusal only the proven ones stay.
 //
 // The fallback at the provider is one of those features. Its beta is left
 // out when the request doesn't use it, as agents send it by default. A
@@ -152,12 +167,14 @@ func betas(run *run, candidate decide.Candidate, object scan.Object, translated 
 // answers: the fallback moves a refused request to another model, which
 // the gateway's own failover doesn't do, so taking it out would change
 // what the client asked for without anything in its place.
-func (run *run) available(wanted []string, fallsBack bool) []string {
+func (run *run) available(candidate decide.Candidate, wanted []string, fallsBack bool) []string {
 	kept := make([]string, 0, len(wanted))
 
 	for _, name := range wanted {
-		if slices.Contains(notOnBedrock(), name) || (!fallsBack && slices.Contains(fallbackBetas(), name)) {
-			run.event.Dropped = append(run.event.Dropped, "anthropic-beta."+name)
+		unused := candidate.Target.BetasInBody && !fallsBack && slices.Contains(fallbackBetas(), name)
+
+		if unused || missing(candidate, name) || (run.plain && !slices.Contains(provenBetas(), name)) {
+			run.drop(betaPrefix + name)
 
 			continue
 		}

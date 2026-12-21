@@ -14,8 +14,9 @@ import (
 
 // The keys of text parts. Tool calls have their index, which starts at 0.
 const (
-	textKey    = -1
-	refusalKey = -2
+	textKey      = -1
+	refusalKey   = -2
+	reasoningKey = -3
 )
 
 // StreamDecoder reads the chunks of a streamed Chat Completions answer.
@@ -27,6 +28,7 @@ type StreamDecoder struct {
 	ended    bool
 	texts    map[int]*strings.Builder
 	calls    map[int]*ir.CallReader
+	field    string
 	outcome  outcome
 	usage    ir.Usage
 }
@@ -95,6 +97,14 @@ func (decoder *StreamDecoder) fail(failure ir.Failure) {
 }
 
 func (decoder *StreamDecoder) delta(delta gjson.Result) {
+	if field, piece := reasoningOf(delta); piece != "" {
+		if decoder.texts[reasoningKey] == nil {
+			decoder.field = field
+		}
+
+		decoder.text(reasoningKey, ir.KindReasoning, piece)
+	}
+
 	decoder.text(textKey, ir.KindText, delta.Get("content").String())
 
 	if refusal := delta.Get("refusal").String(); refusal != "" {
@@ -116,7 +126,13 @@ func (decoder *StreamDecoder) text(key int, kind ir.Kind, piece string) {
 		decoder.closeText()
 
 		decoder.texts[key] = &strings.Builder{}
-		decoder.sequence.Send(key, ir.Event{Kind: ir.EventOpen, Block: ir.Block{Kind: kind}})
+
+		opened := ir.Block{Kind: kind}
+		if kind == ir.KindReasoning {
+			opened.Reasoning = &ir.Reasoning{Chat: decoder.field}
+		}
+
+		decoder.sequence.Send(key, ir.Event{Kind: ir.EventOpen, Block: opened})
 	}
 
 	_, _ = decoder.texts[key].WriteString(piece)
@@ -124,11 +140,19 @@ func (decoder *StreamDecoder) text(key int, kind ir.Kind, piece string) {
 }
 
 func (decoder *StreamDecoder) closeText() {
-	for key, kind := range map[int]ir.Kind{textKey: ir.KindText, refusalKey: ir.KindRefusal} {
-		if received := decoder.texts[key]; received != nil {
-			decoder.sequence.Send(key, ir.Event{Kind: ir.EventClose, Block: ir.Block{Kind: kind, Text: received.String()}})
-			delete(decoder.texts, key)
+	// Only one is open at a time, because each closes the one before.
+	for key, received := range decoder.texts {
+		closed := ir.Block{Kind: ir.KindText, Text: received.String()}
+
+		switch key {
+		case refusalKey:
+			closed.Kind = ir.KindRefusal
+		case reasoningKey:
+			closed = reasoningBlock(decoder.field, received.String())
 		}
+
+		decoder.sequence.Send(key, ir.Event{Kind: ir.EventClose, Block: closed})
+		delete(decoder.texts, key)
 	}
 }
 

@@ -107,7 +107,7 @@ func generate(format format) func(*provider, http.ResponseWriter, *http.Request)
 			return
 		}
 
-		if refused := format.unreadable(body, provider.vault, behavior.EncryptedError); refused != nil {
+		if refused := provider.refuses(format, body, behavior); refused != nil {
 			writeJSON(writer, refused.status, format.problem(*refused))
 
 			return
@@ -132,6 +132,15 @@ func generate(format format) func(*provider, http.ResponseWriter, *http.Request)
 
 		format.answer(exchange)
 	}
+}
+
+// refuses returns what is wrong with a request, or nil.
+func (provider *provider) refuses(format format, body gjson.Result, behavior Behavior) *problem {
+	if refused := format.unreadable(body, provider.vault, behavior.EncryptedError); refused != nil {
+		return refused
+	}
+
+	return particular(provider.name, format.name(), body)
 }
 
 // receive reads and remembers a call.

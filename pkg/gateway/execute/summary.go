@@ -125,7 +125,7 @@ func summaryRequest(body []byte) ([]byte, error) {
 		{Name: "input", Raw: "[" + strings.Join(items, ",") + "]"}, {Name: "max_output_tokens", Raw: "8000"}, {Name: "store", Raw: "false"},
 	}
 
-	for _, name := range []string{"stream", "stream_options", "tools", "tool_choice", "parallel_tool_calls", "max_tool_calls", "context_management", "text", "include"} {
+	for _, name := range []string{"stream", "stream_options", toolsField, "tool_choice", "parallel_tool_calls", "max_tool_calls", "context_management", "text", "include"} {
 		changes = append(changes, scan.Change{Name: name})
 	}
 

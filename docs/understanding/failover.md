@@ -125,6 +125,21 @@ Every model in that list goes through the same access rules as the first; `fallb
 The usage event then names the model that wrote the answer in `model`, and what the client sent stays in `requestedModel`.
 Each part of the answer costs what its own model costs: the tokens the first model used before it declined at its price, the rest at the fallback's.
 
+## When a provider refuses what the vendor allows
+
+A 400 usually means that the request itself is wrong, and then every provider says the same.
+So it ends the request, and the client gets the provider's own words.
+
+Providers that resell a model have rules of their own, though.
+Bedrock, for one, refuses the ID that Claude Code sends in `metadata`, and it has no advisor tool.
+The gateway handles these in three steps:
+
+1. **It leaves out what an upstream is known not to take**: that metadata, the advisor, and betas of features the provider doesn't have. Web search is not among them: [the gateway runs it](web-search.md). Only where no search service is configured does the tool go, and a request for nothing but a search is refused, because its answer would be made up.
+2. **It tries once more without the parts nobody has seen the provider accept**, if the provider still complains about a beta, a field, a tool type or the metadata. The gateway remembers for an hour what was refused, so later requests go out right the first time.
+3. **It moves the request to the next upstream** if that didn't help. The refusal doesn't count as a failure of the first one.
+
+The decision of a request names what was left out and what was refused, but never repeats the provider's message, since that can contain parts of the prompt.
+
 ## What moves and what is lost
 
 Right before a request leaves, every encrypted value in it has to come from the upstream that is about to receive it.
@@ -133,6 +148,7 @@ For each one that doesn't, the gateway does this:
 | Item | What the gateway does | What is lost |
 |---|---|---|
 | Reasoning | Removes the encrypted part and keeps the summary text, if there is one | The model reasons again for that turn |
+| Results of [a search by the gateway](web-search.md) | Nothing, they are readable everywhere | Nothing |
 | Compaction | Replaces it with a plain summary | Some detail of the earlier conversation |
 | Message between agents | Replaces it with a note that the message was lost | The agent has to ask again |
 
@@ -145,10 +161,12 @@ The client carries both.
 The extra call is charged to the user, and it happens even when a route has one upstream today, because a later change of provider would otherwise strand every compacted session.
 If the summary call fails, the compaction still goes through; a later failover of that session then ends with `This session was compacted by a provider that can't be used right now`.
 
-**Messages between agents can stay readable.**
+**Messages between agents can stay readable, except with GPT.**
 Codex asks the provider to encrypt the messages it passes between agents.
-By default the gateway takes that request out, so those messages are plain text and move with the session.
-`failover.encryptedAgentMessages: true` keeps them encrypted, at the price of a gap in the history after a move.
+GPT insists on it: it knows Codex's tools for these messages and refuses any other definition of them.
+A GPT session therefore keeps them encrypted, and has a gap in its history after a move to another provider.
+For every other model the gateway takes the request for encryption out, so the messages are plain text and move with the session.
+`failover.encryptedAgentMessages: true` keeps them encrypted there as well.
 
 **A second chance.**
 If an upstream still refuses the content, the gateway converts everything encrypted in the request and tries once more.
@@ -161,6 +179,16 @@ There is no bouncing back, since every bounce would cost the cache again.
 
 Claude's thinking blocks are signed and pass through unchanged; the gateway never edits them.
 When Codex talks to Claude through translation, the original block travels inside the sealed envelope of a Responses reasoning item and is unpacked on the next turn, so Claude gets back exactly what it wrote.
+
+## Models that show their reasoning
+
+Kimi, GLM, DeepSeek and others return their reasoning as plain text in a field of Chat Completions, mostly `reasoning_content`.
+They expect it back with the next request.
+Without it they forget after every tool call what they were about to do, and [DeepSeek refuses the request](https://api-docs.deepseek.com/guides/thinking_mode/).
+
+Claude Code sees this text as thinking and Codex as a reasoning summary, each with a sealed signature.
+On the next turn the model gets it back in the field it came in.
+After a move to another provider it doesn't, because Claude and GPT accept no reasoning but their own.
 
 ## Filling a quota without hitting it
 

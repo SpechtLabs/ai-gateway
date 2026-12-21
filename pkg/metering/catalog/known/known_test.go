@@ -95,7 +95,7 @@ func TestFormats(t *testing.T) {
 func TestCapabilities(t *testing.T) {
 	t.Parallel()
 
-	no := false
+	yes, no := true, false
 	cases := []struct {
 		upstream config.Upstream
 		entry    config.UpstreamModel
@@ -106,8 +106,11 @@ func TestCapabilities(t *testing.T) {
 			upstream: config.Upstream{Type: config.UpstreamAnthropic}, want: "no",
 			entry: config.UpstreamModel{Model: "claude-opus-5-5", Capabilities: config.Capabilities{WebSearch: &no}},
 		},
-		{upstream: config.Upstream{Type: config.UpstreamBedrock, Region: "us-east-1"}, entry: config.UpstreamModel{Model: "gpt-6.1-sol"}, want: "yes"},
-		{upstream: config.Upstream{Type: config.UpstreamBedrock, Region: "eu-central-1"}, entry: config.UpstreamModel{Model: "gpt-6.1-sol"}, want: "no"},
+		{upstream: config.Upstream{Type: config.UpstreamBedrock, Region: "us-east-1"}, entry: config.UpstreamModel{Model: "gpt-6.1-sol"}, want: "no"},
+		{
+			upstream: config.Upstream{Type: config.UpstreamBedrock, Region: "us-east-1"}, want: "yes",
+			entry: config.UpstreamModel{Model: "gpt-6.1-sol", Capabilities: config.Capabilities{WebSearch: &yes}},
+		},
 		{upstream: config.Upstream{Type: config.UpstreamBedrock, Region: "us-east-1"}, entry: config.UpstreamModel{Model: "claude-opus-5-5"}, want: "no"},
 		{upstream: config.Upstream{Type: config.UpstreamBedrock, Region: "us-east-1"}, entry: config.UpstreamModel{Model: "kimi-k3"}, want: "no"},
 		{upstream: config.Upstream{Type: config.UpstreamFoundry}, entry: config.UpstreamModel{Model: "gpt-6.1-sol"}, want: "unknown"},

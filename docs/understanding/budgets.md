@@ -64,7 +64,7 @@ Each kind of token has its own rate, in dollars per million:
 | Input written to the one-hour cache | `cacheWrite1h` |
 
 A price can have tiers: above a number of input tokens, every rate of the request is the tier's.
-A web search that the gateway runs costs `webSearch.pricePerThousand` divided by a thousand.
+A [web search that the gateway runs](web-search.md) costs `webSearch.pricePerThousand` divided by a thousand.
 `discount` of an upstream lowers the rates that were looked up at the provider; a rate you wrote into the configuration yourself counts as negotiated already and stays as it is.
 
 Money is a whole number of millionths of a dollar from the first multiplication on, and each request is rounded up to the next millionth.

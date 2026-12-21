@@ -1,4 +1,4 @@
-dropped: tools[].description, tools[].parameters.encrypted
+dropped: tools[].parameters.encrypted
 {
   "model": "claude-opus-5-5",
   "max_tokens": 64000,
@@ -67,6 +67,7 @@ dropped: tools[].description, tools[].parameters.encrypted
     },
     {
       "name": "collaboration__send_message",
+      "description": "About all tools of collaboration: Other agents.",
       "input_schema": {
         "type": "object",
         "properties": {

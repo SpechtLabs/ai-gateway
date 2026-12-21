@@ -256,7 +256,7 @@ func (walker *walker) resolve(value string) (payload, summary string, readable b
 		return "", "", false
 	}
 
-	if walker.request.Everything || !content.Origin.Readable(walker.request.Target) {
+	if (walker.request.Everything && !content.Origin.Shared) || !content.Origin.Readable(walker.request.Target) {
 		walker.from(content.Origin)
 
 		return "", content.Summary, false

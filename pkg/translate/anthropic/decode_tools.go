@@ -2,6 +2,7 @@ package anthropic
 
 import (
 	"fmt"
+	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/tidwall/gjson"
@@ -11,6 +12,14 @@ import (
 
 func (decode *decoder) tool(tool gjson.Result) humane.Error {
 	if kind := tool.Get("type").String(); kind != "" && kind != "custom" {
+		// Claude Code offers the advisor with every request, whichever
+		// model it is for. Only Claude has one, and it is optional.
+		if strings.HasPrefix(kind, advisorTool) {
+			decode.report.Drop("tools[]." + kind)
+
+			return nil
+		}
+
 		return ir.Unsupported(fmt.Sprintf("the tool type %q", kind))
 	}
 

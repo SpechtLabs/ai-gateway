@@ -76,7 +76,11 @@ func (executor *Executor) call(ctx context.Context, writer http.ResponseWriter, 
 			return
 		}
 
-		run.tracing.then(state.ReasonMoved, result)
+		if result.complaint != "" {
+			run.tracing.then(state.ReasonMovedRefused, result)
+		} else {
+			run.tracing.then(state.ReasonMoved, result)
+		}
 
 		executor.metrics.Failover(ctx, current.Target.Upstream, next.Target.Upstream, result.reason())
 
@@ -107,7 +111,7 @@ func (executor *Executor) persist(callCtx, client context.Context, run *run, can
 		}
 
 		if result.again {
-			run.tracing.then(state.ReasonReconvert, outcome{})
+			run.tracing.then(result.why, result)
 
 			continue
 		}
@@ -130,6 +134,7 @@ func (executor *Executor) persist(callCtx, client context.Context, run *run, can
 func (*Executor) enter(run *run, candidate decide.Candidate) {
 	run.event.Retention, run.event.Proof = candidate.Clearance.Level(), candidate.Clearance.Source()
 	run.healthy, run.quotaTokens = false, 0
+	run.plain = false
 	run.prices = newPrices(run.job, candidate)
 }
 
@@ -242,6 +247,10 @@ func (executor *Executor) ask(ctx context.Context, run *run, candidate decide.Ca
 	}
 
 	if response.Status < http.StatusBadRequest {
+		if run.plain {
+			executor.lessons.learn(lesson(candidate, run.unsure), executor.clock())
+		}
+
 		return executor.checkStart(run, prepared, response)
 	}
 
@@ -253,10 +262,20 @@ func (executor *Executor) ask(ctx context.Context, run *run, candidate decide.Ca
 
 		run.everything = true
 
-		return outcome{again: true, status: failure.status}
+		return outcome{again: true, why: state.ReasonReconvert, status: failure.status, requestID: failure.requestID}
 	}
 
 	failure.prepared = prepared
+
+	if refused := complaint(candidate, failure.status, failure.body); failure.final && refused != "" {
+		if run.unsure != "" && !run.plain {
+			run.plain = true
+
+			return outcome{again: true, why: state.ReasonSimplified, complaint: refused, status: failure.status, requestID: failure.requestID}
+		}
+
+		failure.complaint, failure.final = refused, candidate.Target.NoFailover
+	}
 
 	return failure
 }

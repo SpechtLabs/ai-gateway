@@ -43,7 +43,7 @@ func cachePoints(object scan.Object) []scan.Change {
 
 	if tools := object.Get("tools"); tools.IsArray() {
 		if marked, placed := markLast(tools.Raw); placed {
-			changes = append(changes, scan.Change{Name: "tools", Raw: marked})
+			changes = append(changes, scan.Change{Name: toolsField, Raw: marked})
 		}
 	}
 

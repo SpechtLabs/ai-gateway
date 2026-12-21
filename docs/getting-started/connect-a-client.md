@@ -160,12 +160,16 @@ model_provider = "aigw"
 name = "AI gateway"
 base_url = "https://ai.example.com/v1"
 wire_api = "responses"
+supports_standalone_web_search = true
 
 [model_providers.aigw.auth]
 command = "/path/to/aigw"
 args = ["token"]
 refresh_interval_ms = 50000
 ```
+
+With `supports_standalone_web_search`, the newer GPT models can search the web.
+Codex runs those searches itself and sends them to the gateway, see [web search](../understanding/web-search.md#searches-that-codex-runs-itself).
 
 Codex reads every model from the gateway and starts with the one your admin made its default, so the file names no model.
 It only asks a gateway whose address starts with `https`.

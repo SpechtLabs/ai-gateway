@@ -9,9 +9,10 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/translate/ir"
 )
 
-// DecodeAnswer reads a complete Chat Completions answer. Some providers add
-// readable reasoning in fields of their own. OpenAI's format doesn't have
-// them, so they are left out.
+// DecodeAnswer reads a complete Chat Completions answer. Most models that
+// reason add their reasoning in a field that OpenAI's format doesn't have.
+// They work worse, or refuse the request, if it doesn't come back with the
+// next one: https://api-docs.deepseek.com/guides/thinking_mode/
 func DecodeAnswer(body []byte, origins ir.Origins) (*ir.Answer, humane.Error) {
 	if !scan.Valid(body) {
 		return nil, humane.New("The provider's answer is not valid JSON.", "Try again.")
@@ -27,6 +28,10 @@ func DecodeAnswer(body []byte, origins ir.Origins) (*ir.Answer, humane.Error) {
 	answer := &ir.Answer{ID: completion.Get("id").String(), Model: completion.Get("model").String()}
 	outcome := outcome{reason: choice.Get("finish_reason").String()}
 	message := choice.Get("message")
+
+	if field, text := reasoningOf(message); text != "" {
+		answer.Blocks = append(answer.Blocks, reasoningBlock(field, text))
+	}
 
 	if text := message.Get("content").String(); text != "" {
 		answer.Blocks = append(answer.Blocks, ir.Block{Kind: ir.KindText, Text: text})
@@ -49,6 +54,22 @@ func DecodeAnswer(body []byte, origins ir.Origins) (*ir.Answer, humane.Error) {
 	answer.Ending = outcome.ending(usageOf(completion.Get("usage")))
 
 	return answer, nil
+}
+
+// reasoningOf returns the reasoning of a message or a piece of it. Providers
+// that fill both fields repeat the same text.
+func reasoningOf(message gjson.Result) (field, text string) {
+	for _, field := range ir.ReasoningFields() {
+		if value := message.Get(field); value.Type == gjson.String && value.Str != "" {
+			return field, value.Str
+		}
+	}
+
+	return "", ""
+}
+
+func reasoningBlock(field, text string) ir.Block {
+	return ir.Block{Kind: ir.KindReasoning, Reasoning: &ir.Reasoning{Chat: field, Summary: []string{text}}}
 }
 
 func usageOf(usage gjson.Result) ir.Usage {

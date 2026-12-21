@@ -1,4 +1,4 @@
-dropped: tools[].description, tools[].parameters.encrypted
+dropped: tools[].parameters.encrypted
 {
   "model": "example-model",
   "stream": true,
@@ -80,6 +80,7 @@ dropped: tools[].description, tools[].parameters.encrypted
       "type": "function",
       "function": {
         "name": "collaboration__send_message",
+        "description": "About all tools of collaboration: Other agents.",
         "parameters": {
           "type": "object",
           "properties": {

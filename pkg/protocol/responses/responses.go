@@ -7,8 +7,10 @@ package responses
 import (
 	"net/http"
 	"slices"
+	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
+	"github.com/tidwall/gjson"
 
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/openai"
@@ -60,6 +62,7 @@ func (Codec) Parse(body []byte) (*protocol.Request, humane.Error) {
 		MaxOutput:   object.Get("max_output_tokens").Int(),
 		Tools:       len(tools) > 0,
 		Effort:      object.Get("reasoning").Get("effort").String(),
+		WebSearch:   slices.ContainsFunc(tools, func(tool gjson.Result) bool { return strings.HasPrefix(tool.Get("type").String(), "web_search") }),
 		Stores: openai.Stores(object, []string{
 			"model", "input", "instructions", "tools", "tool_choice", "parallel_tool_calls", "max_tool_calls", "reasoning", "store", "stream",
 			"stream_options", "include", "text", "truncation", "max_output_tokens", "temperature", "top_p", "top_logprobs", "metadata",

@@ -18,6 +18,7 @@ The bodies are those of the original APIs, so their SDKs work unchanged.
 | `POST /v1/messages/count_tokens` | Anthropic token counting |
 | `POST /v1/responses` | OpenAI Responses |
 | `POST /v1/responses/compact` | OpenAI compaction |
+| `POST /v1/alpha/search` | The web searches that Codex runs itself. [What it can do](../understanding/web-search.md#searches-that-codex-runs-itself) |
 | `POST /v1/chat/completions` | OpenAI Chat Completions |
 | `POST /v1/systemone` | System One decisions |
 | `GET /v1/models` | The models you may use, in the shape the caller reads: Anthropic's, OpenAI's, or with `client_version` in the query the catalog of Codex. The OpenAI shape also has `context_window`, `max_output_tokens` and `pricing` in US dollars per million tokens, where the gateway knows them, `capabilities` (`vision`, `pdf`, `tools`, `reasoning`, each only when known), and `formats`: the APIs that suit the model, the best first (`messages`, `responses`, `chat`). A client that speaks the first one is not translated, and `aigw setup` chooses by it |

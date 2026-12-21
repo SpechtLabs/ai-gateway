@@ -1,0 +1,20 @@
+data: {"id":"chatcmpl-0a9","object":"chat.completion.chunk","created":1,"model":"example-model","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-0a9","object":"chat.completion.chunk","created":1,"model":"example-model","choices":[{"index":0,"delta":{"reasoning":"First ","reasoning_content":"First "},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-0a9","object":"chat.completion.chunk","created":1,"model":"example-model","choices":[{"index":0,"delta":{"reasoning":"look.\n","reasoning_content":"look.\n"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-0a9","object":"chat.completion.chunk","created":1,"model":"example-model","choices":[{"index":0,"delta":{"content":"Looking."},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-0a9","object":"chat.completion.chunk","created":1,"model":"example-model","choices":[{"index":0,"delta":{"reasoning_content":"Then \"read\"."},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-0a9","object":"chat.completion.chunk","created":1,"model":"example-model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"get_weather","arguments":""}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-0a9","object":"chat.completion.chunk","created":1,"model":"example-model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"city\":\"Oslo\"}"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-0a9","object":"chat.completion.chunk","created":1,"model":"example-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: {"id":"chatcmpl-0a9","object":"chat.completion.chunk","created":1,"model":"example-model","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":20,"total_tokens":30,"completion_tokens_details":{"reasoning_tokens":12}}}
+
+data: [DONE]
+

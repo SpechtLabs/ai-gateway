@@ -56,6 +56,24 @@ type Target struct {
 	// field `anthropic_beta` of the body instead of from the header.
 	BetasInBody bool
 
+	// Resold is set when somebody else than the model's vendor runs it, with
+	// rules of its own. What it refuses, another provider may take.
+	Resold bool
+
+	// LimitsMetadata is set when the upstream takes the metadata of a
+	// request for its own, which allows few characters.
+	LimitsMetadata bool
+
+	// NoAdvisor is set when the upstream doesn't have Anthropic's advisor
+	// tool.
+	NoAdvisor bool
+
+	// GPT is set for OpenAI's closed models. They have rules of their own at
+	// every provider: they know Codex's collaboration tools and refuse any
+	// other definition of them, and the newer ones do less in Chat
+	// Completions than in Responses.
+	GPT bool
+
 	// CachePoints is set when requests in the Messages format that set no
 	// cache markers get them here.
 	CachePoints bool
@@ -159,6 +177,13 @@ func newTarget(name string, upstream config.Upstream, entry config.UpstreamModel
 		WebSearch:     searches(upstream, entry), NoFailover: upstream.Failover == "off", NoReasoning: !known.Reasons(entry),
 		Abilities: known.AbilitiesOf(entry), CachePoints: injects(upstream, entry),
 		BetasInBody: betasInBody(upstream, entry),
+		Resold:      upstream.Type != config.UpstreamAnthropic && upstream.Type != config.UpstreamMock,
+		// The mantle endpoint was seen to take what the runtime refuses.
+		// https://github.com/can1357/oh-my-pi/pull/13311
+		LimitsMetadata: upstream.Type == config.UpstreamBedrock && entry.Endpoint != known.EndpointMantle,
+		// https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool
+		NoAdvisor: upstream.Type == config.UpstreamBedrock || upstream.Type == config.UpstreamFoundry,
+		GPT:       known.IsGPT(entry.Model),
 	}
 	if target.ModelID == "" {
 		target.ModelID = entry.Model

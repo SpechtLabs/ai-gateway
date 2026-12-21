@@ -45,14 +45,14 @@ type Info struct {
 	AgentParent string
 }
 
-// codex is the name of all variants of Codex.
-const codex = "codex"
+// Codex is the name of all variants of Codex.
+const Codex = "codex"
 
 // Names returns the programs the gateway knows by name. Every other name
 // is whatever a user agent says, so only these may become the value of a
 // metric's label.
 func Names() []string {
-	return []string{"claude-code", codex, "kilo", "opencode", "pi", "zed"}
+	return []string{"claude-code", Codex, "kilo", "opencode", "pi", "zed"}
 }
 
 // renamed maps how a program spells itself in its user agent, in lower
@@ -88,11 +88,11 @@ func Detect(header http.Header) Info {
 // spells itself, and everything that starts with `codex` is Codex: the CLI
 // calls itself `codex_cli_rs`, the desktop app `Codex Desktop`.
 func program(agent string) (string, string) {
-	if strings.HasPrefix(strings.ToLower(agent), codex) {
+	if strings.HasPrefix(strings.ToLower(agent), Codex) {
 		_, rest, _ := strings.Cut(agent, "/")
 		version, _, _ := strings.Cut(rest, " ")
 
-		return codex, version
+		return Codex, version
 	}
 
 	product, _, _ := strings.Cut(agent, " ")

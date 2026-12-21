@@ -85,7 +85,7 @@ func (handler *Handler) decide(request *http.Request, job *execute.Job, size int
 
 	decision, refusal := handler.decider.Decide(decide.Request{
 		Principal: job.Principal, Model: model, Format: job.Request.Format, Operation: job.Operation,
-		OtherModels: job.Request.OtherModels, Stores: job.Request.Stores,
+		Tools: job.Request.Tools, OtherModels: job.Request.OtherModels, Stores: job.Request.Stores,
 	})
 	if refusal != nil {
 		handler.logger.Ctx(request.Context()).Warn("request refused", zap.String("request_id", job.RequestID), zap.String("user", job.Principal.ID),

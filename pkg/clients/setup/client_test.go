@@ -27,6 +27,7 @@ const (
 name = "AI gateway"
 base_url = "https://ai.example.com/v1"
 wire_api = "responses"
+supports_standalone_web_search = true
 
 [model_providers.aigw.auth]
 command = "/opt/tools/aigw"
@@ -170,6 +171,7 @@ base_url = "https://ai.example.com/v1" # the gateway
 request_max_retries = 4
 name = "AI gateway"
 wire_api = "responses"
+supports_standalone_web_search = true
 
 [model_providers.aigw.auth]
 command = "/opt/tools/aigw"
@@ -182,7 +184,7 @@ model_provider = "kept, because it is in a table"
 `},
 		{name: "codex: the table for sign-in goes below the gateway's table", client: setup.Codex{}, plan: plan,
 			existing: "[model_providers.aigw]\nname = \"AI gateway\"\n\n[tui]\ntheme = \"dark\"\n",
-			want:     []string{"wire_api = \"responses\"\n\n[model_providers.aigw.auth]\ncommand = \"/opt/tools/aigw\"\nargs = [\"token\"]\nrefresh_interval_ms = 50000\n\n[tui]"}},
+			want:     []string{"wire_api = \"responses\"\nsupports_standalone_web_search = true\n\n[model_providers.aigw.auth]\ncommand = \"/opt/tools/aigw\"\nargs = [\"token\"]\nrefresh_interval_ms = 50000\n\n[tui]"}},
 	}
 
 	for _, tc := range cases {

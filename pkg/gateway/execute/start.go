@@ -36,6 +36,12 @@ func (executor *Executor) newStart(run *run) state.Start {
 		start.Candidates = append(start.Candidates, newCandidate(job.Request.MaxOutput, candidate.Target))
 	}
 
+	if job.Operation == protocol.OperationSearch {
+		executor.startSearch(run, &start)
+
+		return start
+	}
+
 	if job.billable() {
 		start.Estimate = job.Decision.Candidates[0].Target.Price.Estimate(len(run.body))
 		start.Budgets = executor.budgetsOf(job)

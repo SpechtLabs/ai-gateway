@@ -68,8 +68,6 @@ webSearch:
     retention: none,
   }
 
-failover: { encryptedAgentMessages: true }
-
 # `candidate` in the compose file runs the same configuration. Plant a bug
 # there with AIGW_CANDIDATE_SONNET_OUTPUT=12 and look for it in the report.
 shadow:

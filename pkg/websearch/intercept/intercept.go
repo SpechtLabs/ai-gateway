@@ -1,15 +1,28 @@
-// Package intercept serves Anthropic's web search tool for models whose
-// provider doesn't have it.
+// Package intercept serves the web search tools of Anthropic and OpenAI for
+// models whose provider doesn't have them.
 //
 //	intercept.go  the Interceptor, a Turn and its Answer
+//	domains.go    the client's lists of domains
+//	loop.go       searches, limits and the calls that go on
+//	usage.go      adds up the tokens of several calls
+//
+// The Messages format, which Claude Code uses:
+//
 //	request.go    replaces the tool and reads its settings
 //	history.go    turns earlier searches back into what the model saw
 //	blocks.go     the blocks of both sides
-//	domains.go    the client's lists of domains
-//	loop.go       searches, limits and the calls that go on
 //	stream.go     answers as server-sent events
 //	whole.go      answers in one piece
-//	usage.go      adds up the tokens of several calls
+//
+// The Responses format, which Codex uses:
+//
+//	responses_request.go  the tool, its settings and earlier searches
+//	responses_items.go    the items of both sides
+//	responses_stream.go   answers as server-sent events
+//	responses_whole.go    answers in one piece
+//
+// The work is done in the client's format. A caller that asks an upstream
+// with another one translates in Turn.Call.
 //
 // The model gets an ordinary tool of the same name. When it uses it, the
 // gateway searches and calls the model again with the results. The client
@@ -17,8 +30,9 @@
 //
 // Claude refuses its own earlier reasoning if anything before it has
 // changed. So the text the model got for a result travels to the client and
-// back in the field `encrypted_content`, and the same code (split) writes
-// the conversation for the next call and for the next turn. The caller seals
+// back in the field `encrypted_content`, and the same code (split, and
+// convertItems for Responses) writes the conversation for the next call and
+// for the next turn. The caller seals
 // the field before the client gets it and opens it before Request.
 //
 // The model writes no citations, because only Anthropic's search has them.
@@ -32,6 +46,7 @@ import (
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
+	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/websearch"
 )
 
@@ -64,7 +79,10 @@ func New(searcher websearch.Searcher, options ...Option) *Interceptor {
 
 // Turn is one request of a client.
 type Turn struct {
-	// Body is the request as Request returned it.
+	// Format is the client's format, Messages if it is empty.
+	Format protocol.Format
+
+	// Body is the request as Prepare returned it.
 	Body []byte
 
 	// First is the upstream's successful answer to Body. The Answer closes
@@ -74,7 +92,7 @@ type Turn struct {
 	// Stream is set when the answers are server-sent events.
 	Stream bool
 
-	// Settings are the ones Request returned.
+	// Settings are the ones Prepare returned.
 	Settings Settings
 
 	// MaxUses is the gateway's own limit of searches for one request. The
@@ -84,7 +102,8 @@ type Turn struct {
 
 	// Call sends the conversation with the results to the same upstream and
 	// model, and returns its answer in the same form as First. The body
-	// differs from Turn.Body in `messages` and sometimes in `tool_choice`.
+	// differs from Turn.Body in `messages` or `input`, and sometimes in
+	// `tool_choice`.
 	Call func(ctx context.Context, body []byte) (io.ReadCloser, humane.Error)
 }
 
@@ -114,6 +133,10 @@ func (interceptor *Interceptor) Run(ctx context.Context, turn Turn) *Answer {
 	run := &loop{
 		turn: turn, body: turn.Body, limit: limitOf(turn), output: writer, answer: answer,
 		searcher: interceptor.searcher, maxResults: interceptor.maxResults, total: counts{},
+	}
+
+	if turn.Settings.MaxResults > 0 {
+		run.maxResults = turn.Settings.MaxResults
 	}
 
 	answer.working.Go(func() {

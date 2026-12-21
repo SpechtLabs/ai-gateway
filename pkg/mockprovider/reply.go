@@ -89,6 +89,10 @@ func (exchange *exchange) plan(conversation conversation) reply {
 
 	searcher, canSearch := find(tools, webSearch)
 	if !canSearch {
+		searcher, canSearch = find(tools, gatewaySearch)
+	}
+
+	if !canSearch {
 		commands.search = ""
 	}
 
@@ -181,7 +185,7 @@ func thinks(body gjson.Result) bool {
 		return true
 	}
 
-	return body.Get("reasoning").IsObject() || includesEncrypted(body)
+	return body.Get("reasoning").IsObject() || body.Get("reasoning_effort").Exists() || includesEncrypted(body)
 }
 
 // generated is the usual answer.

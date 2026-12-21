@@ -358,6 +358,7 @@ Global profiles are the default, as you asked. An EU profile or an EU Data Zone 
 |---|---|
 | `POST /v1/messages`, `/v1/messages/count_tokens` | Anthropic Messages |
 | `POST /v1/responses`, `/v1/responses/compact` | OpenAI Responses |
+| `POST /v1/alpha/search` | The web searches that Codex runs itself |
 | `POST /v1/chat/completions` | Chat Completions |
 | `POST /v1/systemone` | Decisions |
 | `GET /v1/models` | Anthropic's and OpenAI's shape, chosen by request headers, and the catalog of Codex when the query has `client_version` |
@@ -485,7 +486,7 @@ Each usage event records the retention level and the proof behind it, so you can
 
 **Compaction is the hard one.** The item is the only copy of the earlier conversation, and dropping it loses the context and its tool declarations. The gateway therefore also writes a plain summary at every GPT compaction, even if only one upstream exists today, because a later change of provider or profile would otherwise strand the session. If the summary call fails, the compaction still goes through, marked as not portable, and the gateway tries again at the next one. It writes the summary and seals it inside the same envelope. The client carries it, so nothing is stored. The cost is one extra model call per compaction, charged to the user (D3).
 
-**Sub-agent messages can avoid encryption altogether (D22).** Codex marks the `message` parameter of its sub-agent tools with `encrypted: true`. The provider then returns that argument encrypted, and Codex passes it on to the other agent as an `agent_message`. The ciphertext therefore ends up in two places: the parent's tool call and the receiver's history. I propose that the gateway removes the marker from the tool definition and sets `encrypted_function_args: []` on the returned call. Codex's source treats exactly that value as a plaintext message, and its own tests use it. Two effects to accept: the messages are readable in Codex's local history, and our secret redaction can see them too.
+**Sub-agent messages can avoid encryption altogether (D22).** Codex marks the `message` parameter of its sub-agent tools with `encrypted: true`. The provider then returns that argument encrypted, and Codex passes it on to the other agent as an `agent_message`. The ciphertext therefore ends up in two places: the parent's tool call and the receiver's history. I propose that the gateway removes the marker from the tool definition and sets `encrypted_function_args: []` on the returned call. Codex's source treats exactly that value as a plaintext message, and its own tests use it. **This doesn't work for GPT**, as the trial showed: GPT knows these tools and refuses any other definition (`reserved for use by this model`). The marker therefore stays for GPT and goes for every other model. Two effects to accept for those: the messages are readable in Codex's local history, and our secret redaction can see them too.
 
 **GPT failover is a main reason to replace LiteLLM.** After a move between providers, each sub-agent failed on its first request, and the parent chat failed for good once it received a sub-agent message. LiteLLM looks for encrypted content only at the top level of an item and strips only reasoning. Its open fix ([#58090](https://github.com/BerriAI/litellm/pull/58090)) covers nested content and compaction. It doesn't mention encrypted tool call arguments, and it drops compaction items with nothing in their place.
 
@@ -808,7 +809,7 @@ Budgets, routes and user limits stay in YAML and CSV. They are data, and budgets
 - Signed thinking blocks and encrypted items are never modified, since that causes a 400.
 - Model output is not scanned in v1.
 
-**Web search on Bedrock.** When a request carries Anthropic's `web_search` tool and the upstream lacks it, the gateway gives the model an ordinary tool, runs the query on AgentCore and continues the model call. The client sees Anthropic's normal search blocks in the stream. Later turns convert those blocks back for Bedrock. AgentCore caps queries at 200 characters and returns text, URL, title and date. Anthropic's exact citation format can't be fully reproduced. LiteLLM's docs put the price at $7 per 1,000 queries, and we charge it to the user's budget. The same path can serve Responses clients later. For models with `retention: none` it stays off until we know what AgentCore keeps (S12).
+**Web search on Bedrock.** When a request carries Anthropic's `web_search` tool and the upstream lacks it, the gateway gives the model an ordinary tool, runs the query on AgentCore and continues the model call. The client sees Anthropic's normal search blocks in the stream. Later turns convert those blocks back for Bedrock. AgentCore caps queries at 200 characters and returns text, URL, title and date. Anthropic's exact citation format can't be fully reproduced. LiteLLM's docs put the price at $7 per 1,000 queries, and we charge it to the user's budget. Codex and other Responses clients get the same, with the results in a sealed reasoning item, and so do models behind a translation. For models with `retention: none` it stays off until we know what AgentCore keeps (S12).
 
 **Metrics and traces** leave through OTLP. Prometheus can also scrape `/metrics`. S14 checks that Datadog's LLM view accepts our traces.
 
@@ -985,7 +986,7 @@ Each one ends in something you can run.
 | M4 | Sigil policies, secret detection in `flag` mode, then enforcement | An old Claude Code gets the update message, a planted secret is reported, and with enforcement on it never leaves |
 | M5 | Shadow mode and comparison report, with two versions in compose | A planted cost bug shows up in the report, and live budgets stay untouched |
 | M6 | Translation in all six directions, automatic prompt caching, System One, auto models | Conversion tests pass, with recorded streams |
-| M7 | Web search interception | Claude Code searches the web through Bedrock |
+| M7 | Web search interception | Claude Code and Codex search the web through Bedrock and Chat Completions models |
 | M8 | Usage API, UI | A user finds one expensive session by search |
 | M9 | Google Cloud: region, Terraform, federated logins, rollout on Cloud Run, then load and failure tests there | No static provider keys except Vercel. Latency targets hold at twice the expected peak |
 | M10 | Oracle Cloud | Grok and the dedicated Qwen endpoint answer, with their cost in the usage report |

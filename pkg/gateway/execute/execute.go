@@ -182,6 +182,7 @@ type Executor struct {
 	clock         func() time.Time
 	linger        time.Duration
 	maxOutputs    map[string]int64
+	lessons       lessons
 }
 
 // Option configures an Executor.
@@ -303,6 +304,14 @@ type run struct {
 	setsBetas bool
 	betas     []string
 
+	// unsure names what the upstream may refuse, and plain is set when it
+	// is left out, because it was refused.
+	unsure string
+	plain  bool
+
+	// rewritten is set when the conversation lost some blocks on its way.
+	rewritten bool
+
 	// called is set once a provider was asked.
 	called bool
 
@@ -321,6 +330,13 @@ func (executor *Executor) Execute(ctx context.Context, writer http.ResponseWrite
 	defer executor.metrics.Begin(ctx)()
 
 	run := &run{job: job, event: newEvent(job), body: job.Request.Body.Source()}
+
+	if unable := executor.unsearchable(job); unable != nil {
+		executor.refuse(ctx, writer, run, *unable)
+
+		return run.event
+	}
+
 	run.start = executor.newStart(run)
 
 	started, failure := executor.begin(ctx, writer, run)
@@ -344,6 +360,8 @@ func (executor *Executor) Execute(ctx context.Context, writer http.ResponseWrite
 	if blocked := executor.inspect(ctx, run); blocked != nil {
 		executor.refuse(ctx, writer, run, *blocked)
 		run.tracing.trace.Refused = state.Reason{Code: state.ReasonRefusedLeak}
+	} else if job.Operation == protocol.OperationSearch {
+		executor.look(ctx, writer, run)
 	} else {
 		executor.call(ctx, writer, run, started)
 	}

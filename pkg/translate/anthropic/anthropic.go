@@ -36,3 +36,7 @@ const (
 const nameLimit = 128
 
 const webSearch = "web_search"
+
+// advisorTool starts the type of the advisor and of its answers.
+// https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool
+const advisorTool = "advisor_"

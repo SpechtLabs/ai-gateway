@@ -35,7 +35,8 @@ type Request struct {
 	// Empty leaves it to the model.
 	Effort string
 
-	// WebSearch is set when the request offers Anthropic's web search.
+	// WebSearch is set when the request offers the web search of Anthropic
+	// or OpenAI.
 	WebSearch bool
 
 	// Stores names the parts of the request that are not known to work

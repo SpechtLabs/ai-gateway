@@ -1,6 +1,8 @@
 package anthropic
 
 import (
+	"strings"
+
 	"github.com/spechtlabs/ai-gateway/pkg/translate/ir"
 	"github.com/spechtlabs/ai-gateway/pkg/translate/wire"
 )
@@ -58,9 +60,17 @@ func writeCall(writer *wire.Writer, call ir.Call, input string) {
 	writer.RawField("input", input)
 }
 
-// writeReasoning hides an OpenAI item in a block that clients keep and send
-// back without looking at it.
+// writeReasoning writes readable reasoning as thinking. An OpenAI item goes
+// into a block that clients keep and send back without looking at it.
 func writeReasoning(writer *wire.Writer, reasoning ir.Reasoning) {
+	if reasoning.Chat != "" {
+		writer.Text("type", typeThinking)
+		writer.Text("thinking", strings.Join(reasoning.Summary, "\n\n"))
+		writer.Text("signature", ir.PackField(reasoning.Chat))
+
+		return
+	}
+
 	writer.Text("type", typeRedactedThinking)
 	writer.Text("data", ir.Pack(ir.OpenAIPrefix, reasoning.OpenAI))
 }

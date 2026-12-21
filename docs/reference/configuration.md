@@ -339,11 +339,11 @@ A route uses only the upstreams it names, so an EU route never falls back to a g
 | `openAfter.rateLimit`, `.serverError`, `.timeout`, `.auth` | number | `5`, `3`, `2`, `1` | Errors in a row that take an upstream out |
 | `openFor` | duration | `2m` | How long it stays out |
 | `timeout` | duration | none | How long to wait for the first byte of an upstream that sets no `firstByteTimeout` of its own |
-| `encryptedAgentMessages` | boolean | `false` | Keeps the messages between Codex's agents encrypted. A session can then only move to another provider with a gap in its history |
+| `encryptedAgentMessages` | boolean | `false` | Keeps the messages between Codex's agents encrypted for models other than GPT, whose messages always are. A session can then only move to another provider with a gap in its history |
 
 ## `webSearch`
 
-Serves Anthropic's web search tool where the upstream lacks it.
+Runs the web searches of Claude Code and Codex [where the upstream has no web search](../understanding/web-search.md).
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|

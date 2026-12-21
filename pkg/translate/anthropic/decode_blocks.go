@@ -96,10 +96,23 @@ func (decode *decoder) block(block gjson.Result, path string) ([]ir.Block, human
 	case typeToolResult:
 		return decode.result(block, path)
 	case typeThinking:
-		return []ir.Block{{Kind: ir.KindReasoning, Reasoning: &ir.Reasoning{Claude: block.Raw}}}, nil
+		reasoning := &ir.Reasoning{Claude: block.Raw}
+		if field, ours := ir.UnpackField(block.Get("signature").String()); ours {
+			reasoning = &ir.Reasoning{Chat: field, Summary: []string{block.Get("thinking").String()}}
+		}
+
+		return []ir.Block{{Kind: ir.KindReasoning, Reasoning: reasoning}}, nil
 	case typeRedactedThinking:
 		return []ir.Block{{Kind: ir.KindReasoning, Reasoning: unpack(block)}}, nil
 	default:
+		// The advice was for the turn it was given in, and what the model
+		// made of it is in its answer.
+		if strings.HasPrefix(kind, advisorTool) || (kind == "server_tool_use" && block.Get("name").String() == "advisor") {
+			decode.report.Drop(path + "." + kind)
+
+			return nil, nil
+		}
+
 		return nil, ir.Unsupported(fmt.Sprintf("content blocks of type %q", kind))
 	}
 }

@@ -37,9 +37,8 @@ const (
 	// ID in hexadecimal.
 	encodedID = serverID + "0aigw"
 
-	// ownContent starts the `encrypted_content` this package wrote. What
-	// follows is exactly the text the model got for the result.
-	ownContent = "aigw.search.v1:"
+	// ownContent starts the `encrypted_content` this package wrote.
+	ownContent = websearch.PagePrefix
 
 	// maxText bounds the text of one result in characters. The services
 	// promise excerpts, but no length.

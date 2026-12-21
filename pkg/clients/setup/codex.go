@@ -80,6 +80,10 @@ func (Codex) Apply(existing []byte, plan Plan, before Record) ([]byte, Record, h
 	file.Set(codexTable, "base_url", TOMLString(address))
 	file.Set(codexTable, "wire_api", `"responses"`)
 
+	// Without it, Codex has no web search for the newer GPT models. It asks
+	// the provider's address for `alpha/search` then.
+	file.Set(codexTable, "supports_standalone_web_search", "true")
+
 	// Codex refuses a provider that has one of these next to `auth`.
 	for _, other := range []string{"env_key", "experimental_bearer_token", "requires_openai_auth"} {
 		file.Remove(codexTable, other)

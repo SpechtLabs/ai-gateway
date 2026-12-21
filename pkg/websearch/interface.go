@@ -16,6 +16,20 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 )
 
+// The gateway's own search results travel to the client and back in the
+// fields that hold encrypted content. Every provider can read them, because
+// they are turned into ordinary text before a request goes out.
+const (
+	// PagePrefix starts the `encrypted_content` of a page in the Messages
+	// format. What follows is exactly the text the model got.
+	PagePrefix = "aigw.search.v1:"
+
+	// RoundPrefix starts the `encrypted_content` of a reasoning item in the
+	// Responses format. What follows is base64 of the searches of one call of
+	// the model, with their results.
+	RoundPrefix = "aigw.searches.v1:"
+)
+
 // Query is one search.
 type Query struct {
 	// Text is what to search for.

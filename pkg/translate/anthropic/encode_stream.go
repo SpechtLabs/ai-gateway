@@ -14,6 +14,9 @@ type StreamEncoder struct {
 	// plain is set while the input of a custom tool arrives. Messages has no
 	// plain text as input, so it becomes the one string of an object.
 	plain bool
+
+	// shown is set while the open block is readable reasoning.
+	shown bool
 }
 
 // NewStreamEncoder returns an encoder for one answer.
@@ -78,8 +81,18 @@ func (encoder *StreamEncoder) open(block ir.Block) {
 	encoder.kind = block.Kind
 	encoder.plain = block.Call != nil && block.Call.Kind == ir.ToolCustom
 
+	encoder.shown = block.Kind == ir.KindReasoning && block.Reasoning != nil && block.Reasoning.Chat != ""
+
+	if encoder.shown {
+		encoder.startBlock(func(writer *wire.Writer) {
+			writer.Text("type", typeThinking)
+			writer.Text("thinking", "")
+			writer.Text("signature", "")
+		})
+	}
+
 	if block.Kind == ir.KindReasoning {
-		// The data is complete only at the end of the block.
+		// Encrypted data is complete only at the end of the block.
 		return
 	}
 
@@ -111,7 +124,7 @@ func (encoder *StreamEncoder) startBlock(fields func(*wire.Writer)) {
 
 func (encoder *StreamEncoder) delta(text string) {
 	switch {
-	case encoder.kind == ir.KindReasoning:
+	case encoder.kind == ir.KindReasoning && !encoder.shown:
 	case encoder.plain:
 		quoted := wire.Quote(text)
 		encoder.piece(quoted[1 : len(quoted)-1])
@@ -126,10 +139,14 @@ func (encoder *StreamEncoder) piece(text string) {
 		writer.Key("delta")
 		writer.Object()
 
-		if encoder.kind == ir.KindCall {
+		switch encoder.kind {
+		case ir.KindCall:
 			writer.Text("type", "input_json_delta")
 			writer.Text("partial_json", text)
-		} else {
+		case ir.KindReasoning:
+			writer.Text("type", "thinking_delta")
+			writer.Text("thinking", text)
+		case ir.KindText, ir.KindRefusal, ir.KindImage, ir.KindDocument, ir.KindResult, ir.KindSearch:
 			writer.Text("type", "text_delta")
 			writer.Text("text", text)
 		}
@@ -139,7 +156,17 @@ func (encoder *StreamEncoder) piece(text string) {
 }
 
 func (encoder *StreamEncoder) close(block ir.Block) {
-	if block.Kind == ir.KindReasoning {
+	switch {
+	case encoder.shown:
+		encoder.event("content_block_delta", func(writer *wire.Writer) {
+			writer.Number("index", encoder.index)
+			writer.Key("delta")
+			writer.Object()
+			writer.Text("type", "signature_delta")
+			writer.Text("signature", ir.PackField(block.Reasoning.Chat))
+			writer.EndObject()
+		})
+	case block.Kind == ir.KindReasoning:
 		encoder.startBlock(func(writer *wire.Writer) { writeReasoning(writer, *block.Reasoning) })
 	}
 

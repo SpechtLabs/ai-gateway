@@ -115,6 +115,14 @@ const (
 	// encrypted content converted.
 	ReasonReconvert ReasonCode = "reconvert"
 
+	// ReasonSimplified is another call to the same upstream without what
+	// only some providers of the model take.
+	ReasonSimplified ReasonCode = "simplified"
+
+	// ReasonMovedRefused is a call to another upstream, because the last
+	// one refused something that others may take.
+	ReasonMovedRefused ReasonCode = "moved_refused"
+
 	// ReasonMoved is a call to another upstream after a failure.
 	ReasonMoved ReasonCode = "moved"
 
@@ -149,6 +157,10 @@ const (
 
 	// ReasonSearch is a web search the gateway ran for the upstream.
 	ReasonSearch ReasonCode = "web_search_intercepted"
+
+	// ReasonSearchOnly is a web search the client asked the gateway for,
+	// without a model.
+	ReasonSearchOnly ReasonCode = "web_search_only"
 
 	// ReasonMaxOutput is an output limit the gateway set, because the
 	// upstream's format needs one.
@@ -442,23 +454,33 @@ var sentences = map[ReasonCode]func(Reason) string{
 
 		return fmt.Sprintf("Its quota is at %d of %d tokens a minute, and with this request it would pass the mark of %d%%.", reason.Used, reason.Limit, reason.Percent)
 	},
-	ReasonFailedBefore:      fixed("It failed for this request already."),
-	ReasonSessionElsewhere:  named("The session runs at %q, which comes first for it.", "The session runs at another upstream, which comes first for it."),
-	ReasonNotNeeded:         fixed("An upstream before it answered."),
-	ReasonFirst:             fixed("It is the first upstream in order."),
-	ReasonSession:           fixed("The session runs here, and moving it would lose the provider's cache."),
-	ReasonOrigin:            fixed("It can read the encrypted content of the request."),
-	ReasonOverflow:          fixed("The quota of the upstreams before it is used up."),
-	ReasonNextInOrder:       fixed("It is the first upstream in order that isn't out."),
-	ReasonLastResort:        fixed("Every upstream is out after errors, and this one comes back first. Trying it beats refusing."),
-	ReasonFailover:          named("The request moved here after %q failed.", "The request moved here after another upstream failed."),
-	ReasonRetry:             detailed("The same upstream was called again after this failure (%s).", "The same upstream was called again."),
-	ReasonReconvert:         fixed("The upstream refused encrypted content, so it was called again with all of it converted."),
+	ReasonFailedBefore:     fixed("It failed for this request already."),
+	ReasonSessionElsewhere: named("The session runs at %q, which comes first for it.", "The session runs at another upstream, which comes first for it."),
+	ReasonNotNeeded:        fixed("An upstream before it answered."),
+	ReasonFirst:            fixed("It is the first upstream in order."),
+	ReasonSession:          fixed("The session runs here, and moving it would lose the provider's cache."),
+	ReasonOrigin:           fixed("It can read the encrypted content of the request."),
+	ReasonOverflow:         fixed("The quota of the upstreams before it is used up."),
+	ReasonNextInOrder:      fixed("It is the first upstream in order that isn't out."),
+	ReasonLastResort:       fixed("Every upstream is out after errors, and this one comes back first. Trying it beats refusing."),
+	ReasonFailover:         named("The request moved here after %q failed.", "The request moved here after another upstream failed."),
+	ReasonRetry:            detailed("The same upstream was called again after this failure (%s).", "The same upstream was called again."),
+	ReasonReconvert:        fixed("The upstream refused encrypted content, so it was called again with all of it converted."),
+	ReasonSimplified: named("The upstream refused %s, so it was called again without what only some providers take.",
+		"The upstream refused a part of the request, so it was called again without what only some providers take."),
+	ReasonMovedRefused: named("The upstream refused %s, which another one may take, so the request moved there.",
+		"The upstream refused something another one may take, so the request moved there."),
 	ReasonMoved:             detailed("The request moved to another upstream after this failure (%s).", "The request moved to another upstream."),
 	ReasonStoppedFinal:      fixed("Another upstream would have answered the same, so the request ended here."),
 	ReasonStoppedNoFailover: fixed("This upstream has `failover: off`, so its answer went to the client as it was."),
-	ReasonStoppedNowhere:    fixed("No other upstream was left."),
-	ReasonClientLeft:        fixed("The client hung up."),
+	ReasonStoppedNowhere: func(reason Reason) string {
+		if reason.Name == "" {
+			return "No other upstream was left."
+		}
+
+		return fmt.Sprintf("The upstream refused %s, and no other upstream was left.", reason.Name)
+	},
+	ReasonClientLeft: fixed("The client hung up."),
 	ReasonTranslated: func(reason Reason) string {
 		if reason.Name == "" {
 			return "The request was translated into the format of the upstream, and the answer back."
@@ -470,7 +492,8 @@ var sentences = map[ReasonCode]func(Reason) string{
 	ReasonBetasDropped:     named("These betas were left out, because the upstream doesn't know them: %s.", "Betas were left out, because the upstream doesn't know them."),
 	ReasonBetasMoved:       named("These betas went into the body, where the upstream reads them: %s.", "Betas went into the body, where the upstream reads them."),
 	ReasonCachePoints:      counted("%d cache points were added.", "Cache points were added."),
-	ReasonSearch:           counted("The gateway ran %d web searches itself, because the upstream has no web search.", "The gateway ran the web searches itself, because the upstream has no web search."),
+	ReasonSearch:           counted("Web searches the gateway ran itself, because the upstream has none: %d.", "The gateway ran the web searches itself, because the upstream has no web search."),
+	ReasonSearchOnly:       counted("Web searches the gateway ran for the client: %d. No upstream was needed.", "The client asked for web searches only. No upstream was needed."),
 	ReasonMaxOutput:        counted("The output limit was set to %d tokens, because the upstream's format needs one.", "An output limit was set, because the upstream's format needs one."),
 	ReasonOpened:           counted("%d pieces of sealed reasoning were opened or replaced, because the upstream could not have read them.", "Sealed reasoning was opened or replaced, because the upstream could not have read it."),
 	ReasonSealed:           fixed("The reasoning in the answer was sealed, so that only this person's later requests can use it."),

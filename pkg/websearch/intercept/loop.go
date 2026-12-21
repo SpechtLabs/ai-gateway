@@ -9,6 +9,7 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/tidwall/gjson"
 
+	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/scan"
 	"github.com/spechtlabs/ai-gateway/pkg/websearch"
 )
@@ -59,12 +60,16 @@ type loop struct {
 
 // round is one answer of the model.
 type round struct {
-	// blocks are in the client's form, with the results at the end once the
-	// searches ran.
+	// blocks, or items, are in the client's form, with the results at the end
+	// once the searches ran.
 	blocks []string
 
 	// searches are the calls of the web search, in order.
 	searches []search
+
+	// places are the indexes of the searches in blocks. Only Responses needs
+	// them, where a search and its results aren't one next to the other.
+	places []int
 
 	// clientTools is set if the model also called a tool of the client.
 	clientTools bool
@@ -100,11 +105,18 @@ func limitOf(turn Turn) int {
 
 // run returns an error for an answer that broke off.
 func (loop *loop) run(ctx context.Context) humane.Error {
-	if loop.turn.Stream {
-		return loop.stream(ctx)
-	}
+	isResponses := loop.turn.Format == protocol.FormatResponses
 
-	return loop.whole(ctx)
+	switch {
+	case isResponses && loop.turn.Stream:
+		return loop.responsesStream(ctx)
+	case isResponses:
+		return loop.responsesWhole(ctx)
+	case loop.turn.Stream:
+		return loop.stream(ctx)
+	default:
+		return loop.whole(ctx)
+	}
 }
 
 // guard closes the body when the context ends, which wakes up a Read. The
@@ -119,10 +131,36 @@ func guard(ctx context.Context, body io.ReadCloser) func() {
 	}
 }
 
-// search runs the searches of a round at the same time and adds their result
-// blocks. Every call gets one.
+// finding is what became of one search.
+type finding struct {
+	// pages are what it found.
+	pages []websearch.Result
+
+	// code says why it didn't run or work. It is empty if it did.
+	code string
+}
+
+// search runs the searches of a round and adds their result blocks. Every
+// call gets one.
 func (loop *loop) search(ctx context.Context, current *round) []string {
 	blocks := make([]string, len(current.searches))
+
+	for index, found := range loop.lookup(ctx, current) {
+		if id := current.searches[index].id; found.code != "" {
+			blocks[index] = errorBlock(id, found.code)
+		} else {
+			blocks[index] = resultBlock(id, found.pages)
+		}
+	}
+
+	current.blocks = append(current.blocks, blocks...)
+
+	return blocks
+}
+
+// lookup runs the searches of a round at the same time.
+func (loop *loop) lookup(ctx context.Context, current *round) []finding {
+	findings := make([]finding, len(current.searches))
 	problems := make([]humane.Error, len(current.searches))
 	beyond := false
 
@@ -132,19 +170,19 @@ func (loop *loop) search(ctx context.Context, current *round) []string {
 		switch query := queryOf(asked.input); {
 		case current.stop != stopToolUse:
 			// The answer was cut off, and the call may be incomplete.
-			blocks[index] = errorBlock(asked.id, codeUnavailable)
+			findings[index].code = codeUnavailable
 		case loop.limit == 0:
-			blocks[index] = errorBlock(asked.id, codeMaxUses)
+			findings[index].code = codeMaxUses
 			beyond = true
 		case query == "":
 			loop.limit--
-			blocks[index] = errorBlock(asked.id, codeInvalidInput)
+			findings[index].code = codeInvalidInput
 		default:
 			loop.limit--
 
-			found := func(block string, problem humane.Error) { blocks[index], problems[index] = block, problem }
+			found := func(result finding, problem humane.Error) { findings[index], problems[index] = result, problem }
 
-			group.Go(func() { found(loop.find(ctx, asked.id, query)) })
+			group.Go(func() { found(loop.find(ctx, query)) })
 		}
 	}
 
@@ -160,13 +198,11 @@ func (loop *loop) search(ctx context.Context, current *round) []string {
 		loop.refused++
 	}
 
-	current.blocks = append(current.blocks, blocks...)
-
-	return blocks
+	return findings
 }
 
 // find runs one search.
-func (loop *loop) find(ctx context.Context, id, query string) (string, humane.Error) {
+func (loop *loop) find(ctx context.Context, query string) (finding, humane.Error) {
 	settings, wanted := loop.turn.Settings, loop.maxResults
 	if len(settings.AllowedDomains)+len(settings.BlockedDomains) > 0 {
 		wanted = max(wanted, filteredResults)
@@ -174,12 +210,12 @@ func (loop *loop) find(ctx context.Context, id, query string) (string, humane.Er
 
 	pages, searchErr := loop.searcher.Search(ctx, websearch.Query{Text: query, MaxResults: wanted})
 	if searchErr != nil {
-		return errorBlock(id, codeUnavailable), searchErr
+		return finding{code: codeUnavailable}, searchErr
 	}
 
 	loop.answer.searches.Add(1)
 
-	return resultBlock(id, filter(pages, settings, loop.maxResults)), nil
+	return finding{pages: filter(pages, settings, loop.maxResults)}, nil
 }
 
 // queryOf returns the text to search for, or nothing if the input has none.

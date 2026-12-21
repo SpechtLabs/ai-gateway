@@ -113,6 +113,17 @@ function Frame({
 }
 
 export function Story({ decision }: { decision: Decision }) {
+  // Codex asks the gateway itself to search the web. Such a request has no provider to choose.
+  const searched = decision.changes?.find(({ code }) => code === "web_search_only");
+  if (searched && !decision.refused) {
+    return (
+      <Frame>
+        <p className="max-w-prose">
+          <Because reason={searched} />
+        </p>
+      </Frame>
+    );
+  }
   // A request from before the gateway kept this has neither list. Saying "no provider was called" would be wrong.
   if (!decision.refused && decision.candidates.length === 0 && decision.attempts.length === 0) {
     return (

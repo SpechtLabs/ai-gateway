@@ -1,4 +1,4 @@
-dropped: service_tier, client_metadata, tools[].external_web_access, tools[].description, tools[].parameters.encrypted, input[].phase, input[].content[].encrypted_content, text.verbosity, prompt_cache_key, input[].content[].detail, input[].encrypted_content
+dropped: service_tier, client_metadata, tools[].external_web_access, tools[].parameters.encrypted, input[].phase, input[].content[].encrypted_content, text.verbosity, prompt_cache_key, input[].content[].detail, input[].encrypted_content
 {
   "model": "claude-opus-5-5",
   "max_tokens": 64000,
@@ -84,7 +84,7 @@ dropped: service_tier, client_metadata, tools[].external_web_access, tools[].des
     },
     {
       "name": "collaboration__send_message",
-      "description": "Sends a message.",
+      "description": "Sends a message.\n\nAbout all tools of collaboration: Other agents.",
       "input_schema": {
         "type": "object",
         "properties": {

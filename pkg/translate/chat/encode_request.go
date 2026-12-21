@@ -86,10 +86,6 @@ func (encode *encoder) settings() {
 		encode.EndArray()
 	}
 
-	if request.Summary {
-		request.Report.Drop(request.Paths.Summary)
-	}
-
 	if request.CacheKey != "" {
 		// Providers other than OpenAI may refuse a field they don't know.
 		request.Report.Drop(request.Paths.CacheKey)

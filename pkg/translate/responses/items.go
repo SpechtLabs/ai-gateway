@@ -133,7 +133,8 @@ func (item item) writePart(writer *wire.Writer) {
 }
 
 // writeReasoning hides Claude's blocks in an item that clients keep and send
-// back without looking at it.
+// back without looking at it. Reasoning from Chat Completions is all in the
+// summary, which they send back as well.
 func (item item) writeReasoning(writer *wire.Writer) {
 	writer.Text("type", typeReasoning)
 	writer.Text("id", item.id)
@@ -149,8 +150,12 @@ func (item item) writeReasoning(writer *wire.Writer) {
 
 	writer.EndArray()
 
-	if reasoning != nil && reasoning.Claude != "" {
+	switch {
+	case reasoning == nil:
+	case reasoning.Claude != "":
 		writer.Text(fieldEncryptedContent, ir.Pack(ir.ClaudePrefix, reasoning.Claude))
+	case reasoning.Chat != "":
+		writer.Text(fieldEncryptedContent, ir.PackField(reasoning.Chat))
 	}
 }
 

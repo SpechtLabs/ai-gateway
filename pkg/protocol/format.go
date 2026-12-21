@@ -44,4 +44,7 @@ const (
 
 	// OperationCompact shortens a conversation. It exists for Responses.
 	OperationCompact Operation = "compact"
+
+	// OperationSearch searches the web without a model. Codex asks for it.
+	OperationSearch Operation = "search"
 )

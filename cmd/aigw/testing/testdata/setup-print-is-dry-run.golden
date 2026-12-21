@@ -11,6 +11,7 @@ Codex: /home/eva/.codex/config.toml would change:
 + name = "AI gateway"
 + base_url = "http://gateway.test/v1"
 + wire_api = "responses"
++ supports_standalone_web_search = true
 + 
 + [model_providers.aigw.auth]
 + command = "/usr/local/bin/aigw"

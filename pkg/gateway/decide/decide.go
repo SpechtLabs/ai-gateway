@@ -37,6 +37,9 @@ type Request struct {
 	// Operation is what the client wants done.
 	Operation protocol.Operation
 
+	// Tools is set when the request offers tools.
+	Tools bool
+
 	// OtherModels are further models the request names.
 	OtherModels []string
 
@@ -255,12 +258,22 @@ func (decider *Decider) named(request Request) ([]string, *Refusal) {
 // formatFor picks the format for an upstream: the client's own if possible,
 // otherwise the upstream's best one.
 func formatFor(target route.Target, request Request) (protocol.Format, bool) {
+	// GPT that reasons takes no tools in Chat Completions: "Function tools
+	// with reasoning_effort are not supported ... use /v1/responses". The
+	// request says the same in both formats.
+	better := target.GPT && !target.NoReasoning && request.Tools && request.Format == protocol.FormatChat && slices.Contains(target.Formats, protocol.FormatResponses)
+	if better {
+		return protocol.FormatResponses, true
+	}
+
 	if slices.Contains(target.Formats, request.Format) {
 		return request.Format, true
 	}
 
 	// Decisions, compactions and token counts can't be translated.
-	if request.Format == protocol.FormatSystemOne || (request.Operation != "" && request.Operation != protocol.OperationGenerate) {
+	// A search calls no provider at all.
+	translatable := request.Operation == "" || request.Operation == protocol.OperationGenerate || request.Operation == protocol.OperationSearch
+	if request.Format == protocol.FormatSystemOne || !translatable {
 		return "", false
 	}
 

@@ -540,6 +540,52 @@ var _ = Describe("providers", func() {
 		Expect(long.get("model")).To(Equal("claude-sonnet-5-5"))
 	})
 
+	It("searches the web for Codex, whatever format the model has", func() {
+		for _, model := range []string{"gpt-6.1-sol", "claude-sonnet-5-5"} {
+			bearer := token(unique("codexsearch"), "")
+			query := unique("codex news")
+
+			asked := `{"type":"message","role":"user","content":"[[search:` + query + `]]"}`
+			head := `{"model":"` + model + `","store":false,"include":["reasoning.encrypted_content"],"tools":[{"type":"web_search","external_web_access":false}],"input":[` + asked
+
+			got := ask(bearer, "/v1/responses", head+`]}`)
+			Expect(got.status).To(Equal(http.StatusOK), got.body)
+			Expect(got.get(`output.#(type=="web_search_call").action.query`)).To(Equal(query))
+			Expect(got.body).To(ContainSubstring("https://example.com/"))
+			Expect(got.body).NotTo(ContainSubstring("search_web"))
+			Expect(control(http.MethodGet, "/control/searches", "")).To(ContainSubstring(query))
+
+			next := ask(bearer, "/v1/responses", head+","+strings.Trim(got.get("output"), "[]")+`,{"type":"message","role":"user","content":"[[say:thanks]]"}]}`)
+			Expect(next.status).To(Equal(http.StatusOK), next.body)
+		}
+	})
+
+	It("answers the searches that Codex runs itself", func() {
+		user := unique("codexrun")
+		bearer := token(user, "")
+		query := unique("standalone news")
+
+		got := ask(bearer, "/v1/alpha/search", `{"id":"s1","model":"gpt-6.1-sol","input":"What is new?","commands":{"search_query":[{"q":"`+query+`"}]},"settings":{"external_web_access":false}}`)
+		Expect(got.status).To(Equal(http.StatusOK), got.body)
+		Expect(got.get("output")).To(ContainSubstring("https://example.com/"))
+		Expect(control(http.MethodGet, "/control/searches", "")).To(ContainSubstring(query))
+
+		// The event has what the search cost, and its decision says what ran.
+		var event answer
+
+		Eventually(func() string {
+			event = mine(user, "/usage/events")
+
+			return event.get("items.0.requestId")
+		}).ShouldNot(BeEmpty())
+
+		Expect(event.get("items.0.costMicros")).To(Equal("10000"), event.body)
+
+		decision := mine(user, "/usage/events/"+event.get("items.0.requestId")+"/decision")
+		Expect(decision.get(`changes.#(code=="web_search_only").sentence`)).To(ContainSubstring("ran for the client: 1."), decision.body)
+		Expect(decision.get("candidates.#")).To(Equal("0"), decision.body)
+	})
+
 	It("searches the web for a provider that can't", func() {
 		user := unique("search")
 		bearer := token(user, "")
@@ -561,6 +607,6 @@ var _ = Describe("providers", func() {
 		}).ShouldNot(BeEmpty())
 
 		decision := mine(user, "/usage/events/"+id+"/decision")
-		Expect(decision.get(`changes.#(code=="web_search_intercepted").sentence`)).To(ContainSubstring("web search"), decision.body)
+		Expect(decision.get(`changes.#(code=="web_search_intercepted").sentence`)).To(ContainSubstring("the upstream has none: 1."), decision.body)
 	})
 })

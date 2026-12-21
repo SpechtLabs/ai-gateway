@@ -8,8 +8,19 @@
   "incomplete_details": null,
   "output": [
     {
+      "type": "reasoning",
+      "id": "rs_0a1_0",
+      "summary": [
+        {
+          "type": "summary_text",
+          "text": "Two calls."
+        }
+      ],
+      "encrypted_content": "aigw.chat.v1:InJlYXNvbmluZ19jb250ZW50Ig=="
+    },
+    {
       "type": "message",
-      "id": "msg_0a1_0",
+      "id": "msg_0a1_1",
       "status": "completed",
       "role": "assistant",
       "content": [
@@ -23,7 +34,7 @@
     },
     {
       "type": "function_call",
-      "id": "fc_0a1_1",
+      "id": "fc_0a1_2",
       "call_id": "call_1",
       "name": "get_weather",
       "arguments": "{\"city\":\"Oslo\"}",
@@ -31,7 +42,7 @@
     },
     {
       "type": "function_call",
-      "id": "fc_0a1_2",
+      "id": "fc_0a1_3",
       "call_id": "call_2",
       "name": "get_weather",
       "arguments": "{\"city\":\"Rome 🌞\"}",
@@ -39,7 +50,7 @@
     },
     {
       "type": "custom_tool_call",
-      "id": "ctc_0a1_3",
+      "id": "ctc_0a1_4",
       "call_id": "call_3",
       "name": "apply_patch",
       "input": "*** Begin Patch\n*** Update File: ä.go\n-\"a\"\n+\\b\n*** End Patch",

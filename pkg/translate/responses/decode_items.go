@@ -123,7 +123,20 @@ func (decode *decoder) agentMessage(item gjson.Result) humane.Error {
 }
 
 func (decode *decoder) reasoningItem(item gjson.Result) {
-	raw, ours := ir.Unpack(ir.ClaudePrefix, item.Get(fieldEncryptedContent).String())
+	packed := item.Get(fieldEncryptedContent).String()
+
+	if field, ours := ir.UnpackField(packed); ours {
+		reasoning := &ir.Reasoning{Chat: field}
+		for _, part := range item.Get("summary").Array() {
+			reasoning.Summary = append(reasoning.Summary, part.Get("text").String())
+		}
+
+		decode.add(ir.RoleAssistant, ir.Block{Kind: ir.KindReasoning, Reasoning: reasoning})
+
+		return
+	}
+
+	raw, ours := ir.Unpack(ir.ClaudePrefix, packed)
 	if !ours {
 		decode.add(ir.RoleAssistant, ir.Block{Kind: ir.KindReasoning, Reasoning: &ir.Reasoning{OpenAI: item.Raw}})
 

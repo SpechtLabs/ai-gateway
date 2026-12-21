@@ -306,6 +306,15 @@ test("the headers of what was sent are a fold below the body", () => {
   expect(screen.getByText("User-Agent").nextElementSibling?.textContent).toBe("claude-code/2.1.0");
 });
 
+test("a request that only searched the web says that no provider was needed", () => {
+  const changes = [{ code: "web_search_only", sentence: "Web searches the gateway ran for the client: 2." }];
+  render(
+    <Story decision={{ requestedModel: "gpt-6.2-sol", model: "gpt-6.2-sol", candidates: [], attempts: [], changes }} />,
+  );
+  expect(screen.getByText(/^Web searches the gateway ran for the client: 2\./)).toBeTruthy();
+  expect(screen.queryByText(/kept no record/)).toBeNull();
+});
+
 test("a request the gateway kept no decision of says so, and doesn't claim that no provider was called", () => {
   render(<Story decision={{ requestedModel: "gpt-6.2-sol", model: "gpt-6.2-sol", candidates: [], attempts: [] }} />);
   expect(screen.getByText("The gateway kept no record of how it chose a provider for this request.")).toBeTruthy();

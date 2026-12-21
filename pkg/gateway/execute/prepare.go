@@ -14,6 +14,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/convert"
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/seal"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
+	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/chat"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/scan"
@@ -39,6 +40,10 @@ type prepared struct {
 	// serves it.
 	search    intercept.Settings
 	searching bool
+
+	// source is the body in the client's format, before it was translated.
+	// A search goes on from there.
+	source []byte
 }
 
 func (prepared prepared) error(status int, body []byte) []byte {
@@ -55,7 +60,7 @@ func (executor *Executor) prepare(run *run, candidate decide.Candidate) (prepare
 	if executor.converter != nil && request.Format != protocol.FormatSystemOne {
 		body, report, convertErr := executor.converter.Request(convert.Request{
 			Format: request.Format, Body: run.body, UserID: run.job.Principal.ID, Target: candidate.Target.Origin,
-			Everything: run.everything, PlainArguments: !executor.keepEncrypted,
+			Everything: run.everything, PlainArguments: !executor.keepEncrypted && !candidate.Target.GPT,
 		})
 		if convertErr != nil {
 			return prepared{}, unsuitable(convertErr)
@@ -65,21 +70,24 @@ func (executor *Executor) prepare(run *run, candidate decide.Candidate) (prepare
 		run.event.Converted = report.Converted()
 	}
 
+	run.unsure = run.unproven(candidate, result.body)
+	if run.unsure != "" && executor.lessons.knows(lesson(candidate, run.unsure), executor.clock()) {
+		run.plain = true
+	}
+
+	run.rewritten, run.event.Dropped = false, nil
+
 	if failed := executor.replaceSearch(run, candidate, &result); failed != nil {
 		return prepared{}, failed
 	}
 
-	if candidate.Format != request.Format {
-		translated, translateErr := translate.NewRequest(result.direction, result.body, translate.Options{
-			Model: candidate.Target.ModelID, DefaultMaxOutput: executor.defaultOutput(run, candidate), Cache: true,
-		})
-		if translateErr != nil {
-			return prepared{}, &outcome{failure: &protocol.Failure{Status: http.StatusBadRequest, Final: true, Code: protocol.CodeUnsupportedRequest, Problem: translateErr}}
-		}
+	result.source = result.body
 
-		result.body, result.translated, result.response = translated.Body, true, translated.Response
-		run.event.Dropped = translated.Dropped
+	if failed := executor.finish(run, candidate, &result); failed != nil {
+		return prepared{}, failed
+	}
 
+	if result.translated {
 		var limit int64
 		if candidate.Format == protocol.FormatMessages && request.MaxOutput == 0 {
 			limit = executor.defaultOutput(run, candidate)
@@ -88,14 +96,47 @@ func (executor *Executor) prepare(run *run, candidate decide.Candidate) (prepare
 		run.tracing.translated(request.Format, candidate.Format, limit)
 	}
 
-	edited, editErr := edit(run, candidate, &result)
+	return result, nil
+}
+
+// finish turns a body in the client's format into what the upstream gets.
+func (executor *Executor) finish(run *run, candidate decide.Candidate, result *prepared) *outcome {
+	request := run.job.Request
+	refused := func(problem humane.Error) *outcome {
+		return &outcome{failure: &protocol.Failure{Status: http.StatusBadRequest, Final: true, Code: protocol.CodeUnsupportedRequest, Problem: problem}}
+	}
+
+	if candidate.Format != request.Format {
+		translated, translateErr := translate.NewRequest(result.direction, result.body, translate.Options{
+			Model: candidate.Target.ModelID, DefaultMaxOutput: executor.defaultOutput(run, candidate), Cache: true,
+		})
+		if translateErr != nil {
+			return refused(translateErr)
+		}
+
+		result.body, result.translated, result.response = translated.Body, true, translated.Response
+		result.response.Created = run.job.ReceivedAt.Unix()
+		// OpenAI's SDKs take the final response from the last event. Codex
+		// doesn't read it, and has the longest answers.
+		result.response.RepeatOutput = run.job.Client.Name != client.Codex
+
+		for _, name := range translated.Dropped {
+			run.drop(name)
+		}
+	}
+
+	if fitErr := run.fit(candidate, result); fitErr != nil {
+		return refused(fitErr)
+	}
+
+	edited, editErr := edit(run, candidate, result)
 	if editErr != nil {
-		return prepared{}, &outcome{failure: &protocol.Failure{Status: http.StatusBadRequest, Final: true, Code: protocol.CodeUnsupportedRequest, Problem: editErr}}
+		return refused(editErr)
 	}
 
 	result.body = edited
 
-	return result, nil
+	return nil
 }
 
 // defaultOutput is the limit for translated requests without one, which
@@ -136,7 +177,7 @@ func edit(run *run, candidate decide.Candidate, result *prepared) ([]byte, human
 
 	run.dropsBound = false
 
-	if run.redacted && candidate.Format == protocol.FormatMessages && bytes.Contains(result.body, []byte(`"signature"`)) {
+	if (run.redacted || run.rewritten) && candidate.Format == protocol.FormatMessages && bytes.Contains(result.body, []byte(`"signature"`)) {
 		if change, possible := dropBound(object); possible {
 			changes = append(changes, change)
 			run.dropsBound = true
@@ -155,12 +196,33 @@ func edit(run *run, candidate decide.Candidate, result *prepared) ([]byte, human
 		changes = append(changes, scan.Change{Name: "store", Raw: "false"})
 	}
 
-	if candidate.Format == protocol.FormatChat && run.job.Request.Stream && !object.Get("stream_options").Get("include_usage").Bool() {
+	if candidate.Format == protocol.FormatChat {
+		changes = append(changes, chatFields(run, candidate, object, result)...)
+	}
+
+	return object.Edit(changes...), nil
+}
+
+// chatFields are the changes that only Chat Completions needs.
+func chatFields(run *run, candidate decide.Candidate, object scan.Object, result *prepared) []scan.Change {
+	var changes []scan.Change
+
+	// The newer models refuse the old name: "Unsupported parameter:
+	// 'max_tokens' is not supported with this model."
+	if limit := object.Get("max_tokens"); limit.Exists() && candidate.Target.GPT {
+		changes = append(changes, scan.Change{Name: "max_tokens"})
+
+		if !object.Get("max_completion_tokens").Exists() {
+			changes = append(changes, scan.Change{Name: "max_completion_tokens", Raw: limit.Raw})
+		}
+	}
+
+	if run.job.Request.Stream && !object.Get("stream_options").Get("include_usage").Bool() {
 		changes = append(changes, scan.Change{Name: "stream_options", Raw: chat.IncludeUsage})
 		result.hideUsage = !result.translated
 	}
 
-	return object.Edit(changes...), nil
+	return changes
 }
 
 // encryptedReasoning is what a request in the Responses format lists in
@@ -168,7 +230,8 @@ func edit(run *run, candidate decide.Candidate, result *prepared) ([]byte, human
 const encryptedReasoning = "reasoning.encrypted_content"
 
 // drop removes what the upstream rejects: the parameters the configuration
-// lists, and the reasoning effort for a model that doesn't reason. The
+// lists, metadata it has no place for, and the reasoning effort for a model
+// that doesn't reason. The
 // event says what went, since the client isn't told.
 func drop(run *run, candidate decide.Candidate, object scan.Object) []scan.Change {
 	var changes []scan.Change
@@ -181,13 +244,19 @@ func drop(run *run, candidate decide.Candidate, object scan.Object) []scan.Chang
 		}
 
 		changes = append(changes, change)
-		run.event.Dropped = append(run.event.Dropped, name)
+		run.drop(name)
+	}
+
+	if candidate.Target.LimitsMetadata && candidate.Format == protocol.FormatMessages && unfit(object.Get("metadata")) &&
+		!slices.ContainsFunc(changes, func(change scan.Change) bool { return change.Name == "metadata" }) {
+		changes = append(changes, scan.Change{Name: "metadata"})
+		run.drop("metadata")
 	}
 
 	if candidate.Target.NoReasoning && candidate.Format == protocol.FormatResponses {
 		if change, found := withoutReasoning(object.Get("include")); found {
 			changes = append(changes, change)
-			run.event.Dropped = append(run.event.Dropped, "include."+encryptedReasoning)
+			run.drop("include." + encryptedReasoning)
 		}
 	}
 
@@ -238,7 +307,7 @@ func same(first, second []byte) bool {
 const bindingBeta = "thinking-binding-controls-2026-08-01"
 
 // dropBound asks Claude to leave out reasoning that doesn't fit the prompt
-// anymore, because the gateway replaced a secret in it. The default is to
+// anymore, because the gateway replaced something in it. The default is to
 // refuse the request.
 func dropBound(object scan.Object) (scan.Change, bool) {
 	thinking := object.Get("thinking")

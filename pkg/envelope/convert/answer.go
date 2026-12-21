@@ -12,11 +12,17 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/pkg/envelope"
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/seal"
+	"github.com/spechtlabs/ai-gateway/pkg/websearch"
 )
 
 // TranslatedPrefix starts the reasoning of another provider that
 // pkg/translate put into a Claude thinking block.
 const TranslatedPrefix = "aigw.gpt.v1:"
+
+// ReadablePrefix starts the signature that pkg/translate gave to a thinking
+// block with the readable reasoning of another provider. Claude would refuse
+// it.
+const ReadablePrefix = "aigw.chat.v1:"
 
 // AnswerOptions describe the request an answer belongs to.
 type AnswerOptions struct {
@@ -100,8 +106,9 @@ func (answer *Answer) document(body []byte) []byte {
 // mentions reports whether a document needs a closer look.
 func (answer *Answer) mentions(body []byte) bool {
 	return bytes.Contains(body, []byte("encrypted")) ||
-		bytes.Contains(body, []byte(TranslatedPrefix)) ||
+		bytes.Contains(body, []byte(TranslatedPrefix)) || bytes.Contains(body, []byte(ReadablePrefix)) ||
 		(len(answer.encrypted) > 0 && bytes.Contains(body, []byte("function_call_arguments.done"))) ||
+		bytes.Contains(body, []byte(`"`+plainNamespace+`"`)) ||
 		(len(answer.options.PlainTools) > 0 && bytes.Contains(body, []byte("function_call")))
 }
 
@@ -141,7 +148,7 @@ func (answer *Answer) sealable(kind, key, text string) bool {
 		return false
 	}
 
-	return isEncryptedField(kind, key) || ((key == "data" || key == "signature") && strings.HasPrefix(text, TranslatedPrefix))
+	return isEncryptedField(kind, key) || ((key == "data" || key == "signature") && (strings.HasPrefix(text, TranslatedPrefix) || strings.HasPrefix(text, ReadablePrefix)))
 }
 
 // isUserData reports whether a member belongs to a tool of the client: what
@@ -182,8 +189,16 @@ func (answer *Answer) call(kind string, members []part, edits []edit) []edit {
 		return answer.arguments(valueOf(members, "arguments"), names, edits)
 	}
 
-	plain := valueOf(members, "namespace").String() == plainNamespace &&
-		slices.Contains(answer.options.PlainTools, valueOf(members, "name").String())
+	namespace, name := valueOf(members, "namespace").String(), valueOf(members, "name").String()
+	plain := namespace == plainNamespace && slices.Contains(answer.options.PlainTools, name)
+
+	// A provider can also leave the message readable although it was asked
+	// to encrypt it, and say nothing. Codex would then pass it on as
+	// encrypted, and the provider would refuse it in the next request.
+	// https://github.com/openai/codex/issues/37475
+	if !marker.Exists() && takesPlain(namespace, name) && readable(valueOf(members, "arguments")) {
+		plain = true
+	}
 
 	switch {
 	case !plain || marker.IsArray():
@@ -195,6 +210,23 @@ func (answer *Answer) call(kind string, members []part, edits []edit) []edit {
 
 		return append(edits, edit{start: end, end: end, text: []byte(`,"encrypted_function_args":[]`)})
 	}
+}
+
+// maxWord is longer than any word and shorter than any encrypted message:
+// the shortest that OpenAI's format allows has a hundred characters.
+const maxWord = 64
+
+// readable reports whether the message in the arguments of a call is text.
+// Encrypted ones are one long word.
+func readable(arguments gjson.Result) bool {
+	if !isText(arguments) || !gjson.Valid(arguments.String()) {
+		return false
+	}
+
+	message := gjson.Get(arguments.String(), "message")
+
+	return message.Type == gjson.String && message.Str != "" && !seal.IsSealed(message.Str) &&
+		(len(message.Str) < maxWord || strings.ContainsAny(message.Str, " \n"))
 }
 
 // arguments seals the named arguments of a call.
@@ -221,6 +253,10 @@ func (answer *Answer) wrap(payload string, compaction bool) string {
 	}
 
 	content := seal.Content{Origin: answer.options.Origin, UserID: answer.options.UserID, Payload: payload}
+	if strings.HasPrefix(payload, websearch.PagePrefix) || strings.HasPrefix(payload, websearch.RoundPrefix) {
+		content.Origin = envelope.Origin{Shared: true}
+	}
+
 	if compaction {
 		answer.compacted = true
 		content.Summary = answer.portable()

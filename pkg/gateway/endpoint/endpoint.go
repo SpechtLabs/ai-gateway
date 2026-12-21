@@ -34,6 +34,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/codecs"
+	"github.com/spechtlabs/ai-gateway/pkg/protocol/responses"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/telemetry/content"
 	"github.com/spechtlabs/ai-gateway/pkg/telemetry/metric"
@@ -198,6 +199,7 @@ func (handler *Handler) Register(mux *http.ServeMux) {
 		"POST /v1/messages/count_tokens": {protocol.FormatMessages, protocol.OperationCountTokens},
 		"POST /v1/responses":             {protocol.FormatResponses, protocol.OperationGenerate},
 		"POST /v1/responses/compact":     {protocol.FormatResponses, protocol.OperationCompact},
+		"POST /v1/alpha/search":          {protocol.FormatResponses, protocol.OperationSearch},
 		"POST /v1/chat/completions":      {protocol.FormatChat, protocol.OperationGenerate},
 		"POST /v1/systemone":             {protocol.FormatSystemOne, protocol.OperationGenerate},
 	} {
@@ -224,6 +226,11 @@ func (handler *Handler) Register(mux *http.ServeMux) {
 // serve handles one API. Counting tokens goes through the same checks,
 // because it sends the whole conversation to the provider too.
 func (handler *Handler) serve(format protocol.Format, operation protocol.Operation) http.HandlerFunc {
+	codec := codecs.For(format)
+	if operation == protocol.OperationSearch {
+		codec = responses.SearchCodec{}
+	}
+
 	return func(writer http.ResponseWriter, request *http.Request) {
 		received := handler.clock()
 		requestID := newRequestID(writer)
@@ -232,7 +239,6 @@ func (handler *Handler) serve(format protocol.Format, operation protocol.Operati
 		defer span.End()
 
 		request = request.WithContext(ctx)
-		codec := codecs.For(format)
 
 		denied := &state.Denial{RequestID: requestID, At: received, Endpoint: request.URL.Path}
 

@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tidwall/gjson"
-
 	"github.com/spechtlabs/ai-gateway/pkg/envelope"
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/convert"
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/keyring"
@@ -51,8 +49,7 @@ func TestSealed(t *testing.T) {
 		t.Errorf("the conversation changed to %s", converted)
 	}
 
-	// At another upstream the results are lost, although it could read them:
-	// the envelope belongs to the first one.
+	// What a search found is text, so it goes along to any other upstream.
 	moved, _, moveErr := converter.Request(convert.Request{Format: protocol.FormatMessages, Body: []byte(second), UserID: "eva", Target: envelope.Origin{Upstream: "other", Model: "claude"}})
 	if moveErr != nil {
 		t.Fatal(moveErr.Display())
@@ -62,7 +59,7 @@ func TestSealed(t *testing.T) {
 		t.Fatal(requestErr.Display())
 	}
 
-	if !gjson.GetBytes(converted, "messages.2.content.0.is_error").Bool() {
+	if got := raws(converted); strings.Join(got[:len(want)], "\n") != strings.Join(want, "\n") {
 		t.Errorf("the conversation became %s", converted)
 	}
 }

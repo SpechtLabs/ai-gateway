@@ -5,6 +5,11 @@
   "model": "claude-opus-5-5",
   "content": [
     {
+      "type": "thinking",
+      "thinking": "Two calls.",
+      "signature": "aigw.chat.v1:InJlYXNvbmluZ19jb250ZW50Ig=="
+    },
+    {
       "type": "text",
       "text": "I'll check both."
     },

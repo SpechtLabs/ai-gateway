@@ -23,10 +23,18 @@ type Origin struct {
 	// Boundary is the configured reasoningBoundary. Origins with the same
 	// one can read each other's content.
 	Boundary string `json:"boundary,omitempty"`
+
+	// Shared is set for content of the gateway itself, such as what its web
+	// search found. It is readable text that goes to any provider.
+	Shared bool `json:"shared,omitempty"`
 }
 
 // Readable reports whether content from this origin works at the other.
 func (origin Origin) Readable(target Origin) bool {
+	if origin.Shared {
+		return true
+	}
+
 	if origin.Boundary != "" && origin.Boundary == target.Boundary {
 		return true
 	}

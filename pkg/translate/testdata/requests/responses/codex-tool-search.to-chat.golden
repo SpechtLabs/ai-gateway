@@ -1,4 +1,4 @@
-dropped: service_tier, client_metadata, tools[].description, tools[].parameters.encrypted, input[].phase, input[].content[].encrypted_content, reasoning.summary, prompt_cache_key, input[].encrypted_content
+dropped: service_tier, client_metadata, tools[].parameters.encrypted, input[].phase, input[].content[].encrypted_content, prompt_cache_key, input[].encrypted_content
 {
   "model": "example-model",
   "stream": true,
@@ -88,7 +88,7 @@ dropped: service_tier, client_metadata, tools[].description, tools[].parameters.
       "type": "function",
       "function": {
         "name": "collaboration__send_message",
-        "description": "Sends a message.",
+        "description": "Sends a message.\n\nAbout all tools of collaboration: Other agents.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -132,7 +132,7 @@ dropped: service_tier, client_metadata, tools[].description, tools[].parameters.
       "type": "function",
       "function": {
         "name": "calendar__list_events",
-        "description": "Lists the events of a day.",
+        "description": "Lists the events of a day.\n\nAbout all tools of calendar: Tools of the calendar app.",
         "parameters": {
           "type": "object",
           "properties": {

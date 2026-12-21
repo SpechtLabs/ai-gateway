@@ -183,7 +183,7 @@ func (tracing *tracing) then(code state.ReasonCode, failed outcome) {
 		return
 	}
 
-	tracing.trace.Calls[last].Next = state.Reason{Code: code, Detail: string(failed.kind)}
+	tracing.trace.Calls[last].Next = state.Reason{Code: code, Name: failed.complaint, Detail: string(failed.kind)}
 }
 
 // endCall completes the last call with what only the end of the request
@@ -241,7 +241,10 @@ func (run *run) closeTrace(now time.Time) {
 	tracing.endCall(event, now)
 	tracing.dropped(event.Dropped)
 
-	if event.Searches > 0 {
+	switch {
+	case run.job.Operation == protocol.OperationSearch:
+		tracing.changed(state.Reason{Code: state.ReasonSearchOnly, Number: int64(event.Searches)})
+	case event.Searches > 0:
 		tracing.changed(state.Reason{Code: state.ReasonSearch, Number: int64(event.Searches)})
 	}
 

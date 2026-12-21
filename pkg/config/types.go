@@ -104,7 +104,7 @@ type Config struct {
 	// `gs://bucket/object.zip`.
 	Policies string `mapstructure:"policies"`
 
-	// WebSearch serves the web search tool where the upstream lacks it.
+	// WebSearch runs the web searches of clients where the upstream has none.
 	WebSearch WebSearch `mapstructure:"webSearch"`
 
 	// Shadow says who may send copies of requests to this gateway.
@@ -947,8 +947,9 @@ type Failover struct {
 	Timeout time.Duration `mapstructure:"timeout"`
 
 	// EncryptedAgentMessages keeps the messages between Codex's agents
-	// encrypted. A session can then only move to another provider with a gap
-	// in its history.
+	// encrypted for models other than GPT, whose messages always are. A
+	// session can then only move to another provider with a gap in its
+	// history.
 	EncryptedAgentMessages bool `mapstructure:"encryptedAgentMessages"`
 }
 
@@ -1110,7 +1111,7 @@ type Telemetry struct {
 	Content string `mapstructure:"content"`
 }
 
-// WebSearch serves the web search tool where the upstream lacks it.
+// WebSearch runs the web searches of clients where the upstream has none.
 type WebSearch struct {
 	// Provider is `agentcore`, `mock` or empty for none.
 	Provider string `mapstructure:"provider"`

@@ -47,27 +47,14 @@ func (encode *encoder) text(role, content string) {
 // answer writes everything the model said in a row as one message, because
 // the tool results have to follow the message with all calls.
 func (encode *encoder) answer(messages []ir.Message) {
-	var (
-		texts []string
-		calls []*ir.Call
-	)
-
-	for _, message := range messages {
-		for _, block := range message.Blocks {
-			switch block.Kind {
-			case ir.KindCall:
-				calls = append(calls, block.Call)
-			case ir.KindReasoning:
-				encode.request.Report.Drop(encode.request.Paths.Reasoning)
-			case ir.KindSearch:
-				encode.request.Report.Drop(encode.request.Paths.Search)
-			case ir.KindText, ir.KindRefusal, ir.KindImage, ir.KindDocument, ir.KindResult:
-				texts = append(texts, block.Text)
-			}
-		}
-	}
+	texts, thoughts, field, calls := encode.said(messages)
 
 	if len(texts) == 0 && len(calls) == 0 {
+		if len(thoughts) > 0 {
+			// An interrupted turn leaves this behind.
+			encode.request.Report.Drop(encode.request.Paths.Reasoning)
+		}
+
 		return
 	}
 
@@ -78,6 +65,10 @@ func (encode *encoder) answer(messages []ir.Message) {
 		encode.Text("content", strings.Join(texts, "\n\n"))
 	} else {
 		encode.RawField("content", "null")
+	}
+
+	if len(thoughts) > 0 {
+		encode.Text(field, strings.Join(thoughts, "\n\n"))
 	}
 
 	if len(calls) > 0 {
@@ -92,6 +83,30 @@ func (encode *encoder) answer(messages []ir.Message) {
 	}
 
 	encode.EndObject()
+}
+
+// said sorts what the model wrote in a row. The field is where it had its
+// reasoning.
+func (encode *encoder) said(messages []ir.Message) (texts, thoughts []string, field string, calls []*ir.Call) {
+	for _, message := range messages {
+		for _, block := range message.Blocks {
+			switch {
+			case block.Kind == ir.KindCall:
+				calls = append(calls, block.Call)
+			case block.Kind == ir.KindSearch:
+				encode.request.Report.Drop(encode.request.Paths.Search)
+			case block.Kind != ir.KindReasoning:
+				texts = append(texts, block.Text)
+			case block.Reasoning.Chat != "":
+				field = block.Reasoning.Chat
+				thoughts = append(thoughts, block.Reasoning.Summary...)
+			default:
+				encode.request.Report.Drop(encode.request.Paths.Reasoning)
+			}
+		}
+	}
+
+	return texts, thoughts, field, calls
 }
 
 func (encode *encoder) call(call ir.Call) {

@@ -8,9 +8,9 @@ import (
 
 // convertHistory returns the messages as the model saw them, and whether
 // that differs from what the client sent. Messages without a web search keep
-// their bytes.
-func convertHistory(messages gjson.Result) (string, bool) {
-	if !messages.IsArray() || !strings.Contains(messages.Raw, toolName) {
+// their bytes. With onlyOwn, the searches of a provider stay as well.
+func convertHistory(messages gjson.Result, onlyOwn bool) (string, bool) {
+	if !messages.IsArray() || !strings.Contains(messages.Raw, toolName) || (onlyOwn && !strings.Contains(messages.Raw, ownContent)) {
 		return "", false
 	}
 
@@ -37,7 +37,7 @@ func convertHistory(messages gjson.Result) (string, bool) {
 			pending = nil
 		}
 
-		if isUser || !hasSearch(message.Get("content")) {
+		if isUser || !hasSearch(message.Get("content")) || (onlyOwn && !strings.Contains(message.Raw, ownContent)) {
 			converted = append(converted, message.Raw)
 
 			continue
