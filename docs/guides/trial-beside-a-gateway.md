@@ -179,12 +179,14 @@ The rest of the file, `models`, `routes`, `modelAccess` and `budgets`, is yours 
 [Write the configuration](configure.md) builds it up, and [Move over from LiteLLM](migrate-from-litellm.md#where-each-setting-goes) maps each LiteLLM setting to its key, so that the trial offers the model names your clients already use.
 For a first trial, grant the models to one group and give `modelAccess.default` an empty list, so that nobody outside that group spends anything.
 
-Check the file and upload it.
+Look up the model strings and the prices, which go into a lock file next to the configuration, and read that file.
+Then join the two into one file and upload it.
 The module wants the exact generation of the object, so a later upload changes nothing until you apply it:
 
 ```bash
-aigw config validate --config aigw.yaml
-gcloud storage cp aigw.yaml gs://example-project-config/aigw-trial.yaml
+aigw config resolve --config aigw.yaml            # signs in to the providers; --public doesn't
+aigw config bundle --config aigw.yaml > bundle.yaml
+gcloud storage cp bundle.yaml gs://example-project-config/aigw-trial.yaml
 gcloud storage objects describe gs://example-project-config/aigw-trial.yaml --format='value(generation)'
 ```
 

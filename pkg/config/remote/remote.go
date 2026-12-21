@@ -65,6 +65,11 @@ func Is(reference string) bool {
 	return strings.HasPrefix(reference, prefix)
 }
 
+// Pinned reports whether a reference names one generation of an object.
+func Pinned(reference string) bool {
+	return Is(reference) && strings.Contains(reference, "#")
+}
+
 // Near turns a path that is relative to another file into a full one.
 func Near(file, path string) string {
 	if path == "" || Is(path) || Is(file) || filepath.IsAbs(path) {

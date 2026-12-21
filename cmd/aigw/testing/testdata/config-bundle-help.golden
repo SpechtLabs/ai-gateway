@@ -1,0 +1,22 @@
+Check the configuration, and print it together with the lock file next to it
+as one file.
+
+A gateway that reads its configuration from a bucket gets one object with one
+generation, so the two can't come apart. Variables such as ${NAME} stay as
+they are and are filled in where the gateway runs.
+
+Usage:
+  aigw config bundle [flags]
+
+Examples:
+  aigw config bundle --config aigw.yaml > bundle.yaml
+  gcloud storage cp bundle.yaml gs://example-config/aigw.yaml
+
+Flags:
+  -h, --help   help for bundle
+
+Global Flags:
+      --config string   configuration file, or
+                        gs://bucket/object#generation (AIGW_CONFIG, or
+                        aigw.yaml)
+  -o, --output string   output format: text or json (default "text")

@@ -7,6 +7,7 @@
 package file
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/config/lock"
+	"github.com/spechtlabs/ai-gateway/pkg/config/remote"
 )
 
 // delimiter separates nested keys. Viper's default is a dot, which would
@@ -47,17 +49,82 @@ func Load(path string, lookup Lookup) (*config.Config, humane.Error) {
 			"Pass the right file with `--config`.")
 	}
 
+	configuration, bundled := lock.Split(content)
+
 	locked, lockErr := lock.Read(lock.Path(path))
+	if bundled != nil {
+		locked, lockErr = lock.Parse(bundled)
+	}
+
 	if lockErr != nil {
 		return nil, lockErr
 	}
 
-	loaded, parseErr := Parse(path, content, lookup)
+	loaded, parseErr := Parse(path, configuration, lookup)
 	if parseErr != nil {
 		return nil, parseErr
 	}
 
 	return Complete(loaded, locked)
+}
+
+// Reader reads a file from the disk or from a bucket. A file that isn't
+// there is remote.ErrMissing.
+type Reader interface {
+	// Read returns the content of the file.
+	Read(ctx context.Context, reference string) ([]byte, humane.Error)
+}
+
+// Read reads the configuration at path and its lock file, without combining
+// or validating them. The lock file is the one in the bundle, or else the
+// one next to the configuration. An object with a generation has nothing
+// next to it: the generation belongs to that object alone, and reading
+// another one without a generation would let an upload change what runs.
+func Read(ctx context.Context, reader Reader, path string, lookup Lookup) (*config.Config, *lock.File, humane.Error) {
+	content, readErr := reader.Read(ctx, path)
+	if errors.Is(readErr, remote.ErrMissing) {
+		return nil, nil, Missing(path)
+	}
+
+	if readErr != nil {
+		return nil, nil, humane.Wrap(readErr, fmt.Sprintf("The configuration %q can't be read.", path), "Pass the right file with `--config`.")
+	}
+
+	configuration, bundled := lock.Split(content)
+
+	settings, parseErr := Parse(path, configuration, lookup)
+	if parseErr != nil {
+		return nil, nil, parseErr
+	}
+
+	if bundled == nil && !remote.Pinned(path) {
+		beside, lockErr := reader.Read(ctx, lock.Path(path))
+		if lockErr != nil && !errors.Is(lockErr, remote.ErrMissing) {
+			return nil, nil, lockErr
+		}
+
+		bundled = beside
+	}
+
+	if len(bundled) == 0 {
+		return settings, &lock.File{}, nil
+	}
+
+	locked, lockErr := lock.Parse(bundled)
+
+	return settings, locked, lockErr
+}
+
+// CompleteFrom is Complete for a configuration that Read returned. For an
+// object without a lock file in it, the error says how one gets there.
+func CompleteFrom(path string, loaded *config.Config, locked *lock.File) (*config.Config, humane.Error) {
+	complete, completeErr := Complete(loaded, locked)
+	if completeErr != nil && remote.Pinned(path) && len(locked.Upstreams) == 0 {
+		return nil, humane.Wrap(completeErr, fmt.Sprintf("The configuration %q isn't valid, and it has no lock file in it.", path),
+			"Upload what `aigw config bundle` prints: it joins the configuration and the lock file that `aigw config resolve` wrote.")
+	}
+
+	return complete, completeErr
 }
 
 // Missing is the error for a configuration file that isn't there. It is one

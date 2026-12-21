@@ -11,7 +11,6 @@ package app
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -97,42 +96,20 @@ func (app *App) LoadConfig(ctx context.Context, path string) (*config.Config, hu
 		return nil, loadErr
 	}
 
-	return file.Complete(settings, locked)
+	return file.CompleteFrom(path, settings, locked)
 }
 
 // ReadConfig reads the configuration and its lock file without combining or
 // validating them.
 func (app *App) ReadConfig(ctx context.Context, path string) (*config.Config, *lock.File, humane.Error) {
-	reader := newReader(newAccount())
-
-	content, readErr := reader.Read(ctx, path)
-	if errors.Is(readErr, remote.ErrMissing) {
-		return nil, nil, file.Missing(path)
-	}
-
+	settings, locked, readErr := file.Read(ctx, newReader(newAccount()), path, app.lookup)
 	if readErr != nil {
-		return nil, nil, humane.Wrap(readErr, fmt.Sprintf("The configuration %q can't be read.", path), "Pass the right file with `--config`.")
-	}
-
-	settings, parseErr := file.Parse(path, content, app.lookup)
-	if parseErr != nil {
-		return nil, nil, parseErr
+		return nil, nil, readErr
 	}
 
 	settings.UserLimits, settings.Policies = remote.Near(path, settings.UserLimits), remote.Near(path, settings.Policies)
 
-	lockContent, lockErr := reader.Read(ctx, lock.Path(path))
-	if errors.Is(lockErr, remote.ErrMissing) {
-		return settings, &lock.File{}, nil
-	}
-
-	if lockErr != nil {
-		return nil, nil, lockErr
-	}
-
-	locked, parseErr := lock.Parse(lockContent)
-
-	return settings, locked, parseErr
+	return settings, locked, nil
 }
 
 // signals are the logs, traces and metrics of a process.

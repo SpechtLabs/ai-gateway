@@ -122,13 +122,15 @@ sealing:
 Valkey and Cloud SQL sign their certificates with authorities of their own.
 The two `ca` keys make the gateway trust each one for that server only; [the reference](../reference/configuration.md) says what `verify-ca` proves for Cloud SQL.
 
-Check it and upload it.
+Look up the model strings and the prices, which go into `config.lock.yaml`, and read that file.
+Then join the two into one file and upload it.
 The gateway gets the exact generation of the object, so a later upload changes nothing until you roll it out:
 
 ```bash
-aigw config validate --config config.yaml
+aigw config resolve --config config.yaml
+aigw config bundle --config config.yaml > bundle.yaml
 BUCKET=$(tofu output -json buckets | jq -r .config)
-gcloud storage cp config.yaml "gs://$BUCKET/config.yaml"
+gcloud storage cp bundle.yaml "gs://$BUCKET/config.yaml"
 GENERATION=$(gcloud storage objects describe "gs://$BUCKET/config.yaml" --format='value(generation)')
 echo "gs://$BUCKET/config.yaml#$GENERATION"
 ```

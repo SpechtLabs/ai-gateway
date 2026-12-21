@@ -52,3 +52,41 @@ func TestCapabilitiesComeFromTheLock(t *testing.T) {
 		})
 	}
 }
+
+// A bundle comes apart into the same bytes it was made of, and only the
+// lock file's own header separates the two.
+func TestBundle(t *testing.T) {
+	t.Parallel()
+
+	written, encodeErr := (&lock.File{Upstreams: map[string][]lock.Model{"a": {{Model: "llama-4", ID: "meta.llama-4"}}}}).Encode()
+	if encodeErr != nil {
+		t.Fatal(encodeErr.Display())
+	}
+
+	cases := []struct {
+		name          string
+		configuration string
+		locked        []byte
+		want          string
+	}{
+		{name: "both", configuration: "server: {}\n", locked: written, want: "server: {}\n"},
+		{name: "no newline at the end", configuration: "server: {}", locked: written, want: "server: {}\n"},
+		{name: "a separator of its own", configuration: "---\nserver: {}\n---\n", locked: written, want: "---\nserver: {}\n---\n"},
+		{name: "no lock file", configuration: "server: {}\n---\nother: 1\n", want: "server: {}\n---\nother: 1\n"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			configuration, locked := lock.Split(lock.Bundle([]byte(tc.configuration), tc.locked))
+			if string(configuration) != tc.want {
+				t.Errorf("configuration = %q, want %q", configuration, tc.want)
+			}
+
+			if string(locked) != string(tc.locked) {
+				t.Errorf("lock file = %q, want %q", locked, tc.locked)
+			}
+		})
+	}
+}

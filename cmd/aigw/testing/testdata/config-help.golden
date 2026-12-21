@@ -9,6 +9,7 @@ Usage:
   aigw config [command]
 
 Available Commands:
+  bundle      Print the configuration and its lock file as one file to deploy
   diff        Show who gains or loses models, and what runs elsewhere
   resolve     Ask the providers for model strings, prices and sizes, and write the lock file
   schema      Print the JSON Schema of the configuration for editors

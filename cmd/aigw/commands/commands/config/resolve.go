@@ -52,7 +52,7 @@ func newResolveCommand(opts *options) *cobra.Command {
 func runResolve(cmd *cobra.Command, cfg *resolveConfig) error {
 	path := support.ConfigPath(cmd)
 	if remote.Is(path) {
-		return humane.New("`resolve` works with a local file.", "Run it where the configuration is kept, and upload both files.")
+		return humane.New("`resolve` works with a local file.", "Run it where the configuration is kept, and upload what `aigw config bundle` prints.")
 	}
 
 	settings, _, readErr := cfg.options.application.ReadConfig(cmd.Context(), path)

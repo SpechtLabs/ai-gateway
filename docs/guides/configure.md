@@ -111,6 +111,8 @@ Error: The configuration has 3 problem(s).
 Typing prices by hand works for one model and not for thirty.
 `aigw config resolve` asks the providers for the exact model string, the price and the context window of every model, and writes them to `aigw.lock.yaml` next to the configuration.
 Review that file and deploy it with the configuration: the running gateway reads nothing else, so a new deployment at a provider can't change your traffic.
+On a disk the gateway finds it next to the configuration.
+For a bucket, `aigw config bundle` joins the two into one file, because the generation you deploy names one object.
 
 ```bash
 aigw config resolve --config aigw.yaml            # signs in to the providers

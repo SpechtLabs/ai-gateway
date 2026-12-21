@@ -491,6 +491,7 @@ func TestGolden(t *testing.T) {
 		{name: "config-validate", args: []string{"config", "validate", "--config", local}},
 		{name: "config-validate-broken", args: []string{"config", "validate", "--config", broken}, wantExit: 1},
 		{name: "config-validate-missing", args: []string{"config", "validate", "--config", "nowhere.yaml"}, wantExit: 1},
+		{name: "config-bundle-remote", args: []string{"config", "bundle", "--config", "gs://example-config/aigw.yaml#17"}, wantExit: 1},
 		{name: "config-diff-same", args: []string{"config", "diff", local, "--config", local}},
 
 		{name: "models-help", args: []string{"models", "get", "--help"}},
@@ -536,6 +537,7 @@ func TestGolden(t *testing.T) {
 		{name: "setup-dry-run", programs: true, args: []string{"setup", "--dry-run"}},
 		{name: "setup-dry-run-signed-out", signedOut: true, programs: true, args: []string{"setup", "--dry-run", "--gateway", "https://ai.example.com", "claude-code"}},
 		{name: "config-help", args: []string{"config", "--help"}},
+		{name: "config-bundle-help", args: []string{"config", "bundle", "--help"}},
 		{name: "config-schema-help", args: []string{"config", "schema", "--help"}},
 		{name: "usage-explain-help", args: []string{"usage", "explain", "--help"}},
 		{name: "usage-explain", args: []string{"usage", "explain", "019b76da-a800-7a1a-8000-0000000000a1"}},

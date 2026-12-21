@@ -4,6 +4,7 @@
 //	options.go   the collaborators shared by every verb
 //	validate.go  `aigw config validate`
 //	resolve.go   `aigw config resolve`
+//	bundle.go    `aigw config bundle`
 //	diff.go      `aigw config diff`
 //	schema.go    `aigw config schema`
 package config
@@ -27,7 +28,7 @@ func NewCommand(optionFunctions ...Option) *cobra.Command {
 			"directory you are in.",
 	})
 
-	cmd.AddCommand(newValidateCommand(opts), newResolveCommand(opts), newDiffCommand(opts), newSchemaCommand())
+	cmd.AddCommand(newValidateCommand(opts), newResolveCommand(opts), newBundleCommand(opts), newDiffCommand(opts), newSchemaCommand())
 
 	return cmd
 }

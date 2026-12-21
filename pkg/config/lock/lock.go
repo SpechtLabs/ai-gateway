@@ -21,6 +21,35 @@ import (
 
 const header = "# Written by `aigw config resolve`. Don't edit: put overrides into the configuration.\n"
 
+// separator starts the lock file inside of a bundle. The header belongs to
+// it, so that a `---` of the configuration's own is no separator.
+const separator = "\n---\n" + header
+
+// Bundle joins a configuration and its lock file into one file, as two YAML
+// documents. A bucket object has one generation, so what was reviewed
+// together can't come apart when it is deployed.
+func Bundle(configuration, locked []byte) []byte {
+	if len(locked) == 0 {
+		return configuration
+	}
+
+	bundle := append([]byte{}, bytes.TrimRight(configuration, "\n")...)
+	bundle = append(bundle, "\n---\n"...)
+
+	return append(bundle, locked...)
+}
+
+// Split takes a bundle apart. A file that is no bundle comes back as it is,
+// without a lock file.
+func Split(content []byte) (configuration, locked []byte) {
+	at := bytes.LastIndex(content, []byte(separator))
+	if at < 0 {
+		return content, nil
+	}
+
+	return content[:at+1], content[at+len("\n---\n"):]
+}
+
 // File is the content of a lock file.
 type File struct {
 	// Upstreams holds the models of every upstream by name.

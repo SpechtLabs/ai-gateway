@@ -146,6 +146,7 @@ These read the file and need no running gateway.
 |---|---|
 | `aigw config validate` | Reports every problem in the file, and lists the groups its rules use. `--online` also asks the providers whether each model exists and where it runs |
 | `aigw config resolve` | Asks the providers for model strings, prices and sizes, and writes the lock file next to the configuration. `--public` uses public price lists only, without a login. `--force` writes the file although something is missing |
+| `aigw config bundle` | Checks the configuration and prints it with its lock file as one file, for a gateway that reads its configuration from a bucket |
 | `aigw config diff <old configuration>` | Shows who gains or loses models, whose budget changes, and what runs elsewhere, compared with the configuration `--config` names |
 | `aigw config schema` | Prints a JSON Schema of the file, for editors. Every key has its description, its default if it has one, and its allowed values if they are fixed, all taken from the code. A value with a short form, such as an alias that is a name or a block and a limit that is an amount or `unlimited`, is described in each form, and `${NAME}` is accepted wherever a value is no text |
 | `aigw models get [model]` | Without a configuration file, lists the models the gateway offers you; `--gateway` picks another gateway. With `--config`, lists the models of the file, where they run and who may use them. Also `aigw models list` |
