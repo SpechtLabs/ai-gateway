@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { type AccountCode, type ApiError, mutate } from "@/lib/api/client";
-import { count } from "@/lib/format";
+import { count, span } from "@/lib/format";
 import { basePath, type Destination, destinations, groups, isCurrent, signedOutPath } from "@/lib/navigation";
 import { applyTheme, currentTheme, type Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -78,7 +78,7 @@ function KeepsContent() {
   const kept = useMe().data?.contentStorage;
   if (!kept) return null;
   const { retentionHours: hours, readers } = kept;
-  const time = hours % 24 === 0 && hours >= 48 ? `${hours / 24} days` : hours === 1 ? "an hour" : `${hours} hours`;
+  const time = span(hours);
   return (
     <p role="note" className="border-b bg-muted py-1.5 text-sm text-muted-foreground">
       <span className={cn(column, "block text-pretty")}>

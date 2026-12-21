@@ -8,3 +8,9 @@ exact = true
 # Tools that ask for node, such as next and vitest, run on bun as well, so the
 # web UI needs no second runtime.
 bun = true
+
+[test]
+# `bun test` is bun's own test runner. The tests here are written for vitest,
+# which gives them a page to render into and a fixed time zone, so this stops
+# early and names the command to run.
+preload = ["./tests/not-with-bun-test.ts"]

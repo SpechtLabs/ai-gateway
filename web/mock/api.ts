@@ -187,9 +187,9 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
 
   // Whether this gateway keeps prompts and answers, and whether the caller may read them.
   const keeps = cookies.mock_content !== "off";
-  // Only an admin among the content readers may; the person who sent a request may not read it back here either.
+  // A request under a data policy that keeps nothing is never stored. Of the rest, only an admin among the content readers may read; the person who sent a request may not read it back here either.
   const flagged = (event: UsageEvent): UsageEvent =>
-    keeps ? { ...event, content: role === "admin" ? "readable" : "restricted" } : event;
+    keeps && event.retention !== "none" ? { ...event, content: role === "admin" ? "readable" : "restricted" } : event;
 
   const path = url.pathname.split("/").slice(3).map(decodeURIComponent);
   const endpoint = `${method} ${path[0]}${path.length > 1 ? `/${["usage", "budgets", "shadow", "filter"].includes(path[0]) ? path.slice(1, 2) : "*"}` : ""}${path.length > 2 ? "/*" : ""}`;

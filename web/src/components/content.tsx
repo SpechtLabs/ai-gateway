@@ -3,12 +3,13 @@
 import { useState } from "react";
 import { CopyButton } from "@/components/copy";
 import { Segmented } from "@/components/segmented";
+import { useMe } from "@/components/session-context";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useApi } from "@/lib/api/hooks";
 import type { StoredBody, StoredContent, UsageEvent } from "@/lib/api/types.gen";
 import { bytes, foldAbove, type Part, readable, startOf, type Turn } from "@/lib/content";
-import { count } from "@/lib/format";
+import { count, span } from "@/lib/format";
 import { formatNames } from "@/lib/models";
 import { cn } from "@/lib/utils";
 
@@ -22,13 +23,28 @@ export function Carried({ event }: { event: UsageEvent }) {
   const loaded = useApi<StoredContent>(
     asked ? `/api/v1/usage/events/${encodeURIComponent(event.requestId)}/content` : null,
   );
-  if (!event.content) return null;
+  const kept = useMe().data?.contentStorage;
+  if (!event.content) {
+    // A gateway that keeps nothing says nothing. One that does owes a word about the request it has nothing of.
+    if (!kept) return null;
+    return (
+      <section className="border-t pt-3">
+        <h4 className="font-bold">What it carried</h4>
+        <p className="mt-1 max-w-prose text-muted-foreground">
+          {event.retention === "none"
+            ? "Nothing was kept. A data policy says that prompts for this model are kept nowhere, and the gateway follows it too."
+            : `The gateway has nothing of this request. It deletes what it kept after ${span(kept.retentionHours)}, and a request of the last seconds may not be stored yet.`}
+        </p>
+      </section>
+    );
+  }
   return (
     <section className="border-t pt-3">
       <h4 className="font-bold">What it carried</h4>
       {event.content === "restricted" ? (
         <p className="mt-1 max-w-prose text-muted-foreground">
-          The gateway keeps what was sent and what came back, but you may not read it.
+          The gateway keeps what was sent and what came back, but you may not read it. Only admins it names as readers
+          can, also for your own requests.
         </p>
       ) : !asked ? (
         <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -90,7 +106,8 @@ function Headers({ headers }: { headers?: Record<string, string[]> }) {
   return (
     <details className="mt-3 max-w-5xl">
       <summary className="link w-fit cursor-pointer text-sm">
-        {names.length === 1 ? "1 header" : `${names.length} headers`}, without the credentials
+        {names.length === 1 ? "1 header" : `${names.length} headers`}. The gateway kept none that looks like a
+        credential
       </summary>
       <dl className="mt-2 grid gap-x-4 gap-y-1 font-mono text-sm sm:grid-cols-[minmax(0,auto)_minmax(0,1fr)]">
         {names.map((name) => (

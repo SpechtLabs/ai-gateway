@@ -2,9 +2,10 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { Bodies } from "@/components/content";
+import { Bodies, Carried } from "@/components/content";
 import { Story } from "@/components/decision";
 import { RequestTable } from "@/components/request-table";
+import { MeProvider } from "@/components/session-context";
 import { Id } from "@/components/values";
 import type { AuditList, Decision, Me, StoredContent, UsageEvent, UsageEventList } from "@/lib/api/types.gen";
 import { bytes, readable, startOf } from "@/lib/content";
@@ -116,7 +117,9 @@ test("content that is kept from the viewer is one line, and none is nothing", as
   const other = events("status == 200").find(({ content }) => content === "restricted") as UsageEvent;
   render(<RequestTable events={[other]} now={now} />);
   await user.click(screen.getByRole("button", { name: /Details/ }));
-  expect(screen.getByText("The gateway keeps what was sent and what came back, but you may not read it.")).toBeTruthy();
+  expect(
+    screen.getByText(/but you may not read it\. Only admins it names as\s+readers can, also for your own requests\./),
+  ).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Show what was sent/ })).toBeNull();
   expect(() => get(`/api/v1/usage/events/${other.requestId}/content`)).toThrow("403");
   expect(get<Me>("/api/v1/me").contentStorage).toEqual({ retentionHours: 72, readers: 4 });
@@ -274,7 +277,7 @@ test("the headers of what was sent are a fold below the body", () => {
     headers: { "User-Agent": ["claude-code/2.1.0"], "Content-Type": ["application/json"] },
   };
   render(<Bodies content={content} />);
-  expect(screen.getByText("2 headers, without the credentials")).toBeTruthy();
+  expect(screen.getByText(/^2 headers\. The gateway kept none that looks like a\s+credential$/)).toBeTruthy();
   expect(screen.getByText("User-Agent").nextElementSibling?.textContent).toBe("claude-code/2.1.0");
 });
 
@@ -283,4 +286,37 @@ test("a request the gateway kept no decision of says so, and doesn't claim that 
   expect(screen.getByText("The gateway kept no record of how it chose a provider for this request.")).toBeTruthy();
   expect(screen.queryByText("No provider was called.")).toBeNull();
   expect(screen.queryByRole("button", { name: "Copy as text" })).toBeNull();
+});
+
+test("a gateway that keeps content says why it has nothing of a request", async () => {
+  const all = events("status == 200");
+  // A model under a data policy that keeps nothing is never stored, and has no content to open.
+  const unkept = events('status == 200 && model == "claude-fable-5-2"');
+  const [never] = unkept;
+  expect(never.retention).toBe("none");
+  expect(unkept.every(({ content }) => content === undefined)).toBe(true);
+  render(
+    <MeProvider>
+      <Carried event={never} />
+    </MeProvider>,
+  );
+  expect(await screen.findByText(/^Nothing was kept\. A data policy says/)).toBeTruthy();
+  cleanup();
+
+  const gone = { ...(all.find(({ content }) => content === "readable") as UsageEvent), content: undefined };
+  render(
+    <MeProvider>
+      <Carried event={gone} />
+    </MeProvider>,
+  );
+  expect(await screen.findByText(/It deletes what it kept after 3 days/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Show what was sent/ })).toBeNull();
+});
+
+test("the owner of a request is told they can't read it back, like anyone who isn't a reader", () => {
+  cookies = { mock_role: "user" };
+  const mine = events("status == 200").filter(({ retention }) => retention !== "none");
+  expect(mine.length).toBeGreaterThan(0);
+  expect(mine.every(({ content }) => content === "restricted")).toBe(true);
+  expect(() => get(`/api/v1/usage/events/${mine[0].requestId}/content`)).toThrow("403");
 });

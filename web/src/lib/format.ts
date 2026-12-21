@@ -58,6 +58,12 @@ export function percent(share: number): string {
   return `${Math.round(share * 100)}%`;
 }
 
+/** How long something is kept, from a number of hours: an hour, 36 hours, 3 days. */
+export function span(hours: number): string {
+  if (hours === 1) return "an hour";
+  return hours % 24 === 0 && hours >= 48 ? `${hours / 24} days` : `${hours} hours`;
+}
+
 /** 340 ms, 2.4 s, 1m 12s, 2h 05m, 3d 4h. */
 export function duration(millis: number): string {
   if (millis < 1_000) return `${Math.max(0, Math.round(millis))} ms`;
