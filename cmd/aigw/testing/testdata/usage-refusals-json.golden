@@ -1,0 +1,49 @@
+{
+  "items": [
+    {
+      "requestId": "019b76da-a800-7a1a-8000-0000000000c3",
+      "at": "2026-12-01T09:30:12Z",
+      "user": "entra:0f6c2a",
+      "userName": "Ada Example",
+      "endpoint": "/v1/messages",
+      "requestedModel": "opus",
+      "model": "claude-opus-5-5",
+      "status": 403,
+      "error": "model_not_allowed",
+      "reason": {
+        "code": "refused_model_access",
+        "sentence": "No grant lets the person use \"claude-opus-5-5\"."
+      }
+    },
+    {
+      "requestId": "019b76da-a800-7a1a-8000-0000000000c2",
+      "at": "2026-12-01T09:12:40Z",
+      "user": "entra:77b1d0",
+      "endpoint": "/v1/responses",
+      "requestedModel": "gpt-6.2-sol",
+      "model": "gpt-6.2-sol",
+      "status": 429,
+      "error": "budget_exhausted",
+      "reason": {
+        "code": "refused_budget",
+        "sentence": "The budget \"weekly\" is used up: $40.00 of $40.00."
+      },
+      "more": 14
+    },
+    {
+      "requestId": "019b76da-a800-7a1a-8000-0000000000c1",
+      "at": "2026-12-01T08:02:05Z",
+      "user": "entra:0f6c2a",
+      "userName": "Ada Example",
+      "endpoint": "/v1/messages",
+      "requestedModel": "claude-9",
+      "status": 404,
+      "error": "unknown_model",
+      "reason": {
+        "code": "refused_other",
+        "sentence": "The gateway refused the request with the error \"unknown_model\"."
+      }
+    }
+  ],
+  "notListed": 14
+}

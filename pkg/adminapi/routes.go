@@ -83,6 +83,7 @@ func (handler *Handler) routes() []route {
 		// content too.
 		{pattern: "GET /api/v1/usage/events/{id}/content", need: roleUser, handle: handler.storedContent},
 		{pattern: "GET /api/v1/usage/summary", need: roleUser, handle: handler.usageSummary},
+		{pattern: "GET /api/v1/refusals", need: roleUser, handle: handler.refusals},
 		{pattern: "GET /api/v1/sessions", need: roleUser, handle: handler.sessions},
 		{pattern: "GET /api/v1/sessions/{id}", need: roleUser, handle: handler.session},
 		{pattern: "GET /api/v1/filter/properties", need: roleUser, handle: filterProperties},

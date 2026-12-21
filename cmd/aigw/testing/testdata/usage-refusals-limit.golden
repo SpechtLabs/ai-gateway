@@ -1,0 +1,7 @@
+AT                   REQUEST                               USER          MODEL            STATUS  ERROR              REASON
+2026-12-01 09:30:12  019b76da-a800-7a1a-8000-0000000000c3  Ada Example   claude-opus-5-5  403     model_not_allowed  No grant lets the person use "claude-opus-5-5".
+2026-12-01 09:12:40  019b76da-a800-7a1a-8000-0000000000c2  entra:77b1d0  gpt-6.2-sol      429     budget_exhausted   The budget "weekly" is used up: $40.00 of $40.00. +14
+
+There are more than these 2. `--limit` shows more of them.
+
+14 more were refused in this time and not recorded: the gateway keeps the first six of a person in a minute.

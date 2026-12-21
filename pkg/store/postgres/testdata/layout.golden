@@ -143,7 +143,9 @@ table refused_requests
   at timestamp with time zone not null
   user_id text not null
   record jsonb not null
+  more integer not null default 0
   CREATE INDEX refused_requests_at ON refused_requests USING btree (at)
+  CREATE INDEX refused_requests_user ON refused_requests USING btree (user_id, at DESC, request_id DESC)
   CREATE UNIQUE INDEX refused_requests_pkey ON refused_requests USING btree (request_id)
 table request_content
   request_id uuid not null

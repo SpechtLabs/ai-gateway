@@ -19,6 +19,7 @@ const unions: Record<string, string> = {
   "Group.source": '"scim" | "token"',
   "DecisionCandidate.outcome": '"called" | "skipped" | "unused"',
   "UsageEvent.content": '"readable" | "restricted"',
+  "UsageEvent.contentNotKept": '"policy" | "expired" | "pending"',
   "DecisionAttempt.error": '"rate_limit" | "server_error" | "timeout" | "auth" | "stream"',
   "StoredBody.format": '"messages" | "responses" | "chat"',
   "Error.code": '"account_deactivated" | "account_not_provisioned"',

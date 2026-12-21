@@ -66,7 +66,7 @@ func adminRole(t *testing.T) string {
 			{Key: map[string]string{"model": "gpt-6.2-sol"}, Requests: 30, CostMicros: 130_050},
 		}},
 		"GET /api/v1/usage/events/019b76da-a800-7a1a-8000-0000000000a1/decision": v1alpha1.Decision{
-			RequestedModel: "opus", Model: "claude-opus-5-5",
+			RequestedModel: "opus", Model: "claude-opus-5-5", ZeroRetention: true,
 			Renamed: &v1alpha1.DecisionReason{Code: "alias", Sentence: "`opus` is an alias of claude-opus-5-5."},
 			Allowed: &v1alpha1.DecisionReason{Code: "grant", Sentence: "The group engineering may use the model group general."},
 			Candidates: []v1alpha1.DecisionCandidate{
@@ -87,6 +87,20 @@ func adminRole(t *testing.T) string {
 			RequestedModel: "opus", Model: "claude-opus-5-5", Status: 403, Error: "model_not_allowed",
 			Renamed: &v1alpha1.DecisionReason{Code: "alias", Sentence: "`opus` is an alias of claude-opus-5-5."},
 			Refused: &v1alpha1.DecisionReason{Code: "refused_model_access", Sentence: `No grant lets the person use "claude-opus-5-5".`},
+		},
+		"GET /api/v1/refusals": v1alpha1.RefusedRequestList{
+			NotListed: 14,
+			Items: []v1alpha1.RefusedRequest{
+				{RequestID: "019b76da-a800-7a1a-8000-0000000000c3", At: time.Date(2026, 12, 1, 9, 30, 12, 0, time.UTC), User: "entra:0f6c2a", UserName: "Ada Example",
+					Endpoint: "/v1/messages", RequestedModel: "opus", Model: "claude-opus-5-5", Status: 403, Error: "model_not_allowed",
+					Reason: v1alpha1.DecisionReason{Code: "refused_model_access", Sentence: `No grant lets the person use "claude-opus-5-5".`}},
+				{RequestID: "019b76da-a800-7a1a-8000-0000000000c2", At: time.Date(2026, 12, 1, 9, 12, 40, 0, time.UTC), User: "entra:77b1d0",
+					Endpoint: "/v1/responses", RequestedModel: "gpt-6.2-sol", Model: "gpt-6.2-sol", Status: 429, Error: "budget_exhausted", More: 14,
+					Reason: v1alpha1.DecisionReason{Code: "refused_budget", Sentence: `The budget "weekly" is used up: $40.00 of $40.00.`}},
+				{RequestID: "019b76da-a800-7a1a-8000-0000000000c1", At: time.Date(2026, 12, 1, 8, 2, 5, 0, time.UTC), User: "entra:0f6c2a", UserName: "Ada Example",
+					Endpoint: "/v1/messages", RequestedModel: "claude-9", Status: 404, Error: "unknown_model",
+					Reason: v1alpha1.DecisionReason{Code: "refused_other", Sentence: `The gateway refused the request with the error "unknown_model".`}},
+			},
 		},
 		"GET /api/v1/usage/events/019b76da-a800-7a1a-8000-0000000000b2/decision": v1alpha1.Decision{
 			RequestedModel: "gpt-6.2-sol", Model: "gpt-6.2-sol", Candidates: []v1alpha1.DecisionCandidate{},
@@ -528,6 +542,12 @@ func TestGolden(t *testing.T) {
 		{name: "usage-explain-json", args: []string{"usage", "explain", "019b76da-a800-7a1a-8000-0000000000a1", "-o", "json"}},
 		{name: "usage-explain-old-request", args: []string{"usage", "explain", "019b76da-a800-7a1a-8000-0000000000b2"}},
 		{name: "usage-explain-refused", args: []string{"usage", "explain", "019b76da-a800-7a1a-8000-0000000000c3"}},
+		{name: "usage-refusals-help", args: []string{"usage", "refusals", "--help"}},
+		{name: "usage-refusals", args: []string{"usage", "refusals"}},
+		{name: "usage-refusals-limit", args: []string{"usage", "refusals", "--limit", "2", "--since", "7d", "--user", "entra:0f6c2a"}},
+		{name: "usage-refusals-json", args: []string{"usage", "refusals", "-o", "json"}},
+		{name: "usage-refusals-no-limit", args: []string{"usage", "refusals", "--limit", "0"}, wantExit: 2},
+		{name: "usage-refusals-argument", args: []string{"usage", "refusals", "today"}, wantExit: 2},
 		{name: "usage-explain-unknown", args: []string{"usage", "explain", "019b76da-a800-7a1a-8000-0000000000ff"}, wantExit: 1},
 		{name: "usage-explain-nothing", args: []string{"usage", "explain"}, wantExit: 2},
 		{name: "usage-explain-statusline", args: []string{"usage", "explain", "x", "-o", "statusline"}, wantExit: 2},

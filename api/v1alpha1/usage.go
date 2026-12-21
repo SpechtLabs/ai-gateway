@@ -64,6 +64,9 @@ type UsageEvent struct {
 	// Content says whether the gateway keeps what this request carried: `readable` when the caller may open it, `restricted` when it is kept but not for them. It is missing when nothing is kept.
 	Content string `json:"content,omitempty"`
 
+	// ContentNotKept says why nothing is kept of this request on a gateway that keeps content: `policy` when a rule of zero data retention forbade it, `expired` when `store.keepContent` has passed, `pending` when the request is so new that a worker may still be storing it. It is missing when content is kept, when the gateway keeps none at all, and when the gateway can't tell: the setting was off then, or the content was lost on its way.
+	ContentNotKept string `json:"contentNotKept,omitempty"`
+
 	// Endpoint is the API that was called.
 	Endpoint string `json:"endpoint"`
 
@@ -118,6 +121,19 @@ type UsageEvent struct {
 	// Findings lists what policies and secret detection reported.
 	Findings []Finding `json:"findings,omitempty"`
 }
+
+// The values of UsageEvent.ContentNotKept.
+const (
+	// NotKeptPolicy is a request under a rule of zero data retention.
+	NotKeptPolicy = "policy"
+
+	// NotKeptExpired is content whose time has ended.
+	NotKeptExpired = "expired"
+
+	// NotKeptPending is a request so new that a worker may still be
+	// storing its content.
+	NotKeptPending = "pending"
+)
 
 // Finding is a decision of a policy.
 type Finding struct {

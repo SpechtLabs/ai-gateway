@@ -4,7 +4,14 @@ import type { ReactNode } from "react";
 import { CopyButton } from "@/components/copy";
 import { Id } from "@/components/values";
 import { useApi } from "@/lib/api/hooks";
-import type { Decision, DecisionAttempt, DecisionCandidate, DecisionReason, UsageEvent } from "@/lib/api/types.gen";
+import type {
+  Decision,
+  DecisionAttempt,
+  DecisionCandidate,
+  DecisionReason,
+  RefusedRequest,
+  UsageEvent,
+} from "@/lib/api/types.gen";
 import { chosenOf, decisionText, isPlain, resultOf } from "@/lib/decision";
 import { duration, money } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -14,7 +21,7 @@ import { cn } from "@/lib/utils";
  * is in no list; the program has its ID from `X-Aigw-Request-Id`. Shown where
  * a filter asks for exactly one request and the list has none.
  */
-export function RefusedRequest({ id, otherwise }: { id: string; otherwise: ReactNode }) {
+export function RefusedById({ id, otherwise }: { id: string; otherwise: ReactNode }) {
   const loaded = useApi<Decision>(`/api/v1/usage/events/${encodeURIComponent(id)}/decision`);
   if (loaded.loading) return <p className="text-muted-foreground">Asking the gateway.</p>;
   if (!loaded.data?.refused) return otherwise;
@@ -25,6 +32,32 @@ export function RefusedRequest({ id, otherwise }: { id: string; otherwise: React
         That is why it is in no list: nothing ran and nothing was billed. This is what the gateway kept of it.
       </p>
       <Story decision={loaded.data} />
+    </div>
+  );
+}
+
+/**
+ * What the gateway kept of one refused request, asked for when its row opens.
+ * A gateway that kept no more than the line in the list says only the ID.
+ */
+export function WhyRefused({ item }: { item: RefusedRequest }) {
+  const loaded = useApi<Decision>(`/api/v1/usage/events/${encodeURIComponent(item.requestId)}/decision`);
+  return (
+    <div className="space-y-3">
+      <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+        <span className="text-muted-foreground">The program got this ID in X-Aigw-Request-Id</span>
+        <Id value={item.requestId} what="the request ID" />
+      </p>
+      {loaded.loading ? (
+        <p className="text-muted-foreground">Asking the gateway.</p>
+      ) : loaded.data?.refused ? (
+        <Story decision={loaded.data} />
+      ) : (
+        <p className="text-muted-foreground">
+          The gateway kept no more of it than this line
+          {loaded.error && loaded.error.status !== 404 ? `: ${loaded.error.message}` : "."}
+        </p>
+      )}
     </div>
   );
 }
@@ -162,6 +195,12 @@ function Steps({ decision }: { decision: Decision }) {
       {allowed && (
         <Step name="Allowed">
           <Because reason={allowed} />
+        </Step>
+      )}
+      {decision.zeroRetention && (
+        <Step name="Kept nowhere">
+          A rule says that nobody may store this request. Only providers that are proven to keep nothing could take it,
+          and the gateway stored nothing of it either.
         </Step>
       )}
       <Step name="Providers">

@@ -339,6 +339,11 @@ type Trace struct {
 	// Refused says why the gateway refused the request, where it did. No
 	// provider was called then, or none after the refusal.
 	Refused Reason `json:"refused,omitzero"`
+
+	// ZeroRetention is set when a rule said that nobody may store the
+	// request. Only upstreams proven to keep nothing could serve it, and
+	// the gateway kept nothing of it either, whatever `store.content` says.
+	ZeroRetention bool `json:"zeroRetention,omitempty"`
 }
 
 // Sentence says the reason to a person.

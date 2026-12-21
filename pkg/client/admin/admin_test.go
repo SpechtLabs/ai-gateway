@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
@@ -95,5 +96,58 @@ func TestUsersFollowsThePages(t *testing.T) {
 	_, refusedErr := client.User(t.Context(), "entra:gone")
 	if refusedErr == nil || refusedErr.Error() != "Your account is disabled." || !slices.Equal(refusedErr.Advice(), []string{"Ask an administrator."}) {
 		t.Errorf("error = %v", refusedErr)
+	}
+}
+
+func TestRefusalsStopAtTheLimit(t *testing.T) {
+	t.Parallel()
+
+	from := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	item := func(id string) v1alpha1.RefusedRequest { return v1alpha1.RefusedRequest{RequestID: id} }
+
+	client, asked := gateway(t, map[string]any{
+		"/api/v1/refusals?from=2026-12-01T08%3A00%3A00Z&user=entra%3Aa":          v1alpha1.RefusedRequestList{Items: []v1alpha1.RefusedRequest{item("1"), item("2")}, NextPage: "p 2", NotListed: 7},
+		"/api/v1/refusals?from=2026-12-01T08%3A00%3A00Z&page=p+2&user=entra%3Aa": v1alpha1.RefusedRequestList{Items: []v1alpha1.RefusedRequest{item("3"), item("4")}, NextPage: "p3", NotListed: 7},
+		"/api/v1/refusals?from=2026-12-01T08%3A00%3A00Z&page=p3&user=entra%3Aa":  v1alpha1.RefusedRequestList{Items: []v1alpha1.RefusedRequest{item("5")}, NotListed: 7},
+		"/api/v1/refusals?": v1alpha1.RefusedRequestList{},
+	})
+
+	cases := []struct {
+		name      string
+		limit     int
+		want      []string
+		wantMore  bool
+		wantCalls int
+	}{
+		{name: "less than a page", limit: 1, want: []string{"1"}, wantMore: true, wantCalls: 1},
+		{name: "a page exactly, with another behind it", limit: 2, want: []string{"1", "2"}, wantMore: true, wantCalls: 1},
+		{name: "into the second page", limit: 3, want: []string{"1", "2", "3"}, wantMore: true, wantCalls: 2},
+		{name: "all of them exactly", limit: 5, want: []string{"1", "2", "3", "4", "5"}, wantCalls: 3},
+		{name: "more than there are", limit: 50, want: []string{"1", "2", "3", "4", "5"}, wantCalls: 3},
+		{name: "no limit", want: []string{"1", "2", "3", "4", "5"}, wantCalls: 3},
+	}
+
+	for _, tc := range cases {
+		// One after the other: they count the calls of one gateway.
+		before := len(*asked)
+
+		list, more, listErr := client.Refusals(t.Context(), admin.RefusalQuery{From: from, User: "entra:a", Limit: tc.limit})
+		if listErr != nil {
+			t.Fatalf("%s: %s", tc.name, listErr.Display())
+		}
+
+		ids := make([]string, 0, len(list.Items))
+		for _, refused := range list.Items {
+			ids = append(ids, refused.RequestID)
+		}
+
+		if !slices.Equal(ids, tc.want) || more != tc.wantMore || list.NotListed != 7 || list.NextPage != "" || len(*asked)-before != tc.wantCalls {
+			t.Errorf("%s: got %v, more %v, %d not listed, next page %q after %d calls; want %v, more %v, 7 and %d calls",
+				tc.name, ids, more, list.NotListed, list.NextPage, len(*asked)-before, tc.want, tc.wantMore, tc.wantCalls)
+		}
+	}
+
+	if none, more, noneErr := client.Refusals(t.Context(), admin.RefusalQuery{}); noneErr != nil || none.Items == nil || len(none.Items) != 0 || more {
+		t.Errorf("without refusals it returned %+v, %v, %v, want an empty list", none, more, noneErr)
 	}
 }

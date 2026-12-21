@@ -151,18 +151,25 @@ var _ = Describe("providers", func() {
 	})
 
 	It("says whose failure it was, and remembers when a model was taken out", func() {
-		bearer := token(unique("health"), "")
+		user := unique("health")
+		bearer := token(user, "")
 		began := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
 
 		behave("bedrock", `{"status":503}`)
 
-		for range 6 {
-			Expect(ask(bearer, "/v1/responses", `{"model":"gpt-6.1-sol","store":false,"input":"Is anybody there?"}`).status).To(Equal(http.StatusOK))
-		}
+		// Three server errors in a row take a model out. The spec before
+		// this one may have used up the Bedrock quota of the minute, and
+		// until that is over the gateway doesn't call Bedrock at all. So
+		// this asks until Bedrock has failed three of these requests, and
+		// what follows looks at these requests and at this model only.
+		Eventually(func(g Gomega) {
+			g.Expect(ask(bearer, "/v1/responses", `{"model":"gpt-6.1-sol","store":false,"input":"Is anybody there, `+user+`?"}`).status).To(Equal(http.StatusOK))
+			g.Expect(reached("bedrock", user)).To(BeNumerically(">=", 3))
+		}).WithTimeout(90 * time.Second).WithPolling(250 * time.Millisecond).Should(Succeed())
 
 		// The event names both calls, and nobody's failure: Foundry answered.
 		Eventually(func(g Gomega) {
-			events := admin(http.MethodGet, "/usage/events?order=desc&from="+began+"&q="+url.QueryEscape(`"mock-bedrock" in tried && "mock-foundry" in tried && error_code == ""`), "")
+			events := mine(user, "/usage/events?order=desc&from="+began+"&q="+url.QueryEscape(`"mock-bedrock" in tried && "mock-foundry" in tried && error_code == ""`))
 			g.Expect(events.status).To(Equal(http.StatusOK), events.body)
 			g.Expect(events.get("items.0.tried.0.upstream")).To(Equal("mock-bedrock"), events.body)
 			g.Expect(events.get("items.0.tried.0.kind")).To(Equal("server_error"))
@@ -194,7 +201,7 @@ var _ = Describe("providers", func() {
 			g.Expect(rescued).To(BeNumerically(">=", 1), report.body)
 			g.Expect(failed).To(BeZero(), "requests that Foundry answered count as failed at Bedrock")
 
-			taken := gjson.Get(report.body, `breaks.#(upstream=="mock-bedrock")`)
+			taken := gjson.Get(report.body, `breaks.#(upstream=="mock-bedrock")#|#(model=="gpt-6.1-sol")`)
 			g.Expect(taken.Get("kind").String()).To(Equal("server_error"), report.body)
 			g.Expect(taken.Get("lastStatus").Int()).To(BeEquivalentTo(http.StatusServiceUnavailable))
 			g.Expect(taken.Get("lastRequestId").String()).NotTo(BeEmpty())
@@ -329,6 +336,20 @@ var _ = Describe("providers", func() {
 		Expect(decision.get("requestedModel")).To(Equal("no-such-model"))
 		Expect(decision.get("attempts.#")).To(Equal("0"))
 		Expect(decision.body).NotTo(ContainSubstring("refused-prompt"))
+
+		// Nobody needs the ID to find it: the list has it, for its owner
+		// and for an admin who names them.
+		list := mine(user, "/refusals")
+		Expect(list.status).To(Equal(http.StatusOK), list.body)
+		Expect(list.get("items.#")).To(Equal("1"), list.body)
+		Expect(list.get("items.0.requestId")).To(Equal(id))
+		Expect(list.get("items.0.reason.code")).To(Equal("refused_other"))
+		Expect(list.get("items.0.error")).To(Equal("unknown_model"))
+		Expect(list.get("notListed")).To(Equal("0"))
+		Expect(list.body).NotTo(ContainSubstring("refused-prompt"))
+
+		Expect(admin(http.MethodGet, "/refusals?user="+url.QueryEscape(list.get("items.0.user")), "").get("items.0.requestId")).To(Equal(id))
+		Expect(mine(unique("stranger"), "/refusals?user="+url.QueryEscape(list.get("items.0.user"))).status).To(Equal(http.StatusForbidden))
 
 		Expect(admin(http.MethodGet, "/usage/events/"+id+"/decision", "").status).To(Equal(http.StatusOK))
 		Expect(mine(unique("stranger"), "/usage/events/"+id+"/decision").status).To(Equal(http.StatusNotFound))

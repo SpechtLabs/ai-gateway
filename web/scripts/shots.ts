@@ -250,6 +250,16 @@ const shots: Shot[] = [
   { name: "config-at", path: `/admin/config?at=${encodeURIComponent("budgets.weekly")}` },
   { name: "account-deactivated", path: "/", cookies: { mock_account: "deactivated" } },
   { name: "account-not-provisioned", path: "/sessions", cookies: { mock_account: "not_provisioned" } },
+  { name: "refusals", path: "/search?show=refused&scope=all" },
+  {
+    name: "refusals-open",
+    path: "/search?show=refused&scope=all",
+    prepare: async (page) => {
+      await page.getByRole("button", { expanded: false }).nth(1).click();
+      await page.waitForTimeout(300);
+    },
+  },
+  { name: "refusals-mine", path: "/search?show=refused", cookies: { mock_role: "user" } },
   // A request the gateway refused before it started, found by the ID the program got back.
   {
     name: "request-refused",

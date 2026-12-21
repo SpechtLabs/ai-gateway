@@ -280,3 +280,37 @@ type MemberChange struct {
 func (change MemberChange) Empty() bool {
 	return !change.Replace && len(change.Add) == 0 && len(change.Remove) == 0
 }
+
+// DenialFilter says which refused requests are asked for.
+type DenialFilter struct {
+	// User is the ID of the person, or empty for everybody.
+	User string
+
+	// From and To bound the time a request arrived at. A zero time is no
+	// bound.
+	From, To time.Time
+
+	// Page is NextPage of the page before, or empty.
+	Page string
+}
+
+// ListedDenial is a refused request in a list.
+type ListedDenial struct {
+	state.Denial
+
+	// UserName is the name of the person, where the gateway knows one.
+	UserName string
+}
+
+// DenialPage is a page of refused requests, the newest first.
+type DenialPage struct {
+	// Items are the requests.
+	Items []ListedDenial
+
+	// NextPage is empty at the end.
+	NextPage string
+
+	// More counts the refusals in the whole range that got no record,
+	// because a replica records only a few of each person in a minute.
+	More int64
+}

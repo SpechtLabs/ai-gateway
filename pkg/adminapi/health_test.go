@@ -17,8 +17,6 @@ import (
 func TestHealthBounds(t *testing.T) {
 	t.Parallel()
 
-	noon := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
-
 	cases := []struct {
 		name       string
 		query      string

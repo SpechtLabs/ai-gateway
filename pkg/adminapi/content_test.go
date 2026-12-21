@@ -3,6 +3,7 @@ package adminapi
 import (
 	"bytes"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -105,6 +106,69 @@ func TestStoredContent(t *testing.T) {
 
 			if content.Sent.Body != kept.Sent.Text || content.Sent.Headers["User-Agent"] == nil || content.Forwarded == nil || !content.Forwarded.Truncated || content.Forwarded.Bytes != 9000 || content.Answer == nil || content.Answer.Format != "messages" {
 				t.Errorf("content = %+v", content)
+			}
+		})
+	}
+}
+
+// TestContentNotKept checks what an event says when nothing is kept of it.
+func TestContentNotKept(t *testing.T) {
+	t.Parallel()
+
+	on := ContentStore{On: true, Keep: 72 * time.Hour, Readers: []string{"admin"}}
+	events := []v1alpha1.UsageEvent{
+		{RequestID: "kept", StartedAt: noon.Add(-time.Hour)},
+		{RequestID: "under a rule", StartedAt: noon.Add(-time.Hour), ContentNotKept: v1alpha1.NotKeptPolicy},
+		{RequestID: "old", StartedAt: noon.Add(-73 * time.Hour)},
+		{RequestID: "old and under a rule", StartedAt: noon.Add(-73 * time.Hour), ContentNotKept: v1alpha1.NotKeptPolicy},
+		{RequestID: "new", StartedAt: noon.Add(-10 * time.Second)},
+		{RequestID: "lost or from before", StartedAt: noon.Add(-time.Hour)},
+		// Stored content wins over what the store said about the rule.
+		{RequestID: "kept all the same", StartedAt: noon.Add(-time.Hour), ContentNotKept: v1alpha1.NotKeptPolicy},
+	}
+
+	cases := []struct {
+		name    string
+		content ContentStore
+		path    string
+		want    []string
+	}{
+		{name: "a gateway that keeps content says why not", content: on, path: "/api/v1/usage/events", want: []string{"", "policy", "expired", "policy", "pending", "", ""}},
+		{name: "the requests of a session say the same", content: on, path: "/api/v1/sessions/one", want: []string{"", "policy", "expired", "policy", "pending", "", ""}},
+		{name: "a gateway that keeps nothing says nothing", content: ContentStore{Keep: 72 * time.Hour}, path: "/api/v1/usage/events", want: []string{"", "", "", "", "", "", ""}},
+		{name: "nor about the requests of a session", content: ContentStore{}, path: "/api/v1/sessions/one", want: []string{"", "", "", "", "", "", ""}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			test := newWorld(WithContentStore(tc.content))
+			reader := test.stored.Reader
+			reader.Stored = map[string]bool{"kept": true, "kept all the same": true}
+			reader.EventsFunc = func(store.EventFilter) ([]v1alpha1.UsageEvent, humane.Error) { return slices.Clone(events), nil }
+			reader.Details = []v1alpha1.SessionDetail{{Events: slices.Clone(events)}}
+			reader.Details[0].ID = "one"
+
+			status, body := send(t, test.handler, "admin-1", http.MethodGet, tc.path, "", nil)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d: %s", status, body)
+			}
+
+			var list struct {
+				Items  []v1alpha1.UsageEvent `json:"items"`
+				Events []v1alpha1.UsageEvent `json:"events"`
+			}
+
+			decodeInto(t, body, &list)
+
+			got := make([]string, 0, len(events))
+			for _, event := range slices.Concat(list.Items, list.Events) {
+				got = append(got, event.ContentNotKept)
+			}
+
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("the events say %q, want %q", got, tc.want)
 			}
 		})
 	}

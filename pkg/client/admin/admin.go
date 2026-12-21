@@ -219,6 +219,67 @@ func (client *Client) Decision(ctx context.Context, request string) (v1alpha1.De
 	return decision, client.call(ctx, http.MethodGet, "/api/v1/usage/events/"+url.PathEscape(request)+"/decision", nil, &decision)
 }
 
+// RefusalQuery says which refused requests to list.
+type RefusalQuery struct {
+	// From and To bound the time. The zero time means no bound.
+	From time.Time
+	To   time.Time
+
+	// User is the ID of one person, for viewers and admins. Empty means
+	// the caller's own, or everybody's for viewers and admins.
+	User string
+
+	// Limit is how many to return at most. 0 means all of them.
+	Limit int
+}
+
+// Refusals returns the requests the gateway refused before they started,
+// the newest first, in one list without a next page. It follows the pages
+// up to the limit, and more says that there are others beyond it.
+func (client *Client) Refusals(ctx context.Context, query RefusalQuery) (list v1alpha1.RefusedRequestList, more bool, problem humane.Error) {
+	list.Items = []v1alpha1.RefusedRequest{}
+	parameters := url.Values{}
+
+	if !query.From.IsZero() {
+		parameters.Set("from", query.From.UTC().Format(time.RFC3339))
+	}
+
+	if !query.To.IsZero() {
+		parameters.Set("to", query.To.UTC().Format(time.RFC3339))
+	}
+
+	if query.User != "" {
+		parameters.Set("user", query.User)
+	}
+
+	for range maxPages {
+		var page v1alpha1.RefusedRequestList
+
+		if pageErr := client.call(ctx, http.MethodGet, "/api/v1/refusals?"+parameters.Encode(), nil, &page); pageErr != nil {
+			return v1alpha1.RefusedRequestList{}, false, pageErr
+		}
+
+		// The count covers the whole time on every page.
+		list.Items, list.NotListed = append(list.Items, page.Items...), page.NotListed
+
+		if query.Limit > 0 && len(list.Items) >= query.Limit {
+			more = len(list.Items) > query.Limit || page.NextPage != ""
+			list.Items = list.Items[:query.Limit]
+
+			return list, more, nil
+		}
+
+		if page.NextPage == "" {
+			return list, false, nil
+		}
+
+		parameters.Set("page", page.NextPage)
+	}
+
+	return v1alpha1.RefusedRequestList{}, false, humane.New(fmt.Sprintf("The gateway has more than %d pages of refused requests.", maxPages),
+		"Look at less time with `--since`, or at fewer with `--limit`.")
+}
+
 // Users returns everyone the gateway knows whose name, ID, user name,
 // external ID or email has the text in it, page by page until the end.
 func (client *Client) Users(ctx context.Context, text string) ([]v1alpha1.User, humane.Error) {

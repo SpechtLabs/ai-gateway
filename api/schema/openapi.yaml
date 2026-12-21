@@ -142,6 +142,26 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/refusals:
+    get:
+      operationId: listRefusals
+      summary: "Requests the gateway refused before they started"
+      description: "The newest first, with the reason of each. Users get their own; the viewer and admin roles get everybody's, or one person's with `user`. The gateway records the first six refusals of a person in a minute at each replica and counts the rest: `more` on an entry and `notListed` on the list say how many. A request without a valid token is never listed. Records are kept for `store.keepRefusals`."
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/User'
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: "Refused requests"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RefusedRequestList' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /api/v1/usage/summary:
     get:
       operationId: getUsageSummary
@@ -702,6 +722,10 @@ components:
           description: "Content says whether the gateway keeps what this request carried: `readable` when the caller may open it, `restricted` when it is kept but not for them. It is missing when nothing is kept."
           type: string
           enum: [readable, restricted]
+        contentNotKept:
+          description: "ContentNotKept says why nothing is kept of this request on a gateway that keeps content: `policy` when a rule of zero data retention forbade it, `expired` when `store.keepContent` has passed, `pending` when the request is so new that a worker may still be storing it. It is missing when content is kept, when the gateway keeps none at all, and when the gateway can't tell: the setting was off then, or the content was lost on its way."
+          type: string
+          enum: [policy, expired, pending]
         endpoint:
           description: "Endpoint is the API that was called."
           type: string
@@ -1430,6 +1454,62 @@ components:
           description: "SettledMicros was charged when it ended."
           type: integer
           format: int64
+    RefusedRequest:
+      description: "RefusedRequest is a request the gateway refused before it started."
+      type: object
+      required: [requestId, at, user, status, error, reason]
+      properties:
+        requestId:
+          description: "RequestID is the ID the client got with the error, in `X-Aigw-Request-Id`. `/usage/events/{id}/decision` says more about it."
+          type: string
+        at:
+          description: "At is when the request arrived."
+          type: string
+          format: date-time
+        user:
+          description: "User is the ID of the caller."
+          type: string
+        userName:
+          description: "UserName is their name, where the gateway knows one."
+          type: string
+        endpoint:
+          description: "Endpoint is the path that was called."
+          type: string
+        requestedModel:
+          description: "RequestedModel is the name the program sent."
+          type: string
+        model:
+          description: "Model is the model behind it, where the gateway got that far."
+          type: string
+        status:
+          description: "Status is the HTTP status of the answer."
+          type: integer
+        error:
+          description: "Error is the code of the error."
+          type: string
+        reason:
+          description: "Reason says why, as a code and a sentence."
+          $ref: '#/components/schemas/DecisionReason'
+        more:
+          description: "More counts the refusals of the same person that followed this one in the same minute and are not in the list. The gateway records six of a person in a minute at each replica and counts the rest."
+          type: integer
+    RefusedRequestList:
+      description: "RefusedRequestList is a page of refused requests."
+      type: object
+      required: [items, notListed]
+      properties:
+        items:
+          description: "Items are the newest first."
+          type: array
+          items:
+            $ref: '#/components/schemas/RefusedRequest'
+        nextPage:
+          description: "NextPage is empty at the end."
+          type: string
+        notListed:
+          description: "NotListed counts the refusals in the whole time asked for that are not in the list, on any page: the sum of every `more`."
+          type: integer
+          format: int64
     StoredBody:
       description: "StoredBody is one body of a request as it was on the wire."
       type: object
@@ -1519,6 +1599,9 @@ components:
         error:
           description: "Error is the code of the error such a request got."
           type: string
+        zeroRetention:
+          description: "ZeroRetention is set when a rule said that nobody may store the request. Only providers proven to keep nothing could serve it, and the gateway stored nothing of it either."
+          type: boolean
     HealthReport:
       description: "HealthReport says how the providers did over a span of time."
       type: object

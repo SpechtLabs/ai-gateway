@@ -96,7 +96,12 @@ Everybody may open their own requests, and the viewer and admin roles every requ
 A request that the gateway refused before it started has no usage event, because it cost nothing.
 It keeps a short record all the same, under the request ID the error carried in `X-Aigw-Request-Id`, and the same address returns it: `refused` with the code of the refusal, how the name became a model, and for a request no provider may serve, every provider with its reason.
 The record exists for refusals of somebody the gateway knows, so not for a request without a valid token, and it is kept for `store.keepRefusals`, 30 days by default.
-A person who sends refused requests in a loop gets a record for the first few of each minute and a count for the rest.
+A person who sends refused requests in a loop gets a record for the first six of each minute at each replica and a count for the rest.
+
+`GET /api/v1/refusals` lists the records, the newest first, so nobody needs an ID to ask why: a person gets their own, and the viewer and admin roles get everybody's or one person's with `user`.
+Each entry has `more`, the number of refusals that followed it in the same minute and got no record, and the list has `notListed`, their sum over the whole time asked for.
+The count arrives after the minute has ended, so the newest entry can be short of it for up to a minute.
+`aigw_refusal_records_dropped_total` counts the records that never reached Redis.
 A request whose replica died is charged with an estimate and has no trace either.
 
 Each reason is a code and a sentence.

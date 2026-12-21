@@ -172,8 +172,11 @@ function RefusedSentence({ verdict }: { verdict: Verdict }) {
           {count(own)} because {refusalReason(code)}
         </span>
       ))}
-      {named.length > 0 && rest > 0 && `, and ${count(rest)} for other reasons`}. These are only counted. A refused
-      request never starts, so the gateway keeps nothing of it that could be opened here.
+      {named.length > 0 && rest > 0 && `, and ${count(rest)} for other reasons`}.{" "}
+      <Link href="/search?show=refused&scope=all" className="link">
+        Read why, one by one
+      </Link>
+      . The gateway writes down the first six of a person in a minute and counts the rest.
     </p>
   );
 }

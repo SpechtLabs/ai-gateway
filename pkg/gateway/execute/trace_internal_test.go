@@ -66,3 +66,21 @@ func TestCloseTrace(t *testing.T) {
 		})
 	}
 }
+
+// TestTraceSaysWhatMayNotBeStored checks that the trace carries the rule of
+// zero data retention, which the list of events reads to say why nothing
+// was kept of a request.
+func TestTraceSaysWhatMayNotBeStored(t *testing.T) {
+	t.Parallel()
+
+	for _, forbidden := range []bool{true, false} {
+		running := &run{job: &Job{}}
+		running.job.Decision.ZeroRetention = forbidden
+		running.tracing.open(running.job)
+		running.closeTrace(time.Date(2026, 5, 4, 10, 0, 0, 0, time.UTC))
+
+		if trace := running.event.Trace; trace == nil || trace.ZeroRetention != forbidden {
+			t.Errorf("with zero retention %v the trace says %+v", forbidden, trace)
+		}
+	}
+}

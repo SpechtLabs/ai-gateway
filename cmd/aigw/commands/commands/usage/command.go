@@ -4,6 +4,7 @@
 //	options.go  the collaborators shared by every verb
 //	get.go      `aigw usage get`
 //	explain.go  `aigw usage explain`
+//	refusals.go `aigw usage refusals`
 //	import.go   `aigw usage import`
 package usage
 
@@ -17,8 +18,8 @@ import (
 func NewCommand(optionFunctions ...Option) *cobra.Command {
 	opts := resolveOptions(optionFunctions)
 
-	cmd := support.Structural(&cobra.Command{Use: "usage", Short: "Show usage, explain one request, or import usage from a log"})
-	cmd.AddCommand(newGetCommand(opts), newExplainCommand(opts), newImportCommand(opts))
+	cmd := support.Structural(&cobra.Command{Use: "usage", Short: "Show usage and refused requests, explain one request, or import usage from a log"})
+	cmd.AddCommand(newGetCommand(opts), newExplainCommand(opts), newRefusalsCommand(opts), newImportCommand(opts))
 
 	return cmd
 }

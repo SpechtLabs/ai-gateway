@@ -30,7 +30,7 @@ cmd/aigw/
 `commands/root.go` composes two kinds of top-level command:
 
 - **Singleton** — a standalone root action with no noun/verb split: `login`, `logout`, `setup`, `status`, `run`, `token`, `serve`, `worker`, `admin`, `all`, `migrate`, `version`. Cobra adds `completion` and `help` itself.
-- **Subject** — a noun in the subject-first grammar `aigw <subject> <verb>`: `config` (`validate`, `resolve`, `diff`, `schema`), `dashboard` (`get`), `models` (`get`, `explain`), `policy` (`check`, `test`, `eval`), `shadow` (`start`, `report`, `stop`), `usage` (`get`, `explain`, `import`), `users` (`get`), `groups` (`get`).
+- **Subject** — a noun in the subject-first grammar `aigw <subject> <verb>`: `config` (`validate`, `resolve`, `diff`, `schema`), `dashboard` (`get`), `models` (`get`, `explain`), `policy` (`check`, `test`, `eval`), `shadow` (`start`, `report`, `stop`), `usage` (`get`, `explain`, `refusals`, `import`), `users` (`get`), `groups` (`get`).
 
 Verb count does not decide this.
 A subject with one verb is still a subject package, because a second verb could land there later.

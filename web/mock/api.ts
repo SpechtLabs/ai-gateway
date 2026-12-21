@@ -17,6 +17,7 @@ import type {
   GroupList,
   Me,
   ModelList,
+  RefusedRequestList,
   SessionDetail,
   SessionList,
   ShadowReportList,
@@ -30,10 +31,11 @@ import type {
 } from "../src/lib/api/types.gen.ts";
 import { emptyUsage } from "../src/lib/usage.ts";
 import { configYAML, generateData, type MockData, me, modelsFor } from "./data.ts";
-import { contentOf, decisionOf, refusedRequests } from "./decision.ts";
+import { contentOf, decisionOf } from "./decision.ts";
 import { FilterError, matchesEvent, matchesSession, parseFilter, properties } from "./filter.ts";
 import { healthReport } from "./health.ts";
 import { uuid7 } from "./ids.ts";
+import { refusalsOf, refusedDecision } from "./refusals.ts";
 
 export interface MockRequest {
   method: string;
@@ -112,6 +114,9 @@ function groupsOf(data: MockData): GroupDetail[] {
     .sort((left, right) => left.name.localeCompare(right.name));
 }
 
+/** How long the mock gateway keeps what a request carried. */
+const keptHours = 72;
+
 const pageSize = 50;
 const day = 86_400_000;
 
@@ -189,7 +194,13 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
   const keeps = cookies.mock_content !== "off";
   // A request under a data policy that keeps nothing is never stored. Of the rest, only an admin among the content readers may read; the person who sent a request may not read it back here either.
   const flagged = (event: UsageEvent): UsageEvent =>
-    keeps && event.retention !== "none" ? { ...event, content: role === "admin" ? "readable" : "restricted" } : event;
+    !keeps
+      ? event
+      : event.retention === "none"
+        ? { ...event, contentNotKept: "policy" }
+        : now - Date.parse(event.startedAt) > keptHours * 3_600_000
+          ? { ...event, contentNotKept: "expired" }
+          : { ...event, content: role === "admin" ? "readable" : "restricted" };
 
   const path = url.pathname.split("/").slice(3).map(decodeURIComponent);
   const endpoint = `${method} ${path[0]}${path.length > 1 ? `/${["usage", "budgets", "shadow", "filter"].includes(path[0]) ? path.slice(1, 2) : "*"}` : ""}${path.length > 2 ? "/*" : ""}`;
@@ -202,7 +213,7 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
         name: "Eva Example",
         groups,
         role,
-        contentStorage: keeps ? { retentionHours: 72, readers: 4 } : undefined,
+        contentStorage: keeps ? { retentionHours: keptHours, readers: 4 } : undefined,
         support:
           params.get("mock_support") === "0"
             ? undefined
@@ -251,13 +262,21 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
     }
     case "GET usage/events/*": {
       const event = visible().find(({ requestId }) => requestId === path[2]);
-      if (!event && path[3] === "decision" && refusedRequests[path[2]]) return refusedRequests[path[2]];
+      const refusal = refusalsOf(data.users, now).find(
+        ({ requestId, user }) => requestId === path[2] && (role !== "user" || user === me),
+      );
+      if (!event && path[3] === "decision" && refusal) return refusedDecision(refusal) satisfies Decision;
       if (!event) throw new Failure(404, "There is no such request.", ["Check the ID."]);
       if (path[3] === "decision") return decisionOf(event) satisfies Decision;
       if (path[3] !== "content") throw new Failure(404, "There is no such page.", []);
       if (!keeps) {
         throw new Failure(404, "This gateway keeps no prompts or answers.", [
           "An operator can turn that on in the configuration.",
+        ]);
+      }
+      if (!flagged(event).content) {
+        throw new Failure(404, "Nothing is stored for this request.", [
+          "The gateway deletes what it kept after a while, and keeps nothing where a rule forbids it.",
         ]);
       }
       if (flagged(event).content !== "readable") {
@@ -383,6 +402,21 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
         to,
         stepSeconds,
       );
+    }
+    case "GET refusals": {
+      // A user gets their own. Viewers and admins get everybody's, or one person's.
+      const whose = params.get("user");
+      if (role === "user" && whose && whose !== me) {
+        throw new Failure(403, "You can only list your own refused requests.", ["Leave out the user."]);
+      }
+      const of = role === "user" ? me : whose;
+      const items = refusalsOf(data.users, now).filter(
+        (item) => !empty && inRange(item.at) && (!of || item.user === of),
+      );
+      return {
+        items,
+        notListed: items.reduce((sum, { more = 0 }) => sum + more, 0),
+      } satisfies RefusedRequestList;
     }
     case "GET groups":
       readAll();

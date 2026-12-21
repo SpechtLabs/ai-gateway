@@ -286,12 +286,12 @@ test("the verdict names the side, and the timetable leads from a column to its r
     "bedrock had the most trouble: 30 calls to it failed, most because it didn't answer in time",
   );
   expect(document.body.textContent).toContain("made up for 26 of them");
-  // What was refused is said with its reasons, and nothing in the sentence can be opened.
+  // What was refused is said with its reasons, and leads to the list of them.
   const refused = screen.getByText(/gateway refused/).closest("p") as HTMLElement;
   expect(refused.textContent).toBe(
-    "On top of that, the gateway refused 10 requests before they started: 9 because a budget was used up, 1 because the model doesn't exist. These are only counted. A refused request never starts, so the gateway keeps nothing of it that could be opened here.",
+    "On top of that, the gateway refused 10 requests before they started: 9 because a budget was used up, 1 because the model doesn't exist. Read why, one by one. The gateway writes down the first six of a person in a minute and counts the rest.",
   );
-  expect(within(refused).queryByRole("link")).toBeNull();
+  expect(within(refused).getByRole("link").getAttribute("href")).toBe("/search?show=refused&scope=all");
   cleanup();
 
   render(<SideLegend report={report} />);

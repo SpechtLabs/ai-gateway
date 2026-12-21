@@ -9,6 +9,7 @@ export function isPlain(decision: Decision): boolean {
   const called = decision.candidates.filter(({ outcome }) => outcome === "called");
   return (
     !decision.refused &&
+    !decision.zeroRetention &&
     !decision.renamed &&
     decision.attempts.length <= 1 &&
     decision.attempts.every((attempt) => !resultOf(attempt).failed) &&
@@ -69,6 +70,7 @@ export function decisionText(decision: Decision): string {
   }
   reason("Name", decision.renamed);
   reason("Allowed", decision.allowed);
+  if (decision.zeroRetention) lines.push("Kept nowhere: a rule says that nobody may store this request.");
   decision.candidates.forEach((candidate, index) => {
     const why = candidate.reason ? `: ${candidate.reason.sentence} [${candidate.reason.code}]` : "";
     lines.push(`Provider ${index + 1}, ${candidate.upstream}, ${candidate.outcome}${why}`);

@@ -3,13 +3,22 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Bodies, Carried } from "@/components/content";
-import { RefusedRequest, Story } from "@/components/decision";
+import { RefusedById, Story } from "@/components/decision";
 import { RequestTable } from "@/components/request-table";
 import { MeProvider } from "@/components/session-context";
 import { Id } from "@/components/values";
-import type { AuditList, Decision, Me, StoredContent, UsageEvent, UsageEventList } from "@/lib/api/types.gen";
+import type {
+  AuditList,
+  Decision,
+  Me,
+  RefusedRequestList,
+  StoredContent,
+  UsageEvent,
+  UsageEventList,
+} from "@/lib/api/types.gen";
 import { bytes, readable, startOf } from "@/lib/content";
 import { decisionText, isPlain, requestIdIn } from "@/lib/decision";
+import { Refusals } from "@/views/refusals";
 import { createMock, type MockRequest } from "../mock/api";
 
 const now = Date.parse("2026-12-17T12:00:00Z");
@@ -36,7 +45,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const events = (q: string) =>
-  get<UsageEventList>(`/api/v1/usage/events?limit=1000&q=${encodeURIComponent(q)}`).items as UsageEvent[];
+  get<UsageEventList>(`/api/v1/usage/events?limit=1000&order=desc&q=${encodeURIComponent(q)}`).items as UsageEvent[];
 const decisionOf = (id: string) => get<Decision>(`/api/v1/usage/events/${id}/decision`);
 
 test("a request that went the usual way gets one line, and one that didn't gets its steps", () => {
@@ -289,36 +298,73 @@ test("a request the gateway kept no decision of says so, and doesn't claim that 
 });
 
 test("a gateway that keeps content says why it has nothing of a request", async () => {
-  const all = events("status == 200");
-  // A model under a data policy that keeps nothing is never stored, and has no content to open.
+  // Under a rule of zero data retention nothing is stored, and the event says so.
   const unkept = events('status == 200 && model == "claude-fable-5-2"');
-  const [never] = unkept;
-  expect(never.retention).toBe("none");
-  expect(unkept.every(({ content }) => content === undefined)).toBe(true);
-  render(
-    <MeProvider>
-      <Carried event={never} />
-    </MeProvider>,
+  expect(unkept.every(({ content, contentNotKept }) => content === undefined && contentNotKept === "policy")).toBe(
+    true,
   );
-  expect(await screen.findByText(/It keeps nothing for a model whose data policy forbids/)).toBeTruthy();
-  cleanup();
+  // Older than the gateway keeps content.
+  const old = get<UsageEventList>("/api/v1/usage/events?limit=50&q=status%20%3D%3D%20200").items;
+  expect(old.some(({ contentNotKept }) => contentNotKept === "expired")).toBe(true);
+  expect(() => get(`/api/v1/usage/events/${unkept[0].requestId}/content`)).toThrow("404");
 
-  const gone = { ...(all.find(({ content }) => content === "readable") as UsageEvent), content: undefined };
-  render(
-    <MeProvider>
-      <Carried event={gone} />
-    </MeProvider>,
-  );
-  expect(await screen.findByText(/it deletes the rest after 3 days/)).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /Show what was sent/ })).toBeNull();
+  const cases: [UsageEvent["contentNotKept"], RegExp][] = [
+    ["policy", /^Nothing was kept\. A rule says that nobody may store/],
+    ["expired", /^It is gone\. The gateway deletes what it kept after 3 days\.$/],
+    ["pending", /^Not stored yet\./],
+    [undefined, /can't say why/],
+  ];
+  for (const [contentNotKept, words] of cases) {
+    render(
+      <MeProvider>
+        <Carried event={{ ...unkept[0], contentNotKept }} />
+      </MeProvider>,
+    );
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Show what was sent/ })).toBeNull();
+    cleanup();
+  }
 });
 
 test("the owner of a request is told they can't read it back, like anyone who isn't a reader", () => {
   cookies = { mock_role: "user" };
-  const mine = events("status == 200").filter(({ retention }) => retention !== "none");
+  const mine = events("status == 200").filter(({ contentNotKept }) => !contentNotKept);
   expect(mine.length).toBeGreaterThan(0);
   expect(mine.every(({ content }) => content === "restricted")).toBe(true);
   expect(() => get(`/api/v1/usage/events/${mine[0].requestId}/content`)).toThrow("403");
+});
+
+test("the list of refused requests says how many the gateway only counted, and opens each one's reason", async () => {
+  const user = userEvent.setup();
+  const list = get<RefusedRequestList>("/api/v1/refusals");
+  expect(list.notListed).toBe(35);
+  // A user gets their own, and may not ask for somebody else's.
+  cookies = { mock_role: "user" };
+  const own = get<RefusedRequestList>("/api/v1/refusals").items;
+  expect(own.length).toBe(3);
+  expect(() => get(`/api/v1/refusals?user=${encodeURIComponent(list.items[1].user)}`)).toThrow("403");
+  cookies = {};
+
+  render(<Refusals everyone now={now} />);
+  expect(
+    await screen.findByText(/the gateway refused 12 requests before they started\. 35 more came so fast/),
+  ).toBeTruthy();
+  const burst = screen.getByText(/and 31 more in the same minute that were only counted/);
+  expect(burst.textContent).toContain("asked for gpt-6.2-sol, answered with status 429");
+  expect(asked.filter((path) => path.includes("/decision"))).toEqual([]);
+  await user.click(screen.getAllByRole("button", { expanded: false })[0]);
+  expect(await screen.findByText("Why it went nowhere")).toBeTruthy();
+  expect(asked.filter((path) => path.includes("/decision"))).toHaveLength(1);
+});
+
+test("without refusals the list says what would be refused", async () => {
+  cookies = { mock_empty: "1" };
+  render(
+    <MeProvider>
+      <Refusals everyone={false} now={now} />
+    </MeProvider>,
+  );
+  expect(await screen.findByText("The gateway refused none of your requests")).toBeTruthy();
 });
 
 test("a refused request leads with why, and says that nothing was called or billed", () => {
@@ -354,12 +400,12 @@ test("a refused request is found by its ID though no list has it", async () => {
   expect(requestIdIn("status == 429")).toBeUndefined();
   expect(get<UsageEventList>(`/api/v1/usage/events?q=${encodeURIComponent(`request == "${id}"`)}`).items).toEqual([]);
 
-  render(<RefusedRequest id={id} otherwise={<p>nothing here</p>} />);
+  render(<RefusedById id={id} otherwise={<p>nothing here</p>} />);
   expect(await screen.findByText("The gateway refused this request before it started")).toBeTruthy();
   expect(screen.queryByText("nothing here")).toBeNull();
   cleanup();
 
   // An ID the gateway doesn't know, and one of a request that ran, fall back to the usual words.
-  render(<RefusedRequest id="019b76da-0000-7000-8000-000000000000" otherwise={<p>nothing here</p>} />);
+  render(<RefusedById id="019b76da-0000-7000-8000-000000000000" otherwise={<p>nothing here</p>} />);
   expect(await screen.findByText("nothing here")).toBeTruthy();
 });

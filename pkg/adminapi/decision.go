@@ -97,6 +97,8 @@ func newDecision(found store.Decision) v1alpha1.Decision {
 		decision.Changes = append(decision.Changes, *reasonOf(change))
 	}
 
+	decision.ZeroRetention = trace.ZeroRetention
+
 	if trace.Refused.Code != "" {
 		decision.Refused = reasonOf(trace.Refused)
 	}

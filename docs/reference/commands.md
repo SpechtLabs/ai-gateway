@@ -216,6 +216,7 @@ Shows what the gateway decided about one request, in the order it happened:
 The request ID is in the `X-Aigw-Request-Id` header of every answer and in the web UI.
 You can look at your own requests.
 Viewers and admins can look at everyone's.
+A request that a rule forbade anybody to store says so.
 A request the gateway refused shows why, with the status and the error code the program got.
 A request from before the gateway kept its decisions shows its calls only.
 
@@ -225,6 +226,30 @@ aigw usage explain 019b76da-a800-7a1a-8000-0000000000a1 --output json
 ```
 
 `--output json` prints the `Decision` of [the API](api.md).
+
+### `aigw usage refusals`
+
+Lists the requests the gateway refused before it called a provider, the newest first, with the reason of each.
+Such a request has no usage, so `aigw usage get` doesn't count it.
+You see your own.
+Viewers and admins see everybody's.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--since <duration>` | 1 day | How far to look back, such as `36h`, `7d` or `2w` |
+| `--limit <number>` | 50 | How many to show at most |
+| `--user <ID>` | | Those of one person. For viewers and admins |
+| `--address <address>` | `AIGW_ADMIN_URL`, else what `aigw login` remembered | The admin role |
+
+```bash
+aigw usage refusals
+aigw usage refusals --since 7d --limit 200
+```
+
+The gateway records the first six refusals of a person in a minute and counts the rest.
+`+N` behind a reason and the last line say how many it left out.
+A request without a valid token is never listed.
+`aigw usage explain <request ID>` says more about one of them.
 
 ### `aigw usage import`
 

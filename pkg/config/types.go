@@ -848,7 +848,7 @@ type Store struct {
 	KeepEvents time.Duration `mapstructure:"keepEvents"`
 
 	// KeepRefusals is how long the gateway keeps why it refused a request
-	// before it started.
+	// before it started. It has to be above zero.
 	KeepRefusals time.Duration `mapstructure:"keepRefusals"`
 
 	// Content says whether the gateway keeps prompts and answers in

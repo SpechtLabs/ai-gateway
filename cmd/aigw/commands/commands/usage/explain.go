@@ -88,6 +88,16 @@ func refusal(decision v1alpha1.Decision) string {
 	return decision.Refused.Sentence + " (" + strings.Join(parts, ", ") + ")"
 }
 
+// stored says that nobody was allowed to keep the request, where a rule
+// said so.
+func stored(decision v1alpha1.Decision) string {
+	if !decision.ZeroRetention {
+		return ""
+	}
+
+	return "Nothing. A rule said that nobody may store this request, so only providers that keep nothing could run it."
+}
+
 // explained writes a decision for people, in the order things happened.
 func explained(decision v1alpha1.Decision) string {
 	var text strings.Builder
@@ -100,7 +110,7 @@ func explained(decision v1alpha1.Decision) string {
 
 	for _, line := range [][2]string{
 		{"Model", decision.Model}, {"Asked for", asked},
-		{"Renamed", sentence(decision.Renamed)}, {"Allowed", sentence(decision.Allowed)}, {"Refused", refusal(decision)},
+		{"Renamed", sentence(decision.Renamed)}, {"Allowed", sentence(decision.Allowed)}, {"Refused", refusal(decision)}, {"Stored", stored(decision)},
 	} {
 		if line[1] != "" {
 			_, _ = fmt.Fprintf(head, "%s:\t%s\n", line[0], line[1])

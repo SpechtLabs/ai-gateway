@@ -141,7 +141,7 @@ func TestDecision(t *testing.T) {
 			t.Parallel()
 
 			test := newWorld()
-			test.stored.Denials = map[string]state.Denial{"refused": refused, "unserved": unserved}
+			test.stored.Refused = map[string]state.Denial{"refused": refused, "unserved": unserved}
 			test.stored.Decisions = map[string]store.Decision{"traced": traced, "old": old, "foreign": foreign, "listless": listless, "lost": lost}
 
 			status, body := send(t, test.handler, tc.caller, http.MethodGet, "/api/v1/usage/events/"+tc.id+"/decision", "", nil)

@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { RefusedRequest } from "@/components/decision";
+import { RefusedById } from "@/components/decision";
 import { FilterBar, filterProblem } from "@/components/filter-bar";
 import { More } from "@/components/more";
 import { RequestTable } from "@/components/request-table";
 import { ScopePicker } from "@/components/scope-picker";
+import { Segmented } from "@/components/segmented";
 import { useScope } from "@/components/session-context";
 import { Empty, PageHeader, Result } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ import { requestIdIn } from "@/lib/decision";
 import { useUrlState } from "@/lib/url-state";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
+import { Refusals } from "@/views/refusals";
 
 const pageSize = 100;
 
@@ -29,6 +31,11 @@ const examples = [
   { label: "In the last hour", filter: "started > ago(1h)" },
 ];
 
+const lists = [
+  { value: "ran", label: "Requests that ran" },
+  { value: "refused", label: "Refused before they started" },
+] as const;
+
 export function SearchView() {
   const now = useNow();
   const { everyone, param } = useScope();
@@ -40,10 +47,12 @@ export function SearchView() {
   };
   // A link that wants to show one example, such as a failover on the Providers page, asks for the first row open.
   const [wanted] = useUrlState("open");
+  const [show, setShow] = useUrlState("show", "ran");
+  const refused = show === "refused";
   const [chosen, setChosen] = useState<{ id?: string }>();
 
   const pages = usePages<UsageEventList>(
-    withParams("/api/v1/usage/events", { q: filter, scope: param, order: "desc", limit: pageSize }),
+    refused ? null : withParams("/api/v1/usage/events", { q: filter, scope: param, order: "desc", limit: pageSize }),
     ({ items, nextCursor }) => (items.length === pageSize ? { cursor: nextCursor } : undefined),
   );
   const problem = filterProblem(pages.error);
@@ -56,7 +65,12 @@ export function SearchView() {
       >
         <ScopePicker />
       </PageHeader>
-      <div className="space-y-3">
+      {/* The page stacks its parts at full width, and the choice is only as wide as its words. */}
+      <div>
+        <Segmented label="Which requests" value={refused ? "refused" : "ran"} options={lists} onChange={setShow} />
+      </div>
+      {refused && <Refusals everyone={everyone} now={now} />}
+      <div className={cn("space-y-3", refused && "hidden")}>
         <FilterBar value={filter} onChange={setFilter} problem={problem} />
         <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5">
           <span className="mr-2 text-sm text-muted-foreground">Show only</span>
@@ -77,7 +91,7 @@ export function SearchView() {
           ))}
         </div>
       </div>
-      {!problem && (
+      {!refused && !problem && (
         <Result from={{ ...pages, data: pages.items, error: pages.items ? undefined : pages.error }} rows={12}>
           {(events) =>
             events.length ? (
@@ -132,5 +146,5 @@ function NoMatch({ filter, clear }: { filter: string; clear: () => void }) {
       With && every part has to be true for the same request. Try fewer parts.
     </Empty>
   );
-  return id ? <RefusedRequest id={id} otherwise={none} /> : none;
+  return id ? <RefusedById id={id} otherwise={none} /> : none;
 }

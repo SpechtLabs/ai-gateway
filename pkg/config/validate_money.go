@@ -132,6 +132,12 @@ const maxStoredContent = 4 << 20
 // checkStoredContent refuses a store of prompts and answers that nobody
 // could account for.
 func (config *Config) checkStoredContent(found *problems) {
+	// Records of refused requests are kept whatever `store.content` says,
+	// and a worker only deletes them by this time.
+	if config.Store.KeepRefusals <= 0 {
+		found.addf("Set `store.keepRefusals` to a duration above zero, such as `720h`, or leave it out for 30 days: with zero a worker would never delete a record of a refused request.")
+	}
+
 	if !config.Store.StoresContent() {
 		return
 	}

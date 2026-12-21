@@ -1,5 +1,7 @@
 package v1alpha1
 
+import "time"
+
 // DecisionReason is why the gateway did something with a request.
 type DecisionReason struct {
 	// Code names the reason for programs. A code never changes its meaning.
@@ -110,6 +112,57 @@ type Decision struct {
 
 	// Error is the code of the error such a request got.
 	Error string `json:"error,omitempty"`
+
+	// ZeroRetention is set when a rule said that nobody may store the request. Only providers proven to keep nothing could serve it, and the gateway stored nothing of it either.
+	ZeroRetention bool `json:"zeroRetention,omitempty"`
+}
+
+// RefusedRequest is a request the gateway refused before it started.
+type RefusedRequest struct {
+	// RequestID is the ID the client got with the error, in `X-Aigw-Request-Id`. `/usage/events/{id}/decision` says more about it.
+	RequestID string `json:"requestId"`
+
+	// At is when the request arrived.
+	At time.Time `json:"at"`
+
+	// User is the ID of the caller.
+	User string `json:"user"`
+
+	// UserName is their name, where the gateway knows one.
+	UserName string `json:"userName,omitempty"`
+
+	// Endpoint is the path that was called.
+	Endpoint string `json:"endpoint,omitempty"`
+
+	// RequestedModel is the name the program sent.
+	RequestedModel string `json:"requestedModel,omitempty"`
+
+	// Model is the model behind it, where the gateway got that far.
+	Model string `json:"model,omitempty"`
+
+	// Status is the HTTP status of the answer.
+	Status int `json:"status"`
+
+	// Error is the code of the error.
+	Error string `json:"error"`
+
+	// Reason says why, as a code and a sentence.
+	Reason DecisionReason `json:"reason"`
+
+	// More counts the refusals of the same person that followed this one in the same minute and are not in the list. The gateway records six of a person in a minute at each replica and counts the rest.
+	More int `json:"more,omitempty"`
+}
+
+// RefusedRequestList is a page of refused requests.
+type RefusedRequestList struct {
+	// Items are the newest first.
+	Items []RefusedRequest `json:"items"`
+
+	// NextPage is empty at the end.
+	NextPage string `json:"nextPage,omitempty"`
+
+	// NotListed counts the refusals in the whole time asked for that are not in the list, on any page: the sum of every `more`.
+	NotListed int64 `json:"notListed"`
 }
 
 // StoredBody is one body of a request as it was on the wire.

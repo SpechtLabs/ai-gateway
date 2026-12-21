@@ -26,16 +26,11 @@ export function Carried({ event }: { event: UsageEvent }) {
   const kept = useMe().data?.contentStorage;
   if (!event.content) {
     // A gateway that keeps nothing says nothing. One that does owes a word about the request it has nothing of.
-    // The event doesn't say which of the three reasons applies: its `retention` is what the provider does.
     if (!kept) return null;
     return (
       <section className="border-t pt-3">
         <h4 className="font-bold">What it carried</h4>
-        <p className="mt-1 max-w-prose text-muted-foreground">
-          The gateway has nothing of this request. It keeps nothing for a model whose data policy forbids keeping
-          prompts, it deletes the rest after {span(kept.retentionHours)}, and it stores a request a few seconds after
-          the answer ended.
-        </p>
+        <p className="mt-1 max-w-prose text-muted-foreground">{notKept(event.contentNotKept, kept.retentionHours)}</p>
       </section>
     );
   }
@@ -120,6 +115,20 @@ function Headers({ headers }: { headers?: Record<string, string[]> }) {
       </dl>
     </details>
   );
+}
+
+/** Why a gateway that keeps content has none of one request. Without a reason the gateway can't tell. */
+export function notKept(why: UsageEvent["contentNotKept"], retentionHours: number): string {
+  switch (why) {
+    case "policy":
+      return "Nothing was kept. A rule says that nobody may store what this request carried, and that holds for the gateway too.";
+    case "expired":
+      return `It is gone. The gateway deletes what it kept after ${span(retentionHours)}.`;
+    case "pending":
+      return "Not stored yet. The gateway stores a request up to two minutes after it started, so look again in a moment.";
+    default:
+      return "The gateway has nothing of this request and can't say why. It may not have kept content yet when the request ran, or the content was lost on its way.";
+  }
 }
 
 const views = [

@@ -33,6 +33,12 @@ type Denial struct {
 	Status int    `json:"status"`
 	Error  string `json:"error,omitempty"`
 
+	// More counts the refusals of the same person that followed this one
+	// in the same minute at the same replica and got no record, because a
+	// replica records only a few of each person. The replica hands the
+	// record over a second time with it, once the minute is over.
+	More int `json:"more,omitempty"`
+
 	// Trace says why, in Refused, and what was known by then.
 	Trace Trace `json:"trace"`
 }

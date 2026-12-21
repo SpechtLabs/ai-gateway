@@ -137,6 +137,7 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 	go lifecycle.Loop(background, "refresh snapshot", app.refresh, signals.Logger, watcher.Refresh)
 	go lifecycle.Loop(background, "settle late", flushInterval, signals.Logger, shared.Flush)
 	go lifecycle.Loop(background, "count refusals", refused.Interval, signals.Logger, serving.refusals.Flush)
+	go lifecycle.Loop(background, "count unlisted refusals", refused.Interval, signals.Logger, handlers.denied.Flush)
 	go handlers.mirror.Run(background)
 
 	inference.register = func(mux *http.ServeMux) {
@@ -146,25 +147,34 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 	inference.ready = func() bool {
 		return watcher.Informed() && (lease.Held() || (shared.Away() && !shared.Expired()))
 	}
-	inference.flush = func(ctx context.Context) {
-		flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
-		defer cancel()
-
-		if countErr := serving.refusals.Flush(flushCtx); countErr != nil {
-			signals.Logger.Ctx(flushCtx).Warn("the last refused requests were not counted", zap.Error(countErr))
-		}
-
-		// Content of the last requests is still on its way to Redis.
-		handlers.kept.Wait(flushCtx)
-		handlers.denied.Wait(flushCtx)
-
-		// On a Redis that a worker is about to fill, this waits for it.
-		if flushErr := shared.Drain(flushCtx); flushErr != nil {
-			signals.Logger.Ctx(flushCtx).Error("some requests could not be settled, see the log entries of each")
-		}
-	}
+	inference.flush = func(ctx context.Context) { serving.finish(ctx, handlers) }
 
 	return inference, nil
+}
+
+// finish hands over what the replica still holds when it stops.
+func (serving *serving) finish(ctx context.Context, handlers *handlers) {
+	flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
+	defer cancel()
+
+	logger := serving.signals.Logger
+
+	if countErr := serving.refusals.Flush(flushCtx); countErr != nil {
+		logger.Ctx(flushCtx).Warn("the last refused requests were not counted", zap.Error(countErr))
+	}
+
+	// Content of the last requests is still on its way to Redis.
+	handlers.kept.Wait(flushCtx)
+	handlers.denied.Wait(flushCtx)
+
+	if countErr := handlers.denied.Finish(flushCtx); countErr != nil {
+		logger.Ctx(flushCtx).Warn("the last unlisted refusals were not counted", zap.Error(countErr))
+	}
+
+	// On a Redis that a worker is about to fill, this waits for it.
+	if flushErr := serving.shared.Drain(flushCtx); flushErr != nil {
+		logger.Ctx(flushCtx).Error("some requests could not be settled, see the log entries of each")
+	}
 }
 
 // serving holds the parts of the `serve` role.
@@ -256,7 +266,7 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 
 	verifier := serving.verifier()
 	limits := endpoint.WithBodyLimits(settings.Server.MaxBodyMiB<<20, settings.Server.MaxBufferedMiB<<20)
-	found := &handlers{mirror: mirror, kept: serving.keeper(keys, logger), denied: refused.NewRecorder(serving.denials, refused.WithRecorderLogger(logger))}
+	found := &handlers{mirror: mirror, kept: serving.keeper(keys, logger), denied: refused.NewRecorder(serving.denials, refused.WithRecorderLogger(logger), refused.WithDropped(serving.metrics.RefusalDropped))}
 
 	found.inference = endpoint.New(verifier, decider, execute.New(serving.shared, providers, serving.replica, append(slices.Clone(executing), execute.WithMirror(mirror))...),
 		logger, serving.signals.Tracer, limits, endpoint.WithRules(screening), endpoint.WithAutoModels(serving.shared),

@@ -1,0 +1,34 @@
+List the requests the gateway refused before it called a provider, the newest
+first, with the reason of each: a model you may not use, a budget that is used
+up, a policy, a name the gateway doesn't know. Such a request has no usage, so
+`aigw usage get` doesn't count it.
+
+It covers the last day and shows 50 unless `--since` and `--limit` say otherwise.
+`aigw usage explain <request ID>` says more about one of them.
+
+You see your own. Viewers and admins see everybody's, or those of one person
+with `--user`.
+
+The gateway records the first six refusals of a person in a minute and counts
+the rest. `+N` behind a reason and the last line say how many it left out. A
+request without a valid token is never listed.
+
+Usage:
+  aigw usage refusals [flags]
+
+Examples:
+  aigw usage refusals
+  aigw usage refusals --since 7d --limit 200
+  aigw usage refusals --user entra:0f6c2a --output json
+
+Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -h, --help             help for refusals
+      --limit int        how many to show at most (default 50)
+      --since duration   how far to look back, such as 36h, 7d or 2w
+                         (default 1d)
+      --user string      the ID of one person, for viewers and admins
+
+Global Flags:
+  -o, --output string   output format: text or json (default "text")

@@ -23,7 +23,7 @@ func expected(pattern string) (forUser, forViewer bool) {
 	open := []string{
 		"GET /api/v1/me", "GET /api/v1/budgets/me", "GET /api/v1/models", "GET /api/v1/connect", "GET /api/v1/usage/events",
 		"GET /api/v1/usage/summary", "GET /api/v1/sessions", "GET /api/v1/sessions/{id}", "GET /api/v1/filter/properties",
-		"GET /api/v1/usage/events/{id}/decision",
+		"GET /api/v1/usage/events/{id}/decision", "GET /api/v1/refusals",
 		// Its handler refuses everybody who is no reader of content, which
 		// TestStoredContent checks.
 		"GET /api/v1/usage/events/{id}/content",

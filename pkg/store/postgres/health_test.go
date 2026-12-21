@@ -190,6 +190,35 @@ func TestEventsKeepTheirCalls(t *testing.T) {
 	}
 }
 
+// TestEventsSayWhatMayNotBeStored checks that the list of events knows
+// which requests were under a rule of zero data retention, from their
+// trace.
+func TestEventsSayWhatMayNotBeStored(t *testing.T) {
+	t.Parallel()
+
+	database, _ := connect(t)
+	ingest(t, database,
+		charged(1, "under a rule", state.KindFinal, 5, 5, func(event *state.Event) { event.Trace = &state.Trace{ZeroRetention: true} }),
+		charged(2, "free", state.KindFinal, 5, 5, func(event *state.Event) { event.Trace = &state.Trace{} }),
+		charged(3, "untraced", state.KindEstimated, 5, 5),
+	)
+
+	events, eventsErr := database.Events(t.Context(), eventsOf(parse(t, "")))
+	if eventsErr != nil {
+		t.Fatal(eventsErr.Display())
+	}
+
+	got := map[string]string{}
+	for _, event := range events {
+		got[event.RequestID] = event.ContentNotKept
+	}
+
+	want := map[string]string{named("under a rule"): v1alpha1.NotKeptPolicy, named("free"): "", named("untraced"): ""}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the events say %v, want %v", got, want)
+	}
+}
+
 func TestBreaks(t *testing.T) {
 	t.Parallel()
 

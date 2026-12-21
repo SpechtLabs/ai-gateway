@@ -2,6 +2,7 @@ Model:      claude-opus-5-5
 Asked for:  opus
 Renamed:    `opus` is an alias of claude-opus-5-5.
 Allowed:    The group engineering may use the model group general.
+Stored:     Nothing. A rule said that nobody may store this request, so only providers that keep nothing could run it.
 
 Providers, in the order of the route:
   bedrock  called   eu.anthropic.claude-opus-5-5  It is first in the route and had 40% of its quota left.

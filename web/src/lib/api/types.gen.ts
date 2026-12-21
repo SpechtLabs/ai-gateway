@@ -527,6 +527,44 @@ export interface Decision {
   status?: number;
   /** Error is the code of the error such a request got. */
   error?: string;
+  /** ZeroRetention is set when a rule said that nobody may store the request. Only providers proven to keep nothing could serve it, and the gateway stored nothing of it either. */
+  zeroRetention?: boolean;
+}
+
+/** RefusedRequest is a request the gateway refused before it started. */
+export interface RefusedRequest {
+  /** RequestID is the ID the client got with the error, in `X-Aigw-Request-Id`. `/usage/events/{id}/decision` says more about it. */
+  requestId: string;
+  /** At is when the request arrived. */
+  at: string;
+  /** User is the ID of the caller. */
+  user: string;
+  /** UserName is their name, where the gateway knows one. */
+  userName?: string;
+  /** Endpoint is the path that was called. */
+  endpoint?: string;
+  /** RequestedModel is the name the program sent. */
+  requestedModel?: string;
+  /** Model is the model behind it, where the gateway got that far. */
+  model?: string;
+  /** Status is the HTTP status of the answer. */
+  status: number;
+  /** Error is the code of the error. */
+  error: string;
+  /** Reason says why, as a code and a sentence. */
+  reason: DecisionReason;
+  /** More counts the refusals of the same person that followed this one in the same minute and are not in the list. The gateway records six of a person in a minute at each replica and counts the rest. */
+  more?: number;
+}
+
+/** RefusedRequestList is a page of refused requests. */
+export interface RefusedRequestList {
+  /** Items are the newest first. */
+  items: RefusedRequest[];
+  /** NextPage is empty at the end. */
+  nextPage?: string;
+  /** NotListed counts the refusals in the whole time asked for that are not in the list, on any page: the sum of every `more`. */
+  notListed: number;
 }
 
 /** StoredBody is one body of a request as it was on the wire. */
@@ -759,6 +797,8 @@ export interface UsageEvent {
   agentParent?: string;
   /** Content says whether the gateway keeps what this request carried: `readable` when the caller may open it, `restricted` when it is kept but not for them. It is missing when nothing is kept. */
   content?: "readable" | "restricted";
+  /** ContentNotKept says why nothing is kept of this request on a gateway that keeps content: `policy` when a rule of zero data retention forbade it, `expired` when `store.keepContent` has passed, `pending` when the request is so new that a worker may still be storing it. It is missing when content is kept, when the gateway keeps none at all, and when the gateway can't tell: the setting was off then, or the content was lost on its way. */
+  contentNotKept?: "policy" | "expired" | "pending";
   /** Endpoint is the API that was called. */
   endpoint: string;
   /** RequestedModel is the name the client sent. */

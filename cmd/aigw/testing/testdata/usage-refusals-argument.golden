@@ -1,0 +1,4 @@
+Error: `aigw usage refusals` takes no argument, and got "today".
+  - Usage: aigw usage refusals [flags]
+  - For example: `aigw usage refusals`
+  - Run `aigw usage refusals --help` for more.

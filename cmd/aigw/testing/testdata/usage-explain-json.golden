@@ -80,5 +80,6 @@
       "reservedMicros": 500000,
       "settledMicros": 421190
     }
-  ]
+  ],
+  "zeroRetention": true
 }

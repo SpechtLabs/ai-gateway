@@ -186,7 +186,18 @@ func (handler *Handler) session(ctx context.Context, request call) (reply, human
 		user = request.principal.ID
 	}
 
-	return handler.store.Session(ctx, user, request.PathValue("id"))
+	found, readErr := handler.store.Session(ctx, user, request.PathValue("id"))
+	if readErr != nil {
+		return nil, readErr
+	}
+
+	// The requests of a session say the same about their content as the
+	// list of events does.
+	if markErr := handler.markContent(ctx, request, found.Events); markErr != nil {
+		return nil, markErr
+	}
+
+	return found, nil
 }
 
 // filterProperties lists what a filter can name, for the completion in the

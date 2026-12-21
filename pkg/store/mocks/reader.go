@@ -3,6 +3,8 @@ package mocks
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -42,8 +44,10 @@ type Reader struct {
 	// Decisions are the traces of requests, by request ID.
 	Decisions map[string]store.Decision
 
-	// Denials are the refused requests, by request ID.
-	Denials map[string]state.Denial
+	// Refused are the refused requests, by request ID, and AskedDenials
+	// is the filter of the last call of Denials.
+	Refused      map[string]state.Denial
+	AskedDenials store.DenialFilter
 
 	// Stored names the requests whose content is stored.
 	Stored map[string]bool
@@ -160,12 +164,33 @@ func (reader *Reader) Denial(_ context.Context, requestID string) (state.Denial,
 		return state.Denial{}, reader.Problem
 	}
 
-	found, known := reader.Denials[requestID]
+	found, known := reader.Refused[requestID]
 	if !known {
 		return state.Denial{}, store.NotFound("There is no such request.", "Use one the test knows.")
 	}
 
 	return found, nil
+}
+
+// Denials implements store.Reader: the refused requests of the filter's
+// user, or all, in no order of their own, and every More added up.
+func (reader *Reader) Denials(_ context.Context, filter store.DenialFilter) (store.DenialPage, humane.Error) {
+	if reader.Problem != nil {
+		return store.DenialPage{}, reader.Problem
+	}
+
+	reader.AskedDenials = filter
+
+	page := store.DenialPage{}
+
+	for _, id := range slices.Sorted(maps.Keys(reader.Refused)) {
+		if denial := reader.Refused[id]; filter.User == "" || denial.User == filter.User {
+			page.Items = append(page.Items, store.ListedDenial{Denial: denial})
+			page.More += int64(denial.More)
+		}
+	}
+
+	return page, nil
 }
 
 // StoredContent implements store.Reader.

@@ -92,12 +92,13 @@ Every prompt and every answer of every person sits in a database that your opera
 A provider that keeps nothing doesn't change this: zero data retention is a promise about the provider's store, and this is yours.
 `redacted` lowers the risk and doesn't remove it, for the reasons in the section above.
 
-Five things limit the damage.
+Six things limit the damage.
 
 - A request under a data policy with `retention: none` is never stored, whatever the setting says. Neither is a call that only counts tokens.
 - Reading needs two memberships: an admin group and one of the groups in `auth.contentReaders`. Nobody can read while that list is empty, and `full` without it is refused when the gateway starts. The owner of a request can't read its stored content through the gateway either; they have it already.
 - Every read is written to the audit log as `content.read`, with the reader and the request ID, in the same transaction as the read. A read that can't be logged returns nothing.
 - The bodies and the headers are sealed with the gateway's [sealing keys](../reference/configuration.md) before they leave the replica, with XChaCha20-Poly1305. Redis, Postgres and every backup of them hold the request ID, the user, the time and one sealed text. The worker that copies content has no key and needs none. The admin API opens content for a reader and for nobody else, so the `admin` role needs the same `sealing.keys` as the replicas while content is kept. Without keys the configuration is refused, and a replica that can't seal keeps nothing. Somebody who can read the database and not the keys learns who sent a request when, and how long its content is.
+- Where nothing is kept of a request, its event says why in `contentNotKept`: `policy` for a rule of zero data retention, `expired` once `store.keepContent` has passed, `pending` for the first two minutes, in which a worker may still be storing it. The field is missing when the gateway can't tell, which is the case for requests from a time the setting was off and for content that was lost on its way.
 - `/api/v1/me` tells everybody who signs in that content is kept, for how long and by how many people it can be read, and the web UI shows that as a notice. The list of events says only whether content exists for a request; it never carries a body.
 
 Content travels from the replicas to a worker through Redis, which keeps the last thousand requests' worth and drops the oldest beyond that.

@@ -27,6 +27,7 @@ type Request struct {
 	tokens    otelmetric.Int64Counter
 	refused   otelmetric.Int64Counter
 	degraded  otelmetric.Int64Counter
+	unlisted  otelmetric.Int64Counter
 	policy    otelmetric.Int64Counter
 	rejected  otelmetric.Int64Counter
 }
@@ -73,6 +74,7 @@ func newRequest(meter otelmetric.Meter) (*Request, humane.Error) {
 	count(&request.tokens, "aigw_tokens", "Tokens by kind.")
 	count(&request.refused, "aigw_requests_refused", "Requests that were refused before any upstream was called.")
 	count(&request.degraded, "aigw_requests_degraded", "Requests decided without Redis.")
+	count(&request.unlisted, "aigw_refusal_records_dropped", "Records of refused requests that were lost on the way to Redis.")
 	count(&request.policy, "aigw_policy_errors", "Policies that could not be evaluated. Those requests are refused.")
 	count(&request.rejected, "aigw_encrypted_content_rejected", "Encrypted content an upstream refused although the gateway had checked it.")
 	measure(&request.overhead, "aigw_request_overhead", "Time the gateway adds before it calls the upstream.", 0.001, 0.0025, 0.005, 0.01, 0.015, 0.025, 0.05, 0.1, 0.25, 1)
@@ -152,6 +154,10 @@ func (request *Request) Failover(ctx context.Context, from, to, reason string) {
 
 // Degraded counts a request that was decided without Redis.
 func (request *Request) Degraded(ctx context.Context) { request.degraded.Add(ctx, 1) }
+
+// RefusalDropped counts the record of a refused request that was lost on
+// its way to Redis. The refusal itself is still counted.
+func (request *Request) RefusalDropped(ctx context.Context) { request.unlisted.Add(ctx, 1) }
 
 // PolicyError counts a policy that failed.
 func (request *Request) PolicyError(ctx context.Context) { request.policy.Add(ctx, 1) }

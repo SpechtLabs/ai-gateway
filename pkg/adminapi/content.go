@@ -121,10 +121,21 @@ func bodyOf(body state.Body) v1alpha1.StoredBody {
 	return v1alpha1.StoredBody{Format: body.Format, Body: body.Text, Truncated: body.Truncated, Bytes: body.Bytes, Headers: body.Headers}
 }
 
+// pendingFor is how long after its start a request's content may still be
+// on its way: the request has to end, and a worker copies content every
+// few seconds. A stream can run longer than this; its event only exists
+// once it has ended, and then the content follows within seconds.
+const pendingFor = 2 * time.Minute
+
 // markContent says on each event whether its content is kept, and whether
-// the caller may open it. It asks nothing while nothing is kept.
+// the caller may open it, and where none is kept, why not. It asks nothing
+// while nothing is kept, and then says nothing either.
 func (handler *Handler) markContent(ctx context.Context, request call, events []v1alpha1.UsageEvent) humane.Error {
 	if !handler.content.On || len(events) == 0 {
+		for index := range events {
+			events[index].ContentNotKept = ""
+		}
+
 		return nil
 	}
 
@@ -143,9 +154,19 @@ func (handler *Handler) markContent(ctx context.Context, request call, events []
 		word = contentReadable
 	}
 
+	now := handler.clock()
+
 	for index := range events {
-		if stored[events[index].RequestID] {
-			events[index].Content = word
+		event := &events[index]
+
+		switch age := now.Sub(event.StartedAt); {
+		case stored[event.RequestID]:
+			event.Content, event.ContentNotKept = word, ""
+		case event.ContentNotKept == v1alpha1.NotKeptPolicy:
+		case age >= handler.content.Keep:
+			event.ContentNotKept = v1alpha1.NotKeptExpired
+		case age < pendingFor:
+			event.ContentNotKept = v1alpha1.NotKeptPending
 		}
 	}
 

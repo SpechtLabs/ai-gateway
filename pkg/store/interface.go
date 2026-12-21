@@ -120,6 +120,9 @@ type Reader interface {
 	// NotFoundError.
 	Denial(ctx context.Context, requestID string) (state.Denial, humane.Error)
 
+	// Denials lists refused requests, the newest first.
+	Denials(ctx context.Context, filter DenialFilter) (DenialPage, humane.Error)
+
 	// StoredContent says for which of the requests content is stored.
 	StoredContent(ctx context.Context, requestIDs []string, now time.Time) (map[string]bool, humane.Error)
 

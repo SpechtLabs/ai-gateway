@@ -17,6 +17,8 @@ func TestStoredContentSettings(t *testing.T) {
 		name    string
 		store   config.Store
 		readers []string
+		// keepRefusals replaces the 30 days of the test. -1 stands for zero.
+		keepRefusals time.Duration
 		// unsealed leaves the sealing keys out.
 		unsealed bool
 		// want is a part of the problem. Empty means that these settings
@@ -34,6 +36,8 @@ func TestStoredContentSettings(t *testing.T) {
 		{name: "redacted without a key to seal with", store: config.Store{Content: "redacted", KeepContent: time.Hour, MaxContentBytes: 1000}, unsealed: true, want: "Set `sealing.keys` and `sealing.active`, or set `store.content` to `none`"},
 		{name: "none needs no key", store: config.Store{Content: "none"}, unsealed: true},
 		{name: "a mode nobody knows", store: config.Store{Content: "everything"}, want: "Set `store.content` to one of"},
+		{name: "refusal records that never end", keepRefusals: -1, want: "Set `store.keepRefusals` to a duration above zero"},
+		{name: "refusal records kept for a negative time", keepRefusals: -time.Hour, want: "Set `store.keepRefusals` to a duration above zero"},
 		{name: "content that never ends", store: config.Store{Content: "full", MaxContentBytes: 1000}, readers: readers, want: "stored content has to end"},
 		{name: "bodies without a bound", store: config.Store{Content: "full", KeepContent: time.Hour}, readers: readers, want: "Set `store.maxContentBytes` between 1 and"},
 		{name: "bodies larger than Redis should hold", store: config.Store{Content: "full", KeepContent: time.Hour, MaxContentBytes: 64 << 20}, readers: readers, want: "Set `store.maxContentBytes` between 1 and"},
@@ -44,6 +48,16 @@ func TestStoredContentSettings(t *testing.T) {
 			t.Parallel()
 
 			settings := &config.Config{Store: tc.store, Auth: config.Auth{ContentReaders: tc.readers}}
+
+			switch tc.keepRefusals {
+			case 0:
+				settings.Store.KeepRefusals = 30 * 24 * time.Hour
+			case -1:
+				settings.Store.KeepRefusals = 0
+			default:
+				settings.Store.KeepRefusals = tc.keepRefusals
+			}
+
 			if !tc.unsealed {
 				settings.Sealing = config.Sealing{Active: "one", Keys: []config.SealingKey{{ID: "one", Secret: "env://A_KEY"}}}
 			}
@@ -54,7 +68,7 @@ func TestStoredContentSettings(t *testing.T) {
 			}
 
 			// Other parts of this small configuration are incomplete too.
-			about := strings.Contains(problems, "store.content") || strings.Contains(problems, "store.keepContent") || strings.Contains(problems, "store.maxContentBytes") || strings.Contains(problems, "auth.contentReaders")
+			about := strings.Contains(problems, "store.content") || strings.Contains(problems, "store.keepRefusals") || strings.Contains(problems, "store.keepContent") || strings.Contains(problems, "store.maxContentBytes") || strings.Contains(problems, "auth.contentReaders")
 
 			if tc.want == "" && about {
 				t.Errorf("Validate() complains about stored content:\n%s", problems)
