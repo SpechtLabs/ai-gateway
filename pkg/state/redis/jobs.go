@@ -40,8 +40,27 @@ func (store *Store) Ready(ctx context.Context) (bool, humane.Error) {
 }
 
 // Restore implements state.Jobs. Everything appears at once, with the marker.
+// When the marker is there already, another worker was faster, and requests
+// may have been charged since. What this one read is older than that, so
+// nothing is written.
 func (store *Store) Restore(ctx context.Context, restored state.Restored) humane.Error {
-	_, pipeErr := store.client.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+	watchErr := store.client.Watch(ctx, func(transaction *redis.Tx) error {
+		found, existsErr := transaction.Exists(ctx, keyReady).Result()
+		if existsErr != nil || found == 1 {
+			return existsErr //nolint:wrapcheck // Wrapped below.
+		}
+
+		return store.fill(ctx, transaction, restored)
+	}, keyReady)
+	if watchErr != nil && !errors.Is(watchErr, redis.TxFailedErr) {
+		return humane.Wrap(watchErr, "The state could not be restored.", advice)
+	}
+
+	return nil
+}
+
+func (store *Store) fill(ctx context.Context, transaction *redis.Tx, restored state.Restored) error {
+	_, pipeErr := transaction.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
 		restoreSpends(ctx, pipe, restored.Spends, store.clock().Unix())
 
 		for user, reason := range restored.Blocked {
@@ -56,11 +75,8 @@ func (store *Store) Restore(ctx context.Context, restored state.Restored) humane
 
 		return nil
 	})
-	if pipeErr != nil {
-		return humane.Wrap(pipeErr, "The state could not be restored.", advice)
-	}
 
-	return nil
+	return pipeErr //nolint:wrapcheck // Restore wraps it, and has to recognize a transaction that lost.
 }
 
 // waitingPage is how many waiting events one read returns.

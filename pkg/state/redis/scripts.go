@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
 // Redis runs each script as one step that nothing can interrupt. The scripts
@@ -49,7 +51,9 @@ local function window(user, b, open)
   if b.duration == 0 then return b.start, b['end'] end
   local key = 'aigw:window:' .. b.name .. ':' .. user
   local start = redis.call('GET', key)
-  if start then return num(start), num(start) + b.duration end
+  -- The key ends with the window it was opened for. After the configuration
+  -- made windows shorter, a longer one may still be there although it is over.
+  if start and num(start) + b.duration > now then return num(start), num(start) + b.duration end
   if not open then return nil, 0 end
   redis.call('SET', key, int(now), 'EX', int(b.duration))
   return now, now + b.duration
@@ -205,6 +209,17 @@ local function give_back(reserved, used)
   elseif used > reserved.tokens then pool_add(reserved.key, math.floor(now / STEP) * STEP, used - reserved.tokens) end
 end
 
+-- Takes a request out of those in flight, with the slot it holds, and returns
+-- what was held for it.
+local function take_out(replica, id, user)
+  local inflight = 'aigw:inflight:' .. replica
+  local raw = redis.call('HGET', inflight, id)
+  if not raw then return nil end
+  redis.call('HDEL', inflight, id)
+  if redis.call('DECR', 'aigw:concurrent:' .. user) <= 0 then redis.call('DEL', 'aigw:concurrent:' .. user) end
+  return cjson.decode(string.sub(raw, 1, string.find(raw, '\n', 1, true) - 1))
+end
+
 -- Lua writes an empty table as {}, which is not a list.
 local function answer(value)
   if value.budgets and #value.budgets == 0 then value.budgets = nil end
@@ -213,9 +228,16 @@ end
 `
 
 // newStartScript records a request as in flight. ARGV[2] is the event.
+//
+// The client sends a script again when a connection broke before the answer
+// came, and nobody knows whether it ran. So a start that finds its own
+// request first takes back what it holds: counted twice, a slot would be
+// lost for good, because one settle gives back one.
 func newStartScript() *redis.Script {
 	return redis.NewScript(library + `
 if redis.call('EXISTS', 'aigw:ready') == 0 then return answer({verdict = 'rebuilding'}) end
+local before = take_out(arg.replica, arg.id, arg.user)
+if before then give_back(before.reserved, 0) end
 if redis.call('EXISTS', 'aigw:lease:' .. arg.replica) == 0 then return answer({verdict = 'no_lease'}) end
 local blocked = redis.call('HGET', 'aigw:blocked', arg.user)
 if blocked then return answer({verdict = 'blocked', reason = blocked}) end
@@ -241,6 +263,15 @@ redis.call('INCR', concurrent)
 redis.call('SADD', 'aigw:replicas', arg.replica)
 told.verdict, told.candidate = 'ok', chosen - 1
 return answer(told)`)
+}
+
+// newTakeBackScript takes back a start whose request never ran.
+func newTakeBackScript() *redis.Script {
+	return redis.NewScript(library + `
+local held = take_out(arg.replica, arg.id, arg.user)
+if not held then return 0 end
+give_back(held.reserved, 0)
+return 1`)
 }
 
 // newNextScript moves a running request to another upstream.
@@ -314,6 +345,12 @@ const (
 	// charged by estimate, for the replica that may still report the real
 	// cost. A day is longer than any request.
 	estimatedFor = 24 * time.Hour
+
+	// lateFor is how long it remembers a request that could not be settled
+	// at its end. The log has it as well, and charging it from there must
+	// change nothing for as long as pkg/worker imports a log entry. Only
+	// the requests that ended while Redis was away get such a key.
+	lateFor = state.ImportWithin + time.Hour
 )
 
 // newSettleScript charges a request. ARGV[2] is the event. The `settled` key
@@ -327,6 +364,8 @@ const (
 //     sends the same one again, as soon as it reaches Redis; the number shows
 //     that nothing is to add. Or a worker that took the replica for dead
 //     sends its estimate, within seconds, which the key's existence refuses.
+//   - After a settle that came late, the same number stays for lateFor,
+//     because somebody may still import it from the log.
 //   - After a worker's estimate the replica may still be alive and report
 //     the real cost when its request ends, however long that takes. The
 //     difference then belongs to the windows the estimate was charged to, so
@@ -336,14 +375,8 @@ func newSettleScript() *redis.Script {
 	return redis.NewScript(library + `
 -- Restoring overwrites the spend, so nothing may be added before it is done.
 if redis.call('EXISTS', 'aigw:ready') == 0 then return redis.error_reply('REBUILDING the state is not restored yet') end
-local inflight, settled = 'aigw:inflight:' .. arg.replica, 'aigw:settled:' .. arg.id
-local raw = redis.call('HGET', inflight, arg.id)
-local held
-if raw then
-  held = cjson.decode(string.sub(raw, 1, string.find(raw, '\n', 1, true) - 1))
-  redis.call('HDEL', inflight, arg.id)
-  if redis.call('DECR', 'aigw:concurrent:' .. arg.user) <= 0 then redis.call('DEL', 'aigw:concurrent:' .. arg.user) end
-end
+local settled = 'aigw:settled:' .. arg.id
+local held = take_out(arg.replica, arg.id, arg.user)
 
 -- The cost that was charged, and after an estimate a line with its charges.
 local known, known_charges = redis.call('GET', settled), nil
@@ -363,7 +396,7 @@ if arg.healthy then
   -- that began before the model was taken out doesn't.
   local broke = model_key('broke', arg)
   local opened = redis.call('HGET', broke, 'openedAt')
-  if opened and redis.call('EXISTS', breaker(arg)) == 0 then
+  if opened and arg.startedAt >= num(opened) and redis.call('EXISTS', breaker(arg)) == 0 then
     redis.call('DEL', broke)
     redis.call('XADD', 'aigw:breaks', 'MAXLEN', '~', '10000', '*', 'upstream', arg.upstream, 'modelId', arg.modelId,
       'openedAt', opened, 'closedAt', int(now))
@@ -381,9 +414,10 @@ local encoded = #charges > 0 and encode(charges) or '[]'
 if arg.kind == 'estimated' then
   redis.call('SET', settled, int(arg.cost) .. '\n' .. encoded, 'EX', ` + strconv.Itoa(int(estimatedFor.Seconds())) + `)
 else
-  redis.call('SET', settled, int(arg.cost), 'EX', ` + strconv.Itoa(int(settledFor.Seconds())) + `)
+  redis.call('SET', settled, int(arg.cost), 'EX', arg.late and ` + strconv.Itoa(int(lateFor.Seconds())) + ` or ` + strconv.Itoa(int(settledFor.Seconds())) + `)
 end
-if before and difference == 0 then return 0 end
+-- The real event replaces an estimated one, even at the same cost.
+if before and difference == 0 and not known_charges then return 0 end
 
 for _, charge in ipairs(charges) do
   local key = spend_key(arg.user, charge.budget, charge.start)
@@ -403,10 +437,15 @@ for i, b in ipairs(arg.budgets) do states[i] = budget_state(arg.user, b) end
 return #states > 0 and encode(states) or '[]'`)
 }
 
-// newGrantScript raises a budget's limit in the current window.
+// newGrantScript raises a budget's limit in the current window. Like every
+// script it may be sent twice, and then the second one only reads: money that
+// is granted once must not count twice.
 func newGrantScript() *redis.Script {
 	return redis.NewScript(library + `
+-- A grant would open a session window next to the one a worker is about to restore.
+if redis.call('EXISTS', 'aigw:ready') == 0 then return redis.error_reply('REBUILDING the state is not restored yet') end
 local start, stop = window(arg.user, arg.budgets[1], true)
+if not redis.call('SET', 'aigw:granted:' .. arg.id, 1, 'NX', 'EX', 600) then return int(stop) end
 local key = spend_key(arg.user, arg.budgets[1].name, start) .. ':granted'
 if redis.call('INCRBY', key, int(arg.amount)) < 0 then redis.call('SET', key, 0) end
 redis.call('EXPIREAT', key, int(stop + 86400))

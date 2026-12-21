@@ -21,7 +21,10 @@ import (
 )
 
 const (
-	// commandTimeout bounds every command.
+	// commandTimeout bounds one read or write, and everything a request or
+	// a replica's lease waits for. Without the second part, a Redis that
+	// swallows packets would hold a request for one timeout per open
+	// connection and several more for new ones.
 	commandTimeout = 2 * time.Second
 
 	// TokenUser is the user a token of the platform signs in as. Memorystore
@@ -92,7 +95,7 @@ type Store struct {
 	client *redis.Client
 	clock  func() time.Time
 
-	start, next, fail, settle, budgets, grant, health, forget, lock *redis.Script
+	start, takeBack, next, fail, settle, budgets, grant, health, forget, lock *redis.Script
 }
 
 var (
@@ -135,7 +138,7 @@ func New(settings Settings, options ...Option) *Store {
 
 	store := &Store{
 		clock: time.Now,
-		start: newStartScript(), next: newNextScript(), fail: newFailScript(), settle: newSettleScript(),
+		start: newStartScript(), takeBack: newTakeBackScript(), next: newNextScript(), fail: newFailScript(), settle: newSettleScript(),
 		budgets: newBudgetsScript(), grant: newGrantScript(), health: newHealthScript(), forget: newForgetScript(), lock: newLockScript(),
 	}
 
@@ -190,6 +193,15 @@ func (store *Store) Start(ctx context.Context, start state.Start) (state.Started
 	return store.pick(ctx, store.start, store.startArguments(start, nil), start.Event)
 }
 
+// TakeBack implements state.Store.
+func (store *Store) TakeBack(ctx context.Context, start state.Start) humane.Error {
+	if runErr := store.run(ctx, store.takeBack, nil, store.startArguments(start, nil)); runErr != nil {
+		return humane.Wrap(runErr, "Redis could not take back the request.", advice)
+	}
+
+	return nil
+}
+
 // Next implements state.Store.
 func (store *Store) Next(ctx context.Context, start state.Start, tried []string) (state.Started, humane.Error) {
 	return store.pick(ctx, store.next, store.startArguments(start, tried), start.Event)
@@ -209,12 +221,21 @@ func (store *Store) pick(ctx context.Context, script *redis.Script, arguments st
 	return started, nil
 }
 
+// bounded limits a command with everything it takes: waiting for a
+// connection, opening one, and trying again.
+func bounded(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, commandTimeout)
+}
+
 // run runs a script with its arguments as JSON, and decodes its answer.
 func (store *Store) run(ctx context.Context, script *redis.Script, answer, arguments any, more ...any) humane.Error {
 	encoded, encodeErr := json.Marshal(arguments)
 	if encodeErr != nil {
 		return humane.Wrap(encodeErr, "The arguments could not be encoded.", adviceBug)
 	}
+
+	ctx, cancel := bounded(ctx)
+	defer cancel()
 
 	result, runErr := script.Run(ctx, store.client, nil, append([]any{encoded}, more...)...).Result()
 	if runErr != nil {
@@ -258,6 +279,8 @@ type settleArguments struct {
 	Kind        state.Kind     `json:"kind"`
 	QuotaTokens int64          `json:"quotaTokens"`
 	Healthy     bool           `json:"healthy"`
+	Late        bool           `json:"late,omitempty"`
+	StartedAt   int64          `json:"startedAt"`
 	Budgets     []state.Budget `json:"budgets,omitempty"`
 }
 
@@ -274,6 +297,7 @@ func (store *Store) Settle(ctx context.Context, settlement state.Settlement) hum
 		Now: store.clock().Unix(), ID: event.RequestID, User: event.User, Replica: settlement.Replica, Upstream: event.Upstream, ModelID: event.ModelID,
 		Day: event.StartedAt.UTC().Format(time.DateOnly), Cost: event.Cost, Kind: event.Kind,
 		QuotaTokens: settlement.QuotaTokens, Healthy: settlement.Healthy, Budgets: settlement.Budgets,
+		Late: settlement.Late, StartedAt: event.StartedAt.Unix(),
 	}, encoded)
 	if settleErr != nil {
 		return humane.Wrap(settleErr, "Redis could not settle the request.", advice)
@@ -290,6 +314,9 @@ func (store *Store) AutoModel(ctx context.Context, session, auto, proposed strin
 	if session == "" {
 		return proposed, nil
 	}
+
+	ctx, cancel := bounded(ctx)
+	defer cancel()
 
 	var chosen *redis.StringCmd
 

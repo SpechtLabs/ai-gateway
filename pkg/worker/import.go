@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
@@ -27,14 +28,26 @@ func (entry *logEntry) settlement() *state.Settlement {
 	return entry.Settlement
 }
 
+// Imported is what became of the requests in a log.
+type Imported struct {
+	// Charged is how many the shared state took, the ones it knew already
+	// included.
+	Charged int `json:"imported"`
+
+	// TooOld is how many ended too long ago to tell whether they are
+	// charged already. They were left out.
+	TooOld int `json:"tooOld"`
+}
+
 // Import charges the requests that replicas could only write to their log,
 // because Redis was away and they ended before it came back. It reads log
-// lines, or the list `gcloud logging read --format json` prints, and returns
-// how many requests it found. Charging a request again changes nothing, so
-// the same log can be imported twice.
-func Import(ctx context.Context, shared state.Store, log io.Reader) (int, humane.Error) {
+// lines, or the list `gcloud logging read --format json` prints. Most of
+// them were settled a moment later, when Redis was back, and charging one
+// again changes nothing. The shared state remembers that for longer than
+// state.ImportWithin, and what ended before that is left out.
+func Import(ctx context.Context, shared state.Store, log io.Reader, now func() time.Time) (Imported, humane.Error) {
 	decoder := json.NewDecoder(log)
-	imported := 0
+	imported := Imported{}
 
 	for {
 		var value json.RawMessage
@@ -54,11 +67,20 @@ func Import(ctx context.Context, shared state.Store, log io.Reader) (int, humane
 		}
 
 		for _, settlement := range settlements {
+			ended := settlement.Event.StartedAt.Add(time.Duration(settlement.Event.DurationMillis) * time.Millisecond)
+			if now().Sub(ended) > state.ImportWithin {
+				imported.TooOld++
+
+				continue
+			}
+
+			settlement.Late = true
+
 			if settleErr := shared.Settle(ctx, settlement); settleErr != nil {
 				return imported, settleErr
 			}
 
-			imported++
+			imported.Charged++
 		}
 	}
 }

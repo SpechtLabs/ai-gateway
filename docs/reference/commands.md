@@ -257,6 +257,7 @@ A request without a valid token is never listed.
 Reads log lines from stdin and charges the requests in them that the shared state never saw.
 It is for one case: Redis was away, and a replica died before it could settle what it had kept in memory.
 Importing the same log twice changes nothing.
+Requests that ended more than a week ago are left out, and the command says how many: Redis remembers for about a week which of them it has charged.
 
 ```bash
 gcloud logging read 'jsonPayload.settlement:*' --format json | aigw usage import

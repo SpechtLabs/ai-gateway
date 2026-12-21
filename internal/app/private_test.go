@@ -23,10 +23,15 @@ func TestMetricsAreNotOnThePublicAddress(t *testing.T) {
 		name       string
 		publicURL  string
 		host       string
+		forwarded  string
 		wantStatus int
 	}{
 		{name: "the public address", publicURL: "https://ai.example.com", host: "ai.example.com", wantStatus: http.StatusNotFound},
 		{name: "the public address in capitals", publicURL: "https://ai.example.com", host: "AI.EXAMPLE.COM", wantStatus: http.StatusNotFound},
+		{name: "the public address with its port", publicURL: "https://ai.example.com", host: "ai.example.com:443", wantStatus: http.StatusNotFound},
+		{name: "another name through the load balancer", publicURL: "https://ai.example.com", host: "x", forwarded: "203.0.113.7", wantStatus: http.StatusNotFound},
+		{name: "an address through the load balancer", publicURL: "https://ai.example.com", host: "10.0.3.7:8080", forwarded: "203.0.113.7", wantStatus: http.StatusNotFound},
+		{name: "a process on this machine", publicURL: "http://localhost:8080", host: "localhost:8080", wantStatus: http.StatusOK},
 		{name: "the scraper inside the cluster", publicURL: "https://ai.example.com", host: "10.0.3.7:8080", wantStatus: http.StatusOK},
 		{name: "the name of the service", publicURL: "https://ai.example.com", host: "aigw-serve.aigw.svc:8080", wantStatus: http.StatusOK},
 		{name: "no public address set", host: "localhost:8080", wantStatus: http.StatusOK},
@@ -38,6 +43,10 @@ func TestMetricsAreNotOnThePublicAddress(t *testing.T) {
 
 			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", http.NoBody)
 			request.Host = tc.host
+
+			if tc.forwarded != "" {
+				request.Header.Set("X-Forwarded-For", tc.forwarded)
+			}
 
 			recorder := httptest.NewRecorder()
 			private(tc.publicURL, metrics).ServeHTTP(recorder, request)

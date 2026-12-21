@@ -18,11 +18,21 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
 )
 
+// ImportWithin is how long after its end a request may be charged from a
+// log. The shared state remembers for longer than that which of them it has
+// charged, so that charging one again changes nothing.
+const ImportWithin = 7 * 24 * time.Hour
+
 // Store is what the request path needs.
 type Store interface {
 	// Start checks the user's budgets, picks the upstream, reserves its
 	// quota and records the request as in flight, all in one step.
 	Start(ctx context.Context, start Start) (Started, humane.Error)
+
+	// TakeBack takes back a request that was refused although the shared
+	// state may have started it: its answer to Start never arrived. A
+	// request nobody started is no error.
+	TakeBack(ctx context.Context, start Start) humane.Error
 
 	// Next picks another upstream for a running request after one failed.
 	Next(ctx context.Context, start Start, tried []string) (Started, humane.Error)

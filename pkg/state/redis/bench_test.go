@@ -10,6 +10,7 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/state/redis"
+	"github.com/spechtlabs/ai-gateway/pkg/state/redis/redistest"
 )
 
 // BenchmarkStartAndSettle is the two calls every request makes, against the
@@ -23,8 +24,14 @@ func BenchmarkStartAndSettle(b *testing.B) {
 	client := goredis.NewClient(&goredis.Options{Addr: address})
 	defer func() { _ = client.Close() }()
 
-	if flushErr := client.FlushDB(b.Context()).Err(); flushErr != nil {
+	if pingErr := client.Ping(b.Context()).Err(); pingErr != nil {
 		b.Skip("no test Valkey, start it with `mise run test:up`")
+	}
+
+	redistest.Alone(b, address)
+
+	if flushErr := client.FlushDB(b.Context()).Err(); flushErr != nil {
+		b.Fatal(flushErr)
 	}
 
 	store := redis.New(redis.Settings{Address: address})

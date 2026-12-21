@@ -14,6 +14,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/metering/cost"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/state/redis"
+	"github.com/spechtlabs/ai-gateway/pkg/state/redis/redistest"
 )
 
 // clock is moved by hand.
@@ -47,12 +48,18 @@ func newStore(t *testing.T) (*redis.Store, *clock, *goredis.Client) {
 	}
 
 	client := goredis.NewClient(&goredis.Options{Addr: address})
-	if flushErr := client.FlushDB(t.Context()).Err(); flushErr != nil {
+	if pingErr := client.Ping(t.Context()).Err(); pingErr != nil {
 		if os.Getenv("CI") != "" {
-			t.Fatal(flushErr)
+			t.Fatal(pingErr)
 		}
 
 		t.Skip("no test Valkey, start it with `mise run test:up`")
+	}
+
+	redistest.Alone(t, address)
+
+	if flushErr := client.FlushDB(t.Context()).Err(); flushErr != nil {
+		t.Fatal(flushErr)
 	}
 
 	now := &clock{now: time.Now()}

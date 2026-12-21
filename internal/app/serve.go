@@ -134,7 +134,14 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 	inference.later(func(context.Context) { stop() })
 
 	go lifecycle.Loop(background, "renew lease", lifecycle.LeaseInterval, signals.Logger, lease.Renew)
-	go lifecycle.Loop(background, "refresh snapshot", app.refresh, signals.Logger, watcher.Refresh)
+	go lifecycle.Loop(background, "refresh snapshot", app.refresh, signals.Logger, func(ctx context.Context) humane.Error {
+		refreshErr := watcher.Refresh(ctx)
+		if refreshErr == nil && watcher.Complete() {
+			shared.Restored()
+		}
+
+		return refreshErr
+	})
 	go lifecycle.Loop(background, "settle late", flushInterval, signals.Logger, shared.Flush)
 	go lifecycle.Loop(background, "count refusals", refused.Interval, signals.Logger, serving.refusals.Flush)
 	go lifecycle.Loop(background, "count unlisted refusals", refused.Interval, signals.Logger, handlers.denied.Flush)
@@ -487,15 +494,21 @@ func residencies(settings *config.Config) map[string]string {
 	return byUpstream
 }
 
-// private hides a handler from the address people use.
+// private hides a handler from the address people use, and from whoever comes
+// through a load balancer. The caller writes the Host header, so another
+// name there proves nothing: a request that was forwarded isn't the scraper,
+// which asks the process itself.
 func private(publicURL string, handler http.Handler) http.Handler {
 	public := ""
 	if parsed, parseErr := url.Parse(publicURL); parseErr == nil {
-		public = parsed.Host
+		public = parsed.Hostname()
 	}
 
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if public != "" && strings.EqualFold(request.Host, public) {
+		asked := url.URL{Host: request.Host}
+		forwarded := request.Header.Get("X-Forwarded-For") != "" || request.Header.Get("Forwarded") != ""
+
+		if forwarded || (public != "" && public != "localhost" && strings.EqualFold(asked.Hostname(), public)) {
 			http.NotFound(writer, request)
 
 			return

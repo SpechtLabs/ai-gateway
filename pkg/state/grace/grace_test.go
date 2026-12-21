@@ -2,6 +2,7 @@ package grace_test
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -247,6 +248,146 @@ func TestFlushTwice(t *testing.T) {
 	for request, times := range settled {
 		if times != 1 {
 			t.Fatalf("%s was settled %d times", request, times)
+		}
+	}
+}
+
+// A Redis that answers but is empty is still away. Its lease can be renewed
+// every few seconds, and that must not begin the grace period again.
+func TestEmptyRedisHasAnEnd(t *testing.T) {
+	t.Parallel()
+
+	test := newOutage()
+	full := test.inner.StartFunc
+	test.inner.StartFunc = func(state.Start) (state.Started, humane.Error) {
+		return state.Started{Verdict: state.VerdictRebuilding}, nil
+	}
+
+	for elapsed := time.Duration(0); elapsed <= grace.Period; elapsed += 5 * time.Second {
+		if got := test.start(t, "q"+elapsed.String(), "u"+elapsed.String()); got != state.VerdictOK {
+			t.Fatalf("after %s the verdict is %s", elapsed, got)
+		}
+
+		test.store.Observe(nil) // The lease was renewed.
+		test.now = test.now.Add(5 * time.Second)
+	}
+
+	if got := test.start(t, "late", "stranger"); got != "error" || !test.store.Expired() {
+		t.Fatalf("after %s on an empty Redis the verdict is %s", grace.Period, got)
+	}
+
+	test.inner.StartFunc = full
+	test.store.Restored()
+
+	if test.store.Away() || test.start(t, "back", "stranger") != state.VerdictOK {
+		t.Error("the outage goes on although a worker filled Redis")
+	}
+}
+
+// When Redis is really gone, Restored has nothing to say.
+func TestRestoredEndsOnlyAnEmptyRedis(t *testing.T) {
+	t.Parallel()
+
+	test := newOutage()
+	test.down = true
+	test.start(t, "q1", "stranger")
+	test.store.Restored()
+
+	if !test.store.Away() {
+		t.Error("a snapshot ended an outage of the connection")
+	}
+}
+
+// A budget whose window ended during the outage starts again once, and then
+// counts like any other.
+func TestWindowEndsWhileRedisIsAway(t *testing.T) {
+	t.Parallel()
+
+	test := newOutage()
+	test.start(t, "q1", "known")
+	test.settle(t, "q1", "known", 0)
+
+	test.down = true
+	test.now = test.now.Add(time.Hour + time.Second)
+
+	if got := test.start(t, "q2", "known"); got != state.VerdictOK {
+		t.Fatalf("the new window starts with %s", got)
+	}
+
+	test.settle(t, "q2", "known", 100)
+
+	if got := test.start(t, "q3", "known"); got != state.VerdictBudget {
+		t.Errorf("after the whole budget was spent in the new window the verdict is %s", got)
+	}
+}
+
+// The answer to a start can get lost after Redis counted it. A request that
+// is then refused never settles, so its slot is taken back.
+func TestRefusedStartIsTakenBack(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		user string
+		gone bool
+		want []string
+	}{
+		{name: "it runs on the memory", user: "stranger"},
+		{name: "refused", user: "blocked", want: []string{"q1"}},
+		{name: "the client left", user: "stranger", gone: true, want: []string{"q1"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			test := newOutage()
+			test.down = true
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if tc.gone {
+				cancel()
+			}
+
+			_, _ = test.store.Start(ctx, state.Start{MaxConcurrent: 2, Candidates: []state.Candidate{{Upstream: "a"}}, Event: state.Event{RequestID: "q1", User: tc.user}})
+			test.down = false
+
+			if flushErr := test.store.Flush(t.Context()); flushErr != nil {
+				t.Fatal(flushErr.Display())
+			}
+
+			var taken []string //nolint:prealloc // Nil is what a request that runs leaves.
+			for _, start := range test.inner.TakenBack() {
+				taken = append(taken, start.Event.RequestID)
+			}
+
+			if !slices.Equal(taken, tc.want) {
+				t.Errorf("taken back: %v, want %v", taken, tc.want)
+			}
+		})
+	}
+}
+
+// What went into the log may be imported from there, so Redis has to
+// remember it for longer.
+func TestLoggedSettlementIsLate(t *testing.T) {
+	t.Parallel()
+
+	test := newOutage()
+	test.settle(t, "in-time", "eva", 1)
+	test.down = true
+	test.settle(t, "late", "eva", 1)
+	test.down = false
+
+	if flushErr := test.store.Flush(t.Context()); flushErr != nil {
+		t.Fatal(flushErr.Display())
+	}
+
+	for _, settled := range test.inner.Settlements() {
+		if settled.Late != (settled.Event.RequestID == "late") {
+			t.Errorf("%s arrived with Late = %v", settled.Event.RequestID, settled.Late)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package redis
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"strconv"
 	"strings"
@@ -37,7 +38,7 @@ func (store *Store) Budgets(ctx context.Context, user string, budgets []state.Bu
 func (store *Store) Grant(ctx context.Context, user string, budget state.Budget, amountMicros int64, now time.Time) (time.Time, humane.Error) {
 	var end int64
 
-	runErr := store.run(ctx, store.grant, &end, map[string]any{argNow: now.Unix(), "user": user, "budgets": []state.Budget{budget}, "amount": amountMicros})
+	runErr := store.run(ctx, store.grant, &end, map[string]any{argNow: now.Unix(), "user": user, "budgets": []state.Budget{budget}, "amount": amountMicros, "id": rand.Text()})
 	if runErr != nil {
 		return time.Time{}, humane.Wrap(runErr, "The budget could not be raised.", advice)
 	}

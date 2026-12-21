@@ -229,17 +229,24 @@ func TestRefreshPrices(t *testing.T) {
 func TestImport(t *testing.T) {
 	t.Parallel()
 
-	settlement, _ := json.Marshal(state.Settlement{Replica: "gone", Event: state.Event{RequestID: "req_1", Cost: 70}})
-	line := `{"level":"error","msg":"request could not be settled","settlement":` + string(settlement) + `}`
+	now := time.Unix(1_800_000_000, 0)
+	logged := func(ended time.Time) string {
+		settlement, _ := json.Marshal(state.Settlement{Replica: "gone", Event: state.Event{RequestID: "req_1", Cost: 70, StartedAt: ended.Add(-time.Hour), DurationMillis: time.Hour.Milliseconds()}})
+
+		return `{"level":"error","msg":"request could not be settled","settlement":` + string(settlement) + `}`
+	}
+	line := logged(now.Add(-time.Hour))
 
 	cases := []struct {
 		name    string
 		log     string
-		want    int
+		want    worker.Imported
 		wantErr bool
 	}{
-		{name: "log lines", log: `{"msg":"hello"}` + "\n" + line + "\n" + line, want: 2},
-		{name: "Cloud Logging", log: `[{"jsonPayload":` + line + `},{"textPayload":"hello"}]`, want: 1},
+		{name: "log lines", log: `{"msg":"hello"}` + "\n" + line + "\n" + line, want: worker.Imported{Charged: 2}},
+		{name: "Cloud Logging", log: `[{"jsonPayload":` + line + `},{"textPayload":"hello"}]`, want: worker.Imported{Charged: 1}},
+		{name: "just in time", log: logged(now.Add(-state.ImportWithin)), want: worker.Imported{Charged: 1}},
+		{name: "too old to know", log: line + "\n" + logged(now.Add(-state.ImportWithin-time.Second)), want: worker.Imported{Charged: 1, TooOld: 1}},
 		{name: "nothing", log: ""},
 		{name: "no JSON", log: "hello", wantErr: true},
 	}
@@ -250,14 +257,19 @@ func TestImport(t *testing.T) {
 
 			shared := &statemocks.Store{}
 
-			count, importErr := worker.Import(t.Context(), shared, strings.NewReader(tc.log))
-			if count != tc.want || (importErr != nil) != tc.wantErr {
-				t.Fatalf("Import() = %d, %v, want %d", count, importErr, tc.want)
+			imported, importErr := worker.Import(t.Context(), shared, strings.NewReader(tc.log), func() time.Time { return now })
+			if imported != tc.want || (importErr != nil) != tc.wantErr {
+				t.Fatalf("Import() = %+v, %v, want %+v", imported, importErr, tc.want)
 			}
 
-			for _, got := range shared.Settlements() {
-				if got.Event.RequestID != "req_1" || got.Event.Cost != 70 {
-					t.Errorf("settled %+v", got.Event)
+			settled := shared.Settlements()
+			if len(settled) != tc.want.Charged {
+				t.Errorf("%d settlements arrived, want %d", len(settled), tc.want.Charged)
+			}
+
+			for _, got := range settled {
+				if got.Event.RequestID != "req_1" || got.Event.Cost != 70 || !got.Late {
+					t.Errorf("settled %+v", got)
 				}
 			}
 		})

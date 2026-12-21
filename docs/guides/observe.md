@@ -22,6 +22,7 @@ Logs are a choice of their own, because they name who asked for which model: wit
 An endpoint without a scheme uses TLS unless `OTEL_EXPORTER_OTLP_INSECURE=true`; write `http://` or `https://` in front to say it in the address.
 
 Prometheus can scrape `/metrics` on each role's port instead.
+It has to ask the process itself: a request with `X-Forwarded-For` or `Forwarded`, which load balancers add, and one for the gateway's public name get a 404, because the metrics name models and costs and need no sign-in.
 `serve` and `admin` answer that path only for requests that don't come through their public host name, so it never shows on the internet.
 [Metrics and settings](../reference/metrics-and-settings.md) lists every metric with its labels.
 

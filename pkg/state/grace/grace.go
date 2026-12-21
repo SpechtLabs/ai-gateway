@@ -53,6 +53,15 @@ type Store struct {
 	probed    time.Time
 	memory    *memory
 	queue     []state.Settlement
+
+	// incomplete is set while Redis answers but is empty. A lease that can
+	// be renewed then says nothing about budgets, so it must not end the
+	// outage, or the grace period would begin again every few seconds.
+	incomplete bool
+
+	// unsure are requests that were refused although Redis may have
+	// started them. They hold a slot there until they are taken back.
+	unsure []state.Start
 }
 
 var _ state.Store = (*Store)(nil)
@@ -81,11 +90,40 @@ func New(inner state.Store, blocked func() map[string]string, logger *otelzap.Lo
 	return store
 }
 
-// Observe takes note of whether Redis answered, also outside of requests.
+// Observe takes note of whether Redis answered, also outside of requests. An
+// answer doesn't end an outage while Redis is empty: Restored does.
 func (store *Store) Observe(problem humane.Error) {
 	store.mutex.Lock()
 	defer store.mutex.Unlock()
 
+	if problem == nil && store.incomplete {
+		return
+	}
+
+	store.note(problem)
+}
+
+// Restored takes note that Redis has everything a worker restores.
+func (store *Store) Restored() {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	if store.incomplete {
+		store.incomplete = false
+		store.note(nil)
+	}
+}
+
+// empty takes note that Redis answered and has nothing to decide with.
+func (store *Store) empty() {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	store.incomplete = true
+	store.note(humane.New("The state is not complete.", "Wait for a worker to restore it."))
+}
+
+func (store *Store) note(problem humane.Error) {
 	// Each change is worth a line: without Redis, nobody checks quotas.
 	switch {
 	case problem == nil && !store.downSince.IsZero():
@@ -153,27 +191,68 @@ func (store *Store) Start(ctx context.Context, start state.Start) (state.Started
 		complete := startErr == nil && started.Verdict != state.VerdictRebuilding && started.Verdict != state.VerdictNoLease
 
 		if ctx.Err() != nil {
+			if startErr != nil {
+				store.later(start)
+			}
+
 			return started, startErr
 		}
 
-		store.Observe(startErr)
-
-		if complete {
+		switch {
+		case complete:
+			store.Restored()
+			store.Observe(nil)
 			store.remember(start, started)
 
 			return started, nil
-		}
+		case startErr == nil:
+			store.empty()
+		default:
+			store.Observe(startErr)
 
-		if startErr == nil {
-			store.Observe(humane.New("The state is not complete.", "Wait for a worker to restore it."))
+			alone, aloneErr := store.withoutRedis(start)
+			if aloneErr != nil || alone.Verdict != state.VerdictOK {
+				store.later(start)
+			}
+
+			return alone, aloneErr
 		}
 	}
 
+	return store.withoutRedis(start)
+}
+
+func (store *Store) withoutRedis(start state.Start) (state.Started, humane.Error) {
 	if store.Expired() {
 		return state.Started{}, humane.New("Redis is away for too long.", "Check Redis and the workers.")
 	}
 
 	return store.alone(start), nil
+}
+
+// later remembers a request that doesn't run although Redis may have
+// started it: the answer got lost. Flush frees what it holds.
+func (store *Store) later(start state.Start) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	store.unsure = append(store.unsure, start)
+}
+
+// TakeBack implements state.Store.
+func (store *Store) TakeBack(ctx context.Context, start state.Start) humane.Error {
+	if store.reachable() {
+		backErr := store.inner.TakeBack(ctx, start)
+		if backErr == nil {
+			return nil
+		}
+
+		store.Observe(backErr)
+	}
+
+	store.later(start)
+
+	return nil
 }
 
 func (store *Store) remember(start state.Start, started state.Started) {
@@ -293,6 +372,8 @@ func (store *Store) Settle(ctx context.Context, settlement state.Settlement) hum
 		store.Observe(settleErr)
 	}
 
+	settlement.Late = true
+
 	store.logger.Ctx(ctx).Warn("request settled later", zap.Any("settlement", settlement))
 
 	store.mutex.Lock()
@@ -313,6 +394,10 @@ func (store *Store) Flush(ctx context.Context) humane.Error {
 	store.flushing.Lock()
 	defer store.flushing.Unlock()
 
+	if backErr := store.free(ctx); backErr != nil {
+		return backErr
+	}
+
 	for {
 		store.mutex.Lock()
 
@@ -326,6 +411,11 @@ func (store *Store) Flush(ctx context.Context) humane.Error {
 		store.mutex.Unlock()
 
 		settleErr := store.inner.Settle(ctx, next)
+		if settleErr == nil {
+			// Redis settles nothing before it is restored.
+			store.Restored()
+		}
+
 		store.Observe(settleErr)
 
 		if settleErr != nil {
@@ -334,6 +424,32 @@ func (store *Store) Flush(ctx context.Context) humane.Error {
 
 		store.mutex.Lock()
 		store.queue = store.queue[1:]
+		store.mutex.Unlock()
+	}
+}
+
+// free gives back what refused requests may hold.
+func (store *Store) free(ctx context.Context) humane.Error {
+	for {
+		store.mutex.Lock()
+
+		if len(store.unsure) == 0 {
+			store.mutex.Unlock()
+
+			return nil
+		}
+
+		next := store.unsure[0]
+		store.mutex.Unlock()
+
+		if backErr := store.inner.TakeBack(ctx, next); backErr != nil {
+			store.Observe(backErr)
+
+			return humane.Wrap(backErr, "Refused requests may still hold a slot.", "Check Redis.")
+		}
+
+		store.mutex.Lock()
+		store.unsure = store.unsure[1:]
 		store.mutex.Unlock()
 	}
 }

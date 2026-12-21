@@ -50,8 +50,11 @@ func (memory *memory) check(user string, budgets []state.Budget, allowance cost.
 		case !seen:
 			known = state.BudgetState{Name: budget.Name, Spent: memory.alone[user], Limit: min(budget.Limit, allowance), Unlimited: budget.Unlimited, End: budget.End}
 		case known.End != 0 && known.End <= now:
-			known.Spent, known.End = 0, budget.End
+			// The new window is remembered, so that what is spent in it
+			// counts for the next request.
+			known.Spent, known.Granted, known.End = 0, 0, budget.End
 			known.Limit = budget.Limit
+			memory.budgets[user][budget.Name] = known
 		}
 
 		states = append(states, known)

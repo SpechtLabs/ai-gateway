@@ -216,12 +216,12 @@ func (connections *connections) documents(settings *config.Config) []worker.Docu
 }
 
 // ImportUsage charges the requests found in a log. See worker.Import.
-func (app *App) ImportUsage(ctx context.Context, settings *config.Config, log io.Reader) (int, humane.Error) {
+func (app *App) ImportUsage(ctx context.Context, settings *config.Config, log io.Reader) (worker.Imported, humane.Error) {
 	shared, sharedErr := app.newConnections(settings).newRedis(settings.State.Redis)
 	if sharedErr != nil {
-		return 0, sharedErr
+		return worker.Imported{}, sharedErr
 	}
 	defer func() { _ = shared.Close() }()
 
-	return worker.Import(ctx, shared, log)
+	return worker.Import(ctx, shared, log, time.Now)
 }

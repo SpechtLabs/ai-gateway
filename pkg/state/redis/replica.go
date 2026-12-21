@@ -18,6 +18,9 @@ import (
 
 // Renew implements state.Replica.
 func (store *Store) Renew(ctx context.Context, replica string, lease time.Duration) humane.Error {
+	ctx, cancel := bounded(ctx)
+	defer cancel()
+
 	if setErr := store.client.Set(ctx, keyLease(replica), 1, lease).Err(); setErr != nil {
 		return humane.Wrap(setErr, "The replica's lease could not be renewed.", advice)
 	}
@@ -63,6 +66,9 @@ func (store *Store) Publish(ctx context.Context, document state.Document) humane
 
 // Published implements state.Replica.
 func (store *Store) Published(ctx context.Context, name string) (state.Document, humane.Error) {
+	ctx, cancel := bounded(ctx)
+	defer cancel()
+
 	var content, version *redis.StringCmd
 
 	_, pipeErr := store.client.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
@@ -79,19 +85,20 @@ func (store *Store) Published(ctx context.Context, name string) (state.Document,
 
 // Snapshot implements state.Replica.
 func (store *Store) Snapshot(ctx context.Context) (state.Snapshot, humane.Error) {
-	var proofs, blocked, versions, totals *redis.MapStringStringCmd
+	ctx, cancel := bounded(ctx)
+	defer cancel()
 
-	_, pipeErr := store.client.Pipelined(ctx, func(pipe redis.Pipeliner) error {
-		proofs, blocked = pipe.HGetAll(ctx, keyProofs), pipe.HGetAll(ctx, keyBlocked)
-		versions, totals = pipe.HGetAll(ctx, keyVersions), pipe.HGetAll(ctx, keyTotals)
+	// In one step, so that the mark speaks for what is read with it.
+	pipe := store.client.TxPipeline()
+	ready := pipe.Exists(ctx, keyReady)
+	proofs, blocked := pipe.HGetAll(ctx, keyProofs), pipe.HGetAll(ctx, keyBlocked)
+	versions, totals := pipe.HGetAll(ctx, keyVersions), pipe.HGetAll(ctx, keyTotals)
 
-		return nil
-	})
-	if pipeErr != nil {
+	if _, pipeErr := pipe.Exec(ctx); pipeErr != nil {
 		return state.Snapshot{}, humane.Wrap(pipeErr, "The shared settings could not be read.", advice)
 	}
 
-	snapshot := state.Snapshot{Blocked: blocked.Val(), Versions: versions.Val(), Totals: map[string]cost.Micros{}}
+	snapshot := state.Snapshot{Incomplete: ready.Val() == 0, Blocked: blocked.Val(), Versions: versions.Val(), Totals: map[string]cost.Micros{}}
 
 	for _, encoded := range proofs.Val() {
 		var proof retention.Proof

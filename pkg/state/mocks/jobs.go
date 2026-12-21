@@ -41,6 +41,10 @@ type Jobs struct {
 	// Totals is what everyone spent, by day.
 	Totals map[string]cost.Micros
 
+	// Blocked are the users Snapshot returns, with the reason. An empty
+	// state has none.
+	Blocked map[string]string
+
 	mutex     sync.Mutex
 	documents map[string]state.Document
 	proofs    map[string]retention.Proof
@@ -212,7 +216,11 @@ func (jobs *Jobs) Snapshot(context.Context) (state.Snapshot, humane.Error) {
 	jobs.mutex.Lock()
 	defer jobs.mutex.Unlock()
 
-	current := state.Snapshot{Versions: map[string]string{}, Totals: maps.Clone(jobs.Totals)}
+	current := state.Snapshot{Versions: map[string]string{}, Incomplete: jobs.Empty && jobs.restored == nil}
+	if !current.Incomplete {
+		current.Totals, current.Blocked = maps.Clone(jobs.Totals), maps.Clone(jobs.Blocked)
+	}
+
 	for name, document := range jobs.documents {
 		current.Versions[name] = document.Version
 	}

@@ -24,6 +24,7 @@ type Store struct {
 
 	mutex       sync.Mutex
 	starts      []state.Start
+	takenBack   []state.Start
 	failures    []state.Failure
 	settlements []state.Settlement
 }
@@ -47,6 +48,24 @@ func (store *Store) Start(_ context.Context, start state.Start) (state.Started, 
 	}
 
 	return answer, nil
+}
+
+// TakeBack implements state.Store.
+func (store *Store) TakeBack(_ context.Context, start state.Start) humane.Error {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	store.takenBack = append(store.takenBack, start)
+
+	return nil
+}
+
+// TakenBack returns the requests that were taken back.
+func (store *Store) TakenBack() []state.Start {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	return slices.Clone(store.takenBack)
 }
 
 // Next implements state.Store. It returns the first upstream that wasn't

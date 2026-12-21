@@ -394,6 +394,11 @@ type Settlement struct {
 	// Session is the key of the conversation.
 	Session string
 
+	// Late is set when the request could not be settled at its end and
+	// went into the log. Somebody may import that log days later, so the
+	// shared state remembers for longer that it was charged.
+	Late bool
+
 	// Event holds the request's facts, its cost included.
 	Event Event
 }
@@ -621,6 +626,10 @@ type Document struct {
 
 // Snapshot is what every replica looks at all the time.
 type Snapshot struct {
+	// Incomplete is set while Redis is empty and no worker has filled it.
+	// Blocked and Totals say nothing then.
+	Incomplete bool
+
 	// Proofs are the last proof of every upstream.
 	Proofs []retention.Proof
 

@@ -1,6 +1,7 @@
 package snapshot_test
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
+	"github.com/spechtlabs/ai-gateway/pkg/metering/cost"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/state/mocks"
 	"github.com/spechtlabs/ai-gateway/pkg/state/snapshot"
@@ -83,5 +85,48 @@ func TestRefreshUpdatesProofs(t *testing.T) {
 
 	if _, reason := gate.Clear("bedrock", required); reason != "" {
 		t.Errorf("not cleared with a proof: %s", reason)
+	}
+}
+
+// An empty Redis lists no blocked user. That must not let anybody back in.
+func TestRefreshOnAnEmptyRedis(t *testing.T) {
+	t.Parallel()
+
+	full := &mocks.Jobs{Blocked: map[string]string{"u:1": "lost laptop"}, Totals: map[string]cost.Micros{"2026-12-21": 7}}
+
+	cases := []struct {
+		name         string
+		before       bool
+		wantErr      bool
+		wantInformed bool
+	}{
+		{name: "a replica that saw it full", before: true, wantInformed: true},
+		{name: "a replica that starts", wantErr: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			shared := &mocks.Jobs{Blocked: maps.Clone(full.Blocked), Totals: maps.Clone(full.Totals)}
+			watcher := snapshot.New(shared, retention.NewGate(nil), otelzap.New(zap.NewNop()))
+
+			if tc.before {
+				if refreshErr := watcher.Refresh(t.Context()); refreshErr != nil || !watcher.Complete() {
+					t.Fatalf("a full Redis: %v, complete %v", refreshErr, watcher.Complete())
+				}
+			}
+
+			shared.Empty = true
+
+			refreshErr := watcher.Refresh(t.Context())
+			if (refreshErr != nil) != tc.wantErr || watcher.Informed() != tc.wantInformed || watcher.Complete() {
+				t.Fatalf("an empty Redis: %v, informed %v, complete %v", refreshErr, watcher.Informed(), watcher.Complete())
+			}
+
+			if tc.before && watcher.Blocked()["u:1"] == "" {
+				t.Error("the blocked user may use the gateway again")
+			}
+		})
 	}
 }

@@ -3,7 +3,6 @@ package app_test
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -26,6 +25,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/internal/app"
 	"github.com/spechtlabs/ai-gateway/pkg/mockprovider"
 	"github.com/spechtlabs/ai-gateway/pkg/state/redis"
+	"github.com/spechtlabs/ai-gateway/pkg/state/redis/redistest"
 	"github.com/spechtlabs/ai-gateway/pkg/store/postgres"
 	"github.com/spechtlabs/ai-gateway/pkg/store/postgres/postgrestest"
 )
@@ -86,7 +86,8 @@ func startWith(t *testing.T, change func(content string) string) *gateway {
 		t.Skip("no test Valkey, start it with `mise run test:up`")
 	}
 
-	alone(t, redisAddress)
+	// Registered before the gateway starts, so the turn ends after it stopped.
+	redistest.Alone(t, redisAddress)
 
 	if flushErr := client.FlushDB(t.Context()).Err(); flushErr != nil {
 		t.Fatal(flushErr)
@@ -206,54 +207,6 @@ models:
 	})
 
 	return running
-}
-
-// alone waits until no other gateway of these tests uses the Valkey, also
-// not one of a second `go test` on the same machine: its jobs would store
-// the usage events of this one in its own database, and its start would
-// empty the shared state under this one.
-//
-// The mark is in another database of the Valkey than the state, so that
-// emptying the state leaves it.
-func alone(t *testing.T, address string) {
-	t.Helper()
-
-	const (
-		key = "aigw:test:gateway"
-
-		// life ends the turn of a test process that was killed.
-		life = 2 * time.Minute
-	)
-
-	marks := goredis.NewClient(&goredis.Options{Addr: address, DB: 1})
-	mine := rand.Text()
-
-	for deadline := time.Now().Add(2 * life); ; time.Sleep(100 * time.Millisecond) {
-		taken, takeErr := marks.SetNX(t.Context(), key, mine, life).Result()
-		if takeErr != nil {
-			t.Fatal(takeErr)
-		}
-
-		if taken {
-			break
-		}
-
-		if time.Now().After(deadline) {
-			t.Fatal("another test kept the Valkey for too long")
-		}
-	}
-
-	// Registered before the gateway starts, so it runs after the gateway
-	// stopped.
-	t.Cleanup(func() {
-		ctx := context.WithoutCancel(t.Context())
-
-		if holder, _ := marks.Get(ctx, key).Result(); holder == mine {
-			_ = marks.Del(ctx, key).Err()
-		}
-
-		_ = marks.Close()
-	})
 }
 
 func freeAddress(t *testing.T) string {

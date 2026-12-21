@@ -33,6 +33,7 @@ type Watcher struct {
 	loaded   map[string]string
 	failed   map[string]string
 	missing  atomic.Int64
+	complete atomic.Bool
 	last     atomic.Pointer[state.Snapshot]
 	logger   *otelzap.Logger
 }
@@ -86,9 +87,27 @@ func (watcher *Watcher) Refresh(ctx context.Context) humane.Error {
 
 	watcher.missing.Store(missing)
 	watcher.gate.Update(current.Proofs)
+	watcher.complete.Store(!current.Incomplete)
+
+	// An empty Redis knows of no blocked user. The ones from before stay
+	// blocked, and a replica that never saw any waits for a worker.
+	if current.Incomplete {
+		previous := watcher.last.Load()
+		if previous == nil {
+			return humane.New("Redis is empty, and no worker has filled it yet.", "Check that a worker runs and reaches Postgres.")
+		}
+
+		current.Blocked, current.Totals = previous.Blocked, previous.Totals
+	}
+
 	watcher.last.Store(&current)
 
 	return nil
+}
+
+// Complete reports whether the last look found everything a worker restores.
+func (watcher *Watcher) Complete() bool {
+	return watcher.complete.Load()
 }
 
 func (watcher *Watcher) load(ctx context.Context, name string, load Load) humane.Error {

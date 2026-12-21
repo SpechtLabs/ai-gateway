@@ -135,6 +135,9 @@ func (store *fixedStore) Start(_ context.Context, start state.Start) (state.Star
 	return started, nil
 }
 
+// TakeBack implements state.Store.
+func (*fixedStore) TakeBack(context.Context, state.Start) humane.Error { return nil }
+
 // Next implements state.Store. There is no recorded answer from elsewhere.
 func (*fixedStore) Next(context.Context, state.Start, []string) (state.Started, humane.Error) {
 	return state.Started{Verdict: state.VerdictNone}, nil

@@ -154,13 +154,13 @@ The gateway keeps answering for five minutes and then stops, because unlimited s
 During those five minutes:
 
 - A replica uses the last spend it saw for a person and counts on top of it in its own memory. Someone it has never seen gets an allowance of $5.
-- Blocked users stay blocked, because the list is in every replica's snapshot.
-- Finished requests are kept in memory and written to the log, without content. They are settled when Redis returns. A replica that is told to stop keeps trying for 5 seconds, which is enough for a worker that is about to fill an empty Redis. If the replica stops or dies before that, `aigw usage import` reads them from the log, and importing a log twice changes nothing.
+- Blocked users stay blocked, because the list is in every replica's snapshot. A replica that starts while Redis is empty has no list, so it isn't ready until a worker has filled Redis.
+- Finished requests are kept in memory and written to the log, without content. They are settled when Redis returns. A replica that is told to stop keeps trying for 5 seconds, which is enough for a worker that is about to fill an empty Redis. If the replica stops or dies before that, `aigw usage import` reads them from the log. Importing a log twice changes nothing, and that holds for a week after the requests ended. Older ones are left out.
 
 `aigw_requests_degraded_total` counts the requests decided this way.
 
 A Redis that comes back empty must not hand everyone a fresh budget.
-A marker key says that the state is complete; while it is missing, replicas behave as if Redis were still away, and a worker restores this window's spend, the grants and the blocks from Postgres before it sets the marker.
+A marker key says that the state is complete; while it is missing, replicas behave as if Redis were still away, with the same five minutes, and a worker restores this window's spend, the grants and the blocks from Postgres before it sets the marker.
 If Redis kept usage events that no worker has stored yet, because it lost the marker and little else, the restore adds what they charged to the numbers of Postgres, each event once, so the budget doesn't forget them.
 Don't create the missing keys by hand.
 
