@@ -35,8 +35,8 @@ Nothing else in the gateway holds it.
 | Logs | One line per request: request ID, user ID and name, groups, client and version, session, model, upstream, the provider's request ID, status, tokens, cost, time to first byte, the names of dropped parameters, and what policies and secret detection reported | Prompts, answers, tool arguments, credentials of any kind, the values of dropped parameters |
 | Traces | The same facts as span attributes under `aigw.*`, with spans for each call to a provider and each search | Content, unless you set `telemetry.content` |
 | Metrics | Counts by model, upstream, status and program | Any user, session or request ID |
-| Redis | Spend per person and window, sessions with their upstream, quota pools, usage events until a worker stored them | Content, unless you set `store.content`: then the content of the last thousand requests waits there for a worker |
-| Postgres | Users with their display name, usage events, sessions, hourly and daily totals, grants, blocks, prices, the audit log, shadow reports, and the last valid limits and policies | Content, unless you set `store.content` |
+| Redis | Spend per person and window, sessions with their upstream, quota pools, usage events and the reasons of refused requests until a worker stored them | Content, unless you set `store.content`: then the sealed content of the last thousand requests waits there for a worker |
+| Postgres | Users with their display name, usage events, why a request was refused, sessions, hourly and daily totals, grants, blocks, prices, the audit log, shadow reports, and the last valid limits and policies | Content, unless you set `store.content`, and then only sealed |
 
 The log also names people.
 That is why sending it away is a choice of its own: logs go to stderr, and leave through OTLP only with `OTEL_LOGS_EXPORTER=otlp`.
@@ -48,6 +48,7 @@ A secret that detection finds is reported as the name of its detector and the pl
 The value appears nowhere, and a policy never sees it either.
 
 Usage events stay for `store.keepEvents`, 400 days by default.
+The record of a refused request, which has codes, names and numbers and nothing of the prompt, stays for `store.keepRefusals`, 30 days by default.
 
 ## Content in traces is a setting
 
@@ -102,6 +103,17 @@ Five things limit the damage.
 Content travels from the replicas to a worker through Redis, which keeps the last thousand requests' worth and drops the oldest beyond that.
 So a worker that is away for long loses content instead of filling the store every request depends on, and Redis needs room for it: up to a thousand times three bodies of `store.maxContentBytes` in the worst case.
 Content that can't be handed over is lost, and the request it belonged to is unaffected.
+
+Work out the room before you set `full`, because stored content is large next to everything else the gateway keeps.
+A usage event is a kilobyte or so. The content of one request is the whole conversation, a second copy of it where the gateway changed or translated it for the provider, and the answer, all sealed and written as base64, which adds a third.
+In a load test with request bodies of 100 KiB, each request left about 140 KB in the store.
+With bodies of 400 KiB at 150 requests a second, about 50 MB a second went into Valkey's log and into Postgres, and the test filled a disk of 47 GB.
+A coding agent sends its whole conversation with every turn, so bodies of that size are ordinary late in a session.
+
+Multiply your own numbers: requests a day, times what one request leaves, times the days of `store.keepContent`.
+At 140 KB a request, 100,000 requests a day and 72 hours, that is about 42 GB in Postgres before indexes and before the space deleted rows hold until a vacuum returns it.
+Three settings bring it down: a smaller `store.maxContentBytes`, which is the cap on the texts of each body, a shorter `store.keepContent`, and `redacted` or `none` for everybody but the trial you need it for.
+If Valkey writes its log to a disk, give that disk the same thought, and set an alert on both disks before the first day.
 
 The copy is the only part a client waits for: about 20 microseconds for a short request and 60 for a conversation of 400 kB, measured by `BenchmarkStoredContent` on a laptop.
 Everything else happens after the handler has returned and the client has its whole answer: putting a stream together, cutting or redacting, sealing and the call to Redis.

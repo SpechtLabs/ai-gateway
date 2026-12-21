@@ -3,11 +3,17 @@
 // the streams open, and compares the times to the first event. The stack has to
 // be up: `mise run dev:up`.
 //
+// It refuses to start against a stack with a key of a real provider, against
+// a gateway that stores content unless -keep-content is given, and when the
+// Docker disk would be left with less than -min-free. It runs from the root
+// of the repository.
+//
 // It's a Go program and not a k6 script because k6's HTTP client returns a
 // response only when it is complete. It can't see the first event of a stream,
 // and it would hold every answer in memory.
 //
 //	main.go    flags, the verdict and the exit code
+//	guard.go   what keeps a run from costing money or filling the disk
 //	run.go     sends requests at a steady rate
 //	stream.go  one request and the times of its stream
 package main
@@ -19,6 +25,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -31,6 +38,10 @@ const (
 	exitMissed = 1
 	exitError  = 2
 )
+
+// defaultMinFreeGiB is what the Docker disk keeps free unless -min-free says
+// otherwise. A Postgres that runs out of room stops, and so does the stack.
+const defaultMinFreeGiB = 10
 
 // maxDirect is the slowest p99 without the gateway that still allows a verdict.
 // Above it, the numbers describe the machine and not the gateway.
@@ -47,6 +58,12 @@ type settings struct {
 	users   int
 	maxP50  time.Duration
 	maxP99  time.Duration
+
+	// keepContent allows a run against a gateway that stores content.
+	keepContent bool
+
+	// minFreeGiB is the free space the Docker disk must keep.
+	minFreeGiB int
 }
 
 func main() {
@@ -69,11 +86,14 @@ func run() int {
 	flags.DurationVar(&chosen.maxP50, "max-p50", 5*time.Millisecond, "target for the added time at p50")
 	flags.DurationVar(&chosen.maxP99, "max-p99", 15*time.Millisecond, "target for the added time at p99")
 
+	flags.BoolVar(&chosen.keepContent, "keep-content", false, "run although the gateway stores the content of every request, which fills the disk")
+	flags.IntVar(&chosen.minFreeGiB, "min-free", defaultMinFreeGiB, "GiB the Docker disk must keep free; the run doesn't start or stops early below it")
+
 	if parseErr := flags.Parse(os.Args[1:]); parseErr != nil {
 		return exitError
 	}
 
-	result, loadErr := load(ctx, chosen)
+	result, loadErr := load(ctx, os.Stdout, chosen, guard{run: execute, every: diskInterval})
 	if loadErr != nil {
 		_, _ = fmt.Fprintln(os.Stderr, loadErr.Display())
 
@@ -87,23 +107,59 @@ func run() int {
 	return exitOK
 }
 
-// load sets up the mock, runs the test, and puts the mock back.
-func load(ctx context.Context, chosen settings) (*result, humane.Error) {
-	if chosen.rate < directShare || chosen.users < 1 || chosen.bodyKiB < 1 || chosen.stream < chunkPause {
+// load checks that the run is safe, sets up the mock, runs the test, and
+// puts the mock back.
+func load(ctx context.Context, out io.Writer, chosen settings, checks guard) (*result, humane.Error) {
+	if chosen.rate < directShare || chosen.users < 1 || chosen.bodyKiB < 1 || chosen.stream < chunkPause || chosen.minFreeGiB < 0 {
 		return nil, humane.New("The flags describe no load.",
-			fmt.Sprintf("Use a rate of at least %d, and at least one user, 1 KiB and a stream of %s.", directShare, chunkPause))
+			fmt.Sprintf("Use a rate of at least %d, and at least one user, 1 KiB and a stream of %s.", directShare, chunkPause),
+			"Use a -min-free of 0 or more.")
+	}
+
+	// Before anything is sent or changed.
+	if realErr := checks.mockOnly(ctx); realErr != nil {
+		return nil, realErr
 	}
 
 	runner := newRunner(chosen)
+
+	// Also after Ctrl-C, when ctx has ended.
+	defer runner.resetMock(context.WithoutCancel(ctx))
 
 	if prepareErr := runner.prepare(ctx); prepareErr != nil {
 		return nil, prepareErr
 	}
 
-	// Also after Ctrl-C, when ctx has ended.
-	defer runner.resetMock(context.WithoutCancel(ctx))
+	if admitErr := runner.admit(ctx, out, checks); admitErr != nil {
+		return nil, admitErr
+	}
 
-	return runner.run(ctx), nil
+	running, stop := context.WithCancel(ctx)
+	defer stop()
+
+	stopped := make(chan humane.Error, 1)
+
+	var watching sync.WaitGroup
+
+	watching.Go(func() {
+		runner.watch(running, checks, func(why humane.Error) {
+			stopped <- why
+
+			stop()
+		})
+	})
+
+	measured := runner.run(running)
+
+	stop()
+	watching.Wait()
+
+	select {
+	case why := <-stopped:
+		return nil, why
+	default:
+		return measured, nil
+	}
 }
 
 // report prints the numbers and says whether the targets are met.

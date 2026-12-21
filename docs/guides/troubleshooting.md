@@ -272,7 +272,29 @@ Each one of the route is there in order, as `called`, `skipped` or `unused`, wit
 | `called`, with `moved` after its call | It was tried and failed, and the request went on. The call has the status and the kind of failure |
 
 [Why a request went where it went](../understanding/request-path.md#why-a-request-went-where-it-went) lists every code.
-A request from before the gateway kept its way shows its calls only, and a request that was refused before it started has no entry: its error says why.
+A request from before the gateway kept its way shows its calls only.
+
+### Why was my request refused
+
+The same command and the same view answer for a request that never reached a provider, under the request ID the error carried in `X-Aigw-Request-Id`.
+
+```console
+$ aigw usage explain 019b76da-a800-7a1a-8000-0000000000a2
+Model:      claude-opus-5-5
+Asked for:  opus
+Renamed:    `opus` is an alias of claude-opus-5-5.
+Refused:    No grant lets the person use "claude-opus-5-5". (status 403, model_not_allowed)
+```
+
+`Refused` has one of twelve codes that start with `refused_`, which [Why the gateway refused it](../understanding/request-path.md#why-the-gateway-refused-it) lists.
+A budget names itself with what was spent and its limit, and where no provider could take the request, each provider of the route is listed with its own reason, as in the table above.
+The status and the error code in brackets are the ones the program got, so the [error codes](#error-codes) on this page lead on from there.
+
+Three things explain a refusal without a record:
+
+- The request had no valid token. Anybody can send such a request, so the gateway keeps nothing for it.
+- The person sent many refused requests in a row. Each replica records the first six of a person in a minute.
+- It is older than `store.keepRefusals`, which is 30 days by default.
 
 ## Status 503: the gateway cannot decide right now
 

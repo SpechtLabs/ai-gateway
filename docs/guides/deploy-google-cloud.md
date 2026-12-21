@@ -239,6 +239,29 @@ extra_paths = [
 Every other path of the API host goes to the gateway.
 The backend service brings its own security policy, because the gateway's rules don't apply to it.
 
+## Keep prompts and answers
+
+Skip this unless you mean to set `store.content` to `redacted` or `full`, and read [Stored content is a setting](../understanding/data.md#stored-content-is-a-setting) first: it says what your users have to be told and how much room the content takes.
+
+The replicas seal stored content with the sealing keys, and the `admin` role opens it for a reader, so `admin` needs the keys as well.
+In the Terraform that is one variable and one more role on each sealing secret:
+
+```hcl
+stored_content = true
+
+secrets = {
+  "sealing-key-1"  = ["serve", "admin"]
+  "vercel-api-key" = ["serve", "worker"]
+}
+```
+
+`stored_content` lets the `admin` service account use the KMS key that protects the sealing keys.
+A plan in which a secret named `sealing-*` leaves `admin` out is refused, so the two can't drift apart.
+Apply this before the config changes, or the `admin` role doesn't start: it reads the keys at startup once content is kept.
+
+Then set `store.content`, `store.keepContent` and `auth.contentReaders` in the config and roll it out.
+Check the disk of Cloud SQL and the memory of Valkey against the figures of that page before the first busy day.
+
 ## Check that it works
 
 A request without a token has to be refused by the gateway itself:

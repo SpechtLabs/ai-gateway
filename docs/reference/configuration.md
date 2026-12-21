@@ -147,7 +147,7 @@ The oldest version the gateway is tested with is Postgres 17.
 | `postgres.members` | list | empty | Logins that act as the owner. `aigw migrate` grants them the role |
 | `postgres.migrate` | string | `job` | Who brings the tables up to date. `job`: only `aigw migrate`, and the other roles refuse to start on tables that are too old. `auto`: the `admin` and `worker` roles do it when they start, which suits a small deployment |
 | `keepEvents` | duration | `9600h` | How long single usage events are kept, 400 days by default |
-| `keepRefusals` | duration | `720h` | How long the gateway keeps [why it refused a request](../understanding/request-path.md#why-a-request-went-where-it-went) before it started, 30 days by default |
+| `keepRefusals` | duration | `720h` | How long the gateway keeps [why it refused a request](../understanding/request-path.md#why-a-request-went-where-it-went) before it started, 30 days by default. A worker deletes older ones; with `0` it deletes none |
 | `content` | string | `none` | Whether the gateway keeps prompts and answers in Postgres: `none`, `redacted` or `full`. Read [stored content is a setting](../understanding/data.md#stored-content-is-a-setting) before you change it. Both need `sealing.keys`, for the `serve` and the `admin` role, and `full` needs `auth.contentReaders` |
 | `keepContent` | duration | `72h` | How long stored content is kept. A worker deletes it after that |
 | `maxContentBytes` | integer | `262144` | How much of the texts of each stored body is kept, up to 4194304. A longer body is cut inside its texts, marked, and stays JSON |
