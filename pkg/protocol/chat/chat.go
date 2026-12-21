@@ -5,7 +5,6 @@
 package chat
 
 import (
-	"encoding/json"
 	"net/http"
 	"slices"
 
@@ -82,7 +81,7 @@ func (Codec) WriteError(writer http.ResponseWriter, failure protocol.Failure) {
 
 // StreamError implements protocol.Codec.
 func (Codec) StreamError(failure protocol.Failure) []byte {
-	encoded, _ := json.Marshal(map[string]any{"error": openai.Detail(failure)}) //nolint:errchkjson // Strings only.
+	encoded := protocol.EncodeError(map[string]any{"error": openai.Detail(failure)})
 
 	return slices.Concat([]byte("data: "), encoded, []byte("\n\n"))
 }

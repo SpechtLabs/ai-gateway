@@ -21,6 +21,8 @@ mise run build
 ```
 
 The result is `bin/aigw`.
+That is all a client needs.
+A binary built this way has no web UI in it: if you also run a gateway from it with `aigw all` or `aigw admin`, `/ui/` answers 503 until you run `mise run web:build` and then `mise run build` again.
 Put it somewhere on your `PATH` and leave it there: the coding agents call it by its absolute path every time they need a token.
 
 ## Sign in and set up

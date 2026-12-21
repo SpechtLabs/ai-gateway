@@ -166,6 +166,95 @@ An app you registered before you set `AIGW_PUBLIC_URL` also needs `https://<mach
 `AIGW_ADMIN_GROUP` names one of your groups at tsidp whose members get the admin pages.
 Never publish port 9000: the mock there signs a token for anyone.
 
+## Run one process without compose
+
+The stack above is the whole deployment in small.
+To try a change to the gateway against a Postgres and a Valkey you already have on your machine, one process is enough: `aigw all` runs the gateway, the worker and the web UI on one port.
+
+Build both binaries, with the web UI in them, and start the mock, which is the provider and the issuer at once:
+
+```bash
+mise run web:build
+mise run build
+bin/aigw-mock          # listens on 127.0.0.1:9000; MOCK_LISTEN and MOCK_ISSUER_URL change that
+```
+
+If you have no Postgres or Valkey, these two are the images the stack uses:
+
+```bash
+docker run -d --name aigw-postgres -p 5432:5432 -e POSTGRES_PASSWORD=local postgres:18-alpine
+docker run -d --name aigw-valkey -p 6379:6379 valkey/valkey:8.1-alpine
+```
+
+A configuration for this needs two things that only an error message tells you otherwise.
+`development: true` allows an upstream of type `mock` and an issuer without TLS, and `store.postgres.tls: disable` is for a Postgres without a certificate, because the default is `verify-full`.
+
+```yaml
+development: true                        # allows the mock upstream and an issuer without TLS
+
+server:
+  listen: "127.0.0.1:8080"
+  publicURL: "http://localhost:8080"
+
+state:
+  redis: { address: "localhost:6379" }
+
+store:
+  postgres:
+    address: "localhost:5432"
+    database: postgres
+    username: postgres
+    password: "env://AIGW_POSTGRES_PASSWORD"
+    tls: disable                         # the default, verify-full, needs a certificate
+
+auth:
+  adminGroups: [admin]
+  issuers:
+    - name: mock
+      issuer: "http://localhost:9000"
+      audiences: [aigw-local]
+      userClaim: sub
+      nameClaim: email
+      groupsClaim: roles
+
+upstreams:
+  mock:
+    type: mock
+    baseURL: "http://localhost:9000"
+    residency: global
+    models:
+      - model: claude-sonnet-5-5
+        price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 }
+
+routes:
+  - { models: ["*"], upstreams: [mock] }
+
+modelGroups:
+  general: ["*"]
+
+modelAccess:
+  default: [general]
+
+budgets:
+  - name: weekly
+    window: { type: fixed, every: week }
+    default: 50
+
+models:
+  - name: claude-sonnet-5-5
+```
+
+Save it as `aigw.yaml` and start the gateway in a second terminal:
+
+```bash
+export AIGW_POSTGRES_PASSWORD=local
+bin/aigw all --migrate --config aigw.yaml
+```
+
+`--migrate` creates the tables before the process answers.
+The token and the request are the ones of the [quickstart](getting-started/quickstart.md#send-a-request), and the web UI is at `http://localhost:8080/ui/`.
+This configuration passes `aigw config validate`; it has no secret detection, no policies and one model, so add what your change needs from `deploy/local/aigw.yaml`.
+
 ## Add real providers
 
 Copy the two key lines from `deploy/.env.example` to `deploy/.env`, fill in what you have, and run `mise run dev:up` again.

@@ -62,7 +62,7 @@ func WriteError(writer http.ResponseWriter, failure protocol.Failure) {
 	writer.WriteHeader(failure.Status)
 
 	// The client is gone when this fails, so there is nobody left to tell.
-	_ = json.NewEncoder(writer).Encode(map[string]ErrorDetail{"error": Detail(failure)})
+	_, _ = writer.Write(protocol.EncodeError(map[string]ErrorDetail{"error": Detail(failure)}))
 }
 
 // ListedModel is one entry of the model list.

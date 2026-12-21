@@ -1,7 +1,6 @@
 package anthropic
 
 import (
-	"encoding/json"
 	"net/http"
 	"slices"
 
@@ -57,9 +56,7 @@ func encode(failure protocol.Failure) []byte {
 		kind = "api_error"
 	}
 
-	encoded, _ := json.Marshal(errorBody{ //nolint:errchkjson // Strings only.
+	return protocol.EncodeError(errorBody{
 		Type: "error", Error: errorDetail{Type: kind, Message: protocol.Message(failure.Problem), Code: failure.ErrorCode()}, RequestID: failure.RequestID,
 	})
-
-	return encoded
 }

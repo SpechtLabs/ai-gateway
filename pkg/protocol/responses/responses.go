@@ -5,7 +5,6 @@
 package responses
 
 import (
-	"encoding/json"
 	"net/http"
 	"slices"
 
@@ -78,7 +77,7 @@ func (Codec) WriteError(writer http.ResponseWriter, failure protocol.Failure) {
 
 // StreamError implements protocol.Codec.
 func (Codec) StreamError(failure protocol.Failure) []byte {
-	encoded, _ := json.Marshal(map[string]any{ //nolint:errchkjson // Strings only.
+	encoded := protocol.EncodeError(map[string]any{
 		"type": "response.failed",
 		"response": map[string]any{
 			"id": failure.RequestID, "object": "response", "status": "failed", "output": []any{}, "error": openai.Detail(failure),

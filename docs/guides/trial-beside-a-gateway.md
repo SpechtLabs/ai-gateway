@@ -47,7 +47,8 @@ You need:
 - a load balancer of the kind `EXTERNAL_MANAGED`, which is the global external Application Load Balancer. The module's backend service doesn't fit a classic one,
 - an Artifact Registry repository the project can pull from, and a bucket the service account can read,
 - the email address of the service account your gateway runs as,
-- Docker with `buildx`, and [mise](https://mise.jdx.dev).
+- Docker with `buildx`, and [mise](https://mise.jdx.dev),
+- the `aigw` binary on your machine, for `aigw config validate`, `aigw login` and `aigw setup` below. [Get `aigw`](../getting-started/connect-a-client.md#get-aigw) builds it from the repository as `bin/aigw`.
 
 ## Build and push the image
 
@@ -177,7 +178,17 @@ Leave `admin.publicURL` out: one process serves everything on one address.
 
 The rest of the file, `models`, `routes`, `modelAccess` and `budgets`, is yours to write.
 [Write the configuration](configure.md) builds it up, and [Move over from LiteLLM](migrate-from-litellm.md#where-each-setting-goes) maps each LiteLLM setting to its key, so that the trial offers the model names your clients already use.
-For a first trial, grant the models to one group and give `modelAccess.default` an empty list, so that nobody outside that group spends anything.
+For a first trial, grant the models to one group and give `modelAccess.default` an empty list, so that nobody outside that group spends anything:
+
+```yaml
+modelGroups:
+  general: ["*"]
+
+modelAccess:
+  default: []
+  grants:
+    - { group: engineering, models: [general] }
+```
 
 Look up the model strings and the prices, which go into a lock file next to the configuration, and read that file.
 Then join the two into one file and upload it.
