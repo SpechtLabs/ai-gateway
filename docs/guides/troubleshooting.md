@@ -246,6 +246,34 @@ The usage event of such a request lists every call in `tried`, and its `side` is
 For `The gateway could not use`, the `kind` is `auth`.
 Check the role, the federated credential or the key of that upstream, and whether the model or deployment in `id` still exists: a 401, 402, 403 or 404 of a provider counts as this kind, because none of them is about the user.
 
+## Why did my request go to another provider
+
+Nothing failed here, and somebody still wants to know: the answer came from a provider they didn't expect, or took a detour.
+The gateway keeps the way of every request that started, without anything of the prompt.
+
+```bash
+aigw usage explain 019b76da-a800-7a1a-8000-0000000000a1
+```
+
+The request ID is in the response header `X-Aigw-Request-Id`.
+The web UI shows the same under **Why it went here** when you open a request, and `GET /api/v1/usage/events/{id}/decision` returns it as JSON.
+People see their own requests, viewers and admins everyone's.
+
+Read the list of providers first.
+Each one of the route is there in order, as `called`, `skipped` or `unused`, with a reason:
+
+| The reason of the provider you expected | What happened |
+|---|---|
+| `quota_full` | Its quota was at the mark where it takes no more, so the request overflowed to the next one. The sentence has the numbers |
+| `breaker_open` | It was out after errors. [How failover keeps a session alive](../understanding/failover.md) says when it comes back |
+| `session_elsewhere` | The session already runs at another provider, and moving it would lose that provider's cache |
+| `retention_unproven`, `residency` | A data policy ruled it out for this request |
+| `format_not_offered`, `model_not_offered`, `upstream_unavailable` | It couldn't have taken this request at all |
+| `called`, with `moved` after its call | It was tried and failed, and the request went on. The call has the status and the kind of failure |
+
+[Why a request went where it went](../understanding/request-path.md#why-a-request-went-where-it-went) lists every code.
+A request from before the gateway kept its way shows its calls only, and a request that was refused before it started has no entry: its error says why.
+
 ## Status 503: the gateway cannot decide right now
 
 | Message | Cause | Do this |

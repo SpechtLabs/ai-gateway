@@ -271,7 +271,7 @@ A person who joins needs the group you granted the models to, and the two comman
 ## Watch it
 
 - **The web UI** at `https://ai-trial.example.com/ui/` shows your sessions and requests as you work. With a group in `auth.adminGroups` you see everyone's.
-- **Each request** lists the providers that were called for it, in order, with the status and the time each took. That is `tried` on the usage event, and [Whose failure it was](../reference/api.md#whose-failure-it-was) explains it. A request that needed a second provider is the thing to look for in a trial: it tells you whether a session survives a move.
+- **Each request** says why it went where it went: open it in the web UI and read **Why it went here**, or run `aigw usage explain <request ID>`. Both list every provider of the route with the reason it was called or left out, and every call with its status, its times and what followed it. [Why a request went where it went](../understanding/request-path.md#why-a-request-went-where-it-went) has every reason. A request that needed a second provider is the thing to look for in a trial: it tells you whether a session survives a move.
 - **Providers** in the web UI adds those calls up per provider, with failovers and the times a model was taken out.
 - **Cost.** Compare `aigw usage get --everyone --by upstream --since 7d` with what the providers report for the same days. The trial uses the accounts of your current gateway, so the provider's total holds both; compare by day and model, on a day when you know what went through the trial.
 - **The log** of the Cloud Run service has one line per request, without prompts.
@@ -303,6 +303,5 @@ To go on instead of going back, the trial's database is a real one: [Go live](go
   - how many sign-ins Memorystore takes at once when every replica starts in the same second.
 - **No real provider has answered through this gateway in a test.** That your existing role and app accept this gateway's tokens follows from how the trust is written in `deploy/terraform/aws` and `deploy/terraform/azure`; if yours were written by hand, compare the audiences.
 - **The two rules for the URL map are examples.** They follow the Google provider's documentation and were not applied.
-- **The web UI can't yet show why a request went where it went.** The view exists, and the gateway doesn't serve its data yet; until then `tried` is what there is.
 
 [What is proven so far](../plan.md#what-is-proven-so-far) has the state of everything else.

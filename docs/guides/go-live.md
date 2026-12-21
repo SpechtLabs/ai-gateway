@@ -56,6 +56,7 @@ With Entra the claims are app roles, and in both cases only groups that contain 
 1. Connect your own coding agents with [Connect your coding agents](../getting-started/connect-a-client.md) and work through it for a week.
 1. If a setup tool writes the client configuration at your company, check it against [what clients lose](migrate-from-litellm.md#what-clients-lose).
 1. Give the first group its access in `modelAccess`, with limits you can defend, and tell them where [Troubleshooting](troubleshooting.md) is.
+1. When someone asks why their request ran at another provider, answer with `aigw usage explain <request ID>`, as in [Why did my request go to another provider](troubleshooting.md#why-did-my-request-go-to-another-provider).
 1. Compare the gateway's cost per provider with the provider's invoice after the first full week.
 
 **Check:** the two cost figures differ by less than you would argue about with finance, no request of that week failed with a status `502` whose side is `gateway` in **Providers** of the web UI, and nobody had to ask you what an error message means.

@@ -38,6 +38,14 @@ Go to `http://localhost:8080/ui/`.
 The load balancer of the stack sends `/ui/`, `/api/` and `/auth/` to the admin role and everything else to the gateways, so one address serves the UI and the inference API.
 The mock asks who you are: the group `admin` shows every page, `viewer` the same without changes, and without a group you see your own usage.
 
+::: warning This stack keeps every prompt and answer for 72 hours
+`deploy/local/aigw.yaml` sets `store.content: full`, so that the web UI can show what a request carried.
+Every request, its translated form and its answer are stored in the stack's Postgres for 72 hours, and the group `admin` can read them.
+That includes requests to real providers once you [add their keys](#add-real-providers): what you send through this stack to a real model is on your disk for three days.
+Set `store.content: none` in that file if you don't want that.
+[Stored content is a setting](understanding/data.md#stored-content-is-a-setting) explains what is kept and who may read it.
+:::
+
 The same numbers are available on the command line:
 
 ```bash
@@ -197,6 +205,8 @@ docker compose -f deploy/compose.yaml logs serve | grep 019b76da-a800-79dd-84e4-
 ```
 
 Prompts and answers are in neither the logs nor the traces.
+In this stack they are in Postgres for 72 hours, as the warning under [Open the web UI](#open-the-web-ui) says, and an admin can open them from the request in the web UI.
+`bin/aigw usage explain <request ID>` shows which providers the request went to and why.
 The same lines are in Grafana under Explore, Loki, where `{service_name="aigw"} |= "019b76da-a800-79dd-84e4-61268c8034f5"` finds a request on every replica at once.
 For a refused token, the line `token refused` has the `cause`.
 [Troubleshooting](guides/troubleshooting.md) lists every refusal by its status and message.

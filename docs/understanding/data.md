@@ -76,10 +76,10 @@ It doesn't unless somebody sets `store.content`, and it exists for two jobs: sho
 | `full` | The three bodies as they were |
 
 The three bodies are the request as the program sent it, the request as the provider got it after translation, and the answer as the program received it; a stream is put together into its final message with its tool calls.
-The request's headers are kept without any that names a key, a token, a cookie or a signature.
+The request's headers are kept without any whose name contains `auth`, `cookie`, `key`, `token`, `secret`, `session`, `signature`, `password` or `credential`.
 Each body is cut at `store.maxContentBytes`, 256 KiB by default, and says so.
 
-With `none`, the code that copies a body doesn't exist in the running gateway, and nothing is ever asked for one.
+With `none`, the running gateway has nothing that copies a body, and nothing is ever asked for one.
 
 Be plain with your users about what the other two values mean.
 Every prompt and every answer of every person sits in a database that your operators run, for `store.keepContent`, which is 72 hours by default; a worker deletes it after that, also once the setting is back at `none`.
