@@ -23,6 +23,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/config/file"
 	"github.com/spechtlabs/ai-gateway/pkg/config/lock"
 	"github.com/spechtlabs/ai-gateway/pkg/config/remote"
+	"github.com/spechtlabs/ai-gateway/pkg/state/snapshot"
 	"github.com/spechtlabs/ai-gateway/pkg/telemetry"
 	"github.com/spechtlabs/ai-gateway/pkg/telemetry/metric"
 )
@@ -44,8 +45,9 @@ type Build struct {
 
 // App is the wired application.
 type App struct {
-	build  Build
-	lookup func(name string) (string, bool)
+	build   Build
+	lookup  func(name string) (string, bool)
+	refresh time.Duration
 }
 
 // Option configures an App.
@@ -61,9 +63,16 @@ func WithEnvironment(lookup func(name string) (string, bool)) Option {
 	return func(app *App) { app.lookup = lookup }
 }
 
+// WithRefreshInterval sets how often a replica looks for what the others
+// published: limits, shadow runs and the directory. It is for tests, which
+// would otherwise wait two seconds after every change.
+func WithRefreshInterval(interval time.Duration) Option {
+	return func(app *App) { app.refresh = interval }
+}
+
 // New returns the application.
 func New(options ...Option) *App {
-	app := &App{build: Build{Version: "dev", Commit: "none", Date: "unknown"}, lookup: os.LookupEnv}
+	app := &App{build: Build{Version: "dev", Commit: "none", Date: "unknown"}, lookup: os.LookupEnv, refresh: snapshot.Interval}
 	for _, option := range options {
 		option(app)
 	}

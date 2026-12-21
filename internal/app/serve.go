@@ -133,7 +133,7 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 	inference.later(func(context.Context) { stop() })
 
 	go lifecycle.Loop(background, "renew lease", lifecycle.LeaseInterval, signals.Logger, lease.Renew)
-	go lifecycle.Loop(background, "refresh snapshot", snapshot.Interval, signals.Logger, watcher.Refresh)
+	go lifecycle.Loop(background, "refresh snapshot", app.refresh, signals.Logger, watcher.Refresh)
 	go lifecycle.Loop(background, "settle late", flushInterval, signals.Logger, shared.Flush)
 	go lifecycle.Loop(background, "count refusals", refused.Interval, signals.Logger, serving.refusals.Flush)
 	go handlers.mirror.Run(background)

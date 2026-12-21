@@ -4,6 +4,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/spechtlabs/ai-gateway/pkg/state/snapshot"
 )
 
 // Elsewhere, `/metrics` was open to everybody who could reach the gateway.
@@ -41,6 +44,33 @@ func TestMetricsAreNotOnThePublicAddress(t *testing.T) {
 
 			if recorder.Code != tc.wantStatus {
 				t.Errorf("status = %d, want %d", recorder.Code, tc.wantStatus)
+			}
+		})
+	}
+}
+
+// The tests of this package run their gateway with a shorter interval. This
+// is what says that a replica outside of them looks as often as
+// snapshot.Interval says.
+func TestRefreshInterval(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		options []Option
+		want    time.Duration
+	}{
+		{name: "a replica as it runs", want: snapshot.Interval},
+		{name: "with other options", options: []Option{WithBuild(Build{Version: "1.0.0"})}, want: snapshot.Interval},
+		{name: "a gateway in a test", options: []Option{WithRefreshInterval(50 * time.Millisecond)}, want: 50 * time.Millisecond},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := New(tc.options...).refresh; got != tc.want {
+				t.Errorf("a replica looks every %s, want %s", got, tc.want)
 			}
 		})
 	}

@@ -38,6 +38,11 @@ const (
 	testRedis = "localhost:6382"
 
 	patience = 30 * time.Second
+
+	// refresh is how often the gateway of a test looks for what was
+	// published. A replica looks every two seconds, which TestRefreshInterval
+	// pins.
+	refresh = 100 * time.Millisecond
 )
 
 // gateway is a whole gateway in this process, in front of the mock.
@@ -145,7 +150,7 @@ models:
 		}
 
 		return password, name == "TEST_POSTGRES_PASSWORD"
-	}))
+	}), app.WithRefreshInterval(refresh))
 
 	ctx, stop := context.WithCancel(context.WithoutCancel(t.Context()))
 	running := &gateway{address: "http://" + address, mock: mockURL, database: database, stop: stop, ended: make(chan humane.Error, 1)}

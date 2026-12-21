@@ -103,7 +103,7 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 
 	known.watch(watcher)
 
-	go lifecycle.Loop(background, "refresh snapshot", snapshot.Interval, signals.Logger, watcher.Refresh)
+	go lifecycle.Loop(background, "refresh snapshot", app.refresh, signals.Logger, watcher.Refresh)
 
 	provisioning, scimErr := connections.newSCIM(background, settings, database, shared, signals)
 	if scimErr != nil {
