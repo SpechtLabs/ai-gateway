@@ -60,6 +60,11 @@ run "one_service" {
     condition     = output.config_values.store.postgres.username == "gateway@example.iam"
     error_message = "Cloud SQL wants the service account without its suffix."
   }
+
+  assert {
+    condition     = module.database.migrating_logins == ["gateway@example.iam"]
+    error_message = "An IAM user has no rights of its own, so without a role the first start could not create the tables."
+  }
 }
 
 run "image_needs_a_digest" {

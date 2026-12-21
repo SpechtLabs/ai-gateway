@@ -74,7 +74,9 @@ resource "google_sql_user" "this" {
   # Cloud SQL wants the address without this suffix.
   name = trimsuffix(each.value, ".gserviceaccount.com")
 
-  # migrate creates the role `store.postgres.owner` and grants it to the logins
-  # in `store.postgres.members`.
-  database_roles = each.key == "migrate" ? ["cloudsqlsuperuser"] : null
+  # An IAM user starts without any rights. The one that runs the migrations
+  # creates the tables, and the role `store.postgres.owner` with the logins in
+  # `store.postgres.members` if they are set. `all` is one service for
+  # everything.
+  database_roles = contains(["all", "migrate"], each.key) ? ["cloudsqlsuperuser"] : null
 }
