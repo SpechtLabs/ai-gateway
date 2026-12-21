@@ -108,6 +108,12 @@ func (worker *Worker) maintain(ctx context.Context) humane.Error {
 		return expireErr
 	}
 
+	if keep := worker.settings.Store.KeepRefusals; keep > 0 {
+		if expireErr := worker.database.ExpireDenials(ctx, worker.clock().Add(-keep)); expireErr != nil {
+			return expireErr
+		}
+	}
+
 	return worker.database.Maintain(ctx, worker.clock(), worker.settings.Store.KeepEvents)
 }
 
@@ -160,4 +166,39 @@ func (worker *Worker) saveContent(ctx context.Context, waiting []state.Kept) hum
 	}
 
 	return worker.contents.Forget(ctx, identifiers)
+}
+
+// denialBatch is how many refusals one step copies.
+const denialBatch = 500
+
+// StoreDenials copies why requests were refused from Redis to Postgres.
+// Two workers may copy the same ones, which changes nothing.
+func (worker *Worker) StoreDenials(ctx context.Context) humane.Error {
+	for ctx.Err() == nil {
+		waiting, readErr := worker.denials.WaitingDenials(ctx, denialBatch)
+		if readErr != nil || len(waiting) == 0 {
+			return readErr
+		}
+
+		identifiers, denials := make([]string, 0, len(waiting)), make([]state.Denial, 0, len(waiting))
+
+		for _, kept := range waiting {
+			identifiers = append(identifiers, kept.ID)
+
+			// An entry nobody could read has no request.
+			if kept.Denial.RequestID != "" {
+				denials = append(denials, kept.Denial)
+			}
+		}
+
+		if saveErr := worker.database.SaveDenials(ctx, denials); saveErr != nil {
+			return humane.Wrap(saveErr, "Why requests were refused can't be stored.", "It waits in Redis, which keeps the last ten thousand. Check the connection to Postgres.")
+		}
+
+		if forgetErr := worker.denials.ForgetDenials(ctx, identifiers); forgetErr != nil {
+			return forgetErr
+		}
+	}
+
+	return nil
 }

@@ -140,6 +140,10 @@ func (config *Config) checkStoredContent(found *problems) {
 		found.addf("Set `auth.contentReaders`, or set `store.content` to `none`: with `full` the gateway keeps every prompt and answer, and without readers it would keep them for nobody.")
 	}
 
+	if len(config.Sealing.Keys) == 0 {
+		found.addf("Set `sealing.keys` and `sealing.active`, or set `store.content` to `none`: stored content is sealed before it leaves a replica, and without a key nothing would be kept.")
+	}
+
 	if config.Store.KeepContent <= 0 {
 		found.addf("Set `store.keepContent` to a duration above zero, such as `72h`: stored content has to end.")
 	}

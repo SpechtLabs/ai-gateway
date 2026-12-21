@@ -101,6 +101,15 @@ type Decision struct {
 
 	// Budgets are the budgets the request was held against.
 	Budgets []DecisionBudget `json:"budgets,omitempty"`
+
+	// Refused says why the gateway refused the request, where it did. A request that was refused before it started has no usage event, and this with `status` and `error` is what is known of it.
+	Refused *DecisionReason `json:"refused,omitempty"`
+
+	// Status is the HTTP status of a request that was refused before it started.
+	Status int `json:"status,omitempty"`
+
+	// Error is the code of the error such a request got.
+	Error string `json:"error,omitempty"`
 }
 
 // StoredBody is one body of a request as it was on the wire.
@@ -108,11 +117,10 @@ type StoredBody struct {
 	// Format is the API format: `messages`, `responses` or `chat`.
 	Format string `json:"format"`
 
-	// Body is the JSON text. It ends early when `truncated` is set, and
-	// with the setting `redacted` it has no secrets and no personal data.
+	// Body is the JSON text. With the setting `redacted` it has no secrets and no personal data. When `truncated` is set, its texts are cut and end with `[CUT]`, and it is still JSON unless it was none or its fields alone were too long.
 	Body string `json:"body"`
 
-	// Truncated is set when the gateway kept only the start.
+	// Truncated is set when the gateway kept only a part.
 	Truncated bool `json:"truncated,omitempty"`
 
 	// Bytes is the size of the whole body, where it was cut.

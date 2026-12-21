@@ -167,6 +167,47 @@ const (
 	// ReasonDegraded is a request a replica decided by itself, because the
 	// shared state did not answer.
 	ReasonDegraded ReasonCode = "state_unavailable"
+
+	// ReasonRefusedAccess is a model no grant lets the person use.
+	ReasonRefusedAccess ReasonCode = "refused_model_access"
+
+	// ReasonRefusedPolicy is a rule of the request policy that said no.
+	ReasonRefusedPolicy ReasonCode = "refused_policy"
+
+	// ReasonRefusedBudget is a budget that is used up.
+	ReasonRefusedBudget ReasonCode = "refused_budget"
+
+	// ReasonRefusedBudgetModel is a budget that has nothing for the model.
+	ReasonRefusedBudgetModel ReasonCode = "refused_budget_model"
+
+	// ReasonRefusedBlocked is an account an administrator blocked.
+	ReasonRefusedBlocked ReasonCode = "refused_blocked"
+
+	// ReasonRefusedDeactivated is an account the identity provider
+	// disabled or removed.
+	ReasonRefusedDeactivated ReasonCode = "refused_deactivated"
+
+	// ReasonRefusedNotProvisioned is an account the identity provider
+	// hasn't assigned to the gateway.
+	ReasonRefusedNotProvisioned ReasonCode = "refused_not_provisioned"
+
+	// ReasonRefusedBusy is a person with too many requests at once.
+	ReasonRefusedBusy ReasonCode = "refused_concurrency"
+
+	// ReasonRefusedQuota is a model whose upstreams were all at their
+	// quota.
+	ReasonRefusedQuota ReasonCode = "refused_quota_full"
+
+	// ReasonRefusedNoUpstream is a request no upstream may serve. Each
+	// candidate says why.
+	ReasonRefusedNoUpstream ReasonCode = "refused_no_upstream"
+
+	// ReasonRefusedLeak is a request with a secret, on a gateway that
+	// refuses those.
+	ReasonRefusedLeak ReasonCode = "refused_secret"
+
+	// ReasonRefusedOther is any other refusal, named by its error code.
+	ReasonRefusedOther ReasonCode = "refused_other"
 )
 
 // Reason is a code with the facts it was decided on. Which facts are set
@@ -294,6 +335,10 @@ type Trace struct {
 
 	// Budgets are the budgets the request was held against.
 	Budgets []TraceBudget `json:"budgets,omitempty"`
+
+	// Refused says why the gateway refused the request, where it did. No
+	// provider was called then, or none after the refusal.
+	Refused Reason `json:"refused,omitzero"`
 }
 
 // Sentence says the reason to a person.
@@ -426,6 +471,42 @@ var sentences = map[ReasonCode]func(Reason) string{
 	ReasonSealed:           fixed("The reasoning in the answer was sealed, so that only this person's later requests can use it."),
 	ReasonRedacted:         fixed("A secret in the request was replaced before it left."),
 	ReasonDegraded:         fixed("The shared state did not answer, so this replica decided by itself."),
+
+	ReasonRefusedAccess:         named("No grant lets the person use %q.", "No grant lets the person use the model."),
+	ReasonRefusedPolicy:         named("A rule of the request policy refused it: %s", "A rule of the request policy refused it."),
+	ReasonRefusedBudget:         spent,
+	ReasonRefusedBudgetModel:    named("The budget %q has nothing for this model.", "A budget has nothing for this model."),
+	ReasonRefusedBlocked:        fixed("An administrator blocked the account."),
+	ReasonRefusedDeactivated:    fixed("The identity provider disabled or removed the account."),
+	ReasonRefusedNotProvisioned: fixed("The identity provider hasn't assigned the account to the gateway."),
+	ReasonRefusedBusy:           fixed("The person had too many requests running at once."),
+	ReasonRefusedQuota:          fixed("Every upstream of the model was at its quota."),
+	ReasonRefusedNoUpstream:     fixed("No upstream may serve this request, and each one says why."),
+	ReasonRefusedLeak:           fixed("The request held a secret, and the gateway is set to refuse those."),
+	ReasonRefusedOther:          named("The gateway refused the request with the error %q.", "The gateway refused the request."),
+}
+
+// spent says that a budget is used up, with the money where it is known.
+// Used and Limit are millionths of a US dollar here.
+func spent(reason Reason) string {
+	switch {
+	case reason.Name == "":
+		return "A budget is used up."
+	case reason.Limit == 0:
+		return fmt.Sprintf("The budget %q is used up.", reason.Name)
+	default:
+		return fmt.Sprintf("The budget %q is used up: %s of %s.", reason.Name, dollars(reason.Used), dollars(reason.Limit))
+	}
+}
+
+// dollars writes millionths of a US dollar with two decimals, without a
+// float on the way.
+func dollars(micros int64) string {
+	const cent = 10_000
+
+	cents := micros / cent
+
+	return fmt.Sprintf("$%d.%02d", cents/100, cents%100) //nolint:mnd // A hundred cents.
 }
 
 func detailed(with, without string) func(Reason) string {

@@ -3,6 +3,9 @@
 // leaves no usage event, and must not: anybody can send one, and an event
 // for each would let strangers fill the database.
 //
+//	refused.go  the Tally, which counts every refusal
+//	record.go   the Recorder, which keeps why a known person was refused
+//
 // A refusal adds one to a number in memory. A loop sends the numbers to the
 // shared state every few seconds, so refusing costs no call to Redis, and a
 // flood of refused requests costs Redis one command per interval.

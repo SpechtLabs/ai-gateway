@@ -14,7 +14,10 @@ func TestAllKeepsContentForItsReaders(t *testing.T) { //nolint:paralleltest // I
 	running := startWith(t, func(content string) string {
 		content = strings.Replace(content, "store:\n", "store:\n  content: full\n  keepContent: 1h\n", 1)
 
-		return strings.Replace(content, "auth:\n", "auth:\n  adminGroups: [admins]\n  contentReaders: [admins]\n", 1)
+		content = strings.Replace(content, "auth:\n", "auth:\n  adminGroups: [admins]\n  contentReaders: [admins]\n", 1)
+
+		// Content is sealed on its way, so the gateway needs a key.
+		return content + "sealing: { active: test, keys: [{ id: test, secret: \"env://TEST_SEALING_KEY\" }] }\n"
 	})
 
 	status, admin := running.send(t, http.MethodGet, running.mock+"/token?user=root&name=root&groups=admins", "", "", "")

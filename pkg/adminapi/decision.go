@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"context"
+	"errors"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
@@ -14,6 +15,11 @@ import (
 // request may see this: its owner, and everybody who sees all usage.
 func (handler *Handler) decision(ctx context.Context, request call) (reply, humane.Error) {
 	found, readErr := handler.store.Decision(ctx, request.PathValue("id"))
+	if _, isMissing := errors.AsType[*store.NotFoundError](readErr); isMissing {
+		// No event: the gateway may have refused it before it started.
+		return handler.denial(ctx, request)
+	}
+
 	if readErr != nil {
 		return nil, readErr
 	}
@@ -24,6 +30,23 @@ func (handler *Handler) decision(ctx context.Context, request call) (reply, huma
 	}
 
 	return newDecision(found), nil
+}
+
+// denial answers why a request was refused before it started.
+func (handler *Handler) denial(ctx context.Context, request call) (reply, humane.Error) {
+	denied, readErr := handler.store.Denial(ctx, request.PathValue("id"))
+	if readErr != nil {
+		return nil, readErr
+	}
+
+	if !request.seesAll() && denied.User != request.principal.ID {
+		return nil, store.NotFound("There is no such request.", "Check the request ID. You can open your own requests only.")
+	}
+
+	decision := newDecision(store.Decision{RequestedModel: denied.RequestedModel, Model: denied.Model, Trace: &denied.Trace})
+	decision.Status, decision.Error = denied.Status, denied.Error
+
+	return decision, nil
 }
 
 func newDecision(found store.Decision) v1alpha1.Decision {
@@ -72,6 +95,10 @@ func newDecision(found store.Decision) v1alpha1.Decision {
 
 	for _, change := range trace.Changes {
 		decision.Changes = append(decision.Changes, *reasonOf(change))
+	}
+
+	if trace.Refused.Code != "" {
+		decision.Refused = reasonOf(trace.Refused)
 	}
 
 	for _, budget := range trace.Budgets {

@@ -138,6 +138,13 @@ table refusal_minutes
   code text not null
   source text not null
   CREATE UNIQUE INDEX refusal_minutes_pkey ON refusal_minutes USING btree (minute, side, code, source)
+table refused_requests
+  request_id uuid not null
+  at timestamp with time zone not null
+  user_id text not null
+  record jsonb not null
+  CREATE INDEX refused_requests_at ON refused_requests USING btree (at)
+  CREATE UNIQUE INDEX refused_requests_pkey ON refused_requests USING btree (request_id)
 table request_content
   request_id uuid not null
   user_id text not null

@@ -847,6 +847,10 @@ type Store struct {
 	// KeepEvents is how long single usage events are kept.
 	KeepEvents time.Duration `mapstructure:"keepEvents"`
 
+	// KeepRefusals is how long the gateway keeps why it refused a request
+	// before it started.
+	KeepRefusals time.Duration `mapstructure:"keepRefusals"`
+
 	// Content says whether the gateway keeps prompts and answers in
 	// Postgres: `none`, `redacted` or `full`. It is `none` unless someone
 	// turns it on, and then every request and its answer is readable by the

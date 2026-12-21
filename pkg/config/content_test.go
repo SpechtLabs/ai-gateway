@@ -17,6 +17,8 @@ func TestStoredContentSettings(t *testing.T) {
 		name    string
 		store   config.Store
 		readers []string
+		// unsealed leaves the sealing keys out.
+		unsealed bool
 		// want is a part of the problem. Empty means that these settings
 		// are no problem.
 		want string
@@ -28,6 +30,9 @@ func TestStoredContentSettings(t *testing.T) {
 		// Redacted content can wait for its readers.
 		{name: "redacted without readers", store: config.Store{Content: "redacted", KeepContent: time.Hour, MaxContentBytes: 1000}},
 		{name: "full without readers", store: config.Store{Content: "full", KeepContent: time.Hour, MaxContentBytes: 1000}, want: "Set `auth.contentReaders`, or set `store.content` to `none`"},
+		{name: "full without a key to seal with", store: config.Store{Content: "full", KeepContent: time.Hour, MaxContentBytes: 1000}, readers: readers, unsealed: true, want: "Set `sealing.keys` and `sealing.active`, or set `store.content` to `none`"},
+		{name: "redacted without a key to seal with", store: config.Store{Content: "redacted", KeepContent: time.Hour, MaxContentBytes: 1000}, unsealed: true, want: "Set `sealing.keys` and `sealing.active`, or set `store.content` to `none`"},
+		{name: "none needs no key", store: config.Store{Content: "none"}, unsealed: true},
 		{name: "a mode nobody knows", store: config.Store{Content: "everything"}, want: "Set `store.content` to one of"},
 		{name: "content that never ends", store: config.Store{Content: "full", MaxContentBytes: 1000}, readers: readers, want: "stored content has to end"},
 		{name: "bodies without a bound", store: config.Store{Content: "full", KeepContent: time.Hour}, readers: readers, want: "Set `store.maxContentBytes` between 1 and"},
@@ -39,6 +44,9 @@ func TestStoredContentSettings(t *testing.T) {
 			t.Parallel()
 
 			settings := &config.Config{Store: tc.store, Auth: config.Auth{ContentReaders: tc.readers}}
+			if !tc.unsealed {
+				settings.Sealing = config.Sealing{Active: "one", Keys: []config.SealingKey{{ID: "one", Secret: "env://A_KEY"}}}
+			}
 
 			problems := ""
 			if validateErr := settings.Validate(); validateErr != nil {

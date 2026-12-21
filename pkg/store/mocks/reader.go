@@ -9,6 +9,7 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/store"
 )
 
@@ -40,6 +41,9 @@ type Reader struct {
 
 	// Decisions are the traces of requests, by request ID.
 	Decisions map[string]store.Decision
+
+	// Denials are the refused requests, by request ID.
+	Denials map[string]state.Denial
 
 	// Stored names the requests whose content is stored.
 	Stored map[string]bool
@@ -148,6 +152,20 @@ func (reader *Reader) Groups(context.Context) ([]v1alpha1.Group, humane.Error) {
 // AskedStored counts the calls of StoredContent.
 func (reader *Reader) AskedStored() int {
 	return int(reader.asked.Load())
+}
+
+// Denial implements store.Reader.
+func (reader *Reader) Denial(_ context.Context, requestID string) (state.Denial, humane.Error) {
+	if reader.Problem != nil {
+		return state.Denial{}, reader.Problem
+	}
+
+	found, known := reader.Denials[requestID]
+	if !known {
+		return state.Denial{}, store.NotFound("There is no such request.", "Use one the test knows.")
+	}
+
+	return found, nil
 }
 
 // StoredContent implements store.Reader.

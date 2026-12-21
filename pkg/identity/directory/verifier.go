@@ -65,6 +65,13 @@ func (verifier *Verifier) Verify(ctx context.Context, token string) (identity.Pr
 	return verifier.Apply(principal)
 }
 
+// who is all that is returned of a caller who is refused: the ID and the
+// name, so that the refusal can be recorded for them, and no group that
+// could let them in anywhere.
+func who(principal identity.Principal) identity.Principal {
+	return identity.Principal{ID: principal.ID, Name: principal.Name, Issuer: principal.Issuer}
+}
+
 // Apply does to a caller who is already known what Verify does after the
 // token is checked. A session that outlives its token uses it.
 func (verifier *Verifier) Apply(principal identity.Principal) (identity.Principal, humane.Error) {
@@ -76,10 +83,10 @@ func (verifier *Verifier) Apply(principal identity.Principal) (identity.Principa
 
 	switch {
 	case provisioned && entry.Deleted:
-		return identity.Principal{}, refuse(identity.ErrDeactivated, "Your account was removed.",
+		return who(principal), refuse(identity.ErrDeactivated, "Your account was removed.",
 			"Ask an administrator to assign you to the gateway in the identity provider again.")
 	case provisioned && entry.Inactive:
-		return identity.Principal{}, refuse(identity.ErrDeactivated, "Your account is disabled.",
+		return who(principal), refuse(identity.ErrDeactivated, "Your account is disabled.",
 			"Ask an administrator to enable it or to assign you to the gateway in the identity provider.")
 	case provisioned:
 		principal.Groups = slices.Concat(principal.Groups, entry.Groups)
@@ -88,7 +95,7 @@ func (verifier *Verifier) Apply(principal identity.Principal) (identity.Principa
 
 		return principal, nil
 	case verifier.settings.Create == CreateProvisioned && !slices.ContainsFunc(verifier.settings.ServiceAccounts, principal.Is):
-		return identity.Principal{}, refuse(identity.ErrNotProvisioned, "Your account isn't set up for this gateway.",
+		return who(principal), refuse(identity.ErrNotProvisioned, "Your account isn't set up for this gateway.",
 			"Ask an administrator to assign you to the gateway in the identity provider. It can take up to 40 minutes until that arrives here.")
 	default:
 		return principal, nil

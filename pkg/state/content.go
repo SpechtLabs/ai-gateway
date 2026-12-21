@@ -12,16 +12,18 @@ type Body struct {
 	// Format is the API format: `messages`, `responses` or `chat`.
 	Format string `json:"format"`
 
-	// Text is the JSON text. It ends early when Truncated is set.
+	// Text is the JSON text. When Truncated is set, its texts are cut and
+	// marked, and it is still JSON where that was possible.
 	Text string `json:"body"`
 
-	// Truncated is set when only the start was kept.
+	// Truncated is set when only a part was kept.
 	Truncated bool `json:"truncated,omitempty"`
 
 	// Bytes is the size of the whole body.
 	Bytes int `json:"bytes,omitempty"`
 
-	// Headers are the headers that came with it, without credentials.
+	// Headers are the headers that came with it, without credentials and
+	// without what a proxy added.
 	Headers map[string][]string `json:"headers,omitempty"`
 }
 
@@ -36,6 +38,11 @@ type Content struct {
 
 	// User is the ID of the caller.
 	User string `json:"user"`
+
+	// Sealed holds the three bodies, encrypted, on their way through Redis
+	// and in Postgres. Sent, Forwarded and Answer are empty while it is
+	// set. pkg/envelope/locker seals and opens it.
+	Sealed string `json:"sealed,omitempty"`
 
 	// Sent is the request as the client sent it.
 	Sent Body `json:"sent"`

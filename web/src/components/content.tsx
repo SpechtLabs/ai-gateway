@@ -149,7 +149,10 @@ function Body({ stored, what }: { stored: StoredBody; what: string }) {
           <strong className="font-bold">Only the start was kept.</strong> The gateway stores{" "}
           {bytes(new Blob([stored.body]).size)}
           {stored.bytes !== undefined && ` of the ${bytes(stored.bytes)}`} this body had,{" "}
-          {parsed ? "so some of its texts are cut short" : "so it ends in the middle and can only be shown as text"}.
+          {parsed
+            ? "so its long texts end early, each where it says [CUT]"
+            : "so it ends in the middle and can only be shown as text"}
+          .
         </p>
       )}
       {raw ? (

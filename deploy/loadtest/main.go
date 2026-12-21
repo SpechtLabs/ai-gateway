@@ -112,7 +112,13 @@ func report(out io.Writer, chosen settings, measured *result) bool {
 
 	_, _ = fmt.Fprintf(out, "open streams   %d at most\n", measured.mostOpen)
 	_, _ = fmt.Fprintf(out, "through        %d requests, %d failed\n", through.sent(), len(through.failures))
-	_, _ = fmt.Fprintf(out, "direct         %d requests, %d failed\n\n", direct.sent(), len(direct.failures))
+	_, _ = fmt.Fprintf(out, "direct         %d requests, %d failed\n", direct.sent(), len(direct.failures))
+
+	// With streams open for as long as they are, a steady rate needs rate
+	// times length connections at first. After that, every request should
+	// find one that an earlier stream gave back.
+	_, _ = fmt.Fprintf(out, "connections    through: %d new, %d reused; direct: %d new, %d reused\n\n",
+		through.sent()-through.reused, through.reused, direct.sent()-direct.reused, direct.reused)
 
 	for _, failure := range measured.reasons() {
 		_, _ = fmt.Fprintf(out, "  %s\n", failure)

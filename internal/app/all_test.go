@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -147,6 +148,11 @@ models:
 	application := app.New(app.WithEnvironment(func(name string) (string, bool) {
 		if name == "TEST_SCIM_TOKEN" {
 			return scimToken, true
+		}
+
+		// 32 bytes, for the tests that seal something.
+		if name == "TEST_SEALING_KEY" {
+			return base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32))), true
 		}
 
 		return password, name == "TEST_POSTGRES_PASSWORD"

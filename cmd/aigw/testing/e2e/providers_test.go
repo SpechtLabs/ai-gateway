@@ -303,6 +303,37 @@ var _ = Describe("providers", func() {
 		Expect(mine(unique("stranger"), "/usage/events/"+id+"/decision").status).To(Equal(http.StatusNotFound))
 	})
 
+	// A refused request has no usage event. A replica hands its record to
+	// a worker through Redis, and the same address answers for it.
+	It("says why a request was refused before it started, under the ID its error carried", func() {
+		user := unique("refused")
+
+		refused := ask(token(user, ""), "/v1/messages", `{"model":"no-such-model","max_tokens":10,"messages":[{"role":"user","content":"refused-prompt"}]}`)
+		Expect(refused.status).To(Equal(http.StatusNotFound), refused.body)
+
+		id := refused.header.Get("X-Aigw-Request-Id")
+		Expect(id).NotTo(BeEmpty())
+
+		var decision answer
+
+		Eventually(func() int {
+			decision = mine(user, "/usage/events/"+id+"/decision")
+
+			return decision.status
+		}).Should(Equal(http.StatusOK), "the record of the refusal never arrived")
+
+		Expect(decision.get("refused.code")).To(Equal("refused_other"), decision.body)
+		Expect(decision.get("refused.sentence")).To(ContainSubstring("unknown_model"))
+		Expect(decision.get("status")).To(Equal("404"))
+		Expect(decision.get("error")).To(Equal("unknown_model"))
+		Expect(decision.get("requestedModel")).To(Equal("no-such-model"))
+		Expect(decision.get("attempts.#")).To(Equal("0"))
+		Expect(decision.body).NotTo(ContainSubstring("refused-prompt"))
+
+		Expect(admin(http.MethodGet, "/usage/events/"+id+"/decision", "").status).To(Equal(http.StatusOK))
+		Expect(mine(unique("stranger"), "/usage/events/"+id+"/decision").status).To(Equal(http.StatusNotFound))
+	})
+
 	// The local stack keeps content, which deploy/local/aigw.yaml turns on
 	// for the demo.
 	It("keeps what a request carried for the readers of content, and logs each read", func() {

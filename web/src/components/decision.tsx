@@ -10,6 +10,26 @@ import { duration, money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /**
+ * A request the gateway refused before it started. It has no usage event and
+ * is in no list; the program has its ID from `X-Aigw-Request-Id`. Shown where
+ * a filter asks for exactly one request and the list has none.
+ */
+export function RefusedRequest({ id, otherwise }: { id: string; otherwise: ReactNode }) {
+  const loaded = useApi<Decision>(`/api/v1/usage/events/${encodeURIComponent(id)}/decision`);
+  if (loaded.loading) return <p className="text-muted-foreground">Asking the gateway.</p>;
+  if (!loaded.data?.refused) return otherwise;
+  return (
+    <div className="max-w-5xl">
+      <p className="text-xl font-bold">The gateway refused this request before it started</p>
+      <p className="mt-1 mb-4 max-w-prose text-muted-foreground">
+        That is why it is in no list: nothing ran and nothing was billed. This is what the gateway kept of it.
+      </p>
+      <Story decision={loaded.data} />
+    </div>
+  );
+}
+
+/**
  * Why a request went where it went. It is asked for when the row opens. A
  * gateway that doesn't serve it answers 404, and then the section is left out.
  */
@@ -39,11 +59,19 @@ export function WhyHere({ event }: { event: UsageEvent }) {
   return <Story decision={loaded.data} />;
 }
 
-function Frame({ children, action }: { children: ReactNode; action?: ReactNode }) {
+function Frame({
+  children,
+  action,
+  title = "Why it went here",
+}: {
+  children: ReactNode;
+  action?: ReactNode;
+  title?: string;
+}) {
   return (
     <section className="border-t pt-3">
       <div className="flex items-center justify-between gap-3">
-        <h4 className="font-bold">Why it went here</h4>
+        <h4 className="font-bold">{title}</h4>
         {action}
       </div>
       <div className="mt-1">{children}</div>
@@ -53,7 +81,7 @@ function Frame({ children, action }: { children: ReactNode; action?: ReactNode }
 
 export function Story({ decision }: { decision: Decision }) {
   // A request from before the gateway kept this has neither list. Saying "no provider was called" would be wrong.
-  if (decision.candidates.length === 0 && decision.attempts.length === 0) {
+  if (!decision.refused && decision.candidates.length === 0 && decision.attempts.length === 0) {
     return (
       <Frame>
         <p className="max-w-prose text-muted-foreground">
@@ -92,7 +120,7 @@ export function Story({ decision }: { decision: Decision }) {
     );
   }
   return (
-    <Frame action={copy}>
+    <Frame action={copy} title={decision.refused && decision.attempts.length === 0 ? "Why it went nowhere" : undefined}>
       <Steps decision={decision} />
     </Frame>
   );
@@ -102,6 +130,25 @@ function Steps({ decision }: { decision: Decision }) {
   const { renamed, allowed, candidates, attempts, changes, budgets } = decision;
   return (
     <dl className="mt-2 grid max-w-5xl gap-x-4 gap-y-3 sm:grid-cols-[7.5rem_minmax(0,1fr)]">
+      {decision.refused && (
+        <Step name="Refused">
+          <strong className="font-bold text-critical">The gateway refused it.</strong>{" "}
+          <Because reason={decision.refused} />
+          {decision.status !== undefined && (
+            <span className="text-muted-foreground">
+              {" "}
+              The program got status {decision.status}
+              {decision.error && (
+                <>
+                  {" "}
+                  with the error <code className="font-mono text-xs">{decision.error}</code>
+                </>
+              )}
+              .
+            </span>
+          )}
+        </Step>
+      )}
       <Step name="Asked for">
         <code className="font-mono text-sm">{decision.requestedModel}</code>
         {renamed ? (
@@ -126,13 +173,19 @@ function Steps({ decision }: { decision: Decision }) {
           </ol>
         ) : (
           <span className="text-muted-foreground">
-            The gateway didn't keep which providers it weighed when this request ran. The calls are below.
+            {decision.refused
+              ? "None was weighed. The gateway refused the request before that."
+              : "The gateway didn't keep which providers it weighed when this request ran. The calls are below."}
           </span>
         )}
       </Step>
       <Step name={attempts.length === 1 ? "The call" : "The calls"}>
         {attempts.length === 0 ? (
-          "None. The request ended before a provider was called."
+          decision.refused ? (
+            "None. No provider was called, so nothing was billed."
+          ) : (
+            "None. The request ended before a provider was called."
+          )
         ) : (
           <ol className="space-y-2">
             {attempts.map((attempt, index) => (
@@ -150,19 +203,22 @@ function Steps({ decision }: { decision: Decision }) {
           </ol>
         )}
       </Step>
-      <Step name="Changed">
-        {changes?.length ? (
-          <ul className="space-y-1">
-            {changes.map((change) => (
-              <li key={change.code}>
-                <Because reason={change} />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <span className="text-muted-foreground">Nothing. The provider got the request as the program sent it.</span>
-        )}
-      </Step>
+      {/* A request that was refused before it started reached no provider, so there is nothing to compare. */}
+      {(changes?.length || attempts.length > 0 || !decision.refused) && (
+        <Step name="Changed">
+          {changes?.length ? (
+            <ul className="space-y-1">
+              {changes.map((change) => (
+                <li key={change.code}>
+                  <Because reason={change} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <span className="text-muted-foreground">Nothing. The provider got the request as the program sent it.</span>
+          )}
+        </Step>
+      )}
       {budgets?.length ? (
         <Step name="Budgets">
           <ul className="space-y-1">

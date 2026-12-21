@@ -37,6 +37,10 @@ const (
 type side struct {
 	firstEvents []time.Duration
 	failures    []string
+
+	// reused counts the requests that went over a connection an earlier
+	// one had opened. The others needed a new one.
+	reused int
 }
 
 func (measured *side) sent() int {
@@ -192,12 +196,17 @@ func (runner *runner) send(ctx context.Context, address string, number int, into
 	runner.result.mostOpen = max(runner.result.mostOpen, runner.open)
 	runner.mutex.Unlock()
 
-	firstEvent, streamErr := stream(ctx, runner.client, address, runner.tokens[number%len(runner.tokens)], runner.body, number)
+	reused := false
+	firstEvent, streamErr := stream(ctx, runner.client, address, runner.tokens[number%len(runner.tokens)], runner.body, number, &reused)
 
 	runner.mutex.Lock()
 	defer runner.mutex.Unlock()
 
 	runner.open--
+
+	if reused {
+		into.reused++
+	}
 
 	if streamErr != nil {
 		into.failures = append(into.failures, streamErr.Error())

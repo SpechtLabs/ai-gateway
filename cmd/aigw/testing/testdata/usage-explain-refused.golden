@@ -1,0 +1,4 @@
+Model:      claude-opus-5-5
+Asked for:  opus
+Renamed:    `opus` is an alias of claude-opus-5-5.
+Refused:    No grant lets the person use "claude-opus-5-5". (status 403, model_not_allowed)

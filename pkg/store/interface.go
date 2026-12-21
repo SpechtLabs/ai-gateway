@@ -45,6 +45,12 @@ type Worker interface {
 	// Nothing calls it while `store.content` is `none`.
 	SaveContent(ctx context.Context, contents []state.Content, now, until time.Time) humane.Error
 
+	// SaveDenials stores why requests were refused before they started.
+	SaveDenials(ctx context.Context, denials []state.Denial) humane.Error
+
+	// ExpireDenials deletes the refusals from before the given moment.
+	ExpireDenials(ctx context.Context, before time.Time) humane.Error
+
 	// ExpireContent deletes the content whose time has ended.
 	ExpireContent(ctx context.Context, now time.Time) humane.Error
 
@@ -109,6 +115,10 @@ type Reader interface {
 	// provider sent by SCIM, and those of the tokens of people who signed
 	// in. UsedBy is left to the caller, who knows the configuration.
 	Groups(ctx context.Context) ([]v1alpha1.Group, humane.Error)
+
+	// Denial returns why a request was refused before it started, or
+	// NotFoundError.
+	Denial(ctx context.Context, requestID string) (state.Denial, humane.Error)
 
 	// StoredContent says for which of the requests content is stored.
 	StoredContent(ctx context.Context, requestIDs []string, now time.Time) (map[string]bool, humane.Error)

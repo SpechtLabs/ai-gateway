@@ -1,12 +1,15 @@
 package endpoint_test
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/envelope/keyring"
+	"github.com/spechtlabs/ai-gateway/pkg/envelope/locker"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/endpoint"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/keep"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
@@ -42,7 +45,9 @@ func TestKeptContent(t *testing.T) {
 			}
 
 			contents := &statemocks.Contents{}
-			gateway := newGateway(t, respond(tc.status, "application/json", answer), endpoint.WithKeeper(keep.New(contents, config.ContentFull, 4096)))
+			sealing := locker.New(keyring.New("test", []keyring.Key{{ID: "test", Secret: bytes.Repeat([]byte{7}, keyring.KeySize)}}))
+			keeper := keep.New(contents, sealing, config.ContentFull, 4096)
+			gateway := newGateway(t, respond(tc.status, "application/json", answer), endpoint.WithKeeper(keeper))
 			gateway.prove(retention.LevelNone)
 
 			body := prompt(tc.model, "")
@@ -57,6 +62,9 @@ func TestKeptContent(t *testing.T) {
 				t.Fatalf("status = %d, want %d: %s", recorder.Code, tc.wantStatus, recorder.Body.String())
 			}
 
+			// The content is handed over after the handler has returned.
+			keeper.Wait(t.Context())
+
 			waiting, _ := contents.Waiting(t.Context(), 10)
 			if !tc.wantKept {
 				if len(waiting) != 0 {
@@ -70,7 +78,11 @@ func TestKeptContent(t *testing.T) {
 				t.Fatalf("%d contents were kept, want 1", len(waiting))
 			}
 
-			content := waiting[0].Content
+			content, openErr := sealing.Open(waiting[0].Content)
+			if openErr != nil || waiting[0].Content.Sealed == "" {
+				t.Fatalf("Open() = %v of %+v, want sealed content that opens", openErr, waiting[0].Content)
+			}
+
 			if content.RequestID != recorder.Header().Get("X-Aigw-Request-Id") || content.RequestID == "" || content.User != "test:eva" || content.StartedAt.IsZero() {
 				t.Errorf("content = %+v, want the ID of the answer, the user and the time", content)
 			}

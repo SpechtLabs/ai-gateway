@@ -46,6 +46,51 @@ const formatOf = (event: UsageEvent): StoredBody["format"] =>
 /** Whether the model's provider speaks another format than the program. */
 const translated = (event: UsageEvent) => event.model.startsWith("claude") !== (formatOf(event) === "messages");
 
+/**
+ * Requests the gateway refused before they started. They have no usage event;
+ * the ID is the one the program got back in `X-Aigw-Request-Id`.
+ */
+export const refusedRequests: Record<string, Decision> = {
+  "019b76da-a800-79dd-84e4-61268c8034f5": {
+    requestedModel: "opus",
+    model: "claude-opus-5-5",
+    renamed: reason("alias", "opus is another name for claude-opus-5-5."),
+    allowed: reason("open_to_everyone", "Everyone who can sign in may use the model."),
+    candidates: [],
+    attempts: [],
+    refused: reason(
+      "refused_budget",
+      "The budget weekly is used up: $150.00 of $150.00. It starts again on Monday at 00:00.",
+    ),
+    status: 429,
+    error: "budget_exceeded",
+  },
+  "019b76da-b1c4-7a02-9c11-3fd27e5a9b60": {
+    requestedModel: "claude-fable-5-2",
+    model: "claude-fable-5-2",
+    allowed: reason("granted_to_group", "The group research may use the model."),
+    candidates: [
+      {
+        upstream: "bedrock-zdr",
+        outcome: "skipped",
+        reason: reason("breaker_open", "It has been passed over since 14:02, after 5 calls in a row failed there."),
+      },
+      {
+        upstream: "foundry-models",
+        outcome: "skipped",
+        reason: reason(
+          "retention_unproven",
+          "It keeps prompts for 30 days, and nothing proves otherwise. This model may only run where no prompt is kept.",
+        ),
+      },
+    ],
+    attempts: [],
+    refused: reason("refused_no_upstream", "No provider may serve this request."),
+    status: 503,
+    error: "no_upstream",
+  },
+};
+
 export function decisionOf(event: UsageEvent): Decision {
   const hash = hashOf(event.requestId);
   const started = Date.parse(event.startedAt);
@@ -193,6 +238,11 @@ export function decisionOf(event: UsageEvent): Decision {
     candidates,
     attempts,
     changes,
+    // A secret found after the request began: the request keeps its event, and the decision says what stopped it.
+    refused:
+      event.error === "refused_403"
+        ? reason("refused_secret", "The request held an AWS access key, and the gateway is set to refuse those.")
+        : undefined,
     budgets:
       event.status === 200
         ? [

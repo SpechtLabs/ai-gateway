@@ -113,9 +113,14 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 	signIn := http.NewServeMux()
 	manager.Register(signIn)
 
+	stored, storedErr := connections.contentStore(ctx, settings)
+	if storedErr != nil {
+		return people.failed(ctx, storedErr)
+	}
+
 	handler := adminapi.New(database, shared, manager, budgets, newCatalog(settings),
 		adminapi.WithAdminGroups(settings.Auth.AdminGroups), adminapi.WithViewerGroups(settings.Auth.ViewerGroups),
-		adminapi.WithContentStore(adminapi.ContentStore{On: settings.Store.StoresContent(), Keep: settings.Store.KeepContent, Readers: settings.Auth.ContentReaders}),
+		adminapi.WithContentStore(stored),
 		adminapi.WithConfig(view), listsProvisioned(settings, database), adminapi.WithSupport(settings.Admin.Support.Name, settings.Admin.Support.URL), adminapi.WithDiscovery(discoveryOf(settings, app.build.Version)), adminapi.WithLogger(signals.Logger), adminapi.WithSignIn(signIn), adminapi.WithWebUI(web.NewHandler()),
 		adminapi.WithShadowCandidates(slices.Sorted(maps.Keys(settings.Shadow.Candidates))), adminapi.WithShadowNumbers(&numbers{counters: shared}),
 	)
@@ -249,4 +254,26 @@ func (view *catalogView) Upstreams() []adminapi.Upstream {
 	}
 
 	return listed
+}
+
+// contentStore says what the admin API has to know about stored content.
+// It reads the sealing keys only where content is kept, because nothing
+// else in this role needs them.
+func (connections *connections) contentStore(ctx context.Context, settings *config.Config) (adminapi.ContentStore, humane.Error) {
+	stored := adminapi.ContentStore{On: settings.Store.StoresContent(), Keep: settings.Store.KeepContent, Readers: settings.Auth.ContentReaders}
+	if !stored.On {
+		return stored, nil
+	}
+
+	keys, keysErr := connections.newKeys(ctx, settings.Sealing)
+	if keysErr != nil {
+		return stored, humane.Wrap(keysErr, "The stored content can't be opened without the sealing keys.",
+			"Give the admin role the same `sealing.keys` as the replicas, or set `store.content` to `none`.")
+	}
+
+	if sealing := newLocker(settings.Sealing, keys); sealing != nil {
+		stored.Opener = sealing
+	}
+
+	return stored, nil
 }

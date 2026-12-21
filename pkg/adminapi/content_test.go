@@ -1,6 +1,7 @@
 package adminapi
 
 import (
+	"bytes"
 	"net/http"
 	"strings"
 	"testing"
@@ -9,6 +10,8 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/envelope/keyring"
+	"github.com/spechtlabs/ai-gateway/pkg/envelope/locker"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/store"
 )
@@ -23,14 +26,32 @@ func TestStoredContent(t *testing.T) {
 		Answer:    &state.Body{Format: "messages", Text: `{"content":[]}`},
 	}
 
+	ring := func(fill byte) *locker.Locker {
+		return locker.New(keyring.New("one", []keyring.Key{{ID: "one", Secret: bytes.Repeat([]byte{fill}, keyring.KeySize)}}))
+	}
+
+	sealed, sealErr := ring(1).Seal(kept)
+	if sealErr != nil {
+		t.Fatal(sealErr)
+	}
+
 	on := ContentStore{On: true, Keep: 72 * time.Hour, Readers: []string{"admin"}}
+	opening := ContentStore{On: true, Keep: 72 * time.Hour, Readers: []string{"admin"}, Opener: ring(1)}
+	foreign := ContentStore{On: true, Keep: 72 * time.Hour, Readers: []string{"admin"}, Opener: ring(2)}
 
 	cases := []struct {
 		name, caller, id string
 		content          ContentStore
 		wantStatus       int
 		wantAudited      bool
+		// sealed stores the content as a replica hands it over.
+		sealed bool
 	}{
+		{name: "a reader reads sealed content", caller: "admin-1", id: "kept", content: opening, sealed: true, wantStatus: http.StatusOK, wantAudited: true},
+		{name: "content from before sealing still opens", caller: "admin-1", id: "kept", content: opening, wantStatus: http.StatusOK, wantAudited: true},
+		// The attempt is in the log all the same.
+		{name: "a gateway without keys can't open it", caller: "admin-1", id: "kept", content: on, sealed: true, wantStatus: http.StatusInternalServerError, wantAudited: true},
+		{name: "a gateway with other keys can't open it", caller: "admin-1", id: "kept", content: foreign, sealed: true, wantStatus: http.StatusInternalServerError, wantAudited: true},
 		{name: "a reader reads it, and the log says so", caller: "admin-1", id: "kept", content: on, wantStatus: http.StatusOK, wantAudited: true},
 		{name: "nothing is stored for the request", caller: "admin-1", id: "other", content: on, wantStatus: http.StatusNotFound},
 		{name: "an admin outside the reader groups", caller: "admin-1", id: "kept", content: ContentStore{On: true, Readers: []string{"auditors"}}, wantStatus: http.StatusForbidden},
@@ -48,6 +69,9 @@ func TestStoredContent(t *testing.T) {
 
 			test := newWorld(WithContentStore(tc.content))
 			test.stored.Contents = map[string]state.Content{"kept": kept}
+			if tc.sealed {
+				test.stored.Contents["kept"] = sealed
+			}
 
 			status, body := send(t, test.handler, tc.caller, http.MethodGet, "/api/v1/usage/events/"+tc.id+"/content", "", nil)
 			if status != tc.wantStatus {
@@ -69,6 +93,10 @@ func TestStoredContent(t *testing.T) {
 
 			if len(recorded) != 1 || recorded[0].Action != "content.read" || recorded[0].Actor != "entra:admin-1" || recorded[0].Target != "kept" {
 				t.Errorf("the log got %+v, want the read by the admin of the request", recorded)
+			}
+
+			if status != http.StatusOK {
+				return
 			}
 
 			var content v1alpha1.StoredContent

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { RefusedRequest } from "@/components/decision";
 import { FilterBar, filterProblem } from "@/components/filter-bar";
 import { More } from "@/components/more";
 import { RequestTable } from "@/components/request-table";
@@ -12,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { withParams } from "@/lib/api/client";
 import { usePages } from "@/lib/api/hooks";
 import type { UsageEventList } from "@/lib/api/types.gen";
+import { requestIdIn } from "@/lib/decision";
 import { useUrlState } from "@/lib/url-state";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
@@ -30,7 +32,12 @@ const examples = [
 export function SearchView() {
   const now = useNow();
   const { everyone, param } = useScope();
-  const [filter, setFilter] = useUrlState("q");
+  const [filter, setUrlFilter] = useUrlState("q");
+  // Someone who pastes nothing but a request ID means that request.
+  const setFilter = (text: string) => {
+    const id = requestIdIn(text);
+    setUrlFilter(id && !text.includes("==") ? `request == "${id}"` : text);
+  };
   // A link that wants to show one example, such as a failover on the Providers page, asks for the first row open.
   const [wanted] = useUrlState("open");
   const [chosen, setChosen] = useState<{ id?: string }>();
@@ -85,16 +92,7 @@ export function SearchView() {
                 <More pages={pages} />
               </div>
             ) : filter ? (
-              <Empty
-                title="No request matches this filter"
-                action={
-                  <Button variant="outline" onClick={() => setFilter("")}>
-                    Clear the filter
-                  </Button>
-                }
-              >
-                With && every part has to be true for the same request. Try fewer parts.
-              </Empty>
+              <NoMatch filter={filter} clear={() => setFilter("")} />
             ) : (
               <Empty title="No requests yet">
                 A request appears here a few seconds after it finishes.{" "}
@@ -106,4 +104,33 @@ export function SearchView() {
       )}
     </>
   );
+}
+
+function NoMatch({ filter, clear }: { filter: string; clear: () => void }) {
+  const id = requestIdIn(filter);
+  const none = id ? (
+    <Empty
+      title="The gateway has no request with this ID"
+      action={
+        <Button variant="outline" onClick={clear}>
+          Clear the filter
+        </Button>
+      }
+    >
+      Check the ID. A request appears a few seconds after it finishes, and the gateway keeps only the first six refusals
+      of a person per minute.
+    </Empty>
+  ) : (
+    <Empty
+      title="No request matches this filter"
+      action={
+        <Button variant="outline" onClick={clear}>
+          Clear the filter
+        </Button>
+      }
+    >
+      With && every part has to be true for the same request. Try fewer parts.
+    </Empty>
+  );
+  return id ? <RefusedRequest id={id} otherwise={none} /> : none;
 }

@@ -36,6 +36,21 @@ func TestDecision(t *testing.T) {
 	lost := store.Decision{User: "entra:user-1", RequestedModel: "sonnet", Model: "sonnet", Last: state.TraceCall{Upstream: "direct"}}
 	foreign := store.Decision{User: "entra:someone-else", RequestedModel: "sonnet", Model: "sonnet"}
 
+	refused := state.Denial{
+		RequestID: "refused", User: "entra:user-1", RequestedModel: "best", Model: "fable", Status: 429, Error: "budget_exhausted",
+		Trace: state.Trace{
+			Renamed: state.Reason{Code: state.ReasonAlias, Name: "fable"},
+			Refused: state.Reason{Code: state.ReasonRefusedBudget, Name: "weekly", Used: 40_000_000, Limit: 40_000_000},
+		},
+	}
+	unserved := state.Denial{
+		RequestID: "unserved", User: "entra:someone-else", RequestedModel: "fable", Model: "fable", Status: 403, Error: "retention_unproven",
+		Trace: state.Trace{
+			Refused:    state.Reason{Code: state.ReasonRefusedNoUpstream, Name: "retention_unproven"},
+			Candidates: []state.TraceCandidate{{Upstream: "bedrock", Outcome: state.OutcomeSkipped, Reason: state.Reason{Code: state.ReasonRetention}}},
+		},
+	}
+
 	cases := []struct {
 		name, caller, id string
 		wantStatus       int
@@ -94,6 +109,31 @@ func TestDecision(t *testing.T) {
 				t.Errorf("attempts = %+v, want none", decision.Attempts)
 			}
 		}},
+		// A refused request has no event. Its record answers under the
+		// same address.
+		{name: "a refused request says why", caller: "user-1", id: "refused", wantStatus: http.StatusOK, check: func(t *testing.T, decision v1alpha1.Decision) {
+			t.Helper()
+
+			if decision.Refused == nil || decision.Refused.Code != "refused_budget" || decision.Refused.Sentence != `The budget "weekly" is used up: $40.00 of $40.00.` {
+				t.Errorf("refused = %+v", decision.Refused)
+			}
+
+			if decision.Status != 429 || decision.Error != "budget_exhausted" || decision.RequestedModel != "best" || decision.Model != "fable" || decision.Renamed == nil {
+				t.Errorf("decision = %+v, want the status, the error and the model", decision)
+			}
+
+			if decision.Candidates == nil || decision.Attempts == nil || len(decision.Attempts) != 0 {
+				t.Errorf("candidates = %v, attempts = %v, want empty lists", decision.Candidates, decision.Attempts)
+			}
+		}},
+		{name: "an admin reads why every provider was left out", caller: "admin-1", id: "unserved", wantStatus: http.StatusOK, check: func(t *testing.T, decision v1alpha1.Decision) {
+			t.Helper()
+
+			if len(decision.Candidates) != 1 || decision.Candidates[0].Outcome != "skipped" || decision.Candidates[0].Reason.Code != "no_retention_proof" && decision.Candidates[0].Reason.Sentence == "" {
+				t.Errorf("candidates = %+v", decision.Candidates)
+			}
+		}},
+		{name: "nobody else's refusal exists for a person", caller: "user-1", id: "unserved", wantStatus: http.StatusNotFound},
 	}
 
 	for _, tc := range cases {
@@ -101,6 +141,7 @@ func TestDecision(t *testing.T) {
 			t.Parallel()
 
 			test := newWorld()
+			test.stored.Denials = map[string]state.Denial{"refused": refused, "unserved": unserved}
 			test.stored.Decisions = map[string]store.Decision{"traced": traced, "old": old, "foreign": foreign, "listless": listless, "lost": lost}
 
 			status, body := send(t, test.handler, tc.caller, http.MethodGet, "/api/v1/usage/events/"+tc.id+"/decision", "", nil)

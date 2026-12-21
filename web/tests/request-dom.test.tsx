@@ -3,13 +3,13 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Bodies, Carried } from "@/components/content";
-import { Story } from "@/components/decision";
+import { RefusedRequest, Story } from "@/components/decision";
 import { RequestTable } from "@/components/request-table";
 import { MeProvider } from "@/components/session-context";
 import { Id } from "@/components/values";
 import type { AuditList, Decision, Me, StoredContent, UsageEvent, UsageEventList } from "@/lib/api/types.gen";
 import { bytes, readable, startOf } from "@/lib/content";
-import { decisionText, isPlain } from "@/lib/decision";
+import { decisionText, isPlain, requestIdIn } from "@/lib/decision";
 import { createMock, type MockRequest } from "../mock/api";
 
 const now = Date.parse("2026-12-17T12:00:00Z");
@@ -319,4 +319,47 @@ test("the owner of a request is told they can't read it back, like anyone who is
   expect(mine.length).toBeGreaterThan(0);
   expect(mine.every(({ content }) => content === "restricted")).toBe(true);
   expect(() => get(`/api/v1/usage/events/${mine[0].requestId}/content`)).toThrow("403");
+});
+
+test("a refused request leads with why, and says that nothing was called or billed", () => {
+  const refused = get<Decision>("/api/v1/usage/events/019b76da-a800-79dd-84e4-61268c8034f5/decision");
+  expect(isPlain(refused)).toBe(false);
+  render(<Story decision={refused} />);
+  const why = screen.getByText("Refused").parentElement as HTMLElement;
+  expect(why.textContent).toContain("The gateway refused it. The budget weekly is used up");
+  expect(why.textContent).toContain("refused_budget");
+  expect(why.textContent).toContain("The program got status 429 with the error budget_exceeded.");
+  expect(screen.getByText("The calls").parentElement?.textContent).toContain(
+    "No provider was called, so nothing was billed.",
+  );
+  expect(screen.getByText("Why it went nowhere")).toBeTruthy();
+  expect(screen.queryByText("Changed")).toBeNull();
+  expect(decisionText(refused).split("\n")[1]).toMatch(
+    /^Refused: The budget weekly is used up.* \[refused_budget\] Answered with status 429, budget_exceeded\.$/,
+  );
+  cleanup();
+
+  // When no provider may serve, each one says why.
+  const nowhere = get<Decision>("/api/v1/usage/events/019b76da-b1c4-7a02-9c11-3fd27e5a9b60/decision");
+  render(<Story decision={nowhere} />);
+  const providers = within(screen.getByText("Providers").parentElement as HTMLElement).getAllByRole("listitem");
+  expect(providers.map((line) => /Skipped\./.test(line.textContent ?? ""))).toEqual([true, true]);
+});
+
+test("a refused request is found by its ID though no list has it", async () => {
+  const id = "019b76da-a800-79dd-84e4-61268c8034f5";
+  expect(requestIdIn(`request == "${id}"`)).toBe(id);
+  expect(requestIdIn(`  ${id} `)).toBe(id);
+  expect(requestIdIn(`request == "${id}" && status == 429`)).toBeUndefined();
+  expect(requestIdIn("status == 429")).toBeUndefined();
+  expect(get<UsageEventList>(`/api/v1/usage/events?q=${encodeURIComponent(`request == "${id}"`)}`).items).toEqual([]);
+
+  render(<RefusedRequest id={id} otherwise={<p>nothing here</p>} />);
+  expect(await screen.findByText("The gateway refused this request before it started")).toBeTruthy();
+  expect(screen.queryByText("nothing here")).toBeNull();
+  cleanup();
+
+  // An ID the gateway doesn't know, and one of a request that ran, fall back to the usual words.
+  render(<RefusedRequest id="019b76da-0000-7000-8000-000000000000" otherwise={<p>nothing here</p>} />);
+  expect(await screen.findByText("nothing here")).toBeTruthy();
 });

@@ -89,6 +89,11 @@ type Job struct {
 	// Renamed says how the name the client sent became the model.
 	Renamed state.Reason
 
+	// Denied is set by the executor when it refuses the request before it
+	// started: why, and what was known by then. No event is stored for
+	// such a request.
+	Denied *state.Trace
+
 	// Sent is called with the format and the body of every call to a
 	// provider, where the operator keeps content. It is nil otherwise.
 	Sent func(format protocol.Format, body []byte)
@@ -322,6 +327,7 @@ func (executor *Executor) Execute(ctx context.Context, writer http.ResponseWrite
 	if failure != nil {
 		executor.refuse(ctx, writer, run, *failure)
 		run.event.Side = sideOf(run.event.Status, run.event.Error)
+		job.Denied = run.denied(started, failure)
 
 		// Nothing settles this request, so no usage event will count it.
 		executor.refusals.Count(refused.SideOf(failure.Status), string(failure.ErrorCode()))
@@ -337,6 +343,7 @@ func (executor *Executor) Execute(ctx context.Context, writer http.ResponseWrite
 
 	if blocked := executor.inspect(ctx, run); blocked != nil {
 		executor.refuse(ctx, writer, run, *blocked)
+		run.tracing.trace.Refused = state.Reason{Code: state.ReasonRefusedLeak}
 	} else {
 		executor.call(ctx, writer, run, started)
 	}

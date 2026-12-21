@@ -147,9 +147,10 @@ The oldest version the gateway is tested with is Postgres 17.
 | `postgres.members` | list | empty | Logins that act as the owner. `aigw migrate` grants them the role |
 | `postgres.migrate` | string | `job` | Who brings the tables up to date. `job`: only `aigw migrate`, and the other roles refuse to start on tables that are too old. `auto`: the `admin` and `worker` roles do it when they start, which suits a small deployment |
 | `keepEvents` | duration | `9600h` | How long single usage events are kept, 400 days by default |
-| `content` | string | `none` | Whether the gateway keeps prompts and answers in Postgres: `none`, `redacted` or `full`. Read [stored content is a setting](../understanding/data.md#stored-content-is-a-setting) before you change it. `full` needs `auth.contentReaders` |
+| `keepRefusals` | duration | `720h` | How long the gateway keeps [why it refused a request](../understanding/request-path.md#why-a-request-went-where-it-went) before it started, 30 days by default |
+| `content` | string | `none` | Whether the gateway keeps prompts and answers in Postgres: `none`, `redacted` or `full`. Read [stored content is a setting](../understanding/data.md#stored-content-is-a-setting) before you change it. Both need `sealing.keys`, for the `serve` and the `admin` role, and `full` needs `auth.contentReaders` |
 | `keepContent` | duration | `72h` | How long stored content is kept. A worker deletes it after that |
-| `maxContentBytes` | integer | `262144` | How much of each stored body is kept, up to 4194304. A longer one is cut and marked |
+| `maxContentBytes` | integer | `262144` | How much of the texts of each stored body is kept, up to 4194304. A longer body is cut inside its texts, marked, and stays JSON |
 
 A Cloud SQL instance signs its certificate with an authority of its own by default, one for each instance.
 Unless the instance uses Private Service Connect, that certificate carries no DNS name to check. Because the authority signs for this one instance, `verify-ca` proves the server:
@@ -173,6 +174,7 @@ No client certificate is needed unless the instance asks for trusted client cert
 
 Keys for encrypted content that travels through the clients, explained in [failover](../understanding/failover.md#sealing).
 A route with more than one upstream needs at least one key.
+[Stored content](../understanding/data.md#stored-content-is-a-setting) is sealed with the same keys, so `store.content` needs one too, and then the `admin` role reads them as well.
 
 | Key | Type | Meaning |
 |---|---|---|

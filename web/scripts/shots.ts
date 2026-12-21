@@ -250,6 +250,15 @@ const shots: Shot[] = [
   { name: "config-at", path: `/admin/config?at=${encodeURIComponent("budgets.weekly")}` },
   { name: "account-deactivated", path: "/", cookies: { mock_account: "deactivated" } },
   { name: "account-not-provisioned", path: "/sessions", cookies: { mock_account: "not_provisioned" } },
+  // A request the gateway refused before it started, found by the ID the program got back.
+  {
+    name: "request-refused",
+    path: `/search?q=${encodeURIComponent('request == "019b76da-a800-79dd-84e4-61268c8034f5"')}&scope=all`,
+  },
+  {
+    name: "request-refused-nowhere",
+    path: `/search?q=${encodeURIComponent('request == "019b76da-b1c4-7a02-9c11-3fd27e5a9b60"')}&scope=all`,
+  },
   // A Codex conversation with named subagents, one of them started by another.
   { name: "session-codex", path: `/sessions/view?id=${codexSession}` },
   // The same requests as the gateway stored them before it knew Codex subagents.

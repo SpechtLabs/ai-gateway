@@ -83,6 +83,11 @@ func adminRole(t *testing.T) string {
 			Changes: []v1alpha1.DecisionReason{{Code: "cache_point", Sentence: "A cache point was added after the tools."}},
 			Budgets: []v1alpha1.DecisionBudget{{Name: "weekly", ReservedMicros: 500_000, SettledMicros: 421_190}, {Name: "session", ReservedMicros: 500_000, SettledMicros: 421_190}},
 		},
+		"GET /api/v1/usage/events/019b76da-a800-7a1a-8000-0000000000c3/decision": v1alpha1.Decision{
+			RequestedModel: "opus", Model: "claude-opus-5-5", Status: 403, Error: "model_not_allowed",
+			Renamed: &v1alpha1.DecisionReason{Code: "alias", Sentence: "`opus` is an alias of claude-opus-5-5."},
+			Refused: &v1alpha1.DecisionReason{Code: "refused_model_access", Sentence: `No grant lets the person use "claude-opus-5-5".`},
+		},
 		"GET /api/v1/usage/events/019b76da-a800-7a1a-8000-0000000000b2/decision": v1alpha1.Decision{
 			RequestedModel: "gpt-6.2-sol", Model: "gpt-6.2-sol", Candidates: []v1alpha1.DecisionCandidate{},
 			Attempts: []v1alpha1.DecisionAttempt{{Upstream: "foundry", Status: 0, Error: "timeout", DurationMillis: 60_000}},
@@ -522,6 +527,7 @@ func TestGolden(t *testing.T) {
 		{name: "usage-explain", args: []string{"usage", "explain", "019b76da-a800-7a1a-8000-0000000000a1"}},
 		{name: "usage-explain-json", args: []string{"usage", "explain", "019b76da-a800-7a1a-8000-0000000000a1", "-o", "json"}},
 		{name: "usage-explain-old-request", args: []string{"usage", "explain", "019b76da-a800-7a1a-8000-0000000000b2"}},
+		{name: "usage-explain-refused", args: []string{"usage", "explain", "019b76da-a800-7a1a-8000-0000000000c3"}},
 		{name: "usage-explain-unknown", args: []string{"usage", "explain", "019b76da-a800-7a1a-8000-0000000000ff"}, wantExit: 1},
 		{name: "usage-explain-nothing", args: []string{"usage", "explain"}, wantExit: 2},
 		{name: "usage-explain-statusline", args: []string{"usage", "explain", "x", "-o", "statusline"}, wantExit: 2},

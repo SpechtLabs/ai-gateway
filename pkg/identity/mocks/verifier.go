@@ -14,6 +14,10 @@ type Verifier struct {
 	// Principals maps tokens to callers.
 	Principals map[string]identity.Principal
 
+	// Disabled maps tokens to callers the identity provider disabled. They
+	// are refused with identity.ErrDeactivated, and stay known by their ID.
+	Disabled map[string]identity.Principal
+
 	// Problem refuses every token, if set.
 	Problem humane.Error
 }
@@ -24,6 +28,10 @@ var _ identity.Verifier = (*Verifier)(nil)
 func (mock *Verifier) Verify(_ context.Context, token string) (identity.Principal, humane.Error) {
 	if mock.Problem != nil {
 		return identity.Principal{}, mock.Problem
+	}
+
+	if disabled, isDisabled := mock.Disabled[token]; isDisabled {
+		return identity.Principal{ID: disabled.ID}, identity.ErrDeactivated
 	}
 
 	principal, known := mock.Principals[token]

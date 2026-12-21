@@ -1,6 +1,7 @@
 package keep_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/envelope/keyring"
+	"github.com/spechtlabs/ai-gateway/pkg/envelope/locker"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/keep"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/secret"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
@@ -29,22 +32,25 @@ func TestNew(t *testing.T) {
 		mode    string
 		limit   int
 		scanner *secret.Scanner
+		locker  *locker.Locker
 		want    bool
 	}{
-		{name: "none keeps nothing", mode: config.ContentNone, limit: 1000, scanner: scanner},
-		{name: "no mode keeps nothing", limit: 1000, scanner: scanner},
-		{name: "an unknown mode keeps nothing", mode: "everything", limit: 1000, scanner: scanner},
-		{name: "full", mode: config.ContentFull, limit: 1000, want: true},
-		{name: "full without a limit keeps nothing", mode: config.ContentFull},
-		{name: "redacted", mode: config.ContentRedacted, limit: 1000, scanner: scanner, want: true},
-		{name: "redacted without a scanner keeps nothing", mode: config.ContentRedacted, limit: 1000},
+		{name: "none keeps nothing", mode: config.ContentNone, limit: 1000, scanner: scanner, locker: sealing()},
+		{name: "no mode keeps nothing", limit: 1000, scanner: scanner, locker: sealing()},
+		{name: "an unknown mode keeps nothing", mode: "everything", limit: 1000, scanner: scanner, locker: sealing()},
+		{name: "full", mode: config.ContentFull, limit: 1000, locker: sealing(), want: true},
+		{name: "full without a limit keeps nothing", mode: config.ContentFull, locker: sealing()},
+		{name: "full without a way to seal keeps nothing", mode: config.ContentFull, limit: 1000},
+		{name: "redacted", mode: config.ContentRedacted, limit: 1000, scanner: scanner, locker: sealing(), want: true},
+		{name: "redacted without a scanner keeps nothing", mode: config.ContentRedacted, limit: 1000, locker: sealing()},
+		{name: "redacted without a way to seal keeps nothing", mode: config.ContentRedacted, limit: 1000, scanner: scanner},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			keeper := keep.New(&mocks.Contents{}, tc.mode, tc.limit, keep.WithScanner(tc.scanner))
+			keeper := keep.New(&mocks.Contents{}, tc.locker, tc.mode, tc.limit, keep.WithScanner(tc.scanner))
 			if (keeper != nil) != tc.want {
 				t.Errorf("New(%q) = %v, want a keeper: %v", tc.mode, keeper, tc.want)
 			}
@@ -67,6 +73,11 @@ func TestNothing(t *testing.T) {
 	}
 
 	record.End(context.Background())
+}
+
+// sealing returns the locker of the tests.
+func sealing() *locker.Locker {
+	return locker.New(keyring.New("test", []keyring.Key{{ID: "test", Secret: bytes.Repeat([]byte{7}, keyring.KeySize)}}))
 }
 
 func TestKeep(t *testing.T) {
@@ -126,22 +137,43 @@ func TestKeep(t *testing.T) {
 			},
 		},
 		{
-			name: "a long request is cut and says so", mode: config.ContentFull, limit: 40, body: prompt,
+			name: "a long request is cut inside its texts and stays JSON", mode: config.ContentFull, limit: 40, body: prompt,
 			check: func(t *testing.T, content state.Content) {
 				t.Helper()
 
-				if !content.Sent.Truncated || content.Sent.Bytes != len(prompt) || content.Sent.Text != prompt[:40] {
-					t.Errorf("sent = %+v, want the first 40 of %d bytes, marked", content.Sent, len(prompt))
+				want := `{"model":"small","messages":[{"role":"user","content":"Write to eva.example@example.co[CUT]"}]}`
+				if !content.Sent.Truncated || content.Sent.Bytes != len(prompt) || content.Sent.Text != want || !json.Valid([]byte(content.Sent.Text)) {
+					t.Errorf("sent = %+v, want %s, marked, with its %d bytes", content.Sent, want, len(prompt))
 				}
 			},
 		},
 		{
-			name: "a cut never splits a character", mode: config.ContentFull, limit: 12, body: `{"text":"zwölf Bäume"}`,
+			name: "a cut never splits a character", mode: config.ContentFull, limit: 3, body: `{"text":"zwölf Bäume"}`,
 			check: func(t *testing.T, content state.Content) {
 				t.Helper()
 
-				if content.Sent.Text != `{"text":"zw` {
+				if content.Sent.Text != `{"text":"zw[CUT]"}` {
 					t.Errorf("sent = %q, want it to end before the ö", content.Sent.Text)
+				}
+			},
+		},
+		{
+			name: "a long request that is no JSON ends early", mode: config.ContentFull, limit: 9, body: `zwölf Bäume stehen da`,
+			check: func(t *testing.T, content state.Content) {
+				t.Helper()
+
+				if !content.Sent.Truncated || content.Sent.Text != `zwölf B` {
+					t.Errorf("sent = %+v, want its start, without half a character", content.Sent)
+				}
+			},
+		},
+		{
+			name: "fields without end stop the body early", mode: config.ContentFull, limit: 20, body: `{"a":[` + strings.Repeat(`{"b":1},`, 200) + `{}]}`,
+			check: func(t *testing.T, content state.Content) {
+				t.Helper()
+
+				if !content.Sent.Truncated || len(content.Sent.Text) != 1064 {
+					t.Errorf("sent = %+v, want 1064 bytes, marked", content.Sent)
 				}
 			},
 		},
@@ -186,12 +218,18 @@ func TestKeep(t *testing.T) {
 			t.Parallel()
 
 			contents := &mocks.Contents{}
-			keeper := keep.New(contents, tc.mode, tc.limit, keep.WithScanner(secret.New([]byte("a key of the test"))))
+			keeper := keep.New(contents, sealing(), tc.mode, tc.limit, keep.WithScanner(secret.New([]byte("a key of the test"))))
 
 			header := http.Header{}
 			header.Set("Authorization", "Bearer secret-token")
 			header.Set("X-Api-Key", "secret-key")
 			header.Set("Cookie", "session=secret")
+			header.Set("X-Forwarded-For", "203.0.113.7")
+			header.Set("X-Forwarded-Host", "gateway.example.com")
+			header.Set("Forwarded", "for=203.0.113.7")
+			header.Set("X-Real-Ip", "203.0.113.7")
+			header.Set("Via", "1.1 proxy")
+			header.Set("X-Envoy-External-Address", "203.0.113.7")
 			header.Set("Anthropic-Beta", "context-1m")
 			header.Set("User-Agent", "a-program/1.0")
 
@@ -212,6 +250,7 @@ func TestKeep(t *testing.T) {
 			}
 
 			record.End(context.Background())
+			keeper.Wait(context.Background())
 
 			if writer.Body.String() != strings.Join(tc.answer, "") {
 				t.Errorf("the client got %q, want every byte of the answer", writer.Body.String())
@@ -222,14 +261,23 @@ func TestKeep(t *testing.T) {
 				t.Fatalf("%d contents were handed over, want 1", len(waiting))
 			}
 
-			content := waiting[0].Content
+			// What left the process is sealed.
+			if handed := waiting[0].Content; handed.Sealed == "" || handed.Sent.Text != "" || handed.Sent.Headers != nil || handed.Answer != nil {
+				t.Fatalf("handed over = %+v, want only sealed bodies", handed)
+			}
+
+			content, openErr := sealing().Open(waiting[0].Content)
+			if openErr != nil {
+				t.Fatalf("Open() = %v", openErr)
+			}
+
 			if content.RequestID != "request-1" || content.User != "entra:eva" || !content.StartedAt.Equal(received) {
 				t.Errorf("content = %+v, want it to name the request, the user and the time", content)
 			}
 
 			headers := content.Sent.Headers
 			if len(headers) != 2 || headers["Anthropic-Beta"] == nil || headers["User-Agent"] == nil {
-				t.Errorf("headers = %v, want the two without credentials", headers)
+				t.Errorf("headers = %v, want the two that are no credential and no proxy's", headers)
 			}
 
 			tc.check(t, content)
@@ -243,7 +291,7 @@ func TestKeepFails(t *testing.T) {
 	t.Parallel()
 
 	contents := &mocks.Contents{Problem: humane.New("Redis is away.", "Start it.")}
-	keeper := keep.New(contents, config.ContentFull, 1000)
+	keeper := keep.New(contents, sealing(), config.ContentFull, 1000)
 
 	record := keeper.Begin(keep.Request{ID: "request-1", Format: protocol.FormatMessages, Body: []byte(`{}`)})
 	writer := httptest.NewRecorder()
@@ -253,4 +301,81 @@ func TestKeepFails(t *testing.T) {
 	}
 
 	record.End(context.Background())
+	keeper.Wait(context.Background())
+}
+
+// TestUnsealedContentIsNotKept proves that content which can't be sealed
+// never leaves the process.
+func TestUnsealedContentIsNotKept(t *testing.T) {
+	t.Parallel()
+
+	contents := &mocks.Contents{}
+	broken := locker.New(keyring.New("missing", nil))
+	keeper := keep.New(contents, broken, config.ContentFull, 1000)
+
+	record := keeper.Begin(keep.Request{ID: "request-1", Format: protocol.FormatMessages, Body: []byte(`{"a":"b"}`)})
+	record.End(context.Background())
+	keeper.Wait(context.Background())
+
+	if waiting, _ := contents.Waiting(context.Background(), 10); len(waiting) != 0 {
+		t.Errorf("handed over = %+v, want nothing", waiting)
+	}
+}
+
+// slow is a Redis that answers when the test lets it.
+type slow struct {
+	mocks.Contents
+
+	release chan struct{}
+}
+
+func (slow *slow) Keep(ctx context.Context, content state.Content) humane.Error {
+	<-slow.release
+
+	return slow.Contents.Keep(ctx, content)
+}
+
+// TestEndDoesNotWait proves that ending a request never waits for Redis,
+// that Wait does, and that content beyond what may be on its way at once is
+// dropped instead of held.
+func TestEndDoesNotWait(t *testing.T) {
+	t.Parallel()
+
+	contents := &slow{release: make(chan struct{})}
+	keeper := keep.New(contents, sealing(), config.ContentFull, 1000)
+
+	const sent = 200
+
+	ended := make(chan struct{})
+
+	go func() {
+		defer close(ended)
+
+		for range sent {
+			keeper.Begin(keep.Request{ID: "request", Format: protocol.FormatMessages, Body: []byte(`{}`)}).End(context.Background())
+		}
+	}()
+
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("End() waits for Redis")
+	}
+
+	waited, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	keeper.Wait(waited)
+
+	if waited.Err() == nil {
+		t.Error("Wait() returned while Redis had not answered")
+	}
+
+	close(contents.release)
+	keeper.Wait(context.Background())
+
+	waiting, _ := contents.Waiting(context.Background(), sent)
+	if len(waiting) == 0 || len(waiting) >= sent {
+		t.Errorf("%d of %d contents were handed over, want some and not all", len(waiting), sent)
+	}
 }

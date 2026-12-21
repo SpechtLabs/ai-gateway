@@ -23,7 +23,9 @@ func newExplainCommand(opts *options) *cobra.Command {
 			"The request ID is in the `X-Aigw-Request-Id` header of every answer and in the\n" +
 			"web UI. You can look at your own requests. Viewers and admins can look at\n" +
 			"everyone's.\n\n" +
-			"A request from before the gateway kept its decisions shows its calls only.",
+			"A request the gateway refused shows why, with the status and the error the\n" +
+			"program got. A request from before the gateway kept its decisions shows its\n" +
+			"calls only.",
 		Example: "  aigw usage explain 019b76da-a800-7a1a-8000-0000000000a1\n" +
 			"  aigw usage explain 019b76da-a800-7a1a-8000-0000000000a1 --output json",
 		Args: support.Args(1, 1, "the ID of one request"),
@@ -63,18 +65,43 @@ func sentence(reason *v1alpha1.DecisionReason) string {
 	return reason.Sentence
 }
 
+// refusal says why the gateway refused a request, with the status and the
+// error code the program got.
+func refusal(decision v1alpha1.Decision) string {
+	if decision.Refused == nil {
+		return ""
+	}
+
+	parts := []string{}
+	if decision.Status != 0 {
+		parts = append(parts, fmt.Sprintf("status %d", decision.Status))
+	}
+
+	if decision.Error != "" {
+		parts = append(parts, decision.Error)
+	}
+
+	if len(parts) == 0 {
+		return decision.Refused.Sentence
+	}
+
+	return decision.Refused.Sentence + " (" + strings.Join(parts, ", ") + ")"
+}
+
 // explained writes a decision for people, in the order things happened.
 func explained(decision v1alpha1.Decision) string {
 	var text strings.Builder
 
 	head := tabwriter.NewWriter(&text, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintf(head, "Model:\t%s\n", decision.Model)
-
-	if decision.RequestedModel != decision.Model {
-		_, _ = fmt.Fprintf(head, "Asked for:\t%s\n", decision.RequestedModel)
+	asked := decision.RequestedModel
+	if asked == decision.Model {
+		asked = ""
 	}
 
-	for _, line := range [][2]string{{"Renamed", sentence(decision.Renamed)}, {"Allowed", sentence(decision.Allowed)}} {
+	for _, line := range [][2]string{
+		{"Model", decision.Model}, {"Asked for", asked},
+		{"Renamed", sentence(decision.Renamed)}, {"Allowed", sentence(decision.Allowed)}, {"Refused", refusal(decision)},
+	} {
 		if line[1] != "" {
 			_, _ = fmt.Fprintf(head, "%s:\t%s\n", line[0], line[1])
 		}
@@ -82,7 +109,11 @@ func explained(decision v1alpha1.Decision) string {
 
 	_ = head.Flush()
 
-	providers(&text, decision.Candidates)
+	// A request the gateway refused went nowhere, so nothing is missing.
+	if decision.Refused == nil || len(decision.Candidates) > 0 {
+		providers(&text, decision.Candidates)
+	}
+
 	calls(&text, decision.Attempts)
 
 	if len(decision.Changes) > 0 {

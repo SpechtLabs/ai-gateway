@@ -20,6 +20,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/credential"
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/convert"
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/keyring"
+	"github.com/spechtlabs/ai-gateway/pkg/envelope/locker"
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/seal"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/endpoint"
@@ -112,7 +113,7 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 	gate := retention.NewGate(residencies(settings))
 	watcher := snapshot.New(store, gate, signals.Logger)
 	shared := grace.New(stateotel.New(store, signals.Tracer), watcher.Blocked, signals.Logger)
-	serving := &serving{settings: settings, connections: connections, gate: gate, watcher: watcher, shared: shared, metrics: metrics, signals: signals, counters: store, contents: store, replica: processID(), version: app.build.Version}
+	serving := &serving{settings: settings, connections: connections, gate: gate, watcher: watcher, shared: shared, metrics: metrics, signals: signals, counters: store, contents: store, denials: store, replica: processID(), version: app.build.Version}
 	serving.refusals = refused.New(store, serving.replica)
 
 	handlers, handlersErr := serving.handlers(ctx)
@@ -153,6 +154,10 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 			signals.Logger.Ctx(flushCtx).Warn("the last refused requests were not counted", zap.Error(countErr))
 		}
 
+		// Content of the last requests is still on its way to Redis.
+		handlers.kept.Wait(flushCtx)
+		handlers.denied.Wait(flushCtx)
+
 		// On a Redis that a worker is about to fill, this waits for it.
 		if flushErr := shared.Drain(flushCtx); flushErr != nil {
 			signals.Logger.Ctx(flushCtx).Error("some requests could not be settled, see the log entries of each")
@@ -173,6 +178,7 @@ type serving struct {
 	signals     *signals
 	counters    state.Counters
 	contents    state.Contents
+	denials     state.Denials
 	refusals    *refused.Tally
 	replica     string
 	version     string
@@ -181,6 +187,8 @@ type serving struct {
 // handlers are what the server offers.
 type handlers struct {
 	inference *endpoint.Handler
+	kept      *keep.Keeper
+	denied    *refused.Recorder
 	mirror    *shadow.Mirror
 	replay    *shadow.Replay
 }
@@ -248,16 +256,15 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 
 	verifier := serving.verifier()
 	limits := endpoint.WithBodyLimits(settings.Server.MaxBodyMiB<<20, settings.Server.MaxBufferedMiB<<20)
-	found := &handlers{mirror: mirror}
+	found := &handlers{mirror: mirror, kept: serving.keeper(keys, logger), denied: refused.NewRecorder(serving.denials, refused.WithRecorderLogger(logger))}
 
 	found.inference = endpoint.New(verifier, decider, execute.New(serving.shared, providers, serving.replica, append(slices.Clone(executing), execute.WithMirror(mirror))...),
 		logger, serving.signals.Tracer, limits, endpoint.WithRules(screening), endpoint.WithAutoModels(serving.shared),
 		endpoint.WithPublicURL(settings.Server.PublicURL), endpoint.WithMetrics(serving.metrics), endpoint.WithRefusals(serving.refusals),
 		endpoint.WithDiscovery(discoveryOf(settings, serving.version)), endpoint.WithCodexCatalog(catalog),
 		endpoint.WithContent(content.New(settings.Telemetry.Content, content.WithScanner(newScanner(config.Secrets{}, keys)))),
-		// With `store.content: none` this is nil, and no body is copied.
-		endpoint.WithKeeper(keep.New(serving.contents, settings.Store.Content, settings.Store.MaxContentBytes,
-			keep.WithScanner(newScanner(config.Secrets{}, keys)), keep.WithLogger(logger))))
+		endpoint.WithDenials(found.denied),
+		endpoint.WithKeeper(found.kept))
 
 	if len(settings.Shadow.Senders) == 0 {
 		return found, nil
@@ -419,6 +426,25 @@ func (serving *serving) searcher() websearch.Searcher {
 
 // newScanner derives its key from the sealing key, which all replicas
 // share.
+// keeper returns what copies the content of requests. With `store.content:
+// none` it is nil, and no body is copied. Without sealing keys it is nil
+// too: content is never kept in the clear.
+func (serving *serving) keeper(keys []keyring.Key, logger *otelzap.Logger) *keep.Keeper {
+	settings := serving.settings
+
+	return keep.New(serving.contents, newLocker(settings.Sealing, keys), settings.Store.Content, settings.Store.MaxContentBytes,
+		keep.WithScanner(newScanner(config.Secrets{}, keys)), keep.WithLogger(logger))
+}
+
+// newLocker returns what seals stored content, or nil without keys.
+func newLocker(settings config.Sealing, keys []keyring.Key) *locker.Locker {
+	if len(keys) == 0 {
+		return nil
+	}
+
+	return locker.New(keyring.New(settings.Active, keys))
+}
+
 func newScanner(settings config.Secrets, keys []keyring.Key) *secret.Scanner {
 	key := []byte("development")
 	if len(keys) > 0 {

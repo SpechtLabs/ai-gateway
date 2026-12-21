@@ -106,6 +106,7 @@ type Handler struct {
 	refusals *refused.Tally
 	content  *content.Recorder
 	keeper   *keep.Keeper
+	denials  *refused.Recorder
 	logger   *otelzap.Logger
 	tracer   trace.Tracer
 	clock    func() time.Time
@@ -159,6 +160,12 @@ func WithMetrics(metrics *metric.Request) Option {
 // zero data retention. A nil recorder records nothing.
 func WithContent(recorder *content.Recorder) Option {
 	return func(handler *Handler) { handler.content = recorder }
+}
+
+// WithDenials keeps a record of why a request was refused before it
+// started. A nil recorder keeps none.
+func WithDenials(recorder *refused.Recorder) Option {
+	return func(handler *Handler) { handler.denials = recorder }
 }
 
 // WithKeeper stores prompts and answers for the workers, except for
@@ -227,9 +234,12 @@ func (handler *Handler) serve(format protocol.Format, operation protocol.Operati
 		request = request.WithContext(ctx)
 		codec := codecs.For(format)
 
-		job, failure := handler.prepare(writer, request, codec, operation, requestID)
+		denied := &state.Denial{RequestID: requestID, At: received, Endpoint: request.URL.Path}
+
+		job, failure := handler.prepare(writer, request, codec, operation, denied)
 		if failure != nil {
 			handler.refuse(writer, request, codec, *failure, requestID)
+			handler.deny(ctx, denied, failure.Status, failure.ErrorCode(), state.Reason{})
 
 			return
 		}
@@ -239,6 +249,13 @@ func (handler *Handler) serve(format protocol.Format, operation protocol.Operati
 		answering, finish := handler.recordContent(span, writer, job)
 		kept := handler.keep(job)
 		event := handler.executor.Execute(ctx, kept.Writer(answering), job)
+
+		// The executor refused it before it started: no event is stored,
+		// so the record of the refusal is all there will be.
+		if job.Denied != nil {
+			denied.Trace = *job.Denied
+			handler.deny(ctx, denied, event.Status, protocol.Code(event.Error), job.Denied.Refused)
+		}
 
 		kept.End(ctx)
 		finish()
@@ -285,13 +302,14 @@ func (handler *Handler) authenticate(request *http.Request) (identity.Principal,
 	}
 
 	// The token is fine and the account isn't. A new token wouldn't help,
-	// so the client must not be told to sign in.
+	// so the client must not be told to sign in. Who it is stays known, so
+	// that the refusal can be recorded for them.
 	if errors.Is(verifyErr, identity.ErrDeactivated) {
-		return identity.Principal{}, &protocol.Failure{Status: http.StatusForbidden, Final: true, Code: protocol.CodeDeactivated, Problem: verifyErr}
+		return identity.Principal{ID: principal.ID}, &protocol.Failure{Status: http.StatusForbidden, Final: true, Code: protocol.CodeDeactivated, Problem: verifyErr}
 	}
 
 	if errors.Is(verifyErr, identity.ErrNotProvisioned) {
-		return identity.Principal{}, &protocol.Failure{Status: http.StatusForbidden, Final: true, Code: protocol.CodeNotProvisioned, Problem: verifyErr}
+		return identity.Principal{ID: principal.ID}, &protocol.Failure{Status: http.StatusForbidden, Final: true, Code: protocol.CodeNotProvisioned, Problem: verifyErr}
 	}
 
 	return identity.Principal{}, &protocol.Failure{Status: http.StatusUnauthorized, Code: protocol.CodeSignIn, Problem: verifyErr}

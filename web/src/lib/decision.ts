@@ -8,6 +8,7 @@ import type { Decision, DecisionAttempt } from "./api/types.gen";
 export function isPlain(decision: Decision): boolean {
   const called = decision.candidates.filter(({ outcome }) => outcome === "called");
   return (
+    !decision.refused &&
     !decision.renamed &&
     decision.attempts.length <= 1 &&
     decision.attempts.every((attempt) => !resultOf(attempt).failed) &&
@@ -45,11 +46,27 @@ export function resultOf(attempt: DecisionAttempt): { words: string; failed: boo
   return { words: how ? `status ${attempt.status}, ${how}` : `status ${attempt.status}`, failed };
 }
 
+/**
+ * The request ID a filter asks for, when that is all it asks. The program gets
+ * the ID of a refused request in `X-Aigw-Request-Id`, and such a request is in
+ * no list, so this is the way to it.
+ */
+export function requestIdIn(filter: string): string | undefined {
+  const [, quoted, bare] = /^\s*(?:request\s*==\s*"([^"]+)"|([0-9a-f]{8}-[0-9a-f-]{27}))\s*$/i.exec(filter) ?? [];
+  return quoted ?? bare;
+}
+
 /** The whole decision as text, for pasting into a ticket. Codes are included, because support searches by them. */
 export function decisionText(decision: Decision): string {
   const lines = [`Asked for ${decision.requestedModel}, ran as ${decision.model}.`];
   const reason = (label: string, entry?: { code: string; sentence: string }) =>
     entry && lines.push(`${label}: ${entry.sentence} [${entry.code}]`);
+  if (decision.refused) {
+    const answer = decision.status
+      ? ` Answered with status ${decision.status}${decision.error ? `, ${decision.error}` : ""}.`
+      : "";
+    lines.push(`Refused: ${decision.refused.sentence} [${decision.refused.code}]${answer}`);
+  }
   reason("Name", decision.renamed);
   reason("Allowed", decision.allowed);
   decision.candidates.forEach((candidate, index) => {

@@ -77,7 +77,12 @@ It doesn't unless somebody sets `store.content`, and it exists for two jobs: sho
 
 The three bodies are the request as the program sent it, the request as the provider got it after translation, and the answer as the program received it; a stream is put together into its final message with its tool calls.
 The request's headers are kept without any whose name contains `auth`, `cookie`, `key`, `token`, `secret`, `session`, `signature`, `password` or `credential`.
-Each body is cut at `store.maxContentBytes`, 256 KiB by default, and says so.
+The headers a proxy adds on the way are left out as well, such as `X-Forwarded-For`, `Forwarded`, `X-Real-Ip` and `Via`: they hold the address a person sat at, which says nothing about the request.
+
+A body longer than `store.maxContentBytes`, 256 KiB by default, is cut and says so.
+The cut is made inside its texts: the first ones are kept until the limit is used up, the one that crosses it ends with `[CUT]`, and each later one is only `[CUT]`.
+The fields, their order and the numbers stay, so a cut body is still JSON that a program can read.
+Two cases end early instead and are JSON no more: a body that was none to begin with, and one whose fields alone take more than twice the limit and a kilobyte.
 
 With `none`, the running gateway has nothing that copies a body, and nothing is ever asked for one.
 
@@ -86,16 +91,26 @@ Every prompt and every answer of every person sits in a database that your opera
 A provider that keeps nothing doesn't change this: zero data retention is a promise about the provider's store, and this is yours.
 `redacted` lowers the risk and doesn't remove it, for the reasons in the section above.
 
-Four things limit the damage.
+Five things limit the damage.
 
 - A request under a data policy with `retention: none` is never stored, whatever the setting says. Neither is a call that only counts tokens.
 - Reading needs two memberships: an admin group and one of the groups in `auth.contentReaders`. Nobody can read while that list is empty, and `full` without it is refused when the gateway starts. The owner of a request can't read its stored content through the gateway either; they have it already.
 - Every read is written to the audit log as `content.read`, with the reader and the request ID, in the same transaction as the read. A read that can't be logged returns nothing.
+- The bodies and the headers are sealed with the gateway's [sealing keys](../reference/configuration.md) before they leave the replica, with XChaCha20-Poly1305. Redis, Postgres and every backup of them hold the request ID, the user, the time and one sealed text. The worker that copies content has no key and needs none. The admin API opens content for a reader and for nobody else, so the `admin` role needs the same `sealing.keys` as the replicas while content is kept. Without keys the configuration is refused, and a replica that can't seal keeps nothing. Somebody who can read the database and not the keys learns who sent a request when, and how long its content is.
 - `/api/v1/me` tells everybody who signs in that content is kept, for how long and by how many people it can be read, and the web UI shows that as a notice. The list of events says only whether content exists for a request; it never carries a body.
 
 Content travels from the replicas to a worker through Redis, which keeps the last thousand requests' worth and drops the oldest beyond that.
 So a worker that is away for long loses content instead of filling the store every request depends on, and Redis needs room for it: up to a thousand times three bodies of `store.maxContentBytes` in the worst case.
 Content that can't be handed over is lost, and the request it belonged to is unaffected.
+
+The copy is the only part a client waits for: about 20 microseconds for a short request and 60 for a conversation of 400 kB, measured by `BenchmarkStoredContent` on a laptop.
+Everything else happens after the handler has returned and the client has its whole answer: putting a stream together, cutting or redacting, sealing and the call to Redis.
+That part takes a replica about 0.4 ms of one core for a short request and 3 ms for the long one with `full`, and 1 ms and 17 ms with `redacted`, whose search for secrets and names is the slow step.
+Sealing alone is about 15 microseconds for 4 KiB and under a millisecond for 256 KiB.
+At most 64 requests' content is on its way in one replica at a time; beyond that it is dropped with a line in the log, so a slow Redis costs content and no memory.
+A replica that stops waits for what is on its way.
+
+A sealing key has to stay in `sealing.keys` until the content it sealed has ended, which is `store.keepContent` after it was last the active one.
 
 Database backups hold what the database held.
 If yours are kept for longer than `store.keepContent`, so is the content in them.

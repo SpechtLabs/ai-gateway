@@ -216,6 +216,7 @@ Shows what the gateway decided about one request, in the order it happened:
 The request ID is in the `X-Aigw-Request-Id` header of every answer and in the web UI.
 You can look at your own requests.
 Viewers and admins can look at everyone's.
+A request the gateway refused shows why, with the status and the error code the program got.
 A request from before the gateway kept its decisions shows its calls only.
 
 ```bash

@@ -521,15 +521,21 @@ export interface Decision {
   changes?: DecisionReason[];
   /** Budgets are the budgets the request was held against. */
   budgets?: DecisionBudget[];
+  /** Refused says why the gateway refused the request, where it did. A request that was refused before it started has no usage event, and this with `status` and `error` is what is known of it. */
+  refused?: DecisionReason;
+  /** Status is the HTTP status of a request that was refused before it started. */
+  status?: number;
+  /** Error is the code of the error such a request got. */
+  error?: string;
 }
 
 /** StoredBody is one body of a request as it was on the wire. */
 export interface StoredBody {
   /** Format is the API format: `messages`, `responses` or `chat`. */
   format: "messages" | "responses" | "chat";
-  /** Body is the JSON text. It ends early when `truncated` is set, and with the setting `redacted` it has no secrets and no personal data. */
+  /** Body is the JSON text. With the setting `redacted` it has no secrets and no personal data. When `truncated` is set, its texts are cut and end with `[CUT]`, and it is still JSON unless it was none or its fields alone were too long. */
   body: string;
-  /** Truncated is set when the gateway kept only the start. */
+  /** Truncated is set when the gateway kept only a part. */
   truncated?: boolean;
   /** Bytes is the size of the whole body, where it was cut. */
   bytes?: number;

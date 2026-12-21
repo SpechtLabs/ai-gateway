@@ -93,7 +93,10 @@ It is bounded: 12 providers, 16 calls, 24 changes and 8 budgets.
 
 `GET /api/v1/usage/events/{id}/decision` returns it, with the `requestId` of the event as the ID.
 Everybody may open their own requests, and the viewer and admin roles every request.
-A request that was refused before it started has no usage event and so no trace; its error says why.
+A request that the gateway refused before it started has no usage event, because it cost nothing.
+It keeps a short record all the same, under the request ID the error carried in `X-Aigw-Request-Id`, and the same address returns it: `refused` with the code of the refusal, how the name became a model, and for a request no provider may serve, every provider with its reason.
+The record exists for refusals of somebody the gateway knows, so not for a request without a valid token, and it is kept for `store.keepRefusals`, 30 days by default.
+A person who sends refused requests in a loop gets a record for the first few of each minute and a count for the rest.
 A request whose replica died is charged with an estimate and has no trace either.
 
 Each reason is a code and a sentence.
@@ -172,6 +175,23 @@ The tables show each sentence in its general form.
 | `reasoning_sealed` | The reasoning in the answer was sealed, so that only this person's later requests can use it. |
 | `secret_redacted` | A secret in the request was replaced before it left. |
 | `state_unavailable` | The shared state did not answer, so this replica decided by itself. |
+
+### Why the gateway refused it
+
+| Code | What it says |
+| --- | --- |
+| `refused_model_access` | No grant lets the person use the model. |
+| `refused_policy` | A rule of the request policy refused it. |
+| `refused_budget` | A budget is used up. |
+| `refused_budget_model` | A budget has nothing for this model. |
+| `refused_blocked` | An administrator blocked the account. |
+| `refused_deactivated` | The identity provider disabled or removed the account. |
+| `refused_not_provisioned` | The identity provider hasn't assigned the account to the gateway. |
+| `refused_concurrency` | The person had too many requests running at once. |
+| `refused_quota_full` | Every upstream of the model was at its quota. |
+| `refused_no_upstream` | No upstream may serve this request, and each one says why. |
+| `refused_secret` | The request held a secret, and the gateway is set to refuse those. |
+| `refused_other` | The gateway refused the request. |
 
 ## Where the time goes
 

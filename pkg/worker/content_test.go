@@ -100,7 +100,7 @@ func TestRunDeletesEndedContent(t *testing.T) {
 
 			stored := newDatabase()
 			settings := &config.Config{
-				Store:  config.Store{Content: mode, KeepContent: 72 * time.Hour, KeepEvents: time.Hour},
+				Store:  config.Store{Content: mode, KeepContent: 72 * time.Hour, KeepEvents: time.Hour, KeepRefusals: 30 * 24 * time.Hour},
 				Worker: config.Worker{ReapInterval: time.Hour, ProofInterval: time.Hour},
 			}
 			jobs := worker.New("worker", &statemocks.Jobs{}, settings, otelzap.New(zap.NewNop()),
@@ -135,6 +135,11 @@ func TestRunDeletesEndedContent(t *testing.T) {
 
 			stop()
 			<-done
+
+			// The same pass deletes old refusals, by their own age.
+			if _, before := stored.Denials(); !before.Equal(now.Add(-30 * 24 * time.Hour)) {
+				t.Errorf("refusals from before %s were deleted, want 30 days before now", before)
+			}
 		})
 	}
 }

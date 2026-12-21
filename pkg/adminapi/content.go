@@ -32,6 +32,16 @@ type ContentStore struct {
 	// Readers are the groups whose admins may read it. Nobody may while it
 	// is empty.
 	Readers []string
+
+	// Opener opens content that was sealed before it was stored. Without
+	// one, sealed content can't be read.
+	Opener ContentOpener
+}
+
+// ContentOpener opens sealed content. locker.Locker is one.
+type ContentOpener interface {
+	// Open returns the content with its bodies readable.
+	Open(content state.Content) (state.Content, humane.Error)
 }
 
 // WithContentStore tells the API about stored content. Without it, the API
@@ -74,6 +84,22 @@ func (handler *Handler) storedContent(ctx context.Context, request call) (reply,
 	found, readErr := handler.store.ReadContent(ctx, id, handler.clock(), handler.entry(request, "content.read", id, nil))
 	if readErr != nil {
 		return nil, readErr
+	}
+
+	// The read is in the audit log by now, also where the content can't be
+	// opened: somebody tried.
+	if found.Sealed != "" {
+		if handler.content.Opener == nil {
+			return nil, refusal(http.StatusInternalServerError, humane.New("The stored content of this request is sealed, and this gateway has no key for it.",
+				"Give the admin role the same `sealing.keys` as the replicas."))
+		}
+
+		opened, openErr := handler.content.Opener.Open(found)
+		if openErr != nil {
+			return nil, refusal(http.StatusInternalServerError, openErr)
+		}
+
+		found = opened
 	}
 
 	content := v1alpha1.StoredContent{Sent: bodyOf(found.Sent)}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
 	"time"
 
@@ -17,8 +18,11 @@ import (
 const lastEvent = "event: message_stop"
 
 // stream sends one request, reads its stream to the end, and returns the time
-// from sending to the first event.
-func stream(ctx context.Context, client *http.Client, address, token string, body []byte, number int) (time.Duration, humane.Error) {
+// from sending to the first event. It sets reused when the request went over
+// a connection that an earlier one had opened.
+func stream(ctx context.Context, client *http.Client, address, token string, body []byte, number int, reused *bool) (time.Duration, humane.Error) {
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(got httptrace.GotConnInfo) { *reused = got.Reused }})
+
 	last := fmt.Appendf(nil, `{"role":"user","content":"Question %d"}]}`, number)
 
 	request, requestErr := http.NewRequestWithContext(ctx, http.MethodPost, address+"/v1/messages",

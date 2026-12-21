@@ -30,7 +30,7 @@ import type {
 } from "../src/lib/api/types.gen.ts";
 import { emptyUsage } from "../src/lib/usage.ts";
 import { configYAML, generateData, type MockData, me, modelsFor } from "./data.ts";
-import { contentOf, decisionOf } from "./decision.ts";
+import { contentOf, decisionOf, refusedRequests } from "./decision.ts";
 import { FilterError, matchesEvent, matchesSession, parseFilter, properties } from "./filter.ts";
 import { healthReport } from "./health.ts";
 import { uuid7 } from "./ids.ts";
@@ -251,6 +251,7 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
     }
     case "GET usage/events/*": {
       const event = visible().find(({ requestId }) => requestId === path[2]);
+      if (!event && path[3] === "decision" && refusedRequests[path[2]]) return refusedRequests[path[2]];
       if (!event) throw new Failure(404, "There is no such request.", ["Check the ID."]);
       if (path[3] === "decision") return decisionOf(event) satisfies Decision;
       if (path[3] !== "content") throw new Failure(404, "There is no such page.", []);

@@ -14,8 +14,12 @@ import (
 )
 
 // prepare does everything up to the decision.
-func (handler *Handler) prepare(writer http.ResponseWriter, request *http.Request, codec protocol.Codec, operation protocol.Operation, requestID string) (*execute.Job, *protocol.Failure) {
+func (handler *Handler) prepare(writer http.ResponseWriter, request *http.Request, codec protocol.Codec, operation protocol.Operation, denied *state.Denial) (*execute.Job, *protocol.Failure) {
+	requestID := denied.RequestID
+
 	principal, failure := handler.authenticate(request)
+	denied.User = principal.ID
+
 	if failure != nil {
 		return nil, failure
 	}
@@ -38,7 +42,9 @@ func (handler *Handler) prepare(writer http.ResponseWriter, request *http.Reques
 		Header: request.Header, Request: parsed, Codec: codec, Release: release,
 	}
 
-	if failure = handler.decide(request, job, len(body)); failure != nil {
+	denied.RequestedModel = parsed.Model
+
+	if failure = handler.decide(request, job, len(body), denied); failure != nil {
 		release()
 
 		return nil, failure
@@ -62,11 +68,18 @@ func bodyCode(status int) protocol.Code {
 }
 
 // decide finds out where the request can go.
-func (handler *Handler) decide(request *http.Request, job *execute.Job, size int) *protocol.Failure {
+func (handler *Handler) decide(request *http.Request, job *execute.Job, size int, denied *state.Denial) *protocol.Failure {
 	model := handler.realModel(request, job, size)
+	denied.Model, denied.Trace.Renamed = handler.decider.Resolve(model), job.Renamed
 
 	findings, failure := handler.checkRules(request, job, model)
 	if failure != nil {
+		// What the rule says is what the caller is told, so it holds
+		// nothing they may not see.
+		if failure.Code == protocol.CodePolicyDenied {
+			denied.Trace.Refused = state.Reason{Code: state.ReasonRefusedPolicy, Name: failure.Problem.Error()}
+		}
+
 		return failure
 	}
 
@@ -77,6 +90,13 @@ func (handler *Handler) decide(request *http.Request, job *execute.Job, size int
 	if refusal != nil {
 		handler.logger.Ctx(request.Context()).Warn("request refused", zap.String("request_id", job.RequestID), zap.String("user", job.Principal.ID),
 			zap.String("model", job.Request.Model), zap.Int("status", refusal.Status), zap.Any("ruled_out", refusal.Dropped))
+
+		// Every upstream that was ruled out says why, in route order.
+		for _, dropped := range refusal.Dropped {
+			if len(denied.Trace.Candidates) < state.MaxTraceCandidates {
+				denied.Trace.Candidates = append(denied.Trace.Candidates, state.TraceCandidate{Upstream: dropped.Upstream, Outcome: state.OutcomeSkipped, Reason: dropped.Why})
+			}
+		}
 
 		return &protocol.Failure{Status: refusal.Status, Code: refusal.Code, Problem: refusal.Problem, Final: refusal.Status == http.StatusForbidden}
 	}
