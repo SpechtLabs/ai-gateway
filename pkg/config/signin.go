@@ -2,7 +2,9 @@ package config
 
 import (
 	"cmp"
+	"net/url"
 	"slices"
+	"strings"
 )
 
 // GatewayURL is the address people's programs use: `clients.gateway`, or
@@ -16,6 +18,18 @@ func (config *Config) GatewayURL() string {
 // serves both under one name.
 func (config *Config) DashboardURL() string {
 	return cmp.Or(config.Admin.PublicURL, config.GatewayURL())
+}
+
+// PathPrefix is the path of DashboardURL without a slash at the end, such as
+// `/aigw`. It is empty for a gateway with an address of its own. A proxy takes
+// it away, so no route here has it, and every address sent to a browser does.
+func (config *Config) PathPrefix() string {
+	address, parseErr := url.Parse(config.DashboardURL())
+	if parseErr != nil {
+		return ""
+	}
+
+	return strings.TrimRight(address.Path, "/")
 }
 
 // SignIn is the app the web UI signs in with. What `auth.login` leaves out

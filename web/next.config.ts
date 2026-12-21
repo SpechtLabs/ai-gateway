@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
+import { exportedPath, uiPath } from "./scripts/base-path";
 
 /** The same sources give the same ID, so that builds can be repeated. */
 function sourceHash(): string {
@@ -18,11 +19,14 @@ function sourceHash(): string {
 }
 
 export default function config(phase: string): NextConfig {
+  // The UI lives under a prefix, so that one address can serve it next to the
+  // inference API. The Go side strips it: pkg/adminapi.UIPath. What comes
+  // before it is only known when the gateway starts, see scripts/base-path.ts.
+  const basePath = phase === PHASE_DEVELOPMENT_SERVER ? uiPath : exportedPath;
   const shared: NextConfig = {
     reactStrictMode: true,
-    // The UI lives under a prefix, so that one address can serve it next to
-    // the inference API. The Go side strips it: pkg/adminapi.UIPath.
-    basePath: "/ui",
+    basePath,
+    env: { UI_BASE_PATH: basePath },
     poweredByHeader: false,
     devIndicators: false,
     // Either of these makes Next.js write an AGENTS.md next to this file.

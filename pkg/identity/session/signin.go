@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -77,7 +78,7 @@ func (manager *Manager) login(writer http.ResponseWriter, request *http.Request)
 
 	browser = cmp.Or(browser, rand.Text())
 	state, started := rand.Text(), signIn{
-		Browser: hash(browser), Nonce: rand.Text(), Verifier: oauth2.GenerateVerifier(), Return: localPath(request.URL.Query().Get("return")),
+		Browser: hash(browser), Nonce: rand.Text(), Verifier: oauth2.GenerateVerifier(), Return: localPath(manager.prefix(), request.URL.Query().Get("return")),
 	}
 
 	if writeErr := manager.write(ctx, signInKey(state), started, signInTimeout); writeErr != nil {
@@ -294,17 +295,19 @@ func redirect(writer http.ResponseWriter, request *http.Request, target string) 
 
 // localPath returns the path to go to after the sign-in. Browsers read `//`
 // and `/\` as another host, and drop control characters first. A path that is
-// too long to keep is dropped, and the person starts at the first page.
-func localPath(wanted string) string {
+// too long to keep is dropped, and the person starts at the first page. So is
+// one outside the prefix, which belongs to something else on this address.
+func localPath(prefix, wanted string) string {
+	start := prefix + "/"
 	if len(wanted) > maxReturn {
-		return "/"
+		return start
 	}
 
 	parsed, parseErr := url.Parse(wanted)
 
 	unsafe := strings.ContainsFunc(wanted, func(char rune) bool { return char <= ' ' || char == '\\' || char == 0x7f })
-	if parseErr != nil || unsafe || parsed.IsAbs() || parsed.Host != "" || !strings.HasPrefix(wanted, "/") || strings.HasPrefix(wanted, "//") {
-		return "/"
+	if parseErr != nil || unsafe || parsed.IsAbs() || parsed.Host != "" || !strings.HasPrefix(path.Clean(parsed.Path)+"/", start) || !strings.HasPrefix(wanted, start) || strings.HasPrefix(wanted, "//") {
+		return start
 	}
 
 	return wanted

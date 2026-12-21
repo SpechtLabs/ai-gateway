@@ -14,10 +14,16 @@ const (
 )
 
 // cookieName adds the prefix that makes browsers refuse the cookie from
-// subdomains and without TLS.
+// subdomains and without TLS. That prefix demands the path `/`, which would
+// send the cookie to whatever else shares the address. So a gateway below a
+// path uses the weaker one, which only demands TLS, and names its path.
 func (manager *Manager) cookieName(name string) string {
 	if manager.insecure() {
 		return name
+	}
+
+	if manager.prefix() != "" {
+		return "__Secure-" + name
 	}
 
 	return "__Host-" + name
@@ -32,7 +38,7 @@ func (manager *Manager) setCookie(writer http.ResponseWriter, name, value string
 	}
 
 	http.SetCookie(writer, &http.Cookie{ //nolint:gosec // Secure is only off on the developer's own machine.
-		Name: manager.cookieName(name), Value: value, Path: "/", MaxAge: age,
+		Name: manager.cookieName(name), Value: value, Path: manager.prefix() + "/", MaxAge: age,
 		HttpOnly: true, Secure: !manager.insecure(), SameSite: http.SameSiteLaxMode,
 	})
 }

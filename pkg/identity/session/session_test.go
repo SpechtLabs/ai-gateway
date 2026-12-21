@@ -230,6 +230,12 @@ type setup struct {
 func newSetup(t *testing.T, options ...session.Option) *setup {
 	t.Helper()
 
+	return newSetupAt(t, publicURL, options...)
+}
+
+func newSetupAt(t *testing.T, address string, options ...session.Option) *setup {
+	t.Helper()
+
 	test := &setup{now: time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)}
 	clock := func() time.Time { return test.now }
 	test.issuer = newIssuer(t, clock)
@@ -238,7 +244,7 @@ func newSetup(t *testing.T, options ...session.Option) *setup {
 	verifier := jwt.New([]config.Issuer{{
 		Name: "entra", Issuer: test.issuer.URL, Audiences: []string{"web", "cli"}, UserClaim: "oid", NameClaim: "name", GroupsClaim: "roles",
 	}}, jwt.WithClock(clock))
-	settings := session.Settings{Name: "entra", Issuer: test.issuer.URL, ClientID: "web", Scopes: []string{"openid"}, PublicURL: publicURL}
+	settings := session.Settings{Name: "entra", Issuer: test.issuer.URL, ClientID: "web", Scopes: []string{"openid"}, PublicURL: address}
 	test.manager = session.New(settings, verifier, test.state, append(options, session.WithClock(clock))...)
 
 	return test
@@ -254,6 +260,48 @@ func (test *setup) signIn(t *testing.T, cookies browser, path string) *http.Resp
 	}
 
 	return cookies.send(test.manager, http.MethodGet, test.issuer.approve(t, first.Header.Get("Location")), nil)
+}
+
+// A proxy serves the gateway below a path and takes the path away. Whatever
+// else shares the address must not get the session.
+func TestSignInBelowAPath(t *testing.T) {
+	t.Parallel()
+
+	for wanted, want := range map[string]string{
+		"":                         "/aigw/",
+		"/aigw/ui/sessions?q=a":    "/aigw/ui/sessions?q=a",
+		"/":                        "/aigw/",
+		"/ui/":                     "/aigw/",
+		"/aigwx/ui/":               "/aigw/",
+		"/aigw/../ui/":             "/aigw/",
+		"/aigw/%2e%2e/ui/":         "/aigw/",
+		"https://evil.example.com": "/aigw/",
+	} {
+		test, cookies := newSetupAt(t, publicURL+"/aigw/"), browser{}
+
+		first := cookies.send(test.manager, http.MethodGet, "/auth/login?return="+url.QueryEscape(wanted), nil)
+
+		asked, parseErr := url.Parse(first.Header.Get("Location"))
+		if parseErr != nil || asked.Query().Get("redirect_uri") != publicURL+"/aigw/auth/callback" {
+			t.Fatalf("the issuer is asked to send people to %q, %v", asked.Query().Get("redirect_uri"), parseErr)
+		}
+
+		back := strings.Replace(test.issuer.approve(t, first.Header.Get("Location")), "/aigw/auth/", "/auth/", 1)
+
+		response := cookies.send(test.manager, http.MethodGet, back, nil)
+		if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != want {
+			t.Errorf("return to %q = %d to %q, want %q", wanted, response.StatusCode, response.Header.Get("Location"), want)
+		}
+
+		cookie := cookies["__Secure-aigw-session"]
+		if cookie == nil || cookie.Path != "/aigw/" || !cookie.HttpOnly || !cookie.Secure || cookie.Domain != "" {
+			t.Fatalf("cookie = %+v", cookie)
+		}
+
+		if caller, callerErr := cookies.authenticate(t, test.manager); callerErr != nil || caller.ID != "entra:11" {
+			t.Errorf("caller = %+v, %v", caller, callerErr)
+		}
+	}
 }
 
 func TestSignIn(t *testing.T) {

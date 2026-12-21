@@ -30,12 +30,19 @@ type Handler struct {
 type Option func(*options)
 
 type options struct {
-	files fs.FS
+	files  fs.FS
+	prefix string
 }
 
 // WithFiles serves another export than the embedded one.
 func WithFiles(files fs.FS) Option {
 	return func(settings *options) { settings.files = files }
+}
+
+// WithPrefix names the path in front of `/ui/` that people see and a proxy
+// takes away, such as `/aigw`. The default is none.
+func WithPrefix(prefix string) Option {
+	return func(settings *options) { settings.prefix = strings.TrimSuffix(prefix, "/") }
 }
 
 // NewHandler reads and compresses the export once. Create one handler at
@@ -51,7 +58,7 @@ func NewHandler(opts ...Option) *Handler {
 		settings.files, _ = fs.Sub(exported, "out")
 	}
 
-	return &Handler{assets: loadAssets(settings.files)}
+	return &Handler{assets: loadAssets(settings.files, settings.prefix)}
 }
 
 // Built reports whether the UI is part of the binary. Log it at startup.

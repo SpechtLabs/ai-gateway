@@ -26,6 +26,9 @@ const (
 	RetentionAny = "any"
 )
 
+// plainPath is a path that needs no escaping anywhere.
+var plainPath = regexp.MustCompile(`^(/[A-Za-z0-9_][A-Za-z0-9._-]*)+$`)
+
 // problems collects what is wrong, so that one run reports everything.
 type problems struct {
 	found []string
@@ -69,6 +72,11 @@ func (config *Config) checkServer(found *problems) {
 
 	if config.Server.MaxConcurrentPerUser <= 0 {
 		found.addf("Set `server.maxConcurrentPerUser` above 0.")
+	}
+
+	// The path goes into the pages of the web UI and into cookies.
+	if prefix := config.PathPrefix(); prefix != "" && !plainPath.MatchString(prefix) {
+		found.addf("Use only letters, digits, `-`, `_`, `.` and single slashes in the path of `server.publicURL` or `admin.publicURL`: %q has something else.", prefix)
 	}
 
 	if config.State.Redis.Address == "" {

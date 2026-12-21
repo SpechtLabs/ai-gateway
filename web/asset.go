@@ -16,6 +16,11 @@ import (
 // content.
 const hashedPrefix = "_next/static/"
 
+// pathMarker stands in the export for the path in front of `/ui/`. Next.js
+// writes paths into its files when it builds, and only a running gateway knows
+// this one. web/scripts/base-path.ts has the same text.
+const pathMarker = "/aigw-path-in-front-of-the-web-ui-goes-here"
+
 // minCompressed is the size from which compression is worth the header.
 const minCompressed = 1024
 
@@ -57,8 +62,9 @@ func contentType(name string) string {
 }
 
 // loadAssets reads every file once, by its path without a leading slash. A
-// file that can't be read is left out, and then answers with 404.
-func loadAssets(files fs.FS) map[string]*asset {
+// file that can't be read is left out, and then answers with 404. The prefix
+// takes the place of the marker.
+func loadAssets(files fs.FS, prefix string) map[string]*asset {
 	assets := map[string]*asset{}
 	_ = fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil || entry.IsDir() || strings.HasPrefix(path.Base(name), ".") {
@@ -66,7 +72,7 @@ func loadAssets(files fs.FS) map[string]*asset {
 		}
 
 		if content, readErr := fs.ReadFile(files, name); readErr == nil {
-			assets[name] = newAsset(name, content)
+			assets[name] = newAsset(name, bytes.ReplaceAll(content, []byte(pathMarker), []byte(prefix)))
 		}
 
 		return nil

@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
@@ -82,5 +83,45 @@ func TestAddresses(t *testing.T) {
 	settings.Clients.Gateway, settings.Admin.PublicURL = "https://llm.example.com", "https://admin.example.com"
 	if settings.GatewayURL() != "https://llm.example.com" || settings.DashboardURL() != "https://admin.example.com" {
 		t.Errorf("own addresses: gateway %q, dashboard %q", settings.GatewayURL(), settings.DashboardURL())
+	}
+}
+
+func TestPathPrefix(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name, server, admin string
+		want                string
+		refused             bool
+	}{
+		{name: "an address of its own", server: "https://ai.example.com"},
+		{name: "a slash at the end", server: "https://ai.example.com/"},
+		{name: "below a path", server: "https://example.com/aigw/", want: "/aigw"},
+		{name: "below two", server: "https://example.com/a/b-1", want: "/a/b-1"},
+		{name: "the web UI elsewhere", server: "https://example.com/aigw", admin: "https://ui.example.com"},
+		{name: "a quote", server: "https://example.com/a'b", want: "/a'b", refused: true},
+		{name: "a tag", server: "https://example.com/%3Cscript%3E", want: "/<script>", refused: true},
+		{name: "two slashes", server: "https://example.com//evil", want: "//evil", refused: true},
+		{name: "a way up", server: "https://example.com/a/..", want: "/a/..", refused: true},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			settings := &config.Config{Server: config.Server{PublicURL: testCase.server}, Admin: config.Admin{PublicURL: testCase.admin}}
+			if got := settings.PathPrefix(); got != testCase.want {
+				t.Errorf("PathPrefix() = %q, want %q", got, testCase.want)
+			}
+
+			problems := ""
+			if validateErr := settings.Validate(); validateErr != nil {
+				problems = strings.Join(validateErr.Advice(), "\n")
+			}
+
+			if got := strings.Contains(problems, "in the path of `server.publicURL`"); got != testCase.refused {
+				t.Errorf("refused = %t, want %t: %s", got, testCase.refused, problems)
+			}
+		})
 	}
 }

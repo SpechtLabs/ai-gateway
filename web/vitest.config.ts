@@ -9,6 +9,9 @@ export default defineConfig({
     include: ["tests/**/*.test.{ts,tsx}"],
     // Formatting depends on the timezone, so the tests choose one.
     env: { TZ: "Europe/Berlin" },
+    // `mise run check` runs every check at once, and the slowest page test
+    // then takes longer than the default of 5 seconds.
+    testTimeout: 30_000,
     restoreMocks: true,
     unstubGlobals: true,
   },

@@ -125,6 +125,7 @@ type Handler struct {
 	candidates   []string
 	signIn       http.Handler
 	webUI        http.Handler
+	prefix       string
 	logger       *otelzap.Logger
 	clock        func() time.Time
 
@@ -202,6 +203,12 @@ func WithWebUI(webUI http.Handler) Option {
 	return func(handler *Handler) { handler.webUI = webUI }
 }
 
+// WithPrefix names the path that people see in front of every address and a
+// proxy takes away, such as `/aigw`. The default is none.
+func WithPrefix(prefix string) Option {
+	return func(handler *Handler) { handler.prefix = prefix }
+}
+
 // WithLogger injects the logger.
 func WithLogger(logger *otelzap.Logger) Option {
 	return func(handler *Handler) { handler.logger = logger }
@@ -236,7 +243,12 @@ func New(stored Store, shared state.Admin, callers Callers, budgets Budgets, cat
 		// The UI has a prefix of its own, so that one address can serve it
 		// next to the inference API, which owns `/v1/`.
 		handler.mux.Handle(UIPath, http.StripPrefix(strings.TrimSuffix(UIPath, "/"), handler.webUI))
-		handler.mux.Handle("GET /{$}", http.RedirectHandler(UIPath, http.StatusFound))
+
+		// Without its own route, the mux would answer `/ui` with a redirect
+		// that lacks the prefix.
+		toUI := http.RedirectHandler(handler.prefix+UIPath, http.StatusFound)
+		handler.mux.Handle("GET /{$}", toUI)
+		handler.mux.Handle("GET "+strings.TrimSuffix(UIPath, "/"), toUI)
 	}
 
 	return handler

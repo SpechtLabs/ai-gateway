@@ -222,7 +222,7 @@ A later change of the config is the same two moves: upload, then apply with the 
 The service takes traffic from a load balancer and from nowhere else.
 `module.aigw_trial.backend_service_id` is what a rule of your URL map points to, and you have two ways to write that rule.
 
-**A host name of its own** gives you the whole product:
+**A host name of its own** keeps the two gateways apart in the browser too:
 
 ```hcl
 host_rule {
@@ -240,11 +240,11 @@ The host name needs a DNS record and a place on the load balancer's certificate.
 Inference, the web UI under `/ui/`, the usage API and the sign-in all work, because the gateway sees the paths it expects.
 `server.publicURL` has to be this host name: the gateway refuses requests that arrive under another one.
 
-**A path prefix on the host name you have** needs no DNS record and no certificate, and gives you inference only:
+**A path prefix on the host name you have** needs no DNS record and no certificate:
 
 ```hcl
 path_rule {
-  paths   = ["/aigw-trial/*"]
+  paths   = ["/aigw-trial", "/aigw-trial/*"]
   service = module.aigw_trial.backend_service_id
 
   route_action {
@@ -255,10 +255,13 @@ path_rule {
 }
 ```
 
-The load balancer has to strip the prefix, because the gateway serves `/v1/messages` and knows nothing of `/aigw-trial/v1/messages`.
-The web UI doesn't work this way: its pages link to `/ui/`, `/api/` and `/auth/` at the root of the host, and those still belong to your current gateway.
-`aigw login` and `aigw setup` are not built for a prefix either: the gateway tells them its address from `server.publicURL`, which has no path, so a client under a prefix needs its address and a token set by hand.
-Choose this only to look at request handling with a script or one hand-configured client, and set `server.publicURL` to the host name you share.
+The load balancer has to strip the prefix, because the gateway serves `/v1/messages` and not `/aigw-trial/v1/messages`.
+Put the prefix into `server.publicURL`, such as `https://ai.example.com/aigw-trial`.
+The web UI, its sign-in and what the gateway tells `aigw login` and `aigw setup` then use it, and the redirect address to register is `https://ai.example.com/aigw-trial/auth/callback`.
+
+The two gateways share an address this way, and a browser treats them as one site.
+The session cookie goes only to the prefix, but a script on a page of the other gateway could still ask this one for data as the person who is signed in.
+Choose it if you trust both, and a host name of its own for anything that stays.
 
 ## Point one client at it
 

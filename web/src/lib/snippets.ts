@@ -1,9 +1,10 @@
+import { pathPrefix } from "@/lib/address";
 import type { Model } from "@/lib/api/types.gen";
 
 /** The gateway's address when the server didn't say: the one this page came from. */
 export function gatewayOf(discovered?: string): string {
   if (discovered) return discovered.replace(/\/+$/, "");
-  return typeof window === "undefined" ? "https://ai.example.com" : window.location.origin;
+  return typeof window === "undefined" ? "https://ai.example.com" : window.location.origin + pathPrefix;
 }
 
 export const setupCommands = (gateway: string) => `aigw login ${gateway}\naigw setup`;

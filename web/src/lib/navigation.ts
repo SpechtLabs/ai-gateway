@@ -107,8 +107,8 @@ export const destinations: readonly Destination[] = [
 
 export const groups = ["You", "Organization", "Platform"] as const;
 
-/** The prefix of every page. It matches `basePath` in next.config.ts. */
-export const basePath = "/ui";
+/** The prefix of every page, `basePath` in next.config.ts. */
+export const basePath = process.env.UI_BASE_PATH ?? "/ui";
 
 export const signedOutPath = "/signed-out";
 

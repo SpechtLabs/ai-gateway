@@ -213,6 +213,18 @@ func TestHeaders(t *testing.T) {
 		t.Errorf("the root answers %d to %q", recorder.Code, recorder.Header().Get("Location"))
 	}
 
+	// Behind a proxy that takes a path away, the browser has to get it back.
+	below := newWorld(WithWebUI(ui), WithPrefix("/aigw"))
+
+	for _, path := range []string{"/", "/ui"} {
+		answer := httptest.NewRecorder()
+		below.handler.ServeHTTP(answer, httptest.NewRequest(http.MethodGet, path, nil))
+
+		if answer.Code != http.StatusFound || answer.Header().Get("Location") != "/aigw/ui/" {
+			t.Errorf("%s below a path answers %d to %q", path, answer.Code, answer.Header().Get("Location"))
+		}
+	}
+
 	// Nothing else falls through to the UI, so that a proxy can send the rest
 	// of the address to the inference API.
 	if status, _ := send(t, test.handler, "", http.MethodGet, "/v1/models", "", nil); status != http.StatusNotFound {

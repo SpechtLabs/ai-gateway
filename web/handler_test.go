@@ -190,3 +190,34 @@ func TestEmbeddedExport(t *testing.T) {
 		}
 	}
 }
+
+// The export holds a marker where the path in front of the UI goes. The
+// policy has to know the scripts as they are sent.
+func TestHandlerPrefix(t *testing.T) {
+	const marker = "/aigw-path-in-front-of-the-web-ui-goes-here"
+
+	files := fstest.MapFS{
+		"index.html":               {Data: []byte(`<html><script src="` + marker + `/ui/_next/static/chunks/a.js"></script><script>go("` + marker + `/ui")</script></html>`)},
+		"_next/static/chunks/a.js": {Data: []byte(`path.slice("` + marker + `/ui".length)`)},
+	}
+
+	for prefix, want := range map[string]string{"": "/ui", "/aigw": "/aigw/ui", "/a/b/": "/a/b/ui"} {
+		handler := web.NewHandler(web.WithFiles(files), web.WithPrefix(prefix))
+
+		page, script := httptest.NewRecorder(), httptest.NewRecorder()
+		handler.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/", nil))
+		handler.ServeHTTP(script, httptest.NewRequest(http.MethodGet, "/_next/static/chunks/a.js", nil))
+
+		if body := page.Body.String(); !strings.Contains(body, `src="`+want+`/_next/static/chunks/a.js"`) || strings.Contains(body, marker) {
+			t.Errorf("%q: page = %s", prefix, body)
+		}
+		if body := script.Body.String(); body != `path.slice("`+want+`".length)` {
+			t.Errorf("%q: script = %s", prefix, body)
+		}
+
+		sum := sha256.Sum256([]byte(`go("` + want + `")`))
+		if policy := page.Header().Get("Content-Security-Policy"); !strings.Contains(policy, base64.StdEncoding.EncodeToString(sum[:])) {
+			t.Errorf("%q: the policy %q refuses the page's own script", prefix, policy)
+		}
+	}
+}

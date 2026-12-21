@@ -311,6 +311,17 @@ func (manager *Manager) callbackURL() string {
 	return strings.TrimSuffix(manager.settings.PublicURL, "/") + "/auth/callback"
 }
 
+// prefix is the path of the public address without a slash at the end. It is
+// empty for a gateway with an address of its own.
+func (manager *Manager) prefix() string {
+	address, parseErr := url.Parse(manager.settings.PublicURL)
+	if parseErr != nil {
+		return ""
+	}
+
+	return strings.TrimRight(address.Path, "/")
+}
+
 // insecure reports whether this runs on the developer's own machine without
 // TLS, where some browsers refuse secure cookies.
 func (manager *Manager) insecure() bool {

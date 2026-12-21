@@ -1,3 +1,4 @@
+import { pathPrefix, signInHref } from "@/lib/address";
 import { arrayFields } from "./types.gen.ts";
 
 /** What the server said went wrong, and what to do about it. */
@@ -34,7 +35,7 @@ export function parseJSON(text: string): unknown {
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, { credentials: "same-origin", cache: "no-store", ...init });
+    response = await fetch(pathPrefix + path, { credentials: "same-origin", cache: "no-store", ...init });
   } catch (cause) {
     if (init.signal?.aborted) throw cause;
     throw new ApiError(0, "The gateway can't be reached.", ["Check your network connection or VPN, then try again."]);
@@ -42,7 +43,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 
   if (response.status === 401) {
     const here = window.location.pathname + window.location.search;
-    window.location.assign(`/auth/login?return=${encodeURIComponent(here)}`);
+    window.location.assign(signInHref(encodeURIComponent(here)));
     // The page is about to go away, so don't show an error before that.
     return new Promise(() => {});
   }

@@ -40,7 +40,7 @@ The role `serve`, which answers inference requests.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `publicURL` | string | empty | The address clients use. When set, requests for another host name get status 421 |
+| `publicURL` | string | empty | The address clients use. When set, requests for another host name get status 421. It can have a path, such as `https://ai.example.com/aigw`, if a proxy takes that path away before it passes a request on |
 | `listen` | string | `:8080` | Address to listen on |
 | `maxBodyMiB` | number | `64` | Largest request body |
 | `maxBufferedMiB` | number | `1024` | Request bodies one replica holds at a time. Above it, new requests get 503 |
