@@ -152,3 +152,37 @@ func BenchmarkCount(b *testing.B) {
 		}
 	})
 }
+
+// When Redis is away for longer than a minute is remembered, the number it
+// already has for that minute stays: zero must not replace it.
+func TestTallyNeverSendsZero(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 16, 12, 0, 30, 0, time.UTC)
+	taking := &sink{}
+	tally := refused.New(taking, "replica-1", refused.WithClock(func() time.Time { return now }))
+
+	tally.Count(state.SideRule, "budget_exhausted")
+
+	if flushErr := tally.Flush(t.Context()); flushErr != nil {
+		t.Fatal(flushErr.Display())
+	}
+
+	tally.Count(state.SideRule, "budget_exhausted")
+
+	taking.away, now = true, now.Add(time.Hour)
+
+	if tally.Flush(t.Context()) == nil {
+		t.Fatal("a flush without Redis worked")
+	}
+
+	taking.away = false
+
+	if flushErr := tally.Flush(t.Context()); flushErr != nil {
+		t.Fatal(flushErr.Display())
+	}
+
+	if len(taking.calls) != 1 || taking.calls[0][0].Count != 1 {
+		t.Errorf("sent %+v, want only the number from before the outage", taking.calls)
+	}
+}

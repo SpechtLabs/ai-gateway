@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"strconv"
 	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -70,6 +71,11 @@ func (executor *Executor) answer(ctx, client context.Context, writer http.Respon
 			zap.Bool("client_gone", client.Err() != nil), zap.String("reported", meter.Failed()), zap.NamedError("cause", rootCause(copyErr)))
 	}
 
+	// A turn with web searches works in the background, and may still do so
+	// when its answer was cut short. Closing waits for its end, so that the
+	// meters and the number of calls stand still before they are read.
+	_ = response.Body.Close()
+
 	executor.judge(ctx, run, meter.Failed(), copyErr != nil && client.Err() == nil)
 
 	if len(run.metered) == 0 {
@@ -114,6 +120,7 @@ func (run *run) free(candidate decide.Candidate) {
 	}
 
 	run.body, run.job.Request = nil, &protocol.Request{Format: run.job.Request.Format, Model: run.job.Request.Model, Stream: run.job.Request.Stream}
+	run.job.Sent = nil // It holds the original body, and no provider is called again.
 	run.job.Release()
 }
 
@@ -228,14 +235,24 @@ func (passing *passing) whole() error {
 		return humane.Wrap(readErr, "The upstream's answer broke off.", "Check the provider's status page.")
 	}
 
-	passing.head()
+	// With its length, the answer is complete for the client once it is
+	// written, and not only when the request has been settled.
+	passing.headers()
+	passing.writer.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	passing.writer.WriteHeader(passing.response.Status)
 	passing.send(body)
 
 	return nil
 }
 
 func (passing *passing) head() {
+	passing.headers()
+	passing.writer.WriteHeader(passing.response.Status)
+}
+
+// headers takes over the provider's headers, except for the length: the
+// answer may have been rewritten.
+func (passing *passing) headers() {
 	maps.Copy(passing.writer.Header(), passing.response.Header)
 	passing.writer.Header().Del("Content-Length")
-	passing.writer.WriteHeader(passing.response.Status)
 }

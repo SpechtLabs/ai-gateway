@@ -145,6 +145,12 @@ func (tally *Tally) changed() []state.Refusal {
 	changed := make([]state.Refusal, 0, len(tally.unsent))
 
 	for key := range tally.unsent {
+		// A minute that was forgotten while Redis was away has no number
+		// anymore. Sending zero would replace the one that Redis has.
+		if tally.counts[key] == 0 {
+			continue
+		}
+
 		changed = append(changed, state.Refusal{Minute: key.minute, Side: key.side, Code: key.code, Count: tally.counts[key]})
 	}
 
