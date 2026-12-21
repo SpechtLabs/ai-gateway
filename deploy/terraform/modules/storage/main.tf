@@ -58,10 +58,19 @@ resource "google_kms_crypto_key" "sealing" {
   }
 }
 
-resource "google_kms_crypto_key_iam_member" "serve" {
+# `serve` seals. `admin` joins only where the gateway keeps prompts and answers,
+# because it opens them for a reader.
+resource "google_kms_crypto_key_iam_member" "this" {
+  for_each = toset(var.sealing_roles)
+
   crypto_key_id = google_kms_crypto_key.sealing.id
   role          = "roles/cloudkms.cryptoKeyDecrypter"
-  member        = "serviceAccount:${var.service_accounts["serve"]}"
+  member        = "serviceAccount:${var.service_accounts[each.key]}"
+}
+
+moved {
+  from = google_kms_crypto_key_iam_member.serve
+  to   = google_kms_crypto_key_iam_member.this["serve"]
 }
 
 # --- Buckets ------------------------------------------------------------------

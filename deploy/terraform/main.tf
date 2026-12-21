@@ -65,6 +65,7 @@ module "storage" {
   labels              = var.labels
   secrets             = var.secrets
   service_accounts    = module.identity.emails
+  sealing_roles       = var.stored_content ? ["serve", "admin"] : ["serve"]
   deletion_protection = var.deletion_protection
 
   depends_on = [google_project_service.this]

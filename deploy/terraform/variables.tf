@@ -232,3 +232,14 @@ variable "scim" {
   })
   default = {}
 }
+
+variable "stored_content" {
+  description = "Set this where the config has `store.content` other than `none`. The admin role then gets the sealing keys too, because it opens stored prompts and answers for a reader. Add `admin` to the roles of each sealing key in `secrets` as well."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.stored_content || alltrue([for name, roles in var.secrets : contains(roles, "admin") if startswith(name, "sealing-")])
+    error_message = "With stored content the admin role opens what serve sealed. Add `admin` to the roles of every `sealing-*` secret."
+  }
+}

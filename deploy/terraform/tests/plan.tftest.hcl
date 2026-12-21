@@ -134,3 +134,27 @@ run "scim" {
     error_message = "Both host names send /scim/v2 to the backend with its own policy."
   }
 }
+
+run "stored_content_needs_the_key_at_admin" {
+  command = plan
+
+  variables {
+    stored_content = true
+  }
+
+  expect_failures = [var.stored_content]
+}
+
+run "stored_content" {
+  command = plan
+
+  variables {
+    stored_content = true
+    secrets        = { "sealing-key-1" = ["serve", "admin"] }
+  }
+
+  assert {
+    condition     = length(module.storage.sealing_members) == 2
+    error_message = "Serve seals and admin opens."
+  }
+}

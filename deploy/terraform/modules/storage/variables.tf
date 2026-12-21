@@ -32,3 +32,9 @@ variable "deletion_protection" {
   description = "Refuse to delete the secrets."
   type        = bool
 }
+
+variable "sealing_roles" {
+  description = "Roles that may use the key that protects the sealing keys."
+  type        = list(string)
+  default     = ["serve"]
+}
