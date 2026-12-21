@@ -173,6 +173,9 @@ Claude models then go to Anthropic if its key is set, then to Vercel, then to th
 If one fails, the next one takes over, so an answer with the mock's sentence means that the real ones didn't work.
 
 The stack looks the same with and without keys, so `mise run dev:up` ends with a line that says which it is: `REAL PROVIDERS: requests to anthropic are billed`, or `MOCK ONLY`.
+The line comes from the containers that run, not from `deploy/.env`.
+When the build or the start fails, the task fails with `FAILED`, and its last line is about the stack an earlier start left running, which still has the keys it got then.
+`deploy/local/providers.sh` prints the line alone, and `mise run e2e` runs it first and stops unless it says `MOCK ONLY`.
 `GET /api/v1/upstreams` says the same for each upstream in its `mock` field.
 The end-to-end suite and load tests belong on the mock: start the stack with both key variables empty for them.
 

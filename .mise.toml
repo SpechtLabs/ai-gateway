@@ -87,24 +87,8 @@ run = [
 
 [tasks."dev:up"]
 description = "Start the local stack: 3 gateways, a candidate, workers, admin, databases, mock provider, load balancer, trace viewer"
-run = """
-set -e
-{{vars.compose}} up -d --build --wait
-# Say whether requests cost money. The two upstreams of deploy/local/aigw.yaml
-# with a key of a real provider are on when their variable has a value, from
-# deploy/.env or the shell. The value itself is never printed.
-real=""
-for pair in anthropic:ANTHROPIC_API_KEY vercel:AI_GATEWAY_API_KEY; do
-  if {{vars.compose}} config | grep -Eq "^ +${pair#*:}: +[A-Za-z0-9]"; then
-    real="$real ${pair%%:*}"
-  fi
-done
-if [ -n "$real" ]; then
-  echo "REAL PROVIDERS: requests to$real are billed. Claude models go there before the mock."
-else
-  echo "MOCK ONLY: no real provider has a key, so no request is billed."
-fi
-"""
+# Its last line says whether requests cost money: MOCK ONLY or REAL PROVIDERS.
+run = "deploy/local/up.sh"
 
 [tasks."dev:down"]
 description = "Stop the local stack and delete its data"
@@ -266,7 +250,12 @@ run = "go test -run '^$' -bench . -benchmem ./pkg/..."
 
 [tasks.e2e]
 description = "Run the Ginkgo suite against the local stack, which must be up (mise run dev:up)"
-run = "ginkgo run -tags e2e --race --timeout 10m ./cmd/aigw/testing/e2e"
+run = [
+  # The suite sends hundreds of requests. It stops here when the stack that
+  # runs has a key of a real provider, or when nobody can tell.
+  "deploy/local/providers.sh --mock-only",
+  "ginkgo run -tags e2e --race --timeout 10m ./cmd/aigw/testing/e2e",
+]
 
 [tasks.loadtest]
 description = "Measure the time the gateway adds, against the local stack"
@@ -334,10 +323,14 @@ echo "${usage_repository}@$(docker buildx imagetools inspect --builder aigw-imag
 
 # --- everything --------------------------------------------------------------
 
+[tasks."test:providers"]
+description = "Run the check for real provider keys in the local stack against a fake docker"
+run = "deploy/local/providers_test.sh"
+
 [tasks."test:rollout"]
 description = "Run the rollout script against fake programs"
 run = "deploy/cloudrun/rollout_test.sh"
 
 [tasks.check]
 description = "Run everything CI runs on a pull request, except the e2e suite"
-depends = ["test:rollout", "fmt:check", "lint", "lint:md", "lint:sql", "lint:yaml", "lint:json", "lint:actions", "lint:terraform", "lint:kubernetes", "config:check", "test", "web:check", "docs:build", "release:check", "build"]
+depends = ["test:rollout", "test:providers", "fmt:check", "lint", "lint:md", "lint:sql", "lint:yaml", "lint:json", "lint:actions", "lint:terraform", "lint:kubernetes", "config:check", "test", "web:check", "docs:build", "release:check", "build"]
