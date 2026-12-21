@@ -86,6 +86,9 @@ func Program() (string, humane.Error) {
 		return "", humane.Wrap(runningErr, "The path of `aigw` is unknown.", "Run it by its full path.")
 	}
 
+	// Started as `../bin/aigw`, the path still has the dots in it.
+	running = filepath.Clean(running)
+
 	onPath, lookErr := exec.LookPath(filepath.Base(running))
 	if lookErr != nil || !filepath.IsAbs(onPath) {
 		return running, nil

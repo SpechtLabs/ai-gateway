@@ -76,8 +76,9 @@ ANTHROPIC_BASE_URL=http://localhost:8080 ANTHROPIC_AUTH_TOKEN=$TOKEN claude
 | Someone who was given a gateway address | [Connect your coding agents](getting-started/connect-a-client.md) |
 | Evaluating the gateway | [Quickstart](getting-started/quickstart.md), then [How a request travels](understanding/request-path.md) |
 | Setting it up for a team | [Write the configuration](guides/configure.md), then [Deploy on Google Cloud](guides/deploy-google-cloud.md) |
-| Running LiteLLM today | [Move over from LiteLLM](guides/migrate-from-litellm.md), then [Go live](guides/go-live.md) |
-| On call | [Troubleshooting](guides/troubleshooting.md) and [Operate the gateway](guides/operate.md) |
+| Running LiteLLM today | [Move over from LiteLLM](guides/migrate-from-litellm.md), then [Run a trial beside your gateway](guides/trial-beside-a-gateway.md) and [Go live](guides/go-live.md) |
+| Managing who gets in | [Users and groups](understanding/users-and-groups.md), then [Provision users and groups with Entra](guides/provision-users-and-groups.md) |
+| On call | [Troubleshooting](guides/troubleshooting.md), with [why a request went to another provider or was refused](guides/troubleshooting.md#why-did-my-request-go-to-another-provider), and [Operate the gateway](guides/operate.md) |
 
 ::: warning Tested against a mock provider only
 No request has been tested against a real provider account yet.

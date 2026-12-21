@@ -12,7 +12,38 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/mockprovider"
 )
 
+// usage is what the program says about itself. It takes no arguments, and
+// with one it explains itself in place of starting a server.
+const usage = `aigw-mock fakes model providers, a web search and an OIDC issuer for local work.
+It signs a token for anyone who asks, so it listens on this machine alone
+unless MOCK_LISTEN says otherwise.
+
+It takes no arguments. Three environment variables change it:
+
+  MOCK_LISTEN           address to listen on (default 127.0.0.1:9000)
+  MOCK_ISSUER_URL       the address tokens name as their issuer, as the gateway
+                        reaches it (default http://localhost:9000)
+  MOCK_METADATA_LISTEN  a second address, for programs that expect the metadata
+                        server of Google Cloud there
+
+  GET /token?user=eva&groups=engineering   a signed token, valid for an hour
+  GET /jwks                                the keys that check it
+`
+
 func main() {
+	if len(os.Args) > 1 {
+		help := os.Args[1] == "-h" || os.Args[1] == "--help" || os.Args[1] == "help"
+		if help {
+			_, _ = os.Stdout.WriteString(usage)
+
+			return
+		}
+
+		_, _ = os.Stderr.WriteString("aigw-mock takes no arguments, and got \"" + os.Args[1] + "\".\n\n" + usage)
+
+		os.Exit(2)
+	}
+
 	server, newErr := mockprovider.New(cmp.Or(os.Getenv("MOCK_ISSUER_URL"), "http://localhost:9000"))
 	if newErr != nil {
 		log.Fatal(newErr)

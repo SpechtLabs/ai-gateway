@@ -2,7 +2,9 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -26,7 +28,7 @@ func (database *Database) prepareOwner(ctx context.Context) humane.Error {
 
 	connection, connectErr := pgx.ConnectConfig(ctx, settings.ConnConfig)
 	if connectErr != nil {
-		return humane.Wrap(connectErr, "Postgres can't be reached.", advice)
+		return unreachable(connectErr)
 	}
 
 	defer func() { _ = connection.Close(context.WithoutCancel(ctx)) }()
@@ -97,4 +99,22 @@ func grant(ctx context.Context, transaction pgx.Tx, held, statement string, argu
 	_, grantErr := transaction.Exec(ctx, statement)
 
 	return grantErr
+}
+
+// unreachable explains a connection that failed. Two causes have nothing to
+// do with a Postgres that is down, and "check that it is up" sends people
+// the wrong way: a password that could not be read, and a server without
+// TLS.
+func unreachable(cause error) humane.Error {
+	if _, explained := errors.AsType[humane.Error](cause); explained {
+		return humane.Wrap(cause, "The password for Postgres could not be read.", "Check `store.postgres.password`.")
+	}
+
+	if strings.Contains(cause.Error(), "server refused TLS connection") {
+		return humane.Wrap(cause, "Postgres answers without TLS, and `store.postgres.tls` asks for it.",
+			"Turn TLS on at the server.",
+			"For a database on this machine alone, set `store.postgres.tls: disable`.")
+	}
+
+	return humane.Wrap(cause, "Postgres can't be reached.", advice)
 }

@@ -17,6 +17,9 @@ One Go binary, `aigw`, and one container image, run in separate roles. Each role
 
 Keeping the UI out of `serve` means that a heavy usage query can't slow down inference (D25).
 
+`aigw all` runs `serve`, `worker` and `admin` in one process on one address, for a small installation and for a trial: it trades the separation above for one service to run, and it is the only place where `serve` code shares a process with a Postgres login.
+`deploy/terraform/modules/small` builds on it: one Cloud Run service with its own network, Valkey and Cloud SQL beside a gateway that already runs, which shares nothing with it except the service account that signs in to the providers.
+
 ```mermaid
 flowchart LR
   C[Claude Code, Codex, CI] --> LB[Load balancer]
@@ -737,7 +740,13 @@ Redis runs without cluster mode, since the scripts touch a user's keys and the s
 
 **Postgres** holds users, grants, sessions, usage events, hourly and daily totals, prices and the audit log. Usage events are partitioned by day, and old days are dropped as whole partitions. At 10 to 20 million rows a month, Postgres is enough. Retention is configurable. [The database](understanding/database.md) has the layout, the measurements with 49 million events, and how the tables change between versions.
 
-**Google services.** Cloud SQL with IAM login. Memorystore for Valkey in its "cluster mode disabled" form, because I confirmed IAM login there and Valkey speaks the Redis protocol. Both use private networking.
+**What a request leaves behind, besides its usage event.**
+
+- *Why it went where it went.* Every request that started keeps a trace next to its event: how the name became a model, what let the person use it, each provider of the route with the reason it was called or left out, each call with what followed, and what the gateway changed. It holds codes, names and numbers and nothing of the prompt, and `GET /api/v1/usage/events/{id}/decision` and `aigw usage explain` read it. [How a request travels](understanding/request-path.md#why-a-request-went-where-it-went) lists the codes.
+- *Why it was refused.* A request the gateway refuses before it starts has no event, because it cost nothing. It leaves a short record under its request ID, for callers the gateway knows and for the first six refusals of a person a minute on each replica, kept for `store.keepRefusals`, 30 days by default.
+- *What it carried, only if someone turns that on.* `store.content` is `none` by default (D5). With `redacted` or `full`, the request, the request as the provider got it and the answer are sealed with the sealing keys on the replica, travel through Redis, and stay in Postgres for `store.keepContent`, 72 hours by default. The worker has no key, the `admin` role opens content for an admin who is also in `auth.contentReaders`, each read is in the audit log, and a request under `retention: none` is never stored. [What is logged and what never is](understanding/data.md#stored-content-is-a-setting) has the rules and the room it takes.
+
+**Google services.** Cloud SQL with IAM login. Memorystore for Valkey in its "cluster mode disabled" form, because Google documents IAM login there and Valkey speaks the Redis protocol. `state.redis.password: gcp-iam://` signs in with a token of the service account for every new connection and replaces connections after 30 minutes; that sign-in has not met a real instance (P16). Both use private networking.
 
 **Cloud Run limits to design around.** Requests end at 60 minutes. HTTP/1 request bodies are capped at 32 MiB, so the container speaks HTTP/2 without TLS (h2c). An instance takes at most 1,000 concurrent requests. Minimum instances stay above zero, CPU stays allocated, and scale-in must not cut open streams (S6).
 
@@ -936,7 +945,7 @@ You settled D16, D20 and D23 yourself and accepted the rest of D1 to D25 as reco
 | D2 | Anthropic by federation instead of API key? | Yes, key as fallback |
 | D3 | Pay for a second summary at each compaction? | Yes, for every GPT route |
 | D4 | No message broker in v1? | Yes, Redis Streams |
-| D5 | Store prompts in the request log? | No. Metadata only |
+| D5 | Store prompts in the request log? | No. Metadata only. A separate setting, `store.content`, keeps prompts and answers sealed for a set time, for a demonstration or to find out what a request sent. It is `none` unless someone turns it on |
 | D6 | Accept only `/v1/systemone`? | Yes. Add `/v1/decisions` on demand |
 | D7 | Unknown user with a valid JWT? | Create the record at first sign-in, by default. `auth.users.create: provisioned` refuses them instead, once SCIM provides the users (D30) |
 | D8 | Temporary budget grants in the UI? | Yes, with audit. Permanent limits stay in config |
@@ -984,7 +993,7 @@ Each one ends in something you can run.
 
 ### What is proven so far
 
-This is the state of 20 December 2026.
+This is the state of 21 December 2026.
 Every test in the repository runs against the mock provider, the mock issuer and fake cloud APIs, and imitates Claude Code and Codex with requests that were written by hand or recorded from the programs once.
 "E2E" below is a case of `mise run e2e`, which runs against the local stack with three replicas, Valkey and Postgres.
 
@@ -1001,30 +1010,36 @@ Every test in the repository runs against the mock provider, the mock issuer and
 | M8 | E2E: the usage API finds the expensive session, says whose failure a failed request was, and counts refusals by code. `mise run db:scale` measured the queries on 49 million events | Nothing |
 | M9 | `tofu validate` and `tofu test` with fake providers, `kubeconform` on the Kubernetes files, and `mise run test:rollout`, which runs the rollout script against programs that only record how they were called | Everything on Google Cloud: the first `tofu apply`, the logins without keys (S7, S11), streams during a deploy (S6), the rollout script, which has never run there, and the latency at twice the expected peak |
 | M10 | Unit tests of the Oracle client's request signing. The example config serves Grok on Oracle before Foundry, and Qwen on a dedicated endpoint | Everything on Oracle Cloud (S13), above all whether a dedicated endpoint answers through the Responses API |
+| Since M10 | Users and groups by SCIM: unit tests with the request bodies of Microsoft's documentation and of the RFCs. The decision trace, the record of a refusal and stored content: E2E, one case each, and the sealing in unit tests. `aigw all`: tests that start one on a real Valkey. The sign-in to Valkey with a token: a test against a metadata server of its own. The trial module: `tofu test` with fake providers | A real Entra tenant, Memorystore, Google's load balancer and the first `tofu apply` (P16 to P19) |
 | Command line | Golden tests of what `aigw setup` writes for Claude Code, Codex, OpenCode, Kilo Code, Pi and Zed, and of every command's output. Sign-in by browser and by device code against a fake issuer | Each of the six programs started against a gateway, and the device code flow at Entra |
 
 ### Checks that only a real provider or client settles
 
-These are smaller than the tests in [Open facts](#open-facts): each is a behaviour the code already has, built from documentation, that one request against the real thing confirms or refutes.
-All of them pass against the mock.
+These are smaller than the tests in [Open facts](#open-facts): each is a behaviour the code already has, built from documentation, that one request or one deployment against the real thing confirms or refutes.
+All of them pass against the mock, or against a fake of the cloud API.
+P1 to P15 are about providers and coding agents, P16 to P19 about the deployment.
 
-| | The gateway assumes | The check | Needs |
-|---|---|---|---|
-| P1 | Bedrock's runtime endpoint takes betas as `anthropic_beta` in the body of a native Messages request. AWS documents the field for InvokeModel only | Send `Anthropic-Beta: context-1m-2025-08-07` with a prompt over 200,000 tokens to a Claude model on a `bedrock` upstream. It answers 200, and 400 with `betas: header` set on the upstream | AWS |
-| P2 | A beta the gateway doesn't know can be passed on | Send a made-up beta name to a Bedrock upstream and record the status and the message | AWS |
-| P3 | Bedrock's mantle endpoint takes the beta as a header | The request of P1 against a model with `endpoint: mantle` | AWS |
-| P4 | Requests to the mantle endpoint are signed like runtime ones. This is S8 | Any Messages request to a model with `endpoint: mantle` answers 200 | AWS |
-| P5 | With `promptCache.inject`, the markers the gateway sets lead to cache hits | Two turns over the model's smallest cacheable size, without `cache_control`. The second answer reports `cache_read_input_tokens` above zero | Anthropic, AWS |
-| P6 | The same for a translated request | Two Codex turns against a Claude upstream. The second reports cached tokens | Anthropic or AWS, Codex |
-| P7 | Codex sends tool search items in the shape of the fixture, whose `tool_search` items were written by hand | Record one Codex session with tool search on against the mock, replace `pkg/translate/testdata/requests/responses/codex-tool-search.json`, and run `go test ./pkg/translate/ -run 'ToolSearch\|TestRequests'` | Codex, no account |
-| P8 | Codex accepts the `tool_search_call` the gateway writes for a Claude model | Codex with tool search on and a Claude model runs the search and continues | Anthropic or AWS, Codex |
-| P9 | A provider refuses foreign encrypted reasoning in the words the mock copies from Azure and AWS, which is what starts the second conversion | Move a Codex session with reasoning from Bedrock to Foundry with `sealing` off. The conversion retry triggers | AWS, Azure |
-| P10 | Anthropic's model list has `capabilities.thinking`, `effort`, `image_input` and `pdf_input` | `aigw config resolve` with an Anthropic key, then look for `capabilities.reasoning` and its source in the lock file | Anthropic |
-| P11 | Vercel's tags say what a model can do | `aigw config resolve` against the live list, and compare the `reasoning` and `vision` tags of a few known models | Vercel |
-| P12 | GPT-4.1 refuses a reasoning effort, which is why the gateway drops it | Send `reasoning.effort` to gpt-4.1 on Foundry with `capabilities.reasoning: true` | Azure |
-| P13 | An issuer may refresh a session without a new ID token, and `aigw token` then says so clearly | `aigw login --token id` at your issuer, wait for the token to end, run `aigw token` | Your issuer |
-| P14 | Each coding agent names itself and its session as the gateway reads them. Zed's user agent comes from its source, and the setup header of Claude Code and Codex on `GET /v1/models` is unchecked | One request from each of the six programs against the local stack, then `aigw usage get --by client,session` | The programs, no account |
-| P15 | A dedicated Oracle endpoint answers through the Responses API | A request to the Qwen model of the example config | Oracle |
+| | The gateway assumes | The check | If it is wrong | Needs |
+|---|---|---|---|---|
+| P1 | Bedrock's runtime endpoint takes betas as `anthropic_beta` in the body of a native Messages request. AWS documents the field for InvokeModel only | Send `Anthropic-Beta: context-1m-2025-08-07` with a prompt over 200,000 tokens to a Claude model on a `bedrock` upstream. It answers 200, and 400 with `betas: header` set on the upstream | Every Claude Code request that carries a beta fails or loses the beta on Bedrock. `betas: header` on the upstream is the way back | AWS |
+| P2 | A beta the gateway doesn't know can be passed on | Send a made-up beta name to a Bedrock upstream and record the status and the message | A new beta of a new Claude Code version turns into a 400 for everyone on Bedrock until the gateway knows its name | AWS |
+| P3 | Bedrock's mantle endpoint takes the beta as a header | The request of P1 against a model with `endpoint: mantle` | Betas are lost or refused for models served through mantle | AWS |
+| P4 | Requests to the mantle endpoint are signed like runtime ones. This is S8 | Any Messages request to a model with `endpoint: mantle` answers 200 | No model with `endpoint: mantle` answers at all: AWS refuses every request | AWS |
+| P5 | With `promptCache.inject`, the markers the gateway sets lead to cache hits | Two turns over the model's smallest cacheable size, without `cache_control`. The second answer reports `cache_read_input_tokens` above zero | Nothing fails, and clients that set no markers pay the full input price for every turn | Anthropic, AWS |
+| P6 | The same for a translated request | Two Codex turns against a Claude upstream. The second reports cached tokens | Codex on a Claude model costs several times what it should | Anthropic or AWS, Codex |
+| P7 | Codex sends tool search items in the shape of the fixture, whose `tool_search` items were written by hand | Record one Codex session with tool search on against the mock, replace `pkg/translate/testdata/requests/responses/codex-tool-search.json`, and run `go test ./pkg/translate/ -run 'ToolSearch\|TestRequests'` | Codex with tool search fails in translation, or the search items are dropped on the way to a Claude model | Codex, no account |
+| P8 | Codex accepts the `tool_search_call` the gateway writes for a Claude model | Codex with tool search on and a Claude model runs the search and continues | Codex stops at the first tool search on a Claude model | Anthropic or AWS, Codex |
+| P9 | A provider refuses foreign encrypted reasoning in the words the mock copies from Azure and AWS, which is what starts the second conversion | Move a Codex session with reasoning from Bedrock to Foundry with `sealing` off. The conversion retry triggers | The retry never starts, and a session that moved to the other provider ends with that provider's 400 wherever the gateway didn't convert the content beforehand | AWS, Azure |
+| P10 | Anthropic's model list has `capabilities.thinking`, `effort`, `image_input` and `pdf_input` | `aigw config resolve` with an Anthropic key, then look for `capabilities.reasoning` and its source in the lock file | What a model can do comes out wrong in `aigw setup` and the model list, and has to be typed into the config | Anthropic |
+| P11 | Vercel's tags say what a model can do | `aigw config resolve` against the live list, and compare the `reasoning` and `vision` tags of a few known models | The same as P10, for models behind Vercel | Vercel |
+| P12 | GPT-4.1 refuses a reasoning effort, which is why the gateway drops it | Send `reasoning.effort` to gpt-4.1 on Foundry with `capabilities.reasoning: true` | Nothing fails. The gateway drops a parameter the model would have taken, or the rule is not needed | Azure |
+| P13 | An issuer may refresh a session without a new ID token, and `aigw token` then says so clearly | `aigw login --token id` at your issuer, wait for the token to end, run `aigw token` | With `--token id`, people are signed out when the first token ends and get a message that doesn't say why | Your issuer |
+| P14 | Each coding agent names itself and its session as the gateway reads them. Zed's user agent comes from its source, and the setup header of Claude Code and Codex on `GET /v1/models` is unchecked | One request from each of the six programs against the local stack, then `aigw usage get --by client,session` | Usage by program and by session is wrong: requests land under `unknown` or each turn is its own session, and session budgets and the session's home provider don't hold | The programs, no account |
+| P15 | A dedicated Oracle endpoint answers through the Responses API | A request to the Qwen model of the example config | The Qwen model of the example config can't be served, and the Oracle client needs another API | Oracle |
+| P16 | Memorystore for Valkey takes the access token of the service account as the password of the user `default`, with the scope `cloud-platform`, and a connection that is replaced after 30 minutes never meets an expired token. User and scope come from the README of the Valkey client for Go, not from Google's page | Deploy the trial module, which creates Valkey with IAM authorization only. The service reports ready, and still serves after two hours. Then start ten replicas in the same second and look for refused sign-ins in the log | The gateway doesn't start at all where Valkey has IAM authorization only. If only the lifetime is wrong, Memorystore closes connections the gateway still uses; the next connection signs in with a current token, so the cost is requests that are decided without the shared state at that moment. `state.redis.username` changes the user; the scope and the 30 minutes are in the code | Google Cloud |
+| P17 | Google's external Application Load Balancer adds two addresses to the end of `X-Forwarded-For`, the caller's and its own, so `scim.trustedProxies: 2` names the caller | Send a request with a made-up `X-Forwarded-For` to `/scim/v2/oauth/token` through the load balancer and read the address in the audit entry `scim.token.refuse`. It is yours, and not the made-up one or the load balancer's | Too low a number puts every caller under one limit, so one stranger's refused requests can use up the refusals of the minute, never Entra's own share. Too high a number lets a caller write its own address and get a fresh limit with every request. The audit log names the wrong address in both cases | Google Cloud |
+| P18 | Entra's provisioning service presents a signed assertion to `/scim/v2/oauth/token` as RFC 7523 describes, with the issuer, audience, authorized party and client ID its setup screen shows, and then sends users and groups in the forms of Microsoft's documentation | In a test tenant, set up workload identity federation as in [Provision users and groups with Entra](guides/provision-users-and-groups.md), test the connection, provision one user on demand, then run one full cycle with a group | Federation doesn't work and provisioning needs a static token, which is a secret to store and replace. If a request body differs from the documentation, Entra quarantines the application after repeated errors and no user or group arrives | Entra |
+| P19 | The trial module applies in two steps without `-target`: the first apply creates the network, the data stores and the backend service, and the second, with `config_object` set, the service | Follow [Run a trial beside your gateway](guides/trial-beside-a-gateway.md) in an empty project, both applies | The first apply fails, most likely at the backend service that has no service behind it yet. The trial then needs `-target` or a change to the module before anyone can start it | Google Cloud |
 
 **Until M9 everything runs locally in compose.** The gateway uses the developer's own short-lived logins there (`aws sso login`, `az login`). The code asks for credentials through one interface, so M9 only adds the Google identity behind it.
 

@@ -57,8 +57,9 @@ func NewCommand(options ...Option) *cobra.Command {
 			"differs in that version alone counts as up to date.\n\n" +
 			"Only the gateway's entries change. Everything else in a file stays as you\n" +
 			"wrote it, comments included, and the file as it was is kept beside it with\n" +
-			"the ending `.bak`. `--dry-run` shows the lines that would change and writes\n" +
-			"nothing. With `--gateway` it works before you have signed in.\n\n" +
+			"the ending `.bak`.\n\n" +
+			"`--dry-run` shows the lines that would change and writes nothing. It is the\n" +
+			"one way to run the command before you have signed in, with `--gateway`.\n\n" +
 			"Without a name, every program found on this machine is connected. Name one to\n" +
 			"connect it alone, or before you start it for the first time. `--remove` takes\n" +
 			"the gateway out again and puts back what it replaced.\n\n" +
@@ -148,7 +149,14 @@ func run(cmd *cobra.Command, cfg *config, chosen *flags, names []string) error {
 		outcomes = append(outcomes, result)
 	}
 
-	if !slices.ContainsFunc(outcomes, func(result outcome) bool { return !result.Skipped }) {
+	found := slices.ContainsFunc(outcomes, func(result outcome) bool { return !result.Skipped })
+
+	if !found && chosen.remove {
+		return humane.New("None of "+strings.Join(setup.Titles(), ", ")+" was found on this machine, so there is nothing to take the gateway out of.",
+			"Name the program whose file you mean, such as `aigw setup --remove "+setup.Names()[0]+"`.")
+	}
+
+	if !found {
 		return humane.New("None of "+strings.Join(setup.Titles(), ", ")+" was found on this machine.",
 			"Install one and start it once, then run the command again.",
 			"Or name the one to connect before its first start, such as `aigw setup "+setup.Names()[0]+"`.",
@@ -223,6 +231,11 @@ func planFor(cmd *cobra.Command, cfg *config, chosen *flags) (setup.Plan, humane
 		case chosen.dryRun && !chosen.remove:
 			// A preview is for people who have no account yet, too.
 			support.Note(cmd, "You are not signed in, so the models are left out of this preview.")
+		case chosen.gateway != "":
+			// The advice names the gateway the person just gave.
+			return setup.Plan{}, humane.New("You are not signed in, and `aigw setup` asks the gateway for your models.",
+				"Run `aigw login "+chosen.gateway+"` first.",
+				"`--dry-run` shows what would change without it.")
 		default:
 			return setup.Plan{}, freshErr
 		}

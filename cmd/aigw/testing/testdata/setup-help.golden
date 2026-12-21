@@ -17,8 +17,10 @@ differs in that version alone counts as up to date.
 
 Only the gateway's entries change. Everything else in a file stays as you
 wrote it, comments included, and the file as it was is kept beside it with
-the ending `.bak`. `--dry-run` shows the lines that would change and writes
-nothing. With `--gateway` it works before you have signed in.
+the ending `.bak`.
+
+`--dry-run` shows the lines that would change and writes nothing. It is the
+one way to run the command before you have signed in, with `--gateway`.
 
 Without a name, every program found on this machine is connected. Name one to
 connect it alone, or before you start it for the first time. `--remove` takes

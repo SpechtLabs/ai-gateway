@@ -51,7 +51,7 @@ func (database *Database) Migrate(ctx context.Context) humane.Error {
 	// The lock belongs to one connection, which the migration keeps.
 	connection, acquireErr := database.pool.Acquire(ctx)
 	if acquireErr != nil {
-		return humane.Wrap(acquireErr, "Postgres can't be reached.", advice)
+		return unreachable(acquireErr)
 	}
 	defer connection.Release()
 

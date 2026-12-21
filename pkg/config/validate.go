@@ -54,10 +54,12 @@ func (config *Config) Validate() humane.Error {
 		return nil
 	}
 
-	return humane.New(
-		fmt.Sprintf("The configuration has %d problem(s).", len(found.found)),
-		found.found...,
-	)
+	problem := "The configuration has one problem."
+	if len(found.found) > 1 {
+		problem = fmt.Sprintf("The configuration has %d problems.", len(found.found))
+	}
+
+	return humane.New(problem, found.found...)
 }
 
 func (config *Config) checkServer(found *problems) {

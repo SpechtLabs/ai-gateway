@@ -201,7 +201,7 @@ aigw usage get 'side == "provider" && "bedrock" in tried' --everyone --since 1d 
 `AIGW_TOKEN` replaces the session of `aigw login`, for pipelines.
 
 `-o statusline` prints one line for the status line of a coding agent, from your budgets and not from the usage: what you spent of the budget that is closest to its limit, and when it starts over.
-It asks the gateway at most once in three minutes, keeps the answer in `aigw/statusline.json` below your cache directory (`$XDG_CACHE_HOME` if set), and prints nothing with exit code 0 while you are signed out or the gateway doesn't answer.
+It asks the gateway at most once in three minutes, keeps the answer in `aigw/statusline.json` below your cache directory (`~/Library/Caches` on macOS; `$XDG_CACHE_HOME`, else `~/.cache`, on Linux), and prints nothing with exit code 0 while you are signed out or the gateway doesn't answer.
 [Connect your coding agents](../getting-started/connect-a-client.md#your-budget-in-the-status-line) shows how to put it into Claude Code.
 
 ### `aigw usage explain <request ID>`

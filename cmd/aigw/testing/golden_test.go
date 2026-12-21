@@ -534,6 +534,8 @@ func TestGolden(t *testing.T) {
 		{name: "setup-unknown", args: []string{"setup", "cursor"}, wantExit: 2},
 		{name: "setup-signed-out", signedOut: true, programs: true, args: []string{"setup"}, wantExit: 1},
 		{name: "setup-no-programs", args: []string{"setup"}, wantExit: 1},
+		{name: "setup-signed-out-with-gateway", signedOut: true, programs: true, args: []string{"setup", "claude-code", "--gateway", "https://ai.example.com"}, wantExit: 1},
+		{name: "setup-remove-no-programs", args: []string{"setup", "--remove"}, wantExit: 1},
 		{name: "setup-dry-run", programs: true, args: []string{"setup", "--dry-run"}},
 		{name: "setup-dry-run-signed-out", signedOut: true, programs: true, args: []string{"setup", "--dry-run", "--gateway", "https://ai.example.com", "claude-code"}},
 		{name: "config-help", args: []string{"config", "--help"}},

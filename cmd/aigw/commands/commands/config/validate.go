@@ -68,7 +68,7 @@ func runValidate(cmd *cobra.Command, opts *options, online bool) error {
 	}
 
 	lines = append(lines, "Groups the rules use: "+strings.Join(result.Groups, ", ")+". Compare them with the app roles of your identity provider.",
-		fmt.Sprintf("%s is valid: %d models at %d upstreams.", result.File, result.Models, result.Upstreams))
+		fmt.Sprintf("%s is valid: %s at %s.", result.File, counted(result.Models, "model"), counted(result.Upstreams, "upstream")))
 
 	if emitErr := support.Emit(cmd, result, strings.Join(lines, "\n")); emitErr != nil {
 		return emitErr
@@ -107,4 +107,13 @@ func groupsOf(settings *config.Config) []string {
 	slices.Sort(groups)
 
 	return slices.DeleteFunc(slices.Compact(groups), func(group string) bool { return group == "" })
+}
+
+// counted writes a number with its noun, such as "1 model" or "32 models".
+func counted(number int, noun string) string {
+	if number == 1 {
+		return "1 " + noun
+	}
+
+	return fmt.Sprintf("%d %ss", number, noun)
 }

@@ -1,0 +1,3 @@
+Error: You are not signed in, and `aigw setup` asks the gateway for your models.
+  - Run `aigw login https://ai.example.com` first.
+  - `--dry-run` shows what would change without it.

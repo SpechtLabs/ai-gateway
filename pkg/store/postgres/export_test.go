@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
 )
 
 // StoredID lets tests find the events they stored under a readable name.
@@ -64,4 +66,9 @@ func PeopleQuestions(now time.Time, unlinked string) []Question {
 		{Name: "link by sign-in name", SQL: links()[2], Arguments: []any{"entra:"}},
 		{Name: "link by email", SQL: links()[3], Arguments: []any{"entra:"}},
 	}
+}
+
+// Unreachable is how a failed connection is explained.
+func Unreachable(cause error) humane.Error {
+	return unreachable(cause)
 }

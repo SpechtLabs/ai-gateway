@@ -1,0 +1,2 @@
+Error: None of Claude Code, Codex, OpenCode, Kilo Code, Pi, Zed was found on this machine, so there is nothing to take the gateway out of.
+  - Name the program whose file you mean, such as `aigw setup --remove claude-code`.
