@@ -9,13 +9,14 @@ import { RequestTable } from "@/components/request-table";
 import { ScopePicker } from "@/components/scope-picker";
 import { Segmented } from "@/components/segmented";
 import { useScope } from "@/components/session-context";
+import { RangePicker } from "@/components/spend";
 import { Empty, PageHeader, Result } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { withParams } from "@/lib/api/client";
 import { usePages } from "@/lib/api/hooks";
 import type { UsageEventList } from "@/lib/api/types.gen";
 import { requestIdIn } from "@/lib/decision";
-import { useUrlState } from "@/lib/url-state";
+import { rangeOf, useUrlState } from "@/lib/url-state";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { Refusals } from "@/views/refusals";
@@ -49,6 +50,8 @@ export function SearchView() {
   const [wanted] = useUrlState("open");
   const [show, setShow] = useUrlState("show", "ran");
   const refused = show === "refused";
+  // Requests that ran are narrowed by the filter. Refused ones have no filter, so they get the time picker of the other lists.
+  const [rangeValue, setRange] = useUrlState("range", "7");
   const [chosen, setChosen] = useState<{ id?: string }>();
 
   const pages = usePages<UsageEventList>(
@@ -66,10 +69,11 @@ export function SearchView() {
         <ScopePicker />
       </PageHeader>
       {/* The page stacks its parts at full width, and the choice is only as wide as its words. */}
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
         <Segmented label="Which requests" value={refused ? "refused" : "ran"} options={lists} onChange={setShow} />
+        {refused && <RangePicker value={rangeValue} onChange={setRange} />}
       </div>
-      {refused && <Refusals everyone={everyone} now={now} />}
+      {refused && <Refusals everyone={everyone} now={now} range={rangeOf(rangeValue, now)} />}
       <div className={cn("space-y-3", refused && "hidden")}>
         <FilterBar value={filter} onChange={setFilter} problem={problem} />
         <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5">

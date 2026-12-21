@@ -177,7 +177,7 @@ export function RequestTable({
 function Details({ event, inSession }: { event: UsageEvent; inSession: boolean }) {
   const { usage } = event;
   return (
-    <div className="grid max-w-6xl gap-x-10 gap-y-3 md:grid-cols-2 xl:grid-cols-3">
+    <div className="grid max-w-6xl grid-cols-1 gap-x-10 gap-y-3 md:grid-cols-2 xl:grid-cols-3">
       <Facts>
         <Fact name="Request">
           <Id value={event.requestId} what="the request ID" />

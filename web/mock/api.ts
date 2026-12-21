@@ -193,14 +193,19 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
   // Whether this gateway keeps prompts and answers, and whether the caller may read them.
   const keeps = cookies.mock_content !== "off";
   // A request under a data policy that keeps nothing is never stored. Of the rest, only an admin among the content readers may read; the person who sent a request may not read it back here either.
-  const flagged = (event: UsageEvent): UsageEvent =>
-    !keeps
-      ? event
-      : event.retention === "none"
-        ? { ...event, contentNotKept: "policy" }
-        : now - Date.parse(event.startedAt) > keptHours * 3_600_000
-          ? { ...event, contentNotKept: "expired" }
-          : { ...event, content: role === "admin" ? "readable" : "restricted" };
+  const flagged = (event: UsageEvent): UsageEvent => {
+    if (!keeps) return event;
+    // The states a person rarely meets can be asked for: mock_content=expired, pending or lost.
+    if (cookies.mock_content === "lost") return event;
+    if (cookies.mock_content === "expired" || cookies.mock_content === "pending") {
+      return { ...event, contentNotKept: cookies.mock_content };
+    }
+    if (event.retention === "none") return { ...event, contentNotKept: "policy" };
+    const age = now - Date.parse(event.startedAt);
+    if (age > keptHours * 3_600_000) return { ...event, contentNotKept: "expired" };
+    if (age < 2 * 60_000) return { ...event, contentNotKept: "pending" };
+    return { ...event, content: role === "admin" ? "readable" : "restricted" };
+  };
 
   const path = url.pathname.split("/").slice(3).map(decodeURIComponent);
   const endpoint = `${method} ${path[0]}${path.length > 1 ? `/${["usage", "budgets", "shadow", "filter"].includes(path[0]) ? path.slice(1, 2) : "*"}` : ""}${path.length > 2 ? "/*" : ""}`;
@@ -286,7 +291,7 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
       }
       // Reading what somebody wrote leaves a trace.
       record(data, now, "content.read", event.user, { request: event.requestId });
-      return contentOf(event) satisfies StoredContent;
+      return contentOf(event, cookies.mock_content) satisfies StoredContent;
     }
 
     case "GET sessions": {

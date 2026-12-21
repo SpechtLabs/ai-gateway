@@ -238,6 +238,8 @@ export function decisionOf(event: UsageEvent): Decision {
     candidates,
     attempts,
     changes,
+    // Fable runs under a rule of zero data retention.
+    zeroRetention: event.retention === "none" ? true : undefined,
     // A secret found after the request began: the request keeps its event, and the decision says what stopped it.
     refused:
       event.error === "refused_403"
@@ -361,24 +363,41 @@ function answerBody(event: UsageEvent, format: StoredBody["format"]): string {
   });
 }
 
-export function contentOf(event: UsageEvent): StoredContent {
+/** Cuts the long texts of a body the way the gateway does: the body stays JSON, and each cut text ends in [CUT]. */
+function cutTexts(body: string): string {
+  return JSON.stringify(
+    JSON.parse(body, (_, value) =>
+      typeof value === "string" && value.length > 160 ? `${value.slice(0, 120)}[CUT]` : value,
+    ),
+  );
+}
+
+/**
+ * What a request carried. `force` asks for a rare state: `cut` for a body
+ * whose texts were cut, `broken` for one that was too long even without its
+ * texts and ends in the middle.
+ */
+export function contentOf(event: UsageEvent, force?: string): StoredContent {
   const format = formatOf(event);
   const sent = requestBody(format, event.requestedModel);
   // About one request in seven was larger than what the gateway keeps of a body.
-  const cut = hashOf(`${event.requestId}cut`) % 7 === 3;
+  const cut = force === "cut" || force === "broken" || hashOf(`${event.requestId}cut`) % 7 === 3;
+  // Kept with every request, cut or not, and never a credential among them.
+  const headers = {
+    "Content-Type": ["application/json"],
+    "User-Agent": [`${event.client ?? "unknown"}/${event.clientVersion ?? "1.0.0"}`],
+    ...(format === "messages" ? { "Anthropic-Beta": ["context-management-2025-06-27"] } : {}),
+  };
   const content: StoredContent = {
     sent: cut
-      ? { format, body: sent.slice(0, Math.round(sent.length * 0.6)), truncated: true, bytes: 1_480_000 }
-      : {
+      ? {
           format,
-          body: sent,
-          bytes: sent.length,
-          headers: {
-            "Content-Type": ["application/json"],
-            "User-Agent": [`${event.client ?? "unknown"}/${event.clientVersion ?? "1.0.0"}`],
-            ...(format === "messages" ? { "Anthropic-Beta": ["context-management-2025-06-27"] } : {}),
-          },
-        },
+          body: force === "broken" ? sent.slice(0, Math.round(sent.length * 0.6)) : cutTexts(sent),
+          truncated: true,
+          bytes: 1_480_000,
+          headers,
+        }
+      : { format, body: sent, bytes: sent.length, headers },
   };
   if (translated(event)) {
     const other = format === "messages" ? "responses" : "messages";

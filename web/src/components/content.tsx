@@ -155,8 +155,8 @@ function Body({ stored, what }: { stored: StoredBody; what: string }) {
       </div>
       {stored.truncated && (
         <p className="border-l-4 border-warning-fill pl-3 text-pretty">
-          <strong className="font-bold">Only the start was kept.</strong> The gateway stores{" "}
-          {bytes(new Blob([stored.body]).size)}
+          <strong className="font-bold">{parsed ? "Only a part was kept." : "Only the start was kept."}</strong> The
+          gateway stores {bytes(new Blob([stored.body]).size)}
           {stored.bytes !== undefined && ` of the ${bytes(stored.bytes)}`} this body had,{" "}
           {parsed
             ? "so its long texts end early, each where it says [CUT]"

@@ -11,23 +11,22 @@ import { withParams } from "@/lib/api/client";
 import { usePages } from "@/lib/api/hooks";
 import type { RefusedRequest, RefusedRequestList } from "@/lib/api/types.gen";
 import { count } from "@/lib/format";
+import type { Range } from "@/lib/url-state";
 import { cn } from "@/lib/utils";
-
-const days = 7;
-const day = 86_400_000;
 
 /**
  * The requests the gateway refused before they started. They ran nowhere and
  * cost nothing, so they are in no other list. The gateway writes down the
  * first six of a person in a minute and counts the rest.
  */
-export function Refusals({ everyone, now }: { everyone: boolean; now: number }) {
+export function Refusals({ everyone, now, range }: { everyone: boolean; now: number; range: Range }) {
   const me = useMe();
-  // The start moves with the day and not with the clock, so the list isn't asked for again every second.
-  const from = new Date(Math.floor(now / day) * day - (days - 1) * day).toISOString();
+  const { from, to, days } = range;
   const pages = usePages<RefusedRequestList>(
     // Without a name a viewer would get everybody's, so "mine" waits until the gateway said who is asking.
-    everyone || me.data ? withParams("/api/v1/refusals", { from, user: everyone ? undefined : me.data?.user }) : null,
+    everyone || me.data
+      ? withParams("/api/v1/refusals", { from, to, user: everyone ? undefined : me.data?.user })
+      : null,
     ({ nextPage }) => (nextPage ? { page: nextPage } : undefined),
   );
   const notListed = (pages.first as RefusedRequestList | undefined)?.notListed ?? 0;
@@ -43,6 +42,7 @@ export function Refusals({ everyone, now }: { everyone: boolean; now: number }) 
                 more={Boolean(pages.more)}
                 notListed={notListed}
                 everyone={everyone}
+                days={days}
               />
             </p>
             <ul className="border-t-2 border-foreground">
@@ -54,8 +54,9 @@ export function Refusals({ everyone, now }: { everyone: boolean; now: number }) 
           </div>
         ) : (
           <Empty title={everyone ? "The gateway refused nobody" : "The gateway refused none of your requests"}>
-            In the last {days} days every request got as far as a provider. A request is refused before that when a
-            budget is used up, a model isn't allowed, or the account is blocked.
+            {days === 1 ? "Today" : `In the last ${days} days`} every request got as far as a provider. A request is
+            refused before that when a budget is used up, a model isn't allowed, or the account is blocked. Choose a
+            longer time to look further back.
           </Empty>
         )
       }
@@ -69,15 +70,17 @@ export function RefusalsSentence({
   more,
   notListed,
   everyone,
+  days,
 }: {
   shown: number;
   more: boolean;
   notListed: number;
   everyone: boolean;
+  days: number;
 }) {
   return (
     <>
-      In the last {days} days the gateway refused {more ? "more than " : ""}
+      {days === 1 ? "Today" : `In the last ${days} days`} the gateway refused {more ? "more than " : ""}
       {shown === 1 ? "1 request" : `${count(shown)} requests`}
       {everyone ? "" : " of yours"} before {shown === 1 && !more ? "it" : "they"} started.
       {notListed > 0 &&

@@ -214,6 +214,52 @@ const shots: Shot[] = [
     clip: opened,
   },
   { name: "request-no-content", path: "/search", cookies: { mock_content: "off" }, prepare: openRow, clip: opened },
+  // A body whose long texts were cut is still a conversation.
+  {
+    name: "request-content-cut",
+    path: "/search",
+    cookies: { mock_content: "cut" },
+    prepare: async (page) => {
+      await openRow(page);
+      await page.getByRole("button", { name: "Show what was sent and what came back" }).click();
+      await page.getByRole("tab", { name: "What was sent" }).waitFor();
+    },
+    clip: opened,
+  },
+  // One that ends in the middle can only be shown as text.
+  {
+    name: "request-content-broken",
+    path: "/search",
+    cookies: { mock_content: "broken" },
+    prepare: async (page) => {
+      await openRow(page);
+      await page.getByRole("button", { name: "Show what was sent and what came back" }).click();
+      await page.getByRole("tab", { name: "What was sent" }).waitFor();
+    },
+    clip: opened,
+  },
+  {
+    name: "request-headers",
+    path: `/search?q=${encodeURIComponent('status == 200 && client == "claude-code" && model == "gpt-6.2-sol"')}`,
+    prepare: async (page) => {
+      await openRow(page);
+      await page.getByRole("button", { name: "Show what was sent and what came back" }).click();
+      await page.getByText(/headers\. The gateway kept none/).click();
+    },
+    clip: opened,
+  },
+  // Each reason a gateway that keeps content has nothing of a request, and the rule that forbids keeping.
+  {
+    name: "request-kept-nowhere",
+    path: `/search?q=${encodeURIComponent('status == 200 && model == "claude-fable-5-2"')}&scope=all`,
+    prepare: openRow,
+    clip: opened,
+  },
+  { name: "request-expired", path: "/search", cookies: { mock_content: "expired" }, prepare: openRow, clip: opened },
+  { name: "request-pending", path: "/search", cookies: { mock_content: "pending" }, prepare: openRow, clip: opened },
+  { name: "request-lost", path: "/search", cookies: { mock_content: "lost" }, prepare: openRow, clip: opened },
+  { name: "refusals-none", path: "/search?show=refused", cookies: { mock_empty: "1" } },
+  { name: "content-notice", path: "/", clip: "[role=note]" },
   // The whole page with a request open, to see that nothing sticks out of a phone.
   {
     name: "request-open-page",

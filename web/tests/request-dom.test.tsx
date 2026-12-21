@@ -18,6 +18,7 @@ import type {
 } from "@/lib/api/types.gen";
 import { bytes, readable, startOf } from "@/lib/content";
 import { decisionText, isPlain, requestIdIn } from "@/lib/decision";
+import { rangeOf } from "@/lib/url-state";
 import { Refusals } from "@/views/refusals";
 import { createMock, type MockRequest } from "../mock/api";
 
@@ -45,7 +46,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const events = (q: string) =>
-  get<UsageEventList>(`/api/v1/usage/events?limit=1000&order=desc&q=${encodeURIComponent(q)}`).items as UsageEvent[];
+  // Without the requests of the last two minutes, which the mock gateway hasn't stored yet.
+  get<UsageEventList>(`/api/v1/usage/events?limit=1000&order=desc&q=${encodeURIComponent(q)}`).items.filter(
+    ({ contentNotKept }) => contentNotKept !== "pending",
+  );
 const decisionOf = (id: string) => get<Decision>(`/api/v1/usage/events/${id}/decision`);
 
 test("a request that went the usual way gets one line, and one that didn't gets its steps", () => {
@@ -200,14 +204,26 @@ test("a body reads as a conversation in all three formats, with the raw JSON a p
   expect(screen.getByRole("button", { name: "Copy the JSON" })).toBeTruthy();
 });
 
-test("a body that was cut off says so and is shown as text", () => {
-  const cut = events("status == 200")
-    .map(({ requestId }) => get<StoredContent>(`/api/v1/usage/events/${requestId}/content`))
-    .find(({ sent }) => sent.truncated) as StoredContent;
-  expect(readable(cut.sent)).toBeUndefined();
+test("a body that was cut off says so, as a conversation while it is JSON and as text when it isn't", () => {
+  const [event] = events("status == 200");
+  cookies = { mock_content: "cut" };
+  const cut = get<StoredContent>(`/api/v1/usage/events/${event.requestId}/content`);
+  expect(cut.sent.truncated).toBe(true);
+  expect(readable(cut.sent)).toBeDefined();
+  expect(cut.sent.body).toContain("[CUT]");
   render(<Bodies content={cut} />);
+  expect(screen.getByText("Only a part was kept.").parentElement?.textContent).toMatch(
+    /^Only a part was kept\. The gateway stores [\d.]+ k?B of the 1\.5 MB this body had, so its long texts end early, each where it says \[CUT\]\.$/,
+  );
+  expect(screen.getAllByRole("button", { name: "Raw JSON" }).length).toBeGreaterThan(0);
+  cleanup();
+
+  cookies = { mock_content: "broken" };
+  const broken = get<StoredContent>(`/api/v1/usage/events/${event.requestId}/content`);
+  expect(readable(broken.sent)).toBeUndefined();
+  render(<Bodies content={{ sent: broken.sent }} />);
   expect(screen.getByText("Only the start was kept.").parentElement?.textContent).toMatch(
-    /^Only the start was kept\. The gateway stores [\d.]+ kB of the 1\.5 MB this body had, so it ends in the middle and can only be shown as text\.$/,
+    /so it ends in the middle and can only be shown as text\.$/,
   );
   expect(screen.queryByRole("button", { name: "Raw JSON" })).toBeNull();
   expect(bytes(512)).toBe("512 B");
@@ -345,7 +361,7 @@ test("the list of refused requests says how many the gateway only counted, and o
   expect(() => get(`/api/v1/refusals?user=${encodeURIComponent(list.items[1].user)}`)).toThrow("403");
   cookies = {};
 
-  render(<Refusals everyone now={now} />);
+  render(<Refusals everyone now={now} range={rangeOf("7", now)} />);
   expect(
     await screen.findByText(/the gateway refused 12 requests before they started\. 35 more came so fast/),
   ).toBeTruthy();
@@ -361,7 +377,7 @@ test("without refusals the list says what would be refused", async () => {
   cookies = { mock_empty: "1" };
   render(
     <MeProvider>
-      <Refusals everyone={false} now={now} />
+      <Refusals everyone={false} now={now} range={rangeOf("1", now)} />
     </MeProvider>,
   );
   expect(await screen.findByText("The gateway refused none of your requests")).toBeTruthy();
