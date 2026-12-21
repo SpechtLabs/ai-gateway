@@ -76,7 +76,25 @@ var _ = Describe("providers", func() {
 		return count
 	}
 
+	// bedrockIsBack waits until Bedrock answers again. A spec that ran just
+	// before, in this run or in the last one, may have taken the model out,
+	// which lasts two minutes, or used up the quota of the minute. Somebody
+	// new asks each time, because a session stays where it was answered.
+	bedrockIsBack := func() {
+		GinkgoHelper()
+
+		Eventually(func(g Gomega) {
+			marker := unique("back")
+			g.Expect(ask(token(marker, ""), "/v1/responses", `{"model":"gpt-6.1-sol","store":false,"input":"Is anybody there, `+marker+`?"}`).status).To(Equal(http.StatusOK))
+			g.Expect(reached("bedrock", marker)).To(BeNumerically(">=", 1))
+		}).WithTimeout(150 * time.Second).WithPolling(500 * time.Millisecond).Should(Succeed())
+
+		control(http.MethodPost, "/control/reset", "")
+	}
+
 	DescribeTable("a Codex session survives the outage of either provider", func(first, second string) {
+		bedrockIsBack()
+
 		session := &codex{bearer: token(unique("codex"), "")}
 
 		if first == "foundry" {
@@ -111,6 +129,8 @@ var _ = Describe("providers", func() {
 	)
 
 	It("fills the Bedrock quota first and sends the rest to Foundry", func() {
+		bedrockIsBack()
+
 		control(http.MethodPut, "/bedrock/control/quota", `{"tokensPerMinute":400000,"outputWeight":10,"defaultMaxOutput":4000}`)
 		control(http.MethodPut, "/bedrock/control/behavior", `{"chunks":100,"chunkDelayMillis":1}`)
 
@@ -151,25 +171,30 @@ var _ = Describe("providers", func() {
 	})
 
 	It("says whose failure it was, and remembers when a model was taken out", func() {
-		user := unique("health")
-		bearer := token(user, "")
+		bedrockIsBack()
+
+		marker := unique("health")
 		began := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+		started := time.Now().UTC().Add(-time.Second).Format(time.RFC3339)
 
 		behave("bedrock", `{"status":503}`)
 
 		// Three server errors in a row take a model out. The spec before
-		// this one may have used up the Bedrock quota of the minute, and
-		// until that is over the gateway doesn't call Bedrock at all. So
-		// this asks until Bedrock has failed three of these requests, and
-		// what follows looks at these requests and at this model only.
+		// this one may have used up the Bedrock quota of the minute. A
+		// request that comes then goes to Foundry, and its session stays
+		// there, so a person who asks again never reaches Bedrock. So
+		// somebody new asks each time, until Bedrock has failed three of
+		// these requests, and what follows looks at the requests of this
+		// spec and at this model only.
 		Eventually(func(g Gomega) {
-			g.Expect(ask(bearer, "/v1/responses", `{"model":"gpt-6.1-sol","store":false,"input":"Is anybody there, `+user+`?"}`).status).To(Equal(http.StatusOK))
-			g.Expect(reached("bedrock", user)).To(BeNumerically(">=", 3))
+			bearer := token(unique("health"), "")
+			g.Expect(ask(bearer, "/v1/responses", `{"model":"gpt-6.1-sol","store":false,"input":"Is anybody there, `+marker+`?"}`).status).To(Equal(http.StatusOK))
+			g.Expect(reached("bedrock", marker)).To(BeNumerically(">=", 3))
 		}).WithTimeout(90 * time.Second).WithPolling(250 * time.Millisecond).Should(Succeed())
 
 		// The event names both calls, and nobody's failure: Foundry answered.
 		Eventually(func(g Gomega) {
-			events := mine(user, "/usage/events?order=desc&from="+began+"&q="+url.QueryEscape(`"mock-bedrock" in tried && "mock-foundry" in tried && error_code == ""`))
+			events := admin(http.MethodGet, "/usage/events?order=desc&from="+started+"&q="+url.QueryEscape(`"mock-bedrock" in tried && "mock-foundry" in tried && error_code == ""`), "")
 			g.Expect(events.status).To(Equal(http.StatusOK), events.body)
 			g.Expect(events.get("items.0.tried.0.upstream")).To(Equal("mock-bedrock"), events.body)
 			g.Expect(events.get("items.0.tried.0.kind")).To(Equal("server_error"))
