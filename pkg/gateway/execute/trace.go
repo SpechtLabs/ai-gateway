@@ -208,19 +208,27 @@ func (tracing *tracing) endCall(event *state.Event, now time.Time) {
 
 // dropped notes the parameters and the betas that were left out.
 func (tracing *tracing) dropped(names []string) {
-	var betas []string
+	var (
+		betas  []string
+		header bool
+	)
 
 	for _, name := range names {
-		if beta, isBeta := strings.CutPrefix(name, betaPrefix); isBeta {
+		beta, isBeta := strings.CutPrefix(name, betaPrefix)
+
+		switch {
+		case isBeta:
 			betas = append(betas, beta)
-
-			continue
+		case name == droppedBetaHeader:
+			// The whole header stayed behind, because another format has
+			// other features and none of these names.
+			header = true
+		default:
+			tracing.changed(state.Reason{Code: state.ReasonParameterDropped, Name: name})
 		}
-
-		tracing.changed(state.Reason{Code: state.ReasonParameterDropped, Name: name})
 	}
 
-	if len(betas) > 0 {
+	if len(betas) > 0 || header {
 		tracing.changed(state.Reason{Code: state.ReasonBetasDropped, Name: strings.Join(betas, ", ")})
 	}
 }

@@ -464,7 +464,8 @@ var _ = Describe("providers", func() {
 	})
 
 	It("searches the web for a provider that can't", func() {
-		bearer := token(unique("search"), "")
+		user := unique("search")
+		bearer := token(user, "")
 
 		got := ask(bearer, "/v1/messages", `{"model":"claude-sonnet-5-5","max_tokens":1000,"tools":[{"type":"web_search_20250305","name":"web_search","max_uses":3}],"messages":[{"role":"user","content":"[[search:gateway news]]"}]}`)
 		Expect(got.status).To(Equal(http.StatusOK), got.body)
@@ -472,5 +473,17 @@ var _ = Describe("providers", func() {
 		Expect(got.get(`content.#(type=="web_search_tool_result").content.0.url`)).To(HavePrefix("https://example.com/"))
 		Expect(got.get("usage.server_tool_use.web_search_requests")).To(Equal("1"))
 		Expect(control(http.MethodGet, "/control/searches", "")).To(ContainSubstring("gateway news"))
+
+		// The request's trace says that the gateway did the searching.
+		var id string
+
+		Eventually(func() string {
+			id = mine(user, "/usage/events").get("items.0.requestId")
+
+			return id
+		}).ShouldNot(BeEmpty())
+
+		decision := mine(user, "/usage/events/"+id+"/decision")
+		Expect(decision.get(`changes.#(code=="web_search_intercepted").sentence`)).To(ContainSubstring("web search"), decision.body)
 	})
 })

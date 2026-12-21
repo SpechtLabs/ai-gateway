@@ -1,6 +1,7 @@
 package worker_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -79,6 +80,61 @@ func TestStoreContent(t *testing.T) {
 			if left, _ := contents.Waiting(t.Context(), 1000); len(left) != tc.wantLeft {
 				t.Errorf("%d contents still wait in Redis, want %d", len(left), tc.wantLeft)
 			}
+		})
+	}
+}
+
+// TestRunDeletesEndedContent starts the worker as a process does and waits
+// for its first pass of maintenance, which runs at once and then every
+// hour. It has to delete ended content with the worker's own time, and also
+// where the setting is off by now: what was stored while it was on must
+// still end.
+func TestRunDeletesEndedContent(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 5, 4, 10, 0, 0, 0, time.UTC)
+
+	for _, mode := range []string{config.ContentFull, config.ContentRedacted, config.ContentNone, ""} {
+		t.Run("with store.content "+mode, func(t *testing.T) {
+			t.Parallel()
+
+			stored := newDatabase()
+			settings := &config.Config{
+				Store:  config.Store{Content: mode, KeepContent: 72 * time.Hour, KeepEvents: time.Hour},
+				Worker: config.Worker{ReapInterval: time.Hour, ProofInterval: time.Hour},
+			}
+			jobs := worker.New("worker", &statemocks.Jobs{}, settings, otelzap.New(zap.NewNop()),
+				worker.WithDatabase(stored), worker.WithContents(&statemocks.Contents{}), worker.WithClock(func() time.Time { return now }))
+
+			ctx, stop := context.WithCancel(t.Context())
+			done := make(chan struct{})
+
+			go func() {
+				defer close(done)
+
+				jobs.Run(ctx)
+			}()
+
+			deadline := time.After(10 * time.Second)
+
+			for {
+				if calls, at := stored.Expired(); calls > 0 {
+					if !at.Equal(now) {
+						t.Errorf("content that ended before %s was deleted, want before %s", at, now)
+					}
+
+					break
+				}
+
+				select {
+				case <-deadline:
+					t.Fatal("the worker never deleted ended content")
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+
+			stop()
+			<-done
 		})
 	}
 }

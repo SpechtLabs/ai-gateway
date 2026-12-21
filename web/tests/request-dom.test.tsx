@@ -300,7 +300,7 @@ test("a gateway that keeps content says why it has nothing of a request", async 
       <Carried event={never} />
     </MeProvider>,
   );
-  expect(await screen.findByText(/^Nothing was kept\. A data policy says/)).toBeTruthy();
+  expect(await screen.findByText(/It keeps nothing for a model whose data policy forbids/)).toBeTruthy();
   cleanup();
 
   const gone = { ...(all.find(({ content }) => content === "readable") as UsageEvent), content: undefined };
@@ -309,7 +309,7 @@ test("a gateway that keeps content says why it has nothing of a request", async 
       <Carried event={gone} />
     </MeProvider>,
   );
-  expect(await screen.findByText(/It deletes what it kept after 3 days/)).toBeTruthy();
+  expect(await screen.findByText(/it deletes the rest after 3 days/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Show what was sent/ })).toBeNull();
 });
 

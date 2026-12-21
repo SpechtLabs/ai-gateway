@@ -27,12 +27,17 @@ func (database *Database) Decision(ctx context.Context, requestID string) (store
 		return store.Decision{}, missing
 	}
 
-	const query = `SELECT user_id, requested_model, model, tried, decision FROM usage_events WHERE request_id = $1`
+	const query = `SELECT user_id, requested_model, model, tried, decision, attempts, upstream, model_id, status, first_byte_ms, duration_ms, upstream_request_id
+		FROM usage_events WHERE request_id = $1`
 
 	var (
 		found           store.Decision
 		tried, decision []byte
 	)
+
+	last := &found.Last
+	into := []any{&found.User, &found.RequestedModel, &found.Model, &tried, &decision, &found.Calls,
+		&last.Upstream, &last.ModelID, &last.Status, &last.FirstByteMillis, &last.DurationMillis, &last.RequestID}
 
 	scanErr := pgx.ErrNoRows
 
@@ -44,12 +49,12 @@ func (database *Database) Decision(ctx context.Context, requestID string) (store
 		made := time.Unix(parsed.Time().UnixTime())
 
 		scanErr = database.pool.QueryRow(ctx, query+` AND started_at >= $2 AND started_at < $3 ORDER BY started_at DESC LIMIT 1`,
-			parsed.String(), made.Add(-aroundID), made.Add(aroundID)).Scan(&found.User, &found.RequestedModel, &found.Model, &tried, &decision)
+			parsed.String(), made.Add(-aroundID), made.Add(aroundID)).Scan(into...)
 	}
 
 	if errors.Is(scanErr, pgx.ErrNoRows) {
 		scanErr = database.pool.QueryRow(ctx, query+` ORDER BY started_at DESC LIMIT 1`, parsed.String()).
-			Scan(&found.User, &found.RequestedModel, &found.Model, &tried, &decision)
+			Scan(into...)
 	}
 
 	if errors.Is(scanErr, pgx.ErrNoRows) {

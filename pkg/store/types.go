@@ -62,6 +62,13 @@ type Decision struct {
 	// Trace is nil for a request from before traces were kept, and for one
 	// whose replica died before it ended.
 	Trace *state.Trace
+
+	// Calls is how many calls to providers the event counted, and Last is
+	// what the event itself says about the one that ended the request. It
+	// stands in where neither Trace nor Tried knows the calls, as for
+	// events an older gateway stored. Its duration is the whole request's.
+	Calls int
+	Last  state.TraceCall
 }
 
 // EventFilter selects usage events.

@@ -117,6 +117,7 @@ type Handler struct {
 	adminGroups  []string
 	viewerGroups []string
 	content      ContentStore
+	readers      *readerCount
 	support      *v1alpha1.Support
 	config       ConfigView
 	discovery    v1alpha1.Discovery

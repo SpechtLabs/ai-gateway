@@ -31,6 +31,9 @@ func TestDecision(t *testing.T) {
 		},
 	}
 	old := store.Decision{User: "entra:user-1", RequestedModel: "sonnet", Model: "sonnet", Tried: []state.Attempt{{Upstream: "direct", Status: 200, Millis: 120}}}
+	listless := store.Decision{User: "entra:user-1", RequestedModel: "sonnet", Model: "sonnet", Calls: 2,
+		Last: state.TraceCall{Upstream: "direct", ModelID: "sonnet-direct", Status: 200, FirstByteMillis: 80, DurationMillis: 900, RequestID: "req_old"}}
+	lost := store.Decision{User: "entra:user-1", RequestedModel: "sonnet", Model: "sonnet", Last: state.TraceCall{Upstream: "direct"}}
 	foreign := store.Decision{User: "entra:someone-else", RequestedModel: "sonnet", Model: "sonnet"}
 
 	cases := []struct {
@@ -75,6 +78,22 @@ func TestDecision(t *testing.T) {
 				t.Errorf("decision = %+v", decision)
 			}
 		}},
+		// An older gateway counted the calls of an event and listed none.
+		{name: "an answered request without a list of calls has its last one", caller: "user-1", id: "listless", wantStatus: http.StatusOK, check: func(t *testing.T, decision v1alpha1.Decision) {
+			t.Helper()
+
+			want := v1alpha1.DecisionAttempt{Upstream: "direct", ModelID: "sonnet-direct", Status: 200, FirstByteMillis: 80, DurationMillis: 900, ProviderRequestID: "req_old"}
+			if len(decision.Attempts) != 1 || decision.Attempts[0] != want {
+				t.Errorf("attempts = %+v, want %+v", decision.Attempts, want)
+			}
+		}},
+		{name: "a request whose replica died called nobody that anyone knows", caller: "user-1", id: "lost", wantStatus: http.StatusOK, check: func(t *testing.T, decision v1alpha1.Decision) {
+			t.Helper()
+
+			if len(decision.Attempts) != 0 {
+				t.Errorf("attempts = %+v, want none", decision.Attempts)
+			}
+		}},
 	}
 
 	for _, tc := range cases {
@@ -82,7 +101,7 @@ func TestDecision(t *testing.T) {
 			t.Parallel()
 
 			test := newWorld()
-			test.stored.Decisions = map[string]store.Decision{"traced": traced, "old": old, "foreign": foreign}
+			test.stored.Decisions = map[string]store.Decision{"traced": traced, "old": old, "foreign": foreign, "listless": listless, "lost": lost}
 
 			status, body := send(t, test.handler, tc.caller, http.MethodGet, "/api/v1/usage/events/"+tc.id+"/decision", "", nil)
 			if status != tc.wantStatus {

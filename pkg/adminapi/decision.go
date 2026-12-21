@@ -40,6 +40,16 @@ func newDecision(found store.Decision) v1alpha1.Decision {
 			})
 		}
 
+		// An event of an older gateway counted its calls and listed none.
+		// What it says about its last one is better than an answered
+		// request that seems to have called nobody.
+		if last := found.Last; len(found.Tried) == 0 && found.Calls > 0 && last.Upstream != "" {
+			decision.Attempts = append(decision.Attempts, v1alpha1.DecisionAttempt{
+				Upstream: last.Upstream, ModelID: last.ModelID, Status: last.Status, FirstByteMillis: last.FirstByteMillis,
+				DurationMillis: last.DurationMillis, ProviderRequestID: last.RequestID,
+			})
+		}
+
 		return decision
 	}
 

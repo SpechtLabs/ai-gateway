@@ -3,6 +3,7 @@ package adminapi
 import (
 	"context"
 	"net/http"
+	"sync"
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -36,7 +37,19 @@ type ContentStore struct {
 // WithContentStore tells the API about stored content. Without it, the API
 // says that nothing is kept and reads nothing.
 func WithContentStore(content ContentStore) Option {
-	return func(handler *Handler) { handler.content = content }
+	return func(handler *Handler) { handler.content, handler.readers = content, &readerCount{} }
+}
+
+// readersFor is how long the number of readers is remembered. Every page of
+// the web UI asks for `/me`, and counting asks the database once for each
+// reader.
+const readersFor = time.Minute
+
+// readerCount remembers how many people can read content.
+type readerCount struct {
+	mutex sync.Mutex
+	count int
+	until time.Time
 }
 
 // readsContent reports whether the caller may read stored content: an admin
@@ -120,6 +133,25 @@ func (handler *Handler) contentStorage(ctx context.Context) *v1alpha1.ContentSto
 		return nil
 	}
 
+	hours := int(handler.content.Keep.Round(time.Hour) / time.Hour)
+	now := handler.clock()
+
+	// Two callers at once wait for one count instead of both counting.
+	handler.readers.mutex.Lock()
+	defer handler.readers.mutex.Unlock()
+
+	if now.Before(handler.readers.until) {
+		return &v1alpha1.ContentStorage{RetentionHours: hours, Readers: handler.readers.count}
+	}
+
+	handler.readers.count, handler.readers.until = handler.countReaders(ctx), now.Add(readersFor)
+
+	return &v1alpha1.ContentStorage{RetentionHours: hours, Readers: handler.readers.count}
+}
+
+// countReaders asks the database who can read content: the people of the
+// reader groups who are admins too.
+func (handler *Handler) countReaders(ctx context.Context) int {
 	readers := map[string]bool{}
 
 	for _, group := range handler.content.Readers {
@@ -137,7 +169,7 @@ func (handler *Handler) contentStorage(ctx context.Context) *v1alpha1.ContentSto
 		}
 	}
 
-	return &v1alpha1.ContentStorage{RetentionHours: int(handler.content.Keep.Round(time.Hour) / time.Hour), Readers: len(readers)}
+	return len(readers)
 }
 
 // isAdmin reports whether a person of a group is in an admin group too.

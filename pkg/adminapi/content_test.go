@@ -153,3 +153,48 @@ func TestContentIsMarked(t *testing.T) {
 		})
 	}
 }
+
+// TestReadersAreCounted checks that the number of readers on `/me` is
+// counted once a minute and no more often.
+func TestReadersAreCounted(t *testing.T) {
+	t.Parallel()
+
+	now := noon
+	test := newWorld(WithContentStore(ContentStore{On: true, Keep: 72 * time.Hour, Readers: []string{"admin"}}), WithClock(func() time.Time { return now }))
+
+	ada, ben := v1alpha1.GroupMember{ID: "entra:admin-1", Name: "Ada"}, v1alpha1.GroupMember{ID: "entra:admin-2", Name: "Ben"}
+	reader := test.stored.Reader
+	reader.People = append(reader.People, v1alpha1.User{ID: ada.ID, Groups: []string{"admin"}}, v1alpha1.User{ID: ben.ID, Groups: []string{"admin"}})
+	reader.Circles = []v1alpha1.GroupDetail{{ID: "admin", Name: "admin", People: []v1alpha1.GroupMember{ada}}}
+
+	steps := []struct {
+		name   string
+		after  time.Duration
+		people []v1alpha1.GroupMember
+		want   int
+	}{
+		{name: "the first call counts", people: []v1alpha1.GroupMember{ada}, want: 1},
+		{name: "a new reader isn't seen within the minute", after: 59 * time.Second, people: []v1alpha1.GroupMember{ada, ben}, want: 1},
+		{name: "and is after it", after: 2 * time.Second, people: []v1alpha1.GroupMember{ada, ben}, want: 2},
+		{name: "a reader who left is still counted for a minute", after: 30 * time.Second, people: nil, want: 2},
+		{name: "and then nobody is", after: 31 * time.Second, people: nil, want: 0},
+	}
+
+	for _, step := range steps {
+		now = now.Add(step.after)
+		reader.Circles[0].People = step.people
+
+		status, body := send(t, test.handler, "user-1", http.MethodGet, "/api/v1/me", "", nil)
+		if status != http.StatusOK {
+			t.Fatalf("%s: status = %d: %s", step.name, status, body)
+		}
+
+		var me v1alpha1.Me
+
+		decodeInto(t, body, &me)
+
+		if me.ContentStorage == nil || me.ContentStorage.Readers != step.want || me.ContentStorage.RetentionHours != 72 {
+			t.Errorf("%s: contentStorage = %+v, want %d readers", step.name, me.ContentStorage, step.want)
+		}
+	}
+}

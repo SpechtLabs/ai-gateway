@@ -29,6 +29,8 @@ type Worker struct {
 	contents []state.Content
 	until    time.Time
 	expired  int
+
+	expiredAt time.Time
 }
 
 // SaveRefusals implements store.Worker.
@@ -123,21 +125,22 @@ func (worker *Worker) Contents() ([]state.Content, time.Time) {
 }
 
 // ExpireContent implements store.Worker.
-func (worker *Worker) ExpireContent(context.Context, time.Time) humane.Error {
+func (worker *Worker) ExpireContent(_ context.Context, now time.Time) humane.Error {
 	worker.mutex.Lock()
 	defer worker.mutex.Unlock()
 
-	worker.expired++
+	worker.expired, worker.expiredAt = worker.expired+1, now
 
 	return worker.Problem
 }
 
-// Expired counts the calls of ExpireContent.
-func (worker *Worker) Expired() int {
+// Expired counts the calls of ExpireContent, and returns the time the last
+// one was given.
+func (worker *Worker) Expired() (int, time.Time) {
 	worker.mutex.Lock()
 	defer worker.mutex.Unlock()
 
-	return worker.expired
+	return worker.expired, worker.expiredAt
 }
 
 // Restore implements store.Worker.

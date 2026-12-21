@@ -78,6 +78,12 @@ func TestDecision(t *testing.T) {
 				t.Errorf("found = %+v", found)
 			}
 
+			// What the event says about its last call is always there, for
+			// events that list no calls.
+			if found.Last.Upstream == "" || found.Last.Status == 0 {
+				t.Errorf("the last call = %+v, calls = %d, want the upstream and the status of the event", found.Last, found.Calls)
+			}
+
 			if (found.Trace != nil) != tc.wantTrace || (tc.wantTrace && !reflect.DeepEqual(found.Trace, trace)) {
 				t.Errorf("trace = %+v, want %+v (%v)", found.Trace, trace, tc.wantTrace)
 			}

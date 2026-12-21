@@ -41,6 +41,25 @@ func TestE2E(t *testing.T) {
 	RunSpecs(t, "local stack")
 }
 
+// The suite sends hundreds of requests, and a stack with a key of a real
+// provider would send some of them there and be billed. So it looks at the
+// replicas that are running, and not at the shell: a stack that failed to
+// start again still has the settings of its last start.
+var _ = BeforeSuite(func(ctx SpecContext) {
+	for _, replica := range replicas(ctx) {
+		environment := docker(ctx, "inspect", "--format", "{{range .Config.Env}}{{println .}}{{end}}", replica)
+
+		for line := range strings.SplitSeq(environment, "\n") {
+			name, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+			if (name == "ANTHROPIC_API_KEY" || name == "AI_GATEWAY_API_KEY") && value != "" {
+				// The value is never printed.
+				Fail("The local stack runs with " + name + ", so this suite would send billed requests to a real provider. " +
+					"Start it without the keys, as docs/local-development.md says, until `mise run dev:up` ends with MOCK ONLY.")
+			}
+		}
+	}
+})
+
 func docker(ctx context.Context, arguments ...string) string {
 	GinkgoHelper()
 

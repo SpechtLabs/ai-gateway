@@ -26,14 +26,15 @@ export function Carried({ event }: { event: UsageEvent }) {
   const kept = useMe().data?.contentStorage;
   if (!event.content) {
     // A gateway that keeps nothing says nothing. One that does owes a word about the request it has nothing of.
+    // The event doesn't say which of the three reasons applies: its `retention` is what the provider does.
     if (!kept) return null;
     return (
       <section className="border-t pt-3">
         <h4 className="font-bold">What it carried</h4>
         <p className="mt-1 max-w-prose text-muted-foreground">
-          {event.retention === "none"
-            ? "Nothing was kept. A data policy says that prompts for this model are kept nowhere, and the gateway follows it too."
-            : `The gateway has nothing of this request. It deletes what it kept after ${span(kept.retentionHours)}, and a request of the last seconds may not be stored yet.`}
+          The gateway has nothing of this request. It keeps nothing for a model whose data policy forbids keeping
+          prompts, it deletes the rest after {span(kept.retentionHours)}, and it stores a request a few seconds after
+          the answer ended.
         </p>
       </section>
     );
