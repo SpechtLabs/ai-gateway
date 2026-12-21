@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -72,7 +71,7 @@ func plant(ctx context.Context, price string) {
 	GinkgoHelper()
 
 	command := exec.CommandContext(ctx, "docker", "compose", "-f", compose, "up", "-d", "--no-build", "--no-deps", "--wait", "candidate")
-	command.Env = append(os.Environ(), "AIGW_CANDIDATE_SONNET_OUTPUT="+price)
+	command.Env = append(withoutKeys(), "AIGW_CANDIDATE_SONNET_OUTPUT="+price)
 
 	output, runErr := command.CombinedOutput()
 	Expect(runErr).NotTo(HaveOccurred(), string(output))

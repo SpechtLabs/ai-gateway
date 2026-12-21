@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -63,10 +64,21 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 func docker(ctx context.Context, arguments ...string) string {
 	GinkgoHelper()
 
-	output, runErr := exec.CommandContext(ctx, "docker", arguments...).CombinedOutput()
+	command := exec.CommandContext(ctx, "docker", arguments...)
+	command.Env = withoutKeys()
+
+	output, runErr := command.CombinedOutput()
 	Expect(runErr).NotTo(HaveOccurred(), string(output))
 
 	return strings.TrimSpace(string(output))
+}
+
+// withoutKeys is the environment for every docker command of the suite. Some
+// specs create containers, and compose would give those the keys of
+// deploy/.env although the stack was started without them. An empty variable
+// wins over that file.
+func withoutKeys() []string {
+	return append(os.Environ(), "ANTHROPIC_API_KEY=", "AI_GATEWAY_API_KEY=")
 }
 
 func scale(ctx context.Context, replicas int) {
