@@ -1,0 +1,148 @@
+package endpoint
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+
+	"github.com/spechtlabs/ai-gateway/pkg/identity"
+	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/rpc"
+)
+
+// toolsLifetime is how long a client of the modern revision may keep a
+// tool list, in milliseconds. A tool that was taken away in the meantime
+// is refused when it is called, so the list may be a minute old.
+const toolsLifetime = 60_000
+
+// resultComplete says that a result of the modern revision is whole.
+const resultComplete = "complete"
+
+// Asking is who wants something from a server's tools.
+type Asking struct {
+	// Principal is the person.
+	Principal identity.Principal
+
+	// Client is the program that asks, as far as its headers say.
+	Client client.Info
+
+	// Server is the key of the MCP server.
+	Server string
+}
+
+// Tools decides which tools of a server a person gets. It never asks
+// anything outside the process: it runs for every list and every call.
+type Tools interface {
+	// List returns the definitions of the server's tools the person may
+	// see, in a fixed order. It is asked for servers with pinned tools.
+	List(ctx context.Context, asking Asking) []json.RawMessage
+
+	// Call decides about one call, with the tool's name and its
+	// arguments as the client sent them.
+	Call(ctx context.Context, asking Asking, name string, arguments json.RawMessage) Verdict
+}
+
+// Verdict is what Tools says about one call.
+type Verdict struct {
+	// Refused is true for a call that doesn't go on, and Refusal is the
+	// text the model gets instead of an answer.
+	Refused bool
+	Refusal string
+
+	// Arguments are the arguments the server gets in place of the
+	// client's, if something was taken out of them. Nil leaves them.
+	Arguments json.RawMessage
+}
+
+// WithTools sets what decides about tools. Without it every server passes
+// its tools on as they are.
+func WithTools(tools Tools) Option {
+	return func(handler *Handler) { handler.tools = tools }
+}
+
+// listTools answers `tools/list` for a server with pinned tools. The
+// server isn't asked: the list is what was approved, so it costs nothing,
+// is the same on every turn, and is there while the server is down or the
+// person hasn't connected yet.
+func (handler *Handler) listTools(writer http.ResponseWriter, request *http.Request, passing exchange) int {
+	definitions := handler.tools.List(request.Context(), asking(request, passing))
+	if definitions == nil {
+		definitions = []json.RawMessage{}
+	}
+
+	result := map[string]any{"tools": definitions}
+
+	if passing.era.modern {
+		// What a person may use depends on who they are.
+		result["resultType"], result["ttlMs"], result["cacheScope"] = resultComplete, toolsLifetime, "private"
+	}
+
+	// Raw JSON that was checked when it was pinned always encodes.
+	encoded, _ := json.Marshal(result)
+	write(writer, http.StatusOK, rpc.Result(passing.message.ID, encoded))
+
+	return http.StatusOK
+}
+
+// callTool passes a call on if the tool is one the person may call. One
+// that isn't is answered as a tool result with an error, and with HTTP
+// 200: the model and the person read why, and the client keeps the
+// server.
+func (handler *Handler) callTool(writer http.ResponseWriter, request *http.Request, passing exchange) int {
+	var params struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+
+	// Params that are no object name no tool, which no server has.
+	_ = json.Unmarshal(passing.message.Params, &params)
+
+	verdict := handler.tools.Call(request.Context(), asking(request, passing), params.Name, params.Arguments)
+
+	switch {
+	case verdict.Refused:
+	case verdict.Arguments == nil:
+		return handler.forward(writer, request, passing)
+	default:
+		return handler.forward(writer, request, withArguments(passing, verdict.Arguments))
+	}
+
+	encoded, _ := json.Marshal(toolResult(passing, verdict.Refusal, true))
+	write(writer, http.StatusOK, rpc.Result(passing.message.ID, encoded))
+
+	return http.StatusOK
+}
+
+func asking(request *http.Request, passing exchange) Asking {
+	return Asking{Principal: passing.principal, Client: client.Detect(request.Header), Server: passing.key}
+}
+
+// withArguments returns the exchange with other arguments in its call.
+// Everything else of the message stays as the client sent it.
+func withArguments(passing exchange, arguments json.RawMessage) exchange {
+	var params map[string]json.RawMessage
+
+	// Params that are no object have no arguments to replace.
+	_ = json.Unmarshal(passing.message.Params, &params)
+
+	if params == nil {
+		return passing
+	}
+
+	params["arguments"] = arguments
+	passing.message.Params, _ = json.Marshal(params)
+	passing.body, _ = json.Marshal(passing.message)
+
+	return passing
+}
+
+// toolResult is the answer to a tool call that the gateway gives itself:
+// one text, for the model.
+func toolResult(passing exchange, text string, isError bool) map[string]any {
+	result := map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}, "isError": isError}
+	if passing.era.modern {
+		result["resultType"] = resultComplete
+	}
+
+	return result
+}

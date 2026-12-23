@@ -3,6 +3,10 @@ Claude Code now uses http://gateway.test.
   before   /home/eva/.claude/settings.json.bak
   note     ANTHROPIC_AUTH_TOKEN was in the file and would have kept Claude Code from using the gateway, so it is taken out. `aigw setup --remove` puts it back.
   note     ANTHROPIC_BASE_URL is set in this shell to https://litellm.example.com, which is not this gateway. If it is left from an earlier setup, take it out of your shell's profile, so that no program talks to the old address.
+Claude Code now has the MCP servers of http://gateway.test.
+  wrote    /home/eva/.claude.json
+MCP servers in Claude Code: github, linear, handbook.
+  `aigw mcp list` says which of them want your own account.
 Not on this machine: Codex (codex), OpenCode (opencode), Kilo Code (kilo), Pi (pi), Zed (zed).
   `aigw setup <name>` connects one anyway, before its first start.
 

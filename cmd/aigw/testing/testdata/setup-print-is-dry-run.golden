@@ -20,6 +20,20 @@ Codex: /home/eva/.codex/config.toml would change:
 + 
 + [model_providers.aigw.http_headers]
 + X-Aigw-Setup = "aigw/1.2.3"
++ 
++ [mcp_servers.aigw-github]
++ url = "https://ai.example.com/mcp/github"
++ http_headers_helper = "/usr/local/bin/aigw mcp headers"
++ 
++ [mcp_servers.aigw-linear]
++ url = "https://ai.example.com/mcp/linear"
++ http_headers_helper = "/usr/local/bin/aigw mcp headers"
++ 
++ [mcp_servers.aigw-handbook]
++ url = "https://ai.example.com/mcp/handbook"
++ http_headers_helper = "/usr/local/bin/aigw mcp headers"
   note     Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.
+MCP servers in Codex: github, linear, handbook.
+  `aigw mcp list` says which of them want your own account.
 
 Nothing was written. Run the command without `--dry-run` to make the changes.

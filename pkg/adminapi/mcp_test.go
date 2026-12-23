@@ -2,7 +2,6 @@ package adminapi
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -10,7 +9,6 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
-	"github.com/spechtlabs/ai-gateway/pkg/identity/session"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/portal"
 )
 
@@ -54,8 +52,6 @@ func (tools *fakeTools) Disconnect(_ context.Context, _ identity.Principal, key 
 func TestToolServers(t *testing.T) {
 	t.Parallel()
 
-	csrf := func(header http.Header) { header.Set(session.CSRFHeader, "1") }
-
 	cases := []struct {
 		name       string
 		without    bool
@@ -65,7 +61,7 @@ func TestToolServers(t *testing.T) {
 		want       []string
 	}{
 		{name: "lists what the person may use", method: "GET", path: "/api/v1/mcp/servers", wantStatus: 200, want: []string{
-			`"key":"docs","title":"docs","url":"https://gw.example/mcp/docs","signIn":"none","status":"ready"`,
+			`"key":"docs","title":"docs","url":"https://gw.example/mcp/docs","signIn":"none","status":"ready","tools":"open"`,
 			`"title":"GitHub"`, `"signIn":"personal","status":"connected","scopes":["repo"],"connectedAt":"`,
 		}},
 		{name: "an empty list without MCP servers", without: true, method: "GET", path: "/api/v1/mcp/servers", wantStatus: 200, want: []string{`{"items":[]}`}},

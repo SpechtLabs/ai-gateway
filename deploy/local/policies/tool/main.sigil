@@ -1,0 +1,7 @@
+// The local stack lets everyone call every tool, and flags the calls of
+// tools that their server marks as destructive, so that the usage shows them.
+policy gateway.tool: GatewayTool@1
+
+when tool.destructive and not call.listing {
+  flag(reason: destructive, message: "This tool can delete or overwrite.")
+}

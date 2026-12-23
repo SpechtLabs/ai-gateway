@@ -1,0 +1,27 @@
+Let people use tools of an MCP server, in the form the server offers now.
+
+Read a tool with `aigw mcp review` first: its description is an instruction to
+every model that sees it. Write a tool as `name@hash`, with the hash from the
+review, to approve exactly what you read. If the server changed the tool in the
+meantime, nothing happens to it and the command says so.
+
+Approving a tool that is `gone` takes it away from people. `--all` approves
+everything that waits. Every replica has the new list within seconds, and the
+audit log names you and the tools. Needs the admin role.
+
+Usage:
+  aigw mcp approve <server> [tool...] [flags]
+
+Examples:
+  aigw mcp approve github create_issue@9f2c1a7be4d05c33
+  aigw mcp approve github create_issue list_issues
+  aigw mcp approve github --all
+
+Flags:
+      --all    approve every tool that waits
+  -h, --help   help for approve
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

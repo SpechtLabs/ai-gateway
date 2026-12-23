@@ -1,10 +1,14 @@
 Claude Code now uses http://gateway.test.
   changed  /home/eva/.claude/settings.json
   before   /home/eva/.claude/settings.json.bak
+Claude Code now has the MCP servers of http://gateway.test.
+  wrote    /home/eva/.claude.json
 Codex now uses http://gateway.test.
   changed  /home/eva/.codex/config.toml
   before   /home/eva/.codex/config.toml.bak
   note     Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.
+MCP servers in Claude Code and Codex: github, linear, handbook.
+  `aigw mcp list` says which of them want your own account.
 Not on this machine: OpenCode (opencode), Kilo Code (kilo), Pi (pi), Zed (zed).
   `aigw setup <name>` connects one anyway, before its first start.
 

@@ -17,6 +17,8 @@ func TestMCPSettings(t *testing.T) {
 		name        string
 		mcp         config.MCP
 		development bool
+		// noDatabase leaves `store.postgres` out.
+		noDatabase bool
 		// want is a part of the problem. Empty means that `mcp` has none.
 		want string
 	}{
@@ -29,6 +31,10 @@ func TestMCPSettings(t *testing.T) {
 		}},
 		{name: "a private server over http", mcp: config.MCP{Servers: map[string]config.MCPServer{"inner": {URL: "http://mcp.internal:8080/mcp", Private: true}}}},
 		{name: "http in development", development: true, mcp: config.MCP{Servers: map[string]config.MCPServer{"mock": {URL: "http://mock:9000/mcp/modern"}}}},
+
+		{name: "open tools without a database", noDatabase: true, mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Tools: "open"}}}},
+		{name: "pinned tools without a database", noDatabase: true, mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": good}}, want: "set `mcp.servers.docs`.tools to `open`"},
+		{name: "tools nobody knows", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Tools: "perUser"}}}, want: "Set `mcp.servers.docs`.tools to `pinned` or `open`"},
 
 		{name: "a key with an underscore", mcp: config.MCP{Servers: map[string]config.MCPServer{"my_docs": good}}, want: "Rename `mcp.servers.my_docs`"},
 		{name: "a key that is too long", mcp: config.MCP{Servers: map[string]config.MCPServer{"seventeen-letters": good}}, want: "Rename `mcp.servers.seventeen-letters`"},
@@ -52,6 +58,9 @@ func TestMCPSettings(t *testing.T) {
 			t.Parallel()
 
 			settings := &config.Config{MCP: tc.mcp, Development: tc.development}
+			if !tc.noDatabase {
+				settings.Store.Postgres.Address = "postgres:5432"
+			}
 
 			problems := ""
 			if validateErr := settings.Validate(); validateErr != nil {

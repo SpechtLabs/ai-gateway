@@ -7,6 +7,9 @@
 //	connect.go     `aigw mcp connect`
 //	disconnect.go  `aigw mcp disconnect`
 //	headers.go     `aigw mcp headers`
+//	review.go      `aigw mcp review`
+//	approve.go     `aigw mcp approve`
+//	revoke.go      `aigw mcp revoke`
 package mcp
 
 import (
@@ -26,10 +29,13 @@ func NewCommand(optionFunctions ...Option) *cobra.Command {
 			"sign-in. A server that needs your own account there asks for it once: `aigw mcp\n" +
 			"connect` opens its sign-in page, and the gateway keeps what the server hands\n" +
 			"back, encrypted, for your requests alone.\n\n" +
+			"Administrators decide which tools of a server people get: `aigw mcp review`\n" +
+			"shows what a server offers, and `aigw mcp approve` lets it through.\n\n" +
 			"Sign in to the gateway with `aigw login` first.",
 	})
 	support.AddAddressFlag(cmd)
-	cmd.AddCommand(support.Everyday(newGetCommand(opts), newConnectCommand(opts), newDisconnectCommand(opts), newHeadersCommand(opts))...)
+	cmd.AddCommand(support.Everyday(newGetCommand(opts), newConnectCommand(opts), newDisconnectCommand(opts), newHeadersCommand(opts),
+		newReviewCommand(opts), newApproveCommand(opts), newRevokeCommand(opts))...)
 
 	return cmd
 }

@@ -1,6 +1,9 @@
 package v1alpha1
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // The statuses of an MCP server for one person.
 const (
@@ -47,6 +50,19 @@ type ToolServer struct {
 
 	// RenewedAt is when the gateway last got new tokens from the server.
 	RenewedAt *time.Time `json:"renewedAt,omitempty"`
+
+	// Tools is `pinned` if people get the tools an administrator
+	// approved, and `open` if they get whatever the server lists.
+	Tools string `json:"tools"`
+
+	// ToolCount is how many tools of a server with pinned tools are
+	// approved.
+	ToolCount *int `json:"toolCount,omitempty"`
+
+	// Waiting is how many tools wait for an administrator: new ones,
+	// changed ones and approved ones the server dropped. Only viewers
+	// and administrators get it.
+	Waiting *int `json:"waiting,omitempty"`
 }
 
 // ToolServerList is a list of MCP servers.
@@ -74,5 +90,144 @@ type ToolConnectionEnd struct {
 	// Revoked is true if the server was told and took its tokens back.
 	// Without that, the person's consent still stands at the server, and
 	// only they can remove it there.
+	Revoked bool `json:"revoked"`
+}
+
+// The states of a tool in a review.
+const (
+	// ToolApproved is a tool people get, as the server lists it.
+	ToolApproved = "approved"
+
+	// ToolNew is a tool the server lists that nobody approved yet.
+	ToolNew = "new"
+
+	// ToolChanged is an approved tool whose definition the server
+	// changed. People keep the approved one.
+	ToolChanged = "changed"
+
+	// ToolGone is an approved tool the server no longer lists.
+	ToolGone = "gone"
+
+	// ToolRevoked is a tool whose approval somebody took back.
+	ToolRevoked = "revoked"
+)
+
+// ToolReview is the tools of one MCP server, for the people who decide
+// which of them everyone gets.
+type ToolReview struct {
+	// Server is the key of the MCP server.
+	Server string `json:"server"`
+
+	// CheckedAt is when the gateway last asked the server for its tools.
+	// It is missing before the first look.
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+
+	// CheckedBy is whose sign-in the gateway used, for a server every
+	// person signs in to themselves.
+	CheckedBy string `json:"checkedBy,omitempty"`
+
+	// Problem is why the last look failed. The tools are then as they
+	// were at the look before.
+	Problem string `json:"problem,omitempty"`
+
+	// Skipped are tools the server lists that can't be offered to anyone.
+	Skipped []SkippedTool `json:"skipped,omitempty"`
+
+	// Waiting is how many tools wait for a decision.
+	Waiting int `json:"waiting"`
+
+	// Tools are the tools by name.
+	Tools []ReviewedTool `json:"tools"`
+}
+
+// SkippedTool is a tool that can't be offered to anyone.
+type SkippedTool struct {
+	// Name is the tool's name, as far as it can be shown.
+	Name string `json:"name"`
+
+	// Reason says why it was left out.
+	Reason string `json:"reason"`
+}
+
+// ReviewedTool is one tool in a review.
+type ReviewedTool struct {
+	// Name is the tool's name.
+	Name string `json:"name"`
+
+	// State is `approved`, `new`, `changed`, `gone` or `revoked`.
+	State string `json:"state"`
+
+	// Offered is what the server lists now. It is missing for a tool the
+	// server dropped.
+	Offered *ToolDefinition `json:"offered,omitempty"`
+
+	// Approved is what people get. It is missing for a tool nobody
+	// approved.
+	Approved *ToolDefinition `json:"approved,omitempty"`
+
+	// By is who approved the tool or took the approval back, and At
+	// when.
+	By string     `json:"by,omitempty"`
+	At *time.Time `json:"at,omitempty"`
+
+	// OfferedAt is when the server first listed the tool in this form.
+	OfferedAt *time.Time `json:"offeredAt,omitempty"`
+
+	// Warnings are what a reviewer should know before approving.
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// ToolDefinition is one definition of a tool.
+type ToolDefinition struct {
+	// Hash names the definition. An approval names the hash it is for.
+	Hash string `json:"hash"`
+
+	// Definition is the definition as a client gets it.
+	Definition json.RawMessage `json:"definition"`
+
+	// ReadOnly, Destructive, Idempotent and OpenWorld are the server's
+	// own claims about the tool, with the protocol's defaults: a tool
+	// that doesn't say it only reads may change and destroy things.
+	ReadOnly    bool `json:"readOnly"`
+	Destructive bool `json:"destructive"`
+	Idempotent  bool `json:"idempotent"`
+	OpenWorld   bool `json:"openWorld"`
+
+	// Cleaned is how many invisible characters the gateway removed.
+	Cleaned int `json:"cleaned,omitempty"`
+}
+
+// ToolApproval approves tools of a server.
+type ToolApproval struct {
+	// Tools are the tools to approve.
+	Tools []ToolApprovalItem `json:"tools"`
+}
+
+// ToolApprovalItem names one definition.
+type ToolApprovalItem struct {
+	// Name is the tool's name.
+	Name string `json:"name"`
+
+	// Hash is the hash of the offered definition the reviewer read. It is
+	// empty for a tool the server dropped, which is then taken away.
+	Hash string `json:"hash"`
+}
+
+// ToolApprovalResult says what an approval did.
+type ToolApprovalResult struct {
+	// Approved are the tools that are approved now.
+	Approved []string `json:"approved"`
+
+	// Changed are the tools whose definition is no longer the one that
+	// was named. They are as they were.
+	Changed []string `json:"changed"`
+
+	// Review is the server's tools after the approval.
+	Review ToolReview `json:"review"`
+}
+
+// ToolRevocation says what taking an approval back did.
+type ToolRevocation struct {
+	// Revoked is true if the tool had an approval.
 	Revoked bool `json:"revoked"`
 }

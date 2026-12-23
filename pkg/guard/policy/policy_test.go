@@ -33,9 +33,14 @@ func TestKindFiles(t *testing.T) {
 
 	requestFile := filepath.Join(defaults, "kinds", "gateway_request.sigil")
 	secretFile := filepath.Join(defaults, "kinds", "secret_finding.sigil")
+	toolFile := filepath.Join(defaults, "kinds", "gateway_tool.sigil")
 
 	if *update {
-		for file, schema := range map[string]string{requestFile: policy.GatewayRequest.Schema(), secretFile: policy.SecretFinding.Schema()} {
+		schemas := map[string]string{
+			requestFile: policy.GatewayRequest.Schema(), secretFile: policy.SecretFinding.Schema(), toolFile: policy.GatewayTool.Schema(),
+		}
+
+		for file, schema := range schemas {
 			if writeErr := os.WriteFile(file, []byte(schema), 0o600); writeErr != nil {
 				t.Fatal(writeErr)
 			}
@@ -44,6 +49,7 @@ func TestKindFiles(t *testing.T) {
 
 	policytest.Schema(t, policy.GatewayRequest, requestFile)
 	policytest.Schema(t, policy.SecretFinding, secretFile)
+	policytest.Schema(t, policy.GatewayTool, toolFile)
 }
 
 func TestPolicyFiles(t *testing.T) {
@@ -54,6 +60,7 @@ func TestPolicyFiles(t *testing.T) {
 			t.Parallel()
 			policytest.Run(t, policy.GatewayRequest, os.DirFS(filepath.Join(directory, "request")))
 			policytest.Run(t, policy.SecretFinding, os.DirFS(filepath.Join(directory, "secrets")))
+			policytest.Run(t, policy.GatewayTool, os.DirFS(filepath.Join(directory, "tool")))
 		})
 	}
 }
@@ -142,6 +149,160 @@ func TestSecret(t *testing.T) {
 	}
 }
 
+func merge(server, base string, groups ...string) policy.ToolInput {
+	return policy.ToolInput{
+		User:   policy.User{ID: "corp:eva", Groups: groups},
+		Client: policy.Client{Name: "claude-code", Version: "3.0.0"},
+		Server: policy.Server{Name: server, Groups: []string{"engineering"}, Auth: "user"},
+		Tool:   policy.Tool{Name: "merge_pull_request"},
+		Call:   policy.Call{Arguments: policy.Arguments([]byte(`{"base":"` + base + `","pull_number":7}`))},
+	}
+}
+
+func TestTool(t *testing.T) {
+	t.Parallel()
+
+	engine := policy.New()
+	if loadErr := engine.Load(planned); loadErr != nil {
+		t.Fatal(loadErr)
+	}
+
+	listed := merge("github", "main")
+	listed.Call = policy.Call{Listing: true}
+
+	deletion := merge("github", "main", "contractors")
+	deletion.Tool = policy.Tool{Name: "delete_file", Destructive: true}
+	deletion.Call = policy.Call{Listing: true}
+
+	write := merge("jira", "main")
+	write.Tool = policy.Tool{Name: "create_issue"}
+
+	cases := []struct {
+		name    string
+		input   policy.ToolInput
+		want    policy.Verdict
+		refuses bool
+	}{
+		{
+			name: "an argument denies the call", input: merge("github", "main"), refuses: true,
+			want: policy.Verdict{Decision: policy.DecisionDeny, Reason: "tool_not_allowed", Message: "Merging to main goes through the merge queue.", Rule: "tool/main.sigil:10"},
+		},
+		{name: "another argument", input: merge("github", "release-1"), want: policy.Verdict{Decision: policy.DecisionAllow, Reason: "no_rule_matched"}},
+		{name: "the tool is still listed", input: listed, want: policy.Verdict{Decision: policy.DecisionAllow, Reason: "no_rule_matched"}},
+		{
+			name: "a tool that is not listed", input: deletion, refuses: true,
+			want: policy.Verdict{Decision: policy.DecisionDeny, Reason: "tool_not_allowed", Message: "Contractors can't run tools that delete or overwrite.", Rule: "tool/main.sigil:6"},
+		},
+		{
+			name: "flag", input: write,
+			want: policy.Verdict{Decision: policy.DecisionFlag, Reason: "write_access", Message: "A write to Jira.", Rule: "tool/main.sigil:14"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			verdict, evalErr := engine.Tool(context.Background(), tc.input)
+			if evalErr != nil {
+				t.Fatalf("Tool = %v", evalErr)
+			}
+
+			if verdict != tc.want || verdict.Refuses() != tc.refuses {
+				t.Errorf("verdict = %+v, want %+v", verdict, tc.want)
+			}
+		})
+	}
+}
+
+func TestToolFailsClosed(t *testing.T) {
+	t.Parallel()
+
+	set, openErr := policy.Open(planned)
+	if openErr != nil {
+		t.Fatal(openErr)
+	}
+
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	verdict, evalErr := set.Tool(canceled, merge("github", "main"))
+	want := policy.Verdict{Decision: policy.DecisionDeny, Reason: policy.ReasonFailed, Message: "The gateway could not evaluate its policies. Try again later."}
+
+	if evalErr == nil || verdict != want || !verdict.Refuses() {
+		t.Errorf("a failed evaluation gave %+v, %v", verdict, evalErr)
+	}
+}
+
+func TestToolReasons(t *testing.T) {
+	t.Parallel()
+
+	// Every pair of neighbors: the reason that comes first wins.
+	order := []string{
+		"client_too_old", "server_not_allowed", "tool_not_allowed", "argument_not_allowed",
+		"destructive", "write_access", "open_world", "not_allowed",
+	}
+
+	for index := range len(order) - 1 {
+		first, second := order[index], order[index+1]
+
+		t.Run(first+" before "+second, func(t *testing.T) {
+			t.Parallel()
+
+			set, compileErr := policy.Compile(fstest.MapFS{"tool/a.sigil": &fstest.MapFile{Data: []byte(
+				"policy gateway.tool: GatewayTool@1\n" +
+					"when call.listing { deny(reason: " + second + ", message: \"second\") }\n" +
+					"when call.listing { deny(reason: " + first + ", message: \"first\") }\n" +
+					"when true { flag(reason: " + first + ", message: \"flag\") }\n")}})
+			if compileErr != nil {
+				t.Fatal(compileErr)
+			}
+
+			denied, deniedErr := set.Tool(context.Background(), policy.ToolInput{Call: policy.Call{Listing: true}})
+			flagged, flaggedErr := set.Tool(context.Background(), policy.ToolInput{})
+
+			if deniedErr != nil || denied.Decision != policy.DecisionDeny || denied.Reason != first || denied.Message != "first" {
+				t.Errorf("deny = %+v, %v", denied, deniedErr)
+			}
+
+			if flaggedErr != nil || flagged.Decision != policy.DecisionFlag || flagged.Reason != first {
+				t.Errorf("flag = %+v, %v", flagged, flaggedErr)
+			}
+		})
+	}
+}
+
+func TestArguments(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name      string
+		arguments string
+		want      map[string]string
+	}{
+		{name: "strings", arguments: `{"base":"main","note":"a \"b\" \/ \u00e9"}`, want: map[string]string{"base": "main", "note": `a "b" / é`}},
+		{name: "numbers and booleans", arguments: `{"n":7,"f":1.50,"e":1e3,"neg":-2,"yes":true,"no":false}`, want: map[string]string{"n": "7", "f": "1.50", "e": "1e3", "neg": "-2", "yes": "true", "no": "false"}},
+		{name: "nested values and nulls are left out", arguments: `{"a":{"b":"c"},"l":["x"],"z":null,"kept":"k"}`, want: map[string]string{"kept": "k"}},
+		{name: "an empty string stays", arguments: ` { "a" : "" } `, want: map[string]string{"a": ""}},
+		{name: "long values are cut off", arguments: `{"a":"` + strings.Repeat("x", 5000) + `"}`, want: map[string]string{"a": strings.Repeat("x", 4096)}},
+		{name: "no arguments", arguments: ``, want: map[string]string{}},
+		{name: "an empty object", arguments: `{}`, want: map[string]string{}},
+		{name: "null", arguments: `null`, want: map[string]string{}},
+		{name: "a list", arguments: `["base","main"]`, want: map[string]string{}},
+		{name: "not JSON", arguments: `{"base":"main"`, want: map[string]string{}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := policy.Arguments([]byte(tc.arguments)); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("Arguments = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestWithoutPolicies(t *testing.T) {
 	t.Parallel()
 
@@ -149,16 +310,78 @@ func TestWithoutPolicies(t *testing.T) {
 
 	request, requestErr := engine.Request(context.Background(), policy.RequestInput{})
 	secret, secretErr := engine.Secret(context.Background(), policy.SecretInput{})
+	tool, toolErr := engine.Tool(context.Background(), policy.ToolInput{Tool: policy.Tool{Destructive: true}})
 
 	if requestErr != nil || request.Decision != policy.DecisionAllow || secretErr != nil || secret.Decision != policy.DecisionFlag || engine.Version() != "" {
 		t.Errorf("got %+v, %+v", request, secret)
+	}
+
+	if want := (policy.Verdict{Decision: policy.DecisionAllow, Reason: "no_rule_matched"}); toolErr != nil || tool != want {
+		t.Errorf("Tool = %+v, %v", tool, toolErr)
+	}
+
+	var missing *policy.Set
+
+	if verdict, evalErr := missing.Tool(context.Background(), policy.ToolInput{}); evalErr != nil || verdict.Decision != policy.DecisionAllow {
+		t.Errorf("Tool without a set = %+v, %v", verdict, evalErr)
+	}
+}
+
+// A set without the directory `tool` gives the default, and one with only
+// that directory leaves the other kinds at theirs.
+func TestToolDirectoryIsOptional(t *testing.T) {
+	t.Parallel()
+
+	const tool = "policy gateway.tool: GatewayTool@1\nwhen tool.destructive { deny(reason: destructive, message: \"m\") }\n"
+
+	input := policy.ToolInput{Tool: policy.Tool{Name: "delete_file", Destructive: true}}
+
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  policy.Decision
+	}{
+		{name: "without the directory", files: map[string]string{"request/a.sigil": "policy gateway.request: GatewayRequest@1\n"}, want: policy.DecisionAllow},
+		{name: "only the directory", files: map[string]string{"tool/a.sigil": tool}, want: policy.DecisionDeny},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			files := fstest.MapFS{}
+			for name, content := range tc.files {
+				files[name] = &fstest.MapFile{Data: []byte(content)}
+			}
+
+			set, compileErr := policy.Compile(files)
+			if compileErr != nil {
+				t.Fatal(compileErr)
+			}
+
+			verdict, toolErr := set.Tool(context.Background(), input)
+			request, requestErr := set.Request(context.Background(), policy.RequestInput{})
+			secret, secretErr := set.Secret(context.Background(), policy.SecretInput{})
+
+			if toolErr != nil || verdict.Decision != tc.want {
+				t.Errorf("Tool = %+v, %v", verdict, toolErr)
+			}
+
+			if requestErr != nil || request.Decision != policy.DecisionAllow || secretErr != nil || secret.Decision != policy.DecisionFlag {
+				t.Errorf("Request = %+v, Secret = %+v", request, secret)
+			}
+		})
 	}
 }
 
 func TestCompile(t *testing.T) {
 	t.Parallel()
 
-	const request, secrets = "policy gateway.request: GatewayRequest@1\n", "policy gateway.secrets: SecretFinding@1\n"
+	const (
+		request = "policy gateway.request: GatewayRequest@1\n"
+		secrets = "policy gateway.secrets: SecretFinding@1\n"
+		tool    = "policy gateway.tool: GatewayTool@1\n"
+	)
 
 	cases := []struct {
 		name  string
@@ -166,6 +389,11 @@ func TestCompile(t *testing.T) {
 		want  string
 	}{
 		{name: "both", files: map[string]string{"request/a.sigil": request, "secrets/a.sigil": secrets}},
+		{name: "all three", files: map[string]string{"request/a.sigil": request, "secrets/a.sigil": secrets, "tool/a.sigil": tool}},
+		{name: "only tools", files: map[string]string{"tool/a.sigil": tool}},
+		{name: "a broken tool policy", files: map[string]string{"request/a.sigil": request, "tool/a.sigil": tool + "when true"}, want: "about tools don't compile"},
+		{name: "an unknown field of a tool", files: map[string]string{"tool/a.sigil": tool + `when tool.readonly { deny(reason: not_allowed, message: "m") }`}, want: "about tools don't compile"},
+		{name: "a request policy among the tools", files: map[string]string{"tool/a.sigil": request}, want: "about tools don't compile"},
 		{name: "one kind", files: map[string]string{"secrets/a.sigil": secrets}},
 		{name: "other files and hidden ones", files: map[string]string{"request/a.sigil": request, "request/a_test.yaml": "x", "request/..data/a.sigil": request, "kinds/a.sigil": "x"}},
 		{name: "wrong directory", files: map[string]string{"policies/request/a.sigil": request}, want: "There are no policies."},
@@ -376,6 +604,51 @@ func BenchmarkRequest(b *testing.B) {
 	for b.Loop() {
 		if _, evalErr := set.Request(context.Background(), input); evalErr != nil {
 			b.Fatal(evalErr)
+		}
+	}
+}
+
+func BenchmarkTool(b *testing.B) {
+	set, openErr := policy.Open(planned)
+	if openErr != nil {
+		b.Fatal(openErr)
+	}
+
+	listed := merge("github", "release-1", "engineering")
+	listed.Call = policy.Call{Listing: true}
+
+	cases := []struct {
+		name  string
+		set   *policy.Set
+		input policy.ToolInput
+	}{
+		{name: "listing", set: set, input: listed},
+		{name: "call", set: set, input: merge("github", "release-1", "engineering")},
+		{name: "denied", set: set, input: merge("github", "main", "engineering")},
+		{name: "no_policies", set: &policy.Set{}, input: listed},
+	}
+
+	for _, tc := range cases {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				if _, evalErr := tc.set.Tool(context.Background(), tc.input); evalErr != nil {
+					b.Fatal(evalErr)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkArguments(b *testing.B) {
+	arguments := []byte(`{"owner":"spechtlabs","repo":"ai-gateway","pull_number":7,"base":"main","squash":true,"labels":["a","b"]}`)
+
+	b.ReportAllocs()
+
+	for b.Loop() {
+		if len(policy.Arguments(arguments)) != 5 {
+			b.Fatal("arguments are missing")
 		}
 	}
 }

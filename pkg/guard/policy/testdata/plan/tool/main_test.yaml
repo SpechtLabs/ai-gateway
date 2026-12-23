@@ -1,0 +1,44 @@
+policy: gateway.tool
+cases:
+  - name: a contractor doesn't see a destructive tool
+    input: { user: { groups: [contractors] }, server: { name: github, auth: user }, tool: { name: delete_file, destructive: true }, call: { listing: true } }
+    expect:
+      decision: deny
+      reason: tool_not_allowed
+      payload: { message: "Contractors can't run tools that delete or overwrite." }
+  - name: a contractor can't call a destructive tool
+    input: { user: { groups: [contractors] }, server: { name: github }, tool: { name: delete_file, destructive: true }, call: { arguments: { path: README.md } } }
+    expect: { decision: deny, reason: tool_not_allowed }
+  - name: a contractor reads
+    input: { user: { groups: [contractors] }, server: { name: github }, tool: { name: get_file_contents, read_only: true }, call: { arguments: { path: README.md } } }
+    expect: { decision: allow, reason: no_rule_matched }
+  - name: an employee calls a destructive tool
+    input: { user: { groups: [engineering] }, server: { name: github }, tool: { name: delete_file, destructive: true } }
+    expect: { decision: allow, reason: no_rule_matched }
+  - name: a merge to main
+    input: { server: { name: github }, tool: { name: merge_pull_request }, call: { arguments: { base: main, pull_number: "7" } } }
+    expect:
+      decision: deny
+      reason: tool_not_allowed
+      payload: { message: "Merging to main goes through the merge queue." }
+  - name: a merge to another branch
+    input: { server: { name: github }, tool: { name: merge_pull_request }, call: { arguments: { base: release-1 } } }
+    expect: { decision: allow, reason: no_rule_matched }
+  - name: the merge tool stays in the list
+    input: { server: { name: github }, tool: { name: merge_pull_request }, call: { listing: true } }
+    expect: { decision: allow, reason: no_rule_matched }
+  - name: the same tool on another server
+    input: { server: { name: gitlab }, tool: { name: merge_pull_request }, call: { arguments: { base: main } } }
+    expect: { decision: allow, reason: no_rule_matched }
+  - name: a write to Jira
+    input: { server: { name: jira, groups: [engineering], auth: service }, tool: { name: create_issue }, call: { arguments: { project: OPS } } }
+    expect:
+      decision: flag
+      reason: write_access
+      payload: { message: "A write to Jira." }
+  - name: a read from Jira
+    input: { server: { name: jira }, tool: { name: search_issues, read_only: true, idempotent: true } }
+    expect: { decision: allow, reason: no_rule_matched }
+  - name: a deny is stronger than a flag
+    input: { user: { groups: [contractors] }, server: { name: jira }, tool: { name: delete_issue, destructive: true } }
+    expect: { decision: deny, reason: tool_not_allowed }

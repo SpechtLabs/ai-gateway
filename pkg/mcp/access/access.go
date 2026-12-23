@@ -20,6 +20,21 @@ func New(settings config.MCP) *Policy {
 	return &Policy{groups: settings.Groups, rules: settings.Access}
 }
 
+// GroupsOf returns the groups of servers a server belongs to, by name.
+func (policy *Policy) GroupsOf(server string) []string {
+	var groups []string
+
+	for name, patterns := range policy.groups {
+		if match.Any(patterns, server) {
+			groups = append(groups, name)
+		}
+	}
+
+	slices.Sort(groups)
+
+	return groups
+}
+
 // Allows reports whether the person may use the server. Without any group,
 // every server is open to everyone who can sign in. A server in a
 // restricted group needs a grant that names one of its restricted groups,

@@ -1,0 +1,25 @@
+policy: gateway.tool
+cases:
+  - name: the defaults allow a tool
+    input:
+      user: { id: "corp:eva", groups: [contractors] }
+      client: { name: claude-code }
+      server: { name: github, auth: user }
+      tool: { name: create_issue }
+      call: { arguments: { title: "A bug" } }
+    expect: { decision: allow, reason: no_rule_matched }
+  - name: a destructive tool is listed
+    input:
+      server: { name: github }
+      tool: { name: delete_file, destructive: true }
+      call: { listing: true }
+    expect: { decision: allow, reason: no_rule_matched }
+  - name: a call of a destructive tool is flagged
+    input:
+      server: { name: github }
+      tool: { name: delete_file, destructive: true }
+      call: { arguments: { path: README.md } }
+    expect:
+      decision: flag
+      reason: destructive
+      payload: { message: "This tool can delete or overwrite." }

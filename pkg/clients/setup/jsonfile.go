@@ -135,6 +135,22 @@ func (file *JSONFile) Len(path ...string) int {
 	return len(found.items)
 }
 
+// Keys returns the names of the members of the object at the path, in the
+// order they are written.
+func (file *JSONFile) Keys(path ...string) []string {
+	found, exists := file.find(path)
+	if !exists || found.kind != '{' {
+		return nil
+	}
+
+	names := make([]string, 0, len(found.items))
+	for _, item := range found.items {
+		names = append(names, item.key)
+	}
+
+	return names
+}
+
 // Set writes a value at the path. Objects on the way that are missing are
 // made; a value on the way that is no object or array is replaced by one.
 // A string that already has the value stays as it is written.

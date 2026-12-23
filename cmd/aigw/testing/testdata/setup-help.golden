@@ -11,6 +11,11 @@ get the list written into their file, each model with the API the gateway
 says suits it best, so run the command again when your models change;
 `aigw status` says when a file is behind.
 
+The gateway's MCP servers go into Claude Code, Codex and OpenCode,
+as entries named `aigw-<server>` that get their sign-in from aigw whenever
+they connect. Run the command again when your servers change. The other
+programs can't run a command for that, and get none.
+
 Each program also sends the header `X-Aigw-Setup` with the version of this
 aigw, by which your admin can ask for a setup that is new enough. A file that
 differs in that version alone counts as up to date.

@@ -20,6 +20,27 @@ Claude Code: /home/eva/.claude/settings.json would change:
 +     "EDITOR": "hx"
     }
   }
+Claude Code: /home/eva/.claude.json would change:
+- {
+-   "mcpServers": {
+-     "aigw-github": {
+-       "type": "http",
+-       "url": "https://ai.example.com/mcp/github",
+-       "headersHelper": "/usr/local/bin/aigw mcp headers"
+-     },
+-     "aigw-linear": {
+-       "type": "http",
+-       "url": "https://ai.example.com/mcp/linear",
+-       "headersHelper": "/usr/local/bin/aigw mcp headers"
+-     },
+-     "aigw-handbook": {
+-       "type": "http",
+-       "url": "https://ai.example.com/mcp/handbook",
+-       "headersHelper": "/usr/local/bin/aigw mcp headers"
+-     }
+-   }
+- }
++ {}
 Codex: /home/eva/.codex/config.toml would change:
   # mine
 - model_provider = "aigw"
@@ -41,6 +62,18 @@ Codex: /home/eva/.codex/config.toml would change:
 - 
 - [model_providers.aigw.http_headers]
 - X-Aigw-Setup = "aigw/1.2.3"
+- 
+- [mcp_servers.aigw-github]
+- url = "https://ai.example.com/mcp/github"
+- http_headers_helper = "/usr/local/bin/aigw mcp headers"
+- 
+- [mcp_servers.aigw-linear]
+- url = "https://ai.example.com/mcp/linear"
+- http_headers_helper = "/usr/local/bin/aigw mcp headers"
+- 
+- [mcp_servers.aigw-handbook]
+- url = "https://ai.example.com/mcp/handbook"
+- http_headers_helper = "/usr/local/bin/aigw mcp headers"
 Not on this machine: OpenCode (opencode), Kilo Code (kilo), Pi (pi), Zed (zed).
   `aigw setup <name>` connects one anyway, before its first start.
 

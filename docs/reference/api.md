@@ -139,6 +139,10 @@ Without a role you see your own usage, a viewer sees everyone's, and only an adm
 | `GET /api/v1/filter/properties` | user | The names and types a filter expression can use, for the search field of the web UI and for `aigw usage get` |
 | `GET /api/v1/mcp/servers` | user | [The MCP servers you may use](../guides/mcp-servers.md), with the address a client connects to and your `status` at each: `ready`, `connected`, `not_connected` or `expired` |
 | `POST /api/v1/mcp/servers/{server}/connection` | user | Starts your own sign-in at a server with `auth: user`, and returns the `url` of its consent page. It works once, for ten minutes, and its answer counts only in a browser where you are signed in to the web UI |
+| `GET /api/v1/mcp/servers/{server}/tools` | viewer | [The tools of a server](../guides/mcp-servers.md#approve-its-tools) with `tools: pinned`: what it offered at the last look next to what is approved, and the `state` of each |
+| `POST /api/v1/mcp/servers/{server}/tools/check` | admin | Asks the server for its tools now and returns the same review. A server that doesn't answer is in `problem`, not an error |
+| `POST /api/v1/mcp/servers/{server}/tools/approvals` | admin | Approves `tools`, each with its `name` and the `hash` of the offered definition. What changed in the meantime comes back in `changed`, untouched |
+| `DELETE /api/v1/mcp/servers/{server}/tools/{tool}/approval` | admin | Takes the approval of one tool back |
 | `DELETE /api/v1/mcp/servers/{server}/connection` | user | Deletes your sign-in at a server. `revoked` says whether the server took its tokens back as well |
 | `GET /api/v1/users`, `/users/{id}`, `/users/{id}/budgets` | viewer | People and their budgets. With SCIM, the list also has [the people the identity provider sent](#people-and-groups) |
 | `GET /api/v1/groups`, `/groups/{id}` | viewer | [The groups rules can name](#people-and-groups), and the people in one of them |

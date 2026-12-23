@@ -6,6 +6,9 @@ sign-in. A server that needs your own account there asks for it once: `aigw mcp
 connect` opens its sign-in page, and the gateway keeps what the server hands
 back, encrypted, for your requests alone.
 
+Administrators decide which tools of a server people get: `aigw mcp review`
+shows what a server offers, and `aigw mcp approve` lets it through.
+
 Sign in to the gateway with `aigw login` first.
 
 Usage:
@@ -13,10 +16,13 @@ Usage:
   aigw mcp [command]
 
 Available Commands:
+  approve     Let people use tools of an MCP server
   connect     Connect your own account at an MCP server
   disconnect  Remove your sign-in at an MCP server
   get         List the MCP servers you can use, and whether you are connected
   headers     Print the headers that sign a coding agent in to the gateway's MCP servers
+  review      Show the tools an MCP server offers, and which are approved
+  revoke      Take a tool of an MCP server away from people
 
 Flags:
       --address string   address of the gateway's web UI and admin API, if

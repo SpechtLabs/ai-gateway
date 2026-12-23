@@ -62,6 +62,25 @@ OpenCode: /home/eva/.config/opencode/opencode.json would change:
 +         }
 +       }
 +     }
++   },
++   "mcp": {
++     "servers": {
++       "aigw-github": {
++         "type": "remote",
++         "url": "https://ai.example.com/mcp/github",
++         "identity": "aigw"
++       },
++       "aigw-linear": {
++         "type": "remote",
++         "url": "https://ai.example.com/mcp/linear",
++         "identity": "aigw"
++       },
++       "aigw-handbook": {
++         "type": "remote",
++         "url": "https://ai.example.com/mcp/handbook",
++         "identity": "aigw"
++       }
++     }
 +   }
   }
   note     OpenCode runs `aigw token` for its token from version 2.6 on. `opencode --version` shows yours; update an older one, or take the entries out again with `aigw setup opencode --remove`.
@@ -203,6 +222,9 @@ Zed: /home/eva/.config/zed/settings.json would change:
   note     Zed can't run a command for its token, so it reads the token from AIGW_API_KEY and AIGW_CLAUDE_API_KEY when it starts. Start it with `aigw run -- zed`, which sets them, and again when the token has run out, which the gateway answers with 401. Quit Zed first: a window that is open keeps the environment it started with.
   note     Zed lists the models of `aigw-claude` from version 1.8 on. `zed --version` shows yours; an older Zed ignores them and shows the other models, so update it.
   note     The gateway doesn't say how large the context window of gpt-6.2-sol is, and Zed needs a number, so the file says 128000. Correct `max_tokens` in the file if you know better; `aigw setup` keeps your number.
+MCP servers in OpenCode: github, linear, handbook.
+  `aigw mcp list` says which of them want your own account.
+No MCP servers in Kilo Code, Pi and Zed: no command renews the sign-in there, and aigw writes no token into a file.
 Not on this machine: Claude Code (claude-code), Codex (codex).
   `aigw setup <name>` connects one anyway, before its first start.
 

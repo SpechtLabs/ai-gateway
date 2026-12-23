@@ -8,6 +8,7 @@ import (
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
+	"github.com/spechtlabs/ai-gateway/pkg/client/admin"
 	"github.com/spechtlabs/ai-gateway/pkg/client/gateway"
 	"github.com/spechtlabs/ai-gateway/pkg/clients/setup"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/login"
@@ -135,4 +136,26 @@ func Plan(ctx context.Context, client *gateway.Client, token, version string) (s
 	}
 
 	return plan, nil
+}
+
+// Servers asks the gateway which MCP servers the person may use, for the
+// Plan of `aigw setup`. The list comes from the admin API, which is at the
+// address the gateway names for its web UI, or at the gateway's own.
+func Servers(ctx context.Context, client *gateway.Client, token string) ([]setup.Server, humane.Error) {
+	address := client.Address()
+	if discovery, discoverErr := client.Discover(ctx); discoverErr == nil && discovery.Dashboard != "" {
+		address = discovery.Dashboard
+	}
+
+	list, listErr := admin.New(address, func(context.Context) (string, humane.Error) { return token, nil }).ToolServers(ctx)
+	if listErr != nil {
+		return nil, humane.Wrap(listErr, "The gateway didn't say which MCP servers you may use.", "Run `aigw mcp list` to see what it answers.")
+	}
+
+	servers := make([]setup.Server, 0, len(list.Items))
+	for _, server := range list.Items {
+		servers = append(servers, setup.Server{Key: server.Key, URL: server.URL})
+	}
+
+	return servers, nil
 }

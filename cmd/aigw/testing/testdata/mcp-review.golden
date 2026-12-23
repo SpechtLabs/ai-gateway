@@ -1,0 +1,12 @@
+github: 3 waiting, asked at 2026-12-01T08:00:00Z.
+
+TOOL               STATE     ACCESS      HASH              NOTE
+create_issue       changed   can delete  c41d8e22b7a90f16  see warning
+delete_repository  new       can delete  58a07c3e1f9b2d64
+list_issues        approved  reads       3b1e6f0a9c2d4e57
+search_code        gone      reads       0d6b4a81c5e7f392
+
+Left out: run query. A tool's name has 1 to 128 characters of `A-Z`, `a-z`, `0-9`, `_`, `-` and `.`.
+
+Read what waits with `aigw mcp review github <tool>`, then approve it with
+`aigw mcp approve github <tool>`.

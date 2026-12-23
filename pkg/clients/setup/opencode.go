@@ -19,9 +19,14 @@ import (
 // https://opencode.ai/docs/enterprise/. OpenCode runs the command without
 // a shell and keeps the token until 30 seconds before the `expires_at` it
 // prints, which is what `aigw token --helper opencode` is for.
+//
+// A remote MCP server that names the identity gets the same token "instead
+// of its own OAuth", as the page on enterprise says of
+// `mcp.servers.<name>.identity`. The servers with `type` and `url` are in
+// https://opencode.ai/docs/mcp-servers/.
 type OpenCode struct{}
 
-var _ Client = OpenCode{}
+var _ Tooled = OpenCode{}
 
 const (
 	openCodeTitle = "OpenCode's configuration file"
@@ -34,10 +39,21 @@ const (
 	openCodeMessages  = "@opencode/ai/providers/anthropic-compatible"
 	openCodeResponses = "@opencode/ai/providers/openai-compatible/responses"
 
+	// openCodeIdentity is the member of a provider and of an MCP server
+	// that names the identity whose token it sends.
+	openCodeIdentity = "identity"
+
 	// OpenCodeHelper is the value of `aigw token --helper` that prints what
 	// OpenCode's identity reads.
 	OpenCodeHelper = "opencode"
 )
+
+// ToolFile implements Tooled. OpenCode keeps its MCP servers in the same
+// file.
+func (OpenCode) ToolFile() Client { return nil }
+
+// openCodeServers is the object with the MCP servers.
+var openCodeServers = []string{"mcp", "servers"} //nolint:gochecknoglobals // An immutable table.
 
 // Name implements Client.
 func (OpenCode) Name() string { return "opencode" }
@@ -73,7 +89,7 @@ func (OpenCode) Apply(existing []byte, plan Plan, before Record) ([]byte, Record
 
 	file.Set(gatewayTitle, append(entry, "name")...)
 	file.Set(openCodePackage, append(entry, "package")...)
-	file.Set(provider, append(entry, "identity")...)
+	file.Set(provider, append(entry, openCodeIdentity)...)
 	file.Set(strings.TrimSuffix(plan.Gateway, "/")+openAIPath, append(entry, "settings", "baseURL")...)
 
 	sendHeader(file, plan, append(entry, "headers")...)
@@ -87,15 +103,34 @@ func (OpenCode) Apply(existing []byte, plan Plan, before Record) ([]byte, Record
 		return slices.Concat(limits("context", "output")(model), openCodeAbilities(model), native(model, openCodeMessages, openCodeResponses, "package"))
 	})
 
+	wanted, gone, names := plan.tools(before)
+	after.Servers = names
+
+	for _, name := range gone {
+		takeOut(file, 0, append(slices.Clone(openCodeServers), name)...)
+	}
+
+	for _, server := range wanted {
+		member := append(slices.Clone(openCodeServers), server.name)
+
+		file.Set("remote", append(slices.Clone(member), "type")...)
+		file.Set(server.address, append(slices.Clone(member), "url")...)
+		file.Set(provider, append(slices.Clone(member), openCodeIdentity)...)
+	}
+
 	return file.Bytes(), after, nil
 }
 
 // Remove implements Client. The entries are the gateway's by their name, so
 // they leave with or without a Record.
-func (OpenCode) Remove(existing []byte, _ Record) ([]byte, humane.Error) {
+func (OpenCode) Remove(existing []byte, before Record) ([]byte, humane.Error) {
 	file, openErr := OpenJSONC(existing, openCodeTitle)
 	if openErr != nil {
 		return nil, openErr
+	}
+
+	for _, name := range ownServers(file, before, openCodeServers, openCodeIdentity, func(identity string) bool { return identity == provider }) {
+		takeOut(file, 0, append(slices.Clone(openCodeServers), name)...)
 	}
 
 	takeOut(file, 0, "providers", provider)

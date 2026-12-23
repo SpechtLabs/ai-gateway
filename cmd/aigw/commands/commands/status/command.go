@@ -213,6 +213,11 @@ func (found *report) ask(ctx context.Context, client *gateway.Client, token, ver
 
 	found.Gateway.Reachable, found.Gateway.Models = true, len(plan.Models)
 
+	// Without the list, the entries for MCP servers count as up to date.
+	if servers, serversErr := support.Servers(ctx, client, token); serversErr == nil {
+		plan.Servers, plan.ServersKnown = servers, true
+	}
+
 	return &plan
 }
 
@@ -234,7 +239,7 @@ func (found *report) look(ctx context.Context, machine setup.Machine, program se
 		return state
 	}
 
-	result, updateErr := machine.Update(ctx, program, *plan, true)
+	result, updateErr := update(ctx, machine, program, *plan)
 
 	switch {
 	case updateErr != nil:
@@ -251,6 +256,30 @@ func (found *report) look(ctx context.Context, machine setup.Machine, program se
 	}
 
 	return state
+}
+
+// update says what `aigw setup` would do to the files of one program. A
+// program with a file of its own for its MCP servers is behind when either
+// file is.
+func update(ctx context.Context, machine setup.Machine, program setup.Client, plan setup.Plan) (setup.Result, humane.Error) {
+	files := setup.Files(program)
+
+	result, updateErr := machine.Update(ctx, files[0], plan, true)
+	if updateErr != nil {
+		return result, updateErr
+	}
+
+	for _, file := range files[1:] {
+		other, otherErr := machine.Update(ctx, file, plan, true)
+		if otherErr != nil {
+			return result, otherErr
+		}
+
+		result.Changed = result.Changed || other.Changed
+		result.Unversioned = result.Unversioned && !other.Changed
+	}
+
+	return result, nil
 }
 
 // unversioned adds the note for a file that lacks nothing but the setup

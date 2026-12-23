@@ -367,6 +367,7 @@ A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
 | `servers.<key>.title` | string | empty | What people see in place of the key |
 | `servers.<key>.description` | string | empty | One sentence on what the server is for |
 | `servers.<key>.auth` | string | `none` | How the gateway signs in: `none`, `service` for one credential that everyone shares, or `user` for [every person's own sign-in](../guides/mcp-servers.md#let-people-sign-in-as-themselves) |
+| `servers.<key>.tools` | string | `pinned` | `pinned` gives people [the tools an administrator approved](../guides/mcp-servers.md#approve-its-tools), as they were approved, and needs `store.postgres`. `open` passes on whatever the server lists |
 | `servers.<key>.credential` | string | empty | A [reference](#rules-for-the-whole-file) to the secret for `service` |
 | `servers.<key>.header` | string | `Authorization` | The header the credential goes into. `Authorization` gets it as a bearer token, any other as it is |
 | `servers.<key>.oauth.clientId` | string | empty | For `user`: a client you registered at the server's authorization server, with the redirect address `<dashboard>/auth/mcp/callback`. Without it the gateway registers itself |
@@ -456,6 +457,18 @@ They raise the metric `aigw_spend_alert` and refuse nobody.
 | `secrets.disable` | list | empty | Detectors that stay off |
 | `telemetry.content` | string | `none` | What traces may contain: `none`, `redacted` or `full`. See [What is logged](../understanding/data.md) |
 | `policies` | string | empty | A directory or zip file of Sigil policies, or `gs://bucket/object.zip` |
+
+The policies lie in one directory per kind.
+A directory that is missing means the default of its kind.
+
+| Directory | Policy | Kind | Decides | Default |
+|---|---|---|---|---|
+| `request` | `gateway.request` | `GatewayRequest@1` | Whether a request goes ahead: `deny`, `flag` or `allow` | `allow` |
+| `secrets` | `gateway.secrets` | `SecretFinding@1` | What happens to a secret in a prompt: `block`, `allow`, `flag` or `redact` | `flag` |
+| `tool` | `gateway.tool` | `GatewayTool@1` | Whether a person sees and calls a tool of an MCP server: `deny`, `flag` or `allow` | `allow` |
+
+The repository's `policies` directory holds a default for each kind, with examples, and `policies/kinds` holds the inputs, decisions and reasons of each kind as a file.
+[Write rules for tools](../guides/mcp-servers.md#write-rules-for-tools) describes the third kind.
 
 ## `aliases`, `models` and `clients`
 

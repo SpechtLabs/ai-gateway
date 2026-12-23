@@ -1,2 +1,2 @@
-Error: `aigw mcp` has no command "revoke".
+Error: `aigw mcp` has no command "purge".
   - Run `aigw mcp --help` for the list.

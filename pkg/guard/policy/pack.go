@@ -15,13 +15,14 @@ import (
 // same policies always give the same bytes, so the result only changes when
 // a policy does. Tests and other files stay out. Nothing is compiled.
 func Pack(directory string) ([]byte, humane.Error) {
-	requests, secrets, readErr := readAll(os.DirFS(directory))
+	found, readErr := readAll(os.DirFS(directory))
 	if readErr != nil {
 		return nil, readErr
 	}
 
-	all := maps.Clone(requests)
-	maps.Copy(all, secrets)
+	all := maps.Clone(found.requests)
+	maps.Copy(all, found.secrets)
+	maps.Copy(all, found.tools)
 
 	var packed bytes.Buffer
 

@@ -1,5 +1,7 @@
 Codex now uses http://gateway.test.
   wrote    /home/eva/.codex/config.toml
   note     Codex asks a gateway for its models only over HTTPS, and http://gateway.test has none. Name the model yourself: `codex --model <name>`.
+MCP servers in Codex: github, linear, handbook.
+  `aigw mcp list` says which of them want your own account.
 
 Start the programs again, then pick a model with `/model`. `aigw status` checks the connection.

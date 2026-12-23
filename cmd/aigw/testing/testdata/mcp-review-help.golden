@@ -1,0 +1,36 @@
+Show the tools an MCP server offers, and which are approved.
+
+People get the tools of a server that an administrator approved, word for word
+as they were approved. A model reads a tool's description as an instruction, so
+a server that changes one later could tell every coding agent what to do. The
+gateway holds such a change back until somebody has read it.
+
+  new       the server offers it, nobody approved it, nobody gets it
+  changed   the server changed it; people still get the approved form
+  gone      the server dropped it; people are still offered it, and calls fail
+  approved  people get it as the server offers it
+  revoked   somebody took the approval back
+
+ACCESS is the server's own claim. A tool that doesn't say it only reads counts
+as one that can delete.
+
+With a tool's name, the command prints the whole definition, and for a changed
+tool both forms. The gateway looks at every server every 15 minutes. `--check`
+looks now, which needs the admin role.
+
+Usage:
+  aigw mcp review <server> [tool] [flags]
+
+Examples:
+  aigw mcp review github
+  aigw mcp review github --check
+  aigw mcp review github create_issue
+
+Flags:
+      --check   ask the server for its tools now
+  -h, --help    help for review
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

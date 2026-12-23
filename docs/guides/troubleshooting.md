@@ -153,6 +153,7 @@ A request policy denied the request.
 The text is the `message` of the rule, followed by `The rule's reason is "<reason>".`
 The usage event and the log line `request denied by a policy` name the file and line of the rule.
 `aigw policy eval` shows why a rule decided what it did for an input you give it.
+The rules for requests are in the directory `request` of the policies, those for secrets in `secrets`, and those for the tools of MCP servers in `tool`.
 
 ### `Your prompt contains a secret.`
 
@@ -303,7 +304,7 @@ Three things explain a refusal without a record:
 | `The gateway can't check your budget right now.` | Redis has been unreachable for more than five minutes, or came back empty and the workers are still restoring the spend | Bring Redis back. See [Handle an outage](operate.md#handle-an-outage) |
 | `No provider is available for "<model>" right now.` | No upstream of the route can take this request, for example because the request names a second model that the upstream doesn't list | The log line `request refused` has `ruled_out`, with a reason for each upstream |
 | `The gateway is busy.` | The replica holds more request bodies than `server.maxBufferedMiB` | Add replicas, or lower the number of streams per replica |
-| `The gateway could not check its rules.` | A request policy failed to evaluate. `aigw_policy_errors_total` counts it | Upload the last good policies. `aigw policy check` finds the error |
+| `The gateway could not check its rules.` | A request policy failed to evaluate. `aigw_policy_errors_total` counts it | Upload the last good policies. `aigw policy check` finds the error in any of the directories `request`, `secrets` and `tool` |
 | `The sign-in service that issued your token can't be reached.` | The gateway can't fetch the issuer's signing keys | Check the network path from `serve` to the issuer |
 
 ## Errors inside a stream

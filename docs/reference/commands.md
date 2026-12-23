@@ -101,6 +101,9 @@ Each file gets the gateway's address and a way to sign in that renews itself, an
 Claude Code, Codex, OpenCode and Pi run `aigw token`; Kilo Code and Zed can't run a command, read the token from `AIGW_API_KEY` (Zed also from `AIGW_CLAUDE_API_KEY`), and are started with `aigw run`.
 OpenCode, Kilo Code, Pi and Zed are also told [which API each model is used through](../getting-started/connect-a-client.md#the-api-each-model-is-used-through), from the `formats` the gateway lists for it.
 OpenCode, Kilo Code, Pi and Zed also get the list of the models you may use, with the context window and the output limit where the gateway names them.
+Claude Code, Codex and OpenCode also get an entry for each of [the gateway's MCP servers](../getting-started/connect-a-client.md#mcp-servers) you may use, named `aigw-<server>`, which gets its header from `aigw mcp headers` or from the identity that runs `aigw token`.
+Claude Code keeps them in `~/.claude.json`, the others in the same file.
+Kilo Code, Pi and Zed can't run a command for that header and get none, which the command says in one line.
 Without a name it sets up the ones it finds on the machine.
 It remembers what it wrote in `aigw/setup.json` below your settings directory: `~/Library/Application Support` on macOS, `~/.config` on Linux, or `$XDG_CONFIG_HOME` if that is set.
 It changes only its own entries, keeps comments and commas after a last member where a program allows them, and keeps each file as it was beside it, with the ending `.bak`.
@@ -116,6 +119,12 @@ It changes only its own entries, keeps comments and commas after a last member w
 
 The command asks the gateway for your models, so sign in first.
 Only `--dry-run` together with `--gateway` works without a sign-in, and then leaves the models out of the preview.
+It asks for your MCP servers too.
+Without a sign-in the entries for MCP servers stay as they are.
+They also stay when the gateway doesn't answer that question, and the command says so.
+A later run removes the entry of a server that left your list.
+`--remove` takes all of them out.
+With `-o json`, the file with Claude Code's MCP servers is an item of its own with `mcpServers` set to `true` and without `content`.
 A program that isn't on the machine is skipped unless you name it.
 
 Under each program the command lists what it noticed beside the file: a `problem` keeps the program from using the gateway, such as `ANTHROPIC_API_KEY` in your shell, and a `note` doesn't.
@@ -166,6 +175,7 @@ development: false
 ## Work with policies
 
 `aigw policy` is the [Sigil](https://github.com/spechtlabs/sigil) command line with the gateway's kinds and functions built in, so a policy behaves here as it does in the server.
+It knows the three kinds `GatewayRequest`, `SecretFinding` and `GatewayTool`, which lie in the directories `request`, `secrets` and `tool` of the path you give it.
 
 | Command | Does |
 |---|---|
@@ -176,6 +186,7 @@ development: false
 ```bash
 aigw policy check policies
 aigw policy test policies
+aigw policy eval --policy gateway.tool --input call.json policies/tool
 ```
 
 ## Look at usage
@@ -306,6 +317,9 @@ Everyone may use it: it only shows and changes the caller's own sign-ins.
 | `aigw mcp list` | Lists the MCP servers you can use, the address a coding agent connects to, and whether you are connected: `ready`, `connected`, `not connected` or `sign-in ended` |
 | `aigw mcp connect <server>` | Prints the address of the server's sign-in page, opens it in the browser and waits until the gateway has your sign-in. `--no-browser` only prints the address, and `--no-wait` returns at once |
 | `aigw mcp disconnect <server>` | Deletes your sign-in at the gateway and asks the server to stop accepting it. Says whether the server did |
+| `aigw mcp review <server> [tool]` | Shows [the tools a server offers](../guides/mcp-servers.md#approve-its-tools) and which are approved. With a tool, the whole definition, and both forms of a changed one. `--check` asks the server now. Needs the viewer role, `--check` the admin role |
+| `aigw mcp approve <server> [tool...]` | Lets people use tools in the form the server offers now. `name@hash` approves exactly the definition with that hash, and `--all` everything that waits. Needs the admin role |
+| `aigw mcp revoke <server> <tool>` | Takes a tool away from everyone within seconds. Needs the admin role |
 | `aigw mcp headers` | Prints the header that signs a coding agent in to the gateway's MCP servers, as a JSON object. It is a secret |
 
 The address of `aigw mcp connect` works once and for ten minutes.

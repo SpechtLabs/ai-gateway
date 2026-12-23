@@ -1,0 +1,22 @@
+// The default policy for the tools of MCP servers. Everyone sees and calls
+// every tool of the servers they may use. A call of a tool that its server
+// marks as destructive is flagged: it goes through, and the usage shows it.
+//
+// A rule is evaluated for every tool of a list, and again for every call.
+// A tool that a rule denies is not listed either. `call.listing` is true
+// for a list, when there are no arguments yet. Start with `flag` instead of
+// `deny`, add a case to main_test.yaml, and check your work with
+// `aigw policy check policies` and `aigw policy test policies`.
+//
+// when "contractors" in user.groups and tool.destructive {
+//   deny(reason: tool_not_allowed, message: "Contractors can't run tools that delete or overwrite.")
+// }
+//
+// when server.name == "github" and tool.name == "merge_pull_request" and call.arguments["base"] == "main" {
+//   deny(reason: argument_not_allowed, message: "Merging to main goes through the merge queue.")
+// }
+policy gateway.tool: GatewayTool@1
+
+when tool.destructive and not call.listing {
+  flag(reason: destructive, message: "This tool can delete or overwrite.")
+}

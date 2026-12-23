@@ -355,6 +355,39 @@ func (client *Client) DisconnectToolServer(ctx context.Context, key string) (v1a
 	return end, client.call(ctx, http.MethodDelete, "/api/v1/mcp/servers/"+url.PathEscape(key)+"/connection", nil, &end)
 }
 
+// toolsPath is where the tools of an MCP server are reviewed.
+func toolsPath(key string) string {
+	return "/api/v1/mcp/servers/" + url.PathEscape(key) + "/tools"
+}
+
+// ToolReview returns the tools of an MCP server and their approvals.
+func (client *Client) ToolReview(ctx context.Context, key string) (v1alpha1.ToolReview, humane.Error) {
+	var review v1alpha1.ToolReview
+
+	return review, client.call(ctx, http.MethodGet, toolsPath(key), nil, &review)
+}
+
+// CheckTools asks an MCP server for its tools now, and returns the review.
+func (client *Client) CheckTools(ctx context.Context, key string) (v1alpha1.ToolReview, humane.Error) {
+	var review v1alpha1.ToolReview
+
+	return review, client.call(ctx, http.MethodPost, toolsPath(key)+"/check", nil, &review)
+}
+
+// ApproveTools approves the named definitions of an MCP server's tools.
+func (client *Client) ApproveTools(ctx context.Context, key string, approval v1alpha1.ToolApproval) (v1alpha1.ToolApprovalResult, humane.Error) {
+	var result v1alpha1.ToolApprovalResult
+
+	return result, client.call(ctx, http.MethodPost, toolsPath(key)+"/approvals", approval, &result)
+}
+
+// RevokeTool takes the approval of one tool back.
+func (client *Client) RevokeTool(ctx context.Context, key, tool string) (v1alpha1.ToolRevocation, humane.Error) {
+	var revocation v1alpha1.ToolRevocation
+
+	return revocation, client.call(ctx, http.MethodDelete, toolsPath(key)+"/"+url.PathEscape(tool)+"/approval", nil, &revocation)
+}
+
 // AwaitToolServer waits until the caller's sign-in at an MCP server is
 // newer than `since`, asking every `pause`. It returns the server as soon
 // as it is connected, and what it is otherwise when ctx ends.

@@ -1,0 +1,15 @@
+policy gateway.tool: GatewayTool@1
+
+let contractor = "contractors" in user.groups
+
+when contractor and tool.destructive {
+  deny(reason: tool_not_allowed, message: "Contractors can't run tools that delete or overwrite.")
+}
+
+when server.name == "github" and tool.name == "merge_pull_request" and call.arguments["base"] == "main" {
+  deny(reason: tool_not_allowed, message: "Merging to main goes through the merge queue.")
+}
+
+when server.name == "jira" and not tool.read_only {
+  flag(reason: write_access, message: "A write to Jira.")
+}

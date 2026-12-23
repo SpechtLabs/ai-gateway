@@ -14,7 +14,9 @@
 //	tomlfile.go    TOMLFile: edits TOML line by line
 //	diff.go        shows what a run changes
 //	entries.go     Starter, and the model lists of the programs below
+//	servers.go     Tooled, and the MCP servers of the programs below
 //	claudecode.go  Claude Code
+//	claudemcp.go   the file Claude Code keeps its MCP servers in
 //	codex.go       Codex
 //	opencode.go    OpenCode
 //	kilocode.go    Kilo Code
@@ -33,22 +35,33 @@
 // completion read the list.
 //
 //   - Path says which file to edit.
+//
 //   - Apply merges a Plan into the content of that file and returns a Record
 //     of what it wrote and what it replaced. The next run gets the Record
 //     back, which is how an entry for a model that is gone leaves the file
 //     again.
+//
 //   - Remove takes out what the Record names, puts back what the Record
 //     says was replaced, and touches nothing else. A setting that Apply
 //     took out without writing one in its place, such as the key for
 //     another gateway, is in Replaced under a name that Values lacks; the
 //     person is told once, and Remove puts it back too.
+//
 //   - Apply also makes the program send SetupHeader with every request, with
 //     the value `plan.header()`, in the place the program has for a header
 //     of the person's choosing. TestEveryClient holds it to that.
+//
 //   - Check returns Findings about things Apply leaves alone: a Problem
 //     keeps the program from using the gateway, such as a variable in the
 //     person's shell that the program prefers, and a Note is worth knowing
 //     while everything works.
+//
+//   - A program that can run a command for the headers of an MCP server, or
+//     share the gateway's sign-in with one, implements Tooled as well: Apply
+//     writes an entry for each of the Plan's Servers, records their names,
+//     and takes out those of the last run that are gone. `plan.tools` says
+//     which. A program that keeps its MCP servers in another file returns
+//     a Client for that file from ToolFile.
 //
 // Apply and Remove get and return bytes and never touch the disk. Use
 // JSONFile or TOMLFile for the edit: they keep comments, the order of the
@@ -83,6 +96,17 @@ type Plan struct {
 	// gateway's list by itself ignores them, or uses them for what its own
 	// discovery leaves out.
 	Models []Model
+
+	// Servers are the MCP servers the person may use. A Tooled program
+	// gets an entry for each, named `aigw-` and the server's key, which
+	// runs `aigw mcp headers` for the sign-in.
+	Servers []Server
+
+	// ServersKnown says that the gateway was asked for Servers. Without
+	// it, as in a preview for a person who hasn't signed in, the entries
+	// of the last run stay as they are. With it and no Servers, they
+	// leave.
+	ServersKnown bool
 
 	// Version is the version of `aigw` that writes the file. The programs
 	// send it with every request, in the header SetupHeader, so that an
@@ -170,6 +194,9 @@ func Native(formats []string) API {
 type Record struct {
 	// Models are the names of the model entries the run wrote.
 	Models []string `json:"models,omitempty"`
+
+	// Servers are the names of the MCP server entries the run wrote.
+	Servers []string `json:"servers,omitempty"`
 
 	// Values are the settings the run wrote, by a name the client chooses.
 	// Remove takes a setting out only while it still has this value, so a

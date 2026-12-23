@@ -123,6 +123,25 @@ table ingested partitioned by RANGE (stream_ms)
   stream_seq bigint not null
   request_id uuid not null
   CREATE UNIQUE INDEX ingested_pkey ON ingested USING btree (stream_ms, stream_seq, request_id)
+table mcp_tool_checks
+  checked_at timestamp with time zone not null
+  server text not null
+  checked_by text not null default ''::text
+  problem text not null default ''::text
+  skipped jsonb not null default '[]'::jsonb
+  CREATE UNIQUE INDEX mcp_tool_checks_pkey ON mcp_tool_checks USING btree (server)
+table mcp_tools
+  seen_at timestamp with time zone
+  approved_at timestamp with time zone
+  cleaned integer not null default 0
+  server text not null
+  name text not null
+  seen text
+  seen_hash text not null default ''::text
+  approved text
+  approved_hash text not null default ''::text
+  approved_by text not null default ''::text
+  CREATE UNIQUE INDEX mcp_tools_pkey ON mcp_tools USING btree (server, name)
 table mcp_vault
   version bigint not null
   connected_at timestamp with time zone not null

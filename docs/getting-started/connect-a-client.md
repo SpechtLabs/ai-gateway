@@ -373,6 +373,58 @@ Claude Code and Codex that you run inside Zed as external agents read their own 
 Zed wants the size of the context window for every model, in `max_tokens`.
 Where the gateway names none, `aigw setup` writes 128000 and says so; correct the number in the file if you know better, and later runs keep yours.
 
+### MCP servers
+
+If your gateway has [MCP servers](../guides/mcp-servers.md), `aigw setup` writes an entry for each one you may use into Claude Code, Codex and OpenCode.
+An entry is named `aigw-` and the server's name, as `aigw mcp list` shows it, so it can't take the place of a server of your own.
+No entry holds a token: the program gets the header from `aigw` whenever it connects, from the same sign-in as for the models.
+
+Claude Code keeps its MCP servers in `~/.claude.json`, or `.claude.json` in `CLAUDE_CONFIG_DIR` if you set that, and runs the command at every connection and again after a 401:
+
+```json
+{
+  "mcpServers": {
+    "aigw-github": {
+      "type": "http",
+      "url": "https://ai.example.com/mcp/github",
+      "headersHelper": "/path/to/aigw mcp headers"
+    }
+  }
+}
+```
+
+Claude Code writes its own state into that file too, so `aigw setup -o json` leaves its content out and `--dry-run` shows the lines that change.
+
+Codex gets a table in `config.toml`:
+
+```toml
+[mcp_servers.aigw-github]
+url = "https://ai.example.com/mcp/github"
+http_headers_helper = "/path/to/aigw mcp headers"
+```
+
+OpenCode sends the token of the identity `aigw`, which the same file already has for the models:
+
+```jsonc
+{
+  "mcp": {
+    "servers": {
+      "aigw-github": { "type": "remote", "url": "https://ai.example.com/mcp/github", "identity": "aigw" }
+    }
+  }
+}
+```
+
+Run `aigw setup` again when your servers change: it adds the new ones and removes the entry of a server that is gone, and `aigw status` tells you when a file is behind.
+`aigw setup --remove` takes the entries out with everything else.
+A server named `aigw-` that you added yourself, with another way to sign in, is never touched.
+
+Kilo Code, Pi and Zed get no entry.
+They can send a header only if it stands in their file or in their environment, and the gateway takes nothing but the short-lived token of your sign-in.
+`aigw setup` says so in one line when it connects one of them.
+
+A server that wants your own account, such as GitHub, still needs `aigw mcp connect <server>` once.
+
 ### The API each model is used through
 
 The gateway takes every model through OpenAI's chat completions API and translates where the provider speaks another one.

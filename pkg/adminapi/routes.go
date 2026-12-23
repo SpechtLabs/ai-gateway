@@ -91,6 +91,7 @@ func (handler *Handler) routes() []route {
 		{pattern: "POST /api/v1/mcp/servers/{server}/connection", need: roleUser, changes: true, handle: handler.connectToolServer},
 		{pattern: "DELETE /api/v1/mcp/servers/{server}/connection", need: roleUser, changes: true, handle: handler.disconnectToolServer},
 
+		{pattern: "GET /api/v1/mcp/servers/{server}/tools", need: roleViewer, handle: handler.toolReview},
 		{pattern: "GET /api/v1/users", need: roleViewer, handle: handler.users},
 		{pattern: "GET /api/v1/users/{id}", need: roleViewer, handle: handler.user},
 		{pattern: "GET /api/v1/users/{id}/budgets", need: roleViewer, handle: handler.userBudgets},
@@ -103,6 +104,9 @@ func (handler *Handler) routes() []route {
 		{pattern: "GET /api/v1/audit", need: roleViewer, handle: handler.audit},
 		{pattern: "GET /api/v1/shadow/reports", need: roleViewer, handle: handler.shadowReports},
 
+		{pattern: "POST /api/v1/mcp/servers/{server}/tools/check", need: roleAdmin, changes: true, handle: handler.checkTools},
+		{pattern: "POST /api/v1/mcp/servers/{server}/tools/approvals", need: roleAdmin, changes: true, handle: handler.approveTools},
+		{pattern: "DELETE /api/v1/mcp/servers/{server}/tools/{tool}/approval", need: roleAdmin, changes: true, handle: handler.revokeTool},
 		{pattern: "POST /api/v1/users/{id}/block", need: roleAdmin, changes: true, handle: handler.block},
 		{pattern: "DELETE /api/v1/users/{id}/block", need: roleAdmin, changes: true, handle: handler.unblock},
 		{pattern: "POST /api/v1/grants", need: roleAdmin, changes: true, handle: handler.addGrant},

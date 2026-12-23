@@ -20,6 +20,8 @@ const actions: Record<string, string> = {
   "content.read": "Read what a request carried",
   "mcp.connect": "Signed in at an MCP server",
   "mcp.disconnect": "Removed their sign-in at an MCP server",
+  "mcp.tools.approve": "Approved tools of an MCP server",
+  "mcp.tools.revoke": "Revoked a tool of an MCP server",
 };
 
 /** How a sign-in at an MCP server ended, in words. */
@@ -49,6 +51,7 @@ const details: Record<string, (value: string, now: number) => Detail> = {
   grant: (value) => ({ name: "grant", value, id: true }),
   run: (value) => ({ name: "run", value, id: true }),
   result: (value) => ({ name: "result", value: results[value] ?? value }),
+  tools: (value) => ({ name: "tools", value }),
   revoked: (value) => ({ name: "server told", value: value === "true" ? "yes" : "no" }),
 };
 

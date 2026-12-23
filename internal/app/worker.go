@@ -91,9 +91,16 @@ func (app *App) openWorker(ctx context.Context, settings *config.Config, path st
 		// away instead of waiting there.
 		options = append(options, worker.WithDatabase(database), worker.WithContents(shared), worker.WithDenials(shared), worker.WithVault(shared))
 
+		documents := connections.documents(settings)
 		if settings.SCIM.Enabled() {
-			options = append(options, worker.WithDocuments(append(connections.documents(settings), directoryDocument(settings, database))...))
+			documents = append(documents, directoryDocument(settings, database))
 		}
+
+		if pinned := pinnedServers(settings); len(pinned) > 0 {
+			documents = append(documents, toolsDocument(database, pinned))
+		}
+
+		options = append(options, worker.WithDocuments(documents...))
 	}
 
 	if !settings.Development {

@@ -111,6 +111,7 @@ modelAccess:
 
 A guardrail with Python code becomes a few lines of [Sigil](https://github.com/spechtlabs/sigil).
 A policy sees the client, the setup tool, the model, the user's groups and the request headers that can't carry a credential.
+Rules about requests go into `policies/request`, rules about secrets in prompts into `policies/secrets`, and rules about the tools of MCP servers into `policies/tool`.
 
 ```sigil
 policy gateway.request: GatewayRequest@1

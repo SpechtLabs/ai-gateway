@@ -1,0 +1,2 @@
+Error: The server github has no tool named "fork".
+  - List its tools with `aigw mcp review github`. If the server added it a moment ago, add `--check`.

@@ -1,0 +1,4 @@
+Approved 1 of github: create_issue.
+Took away what the server no longer offers: search_code.
+Not approved, because the server offers something else by now: delete_repository.
+Read them again with `aigw mcp review github <tool>`.

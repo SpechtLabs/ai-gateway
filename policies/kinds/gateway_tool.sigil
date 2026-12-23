@@ -1,0 +1,61 @@
+kind GatewayTool version 1
+
+type User {
+  id: string
+  issuer: string
+  groups: list<string>
+}
+
+type Client {
+  name: string
+  version: string
+  entrypoint: string
+}
+
+type Server {
+  name: string
+  groups: list<string>
+  auth: string
+}
+
+type Tool {
+  name: string
+  read_only: bool
+  destructive: bool
+  idempotent: bool
+  open_world: bool
+}
+
+type Call {
+  arguments: map<string, string>
+  listing: bool
+}
+
+input user: User
+input client: Client
+input server: Server
+input tool: Tool
+input call: Call
+
+fn older_than(string, string) -> bool
+
+decision deny {
+  reason: client_too_old | server_not_allowed | tool_not_allowed | argument_not_allowed | destructive | write_access | open_world | not_allowed
+  message: string
+}
+
+decision flag {
+  reason: client_too_old | server_not_allowed | tool_not_allowed | argument_not_allowed | destructive | write_access | open_world | not_allowed
+  message: string
+}
+
+decision allow {
+  reason: no_rule_matched
+}
+
+collect one
+precedence deny > flag > allow
+precedence deny: client_too_old > server_not_allowed > tool_not_allowed > argument_not_allowed > destructive > write_access > open_world > not_allowed
+precedence flag: client_too_old > server_not_allowed > tool_not_allowed > argument_not_allowed > destructive > write_access > open_world > not_allowed
+
+default allow(reason: no_rule_matched)

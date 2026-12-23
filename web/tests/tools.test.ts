@@ -10,6 +10,7 @@ function server(key: string, status: string): ToolServer {
     url: `https://gw.example/mcp/${key}`,
     signIn: "personal",
     status,
+    tools: "open",
   };
 }
 

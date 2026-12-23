@@ -1,9 +1,11 @@
 "use client";
 
 import { Check, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { ActionDialog } from "@/components/action-dialog";
 import { CopyButton } from "@/components/copy";
+import { useMe } from "@/components/session-context";
 import { Empty, ErrorNote, PageHeader, Result } from "@/components/states";
 import { ToolStatus } from "@/components/tool-status";
 import { Button } from "@/components/ui/button";
@@ -11,6 +13,7 @@ import { Moment } from "@/components/values";
 import { ApiError, mutate } from "@/lib/api/client";
 import { useApi } from "@/lib/api/hooks";
 import type { ToolConnectionEnd, ToolConnectionStart, ToolServer, ToolServerList } from "@/lib/api/types.gen";
+import { reviewHref } from "@/lib/tool-review";
 import { connectionPath, lead, sorted, statusOf } from "@/lib/tools";
 import { useNow } from "@/lib/use-now";
 
@@ -22,6 +25,7 @@ interface Ended {
 
 export function ToolsView() {
   const now = useNow();
+  const { canView } = useMe();
   const servers = useApi<ToolServerList>("/api/v1/mcp/servers");
   const [ended, setEnded] = useState<Ended>();
   const items = servers.data?.items;
@@ -43,6 +47,7 @@ export function ToolsView() {
                   key={server.key}
                   server={server}
                   now={now}
+                  canView={canView}
                   onEnded={(end) => {
                     setEnded({ title: server.title, end });
                     servers.reload();
@@ -95,10 +100,12 @@ function EndedNote({ ended: { title, end } }: { ended: Ended }) {
 function ServerRow({
   server,
   now,
+  canView,
   onEnded,
 }: {
   server: ToolServer;
   now: number;
+  canView: boolean;
   onEnded: (end: ToolConnectionEnd) => void;
 }) {
   const status = statusOf(server);
@@ -113,6 +120,9 @@ function ServerRow({
         {server.description && <p className="mt-1 max-w-prose text-pretty">{server.description}</p>}
         <p className="mt-1 max-w-prose text-pretty text-muted-foreground">
           <Standing server={server} now={now} />
+        </p>
+        <p className="mt-1 max-w-prose text-pretty text-muted-foreground">
+          <Offer server={server} canView={canView} />
         </p>
         <p className="mt-2 flex min-w-0 items-center gap-1">
           <span className="truncate font-mono text-sm">{server.url}</span>
@@ -152,6 +162,34 @@ function ServerRow({
         </div>
       )}
     </li>
+  );
+}
+
+/** One line on which of the server's tools people get, and for those who decide, what waits. */
+function Offer({ server, canView }: { server: ToolServer; canView: boolean }) {
+  if (server.tools !== "pinned") {
+    return <>You get whatever tools {server.title} lists at the moment.</>;
+  }
+  const approved = server.toolCount ?? 0;
+  const waiting = canView ? (server.waiting ?? 0) : 0;
+  return (
+    <>
+      {approved === 0
+        ? "No tool is approved yet, so your coding agent finds none here."
+        : `${approved === 1 ? "1 tool is" : `${approved} tools are`} approved for use.`}{" "}
+      {waiting > 0 && (
+        <span className="font-semibold text-warning">
+          {waiting === 1 ? "1 waits" : `${waiting} wait`} for a decision.{" "}
+        </span>
+      )}
+      {canView ? (
+        <Link href={reviewHref(server.key)} className="link text-foreground">
+          {waiting > 0 ? "Review them" : "See the tools"}
+        </Link>
+      ) : (
+        approved === 0 && "An admin approves them."
+      )}
+    </>
   );
 }
 

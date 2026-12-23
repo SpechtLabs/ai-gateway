@@ -23,6 +23,8 @@ const unions: Record<string, string> = {
   "DecisionAttempt.error": '"rate_limit" | "server_error" | "timeout" | "auth" | "stream"',
   "StoredBody.format": '"messages" | "responses" | "chat"',
   "Error.code": '"account_deactivated" | "account_not_provisioned"',
+  "ToolServer.tools": '"pinned" | "open"',
+  "ReviewedTool.state": '"approved" | "new" | "changed" | "gone" | "revoked"',
 };
 
 const scalars: Record<string, string> = {
@@ -33,6 +35,8 @@ const scalars: Record<string, string> = {
   float64: "number",
   any: "unknown",
   "time.Time": "string",
+  // JSON as it is, which a view reads field by field.
+  "json.RawMessage": "Record<string, unknown>",
 };
 
 function convert(goType: string, known: Set<string>): string {

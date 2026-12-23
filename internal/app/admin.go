@@ -111,12 +111,13 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 		return people.failed(ctx, scimErr)
 	}
 
-	pieces, partsErr := connections.adminParts(ctx, settings, shared, manager, signals, database)
+	pieces, partsErr := connections.adminParts(ctx, settings, shared, manager, signals, database, database)
 	if partsErr != nil {
 		return people.failed(ctx, partsErr)
 	}
 
 	pieces.rotate(background, shared, database)
+	pieces.watchTools(background)
 
 	handler := adminapi.New(database, shared, manager, budgets, newCatalog(settings), append(pieces.options,
 		adminapi.WithAdminGroups(settings.Auth.AdminGroups), adminapi.WithViewerGroups(settings.Auth.ViewerGroups),

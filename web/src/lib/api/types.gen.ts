@@ -775,6 +775,12 @@ export interface ToolServer {
   connectedAt?: string;
   /** RenewedAt is when the gateway last got new tokens from the server. */
   renewedAt?: string;
+  /** Tools is `pinned` if people get the tools an administrator approved, and `open` if they get whatever the server lists. */
+  tools: "pinned" | "open";
+  /** ToolCount is how many tools of a server with pinned tools are approved. */
+  toolCount?: number;
+  /** Waiting is how many tools wait for an administrator: new ones, changed ones and approved ones the server dropped. Only viewers and administrators get it. */
+  waiting?: number;
 }
 
 /** ToolServerList is a list of MCP servers. */
@@ -796,6 +802,96 @@ export interface ToolConnectionEnd {
   /** Removed is true if there was a sign-in, which the gateway has now deleted. */
   removed: boolean;
   /** Revoked is true if the server was told and took its tokens back. Without that, the person's consent still stands at the server, and only they can remove it there. */
+  revoked: boolean;
+}
+
+/** ToolReview is the tools of one MCP server, for the people who decide which of them everyone gets. */
+export interface ToolReview {
+  /** Server is the key of the MCP server. */
+  server: string;
+  /** CheckedAt is when the gateway last asked the server for its tools. It is missing before the first look. */
+  checkedAt?: string;
+  /** CheckedBy is whose sign-in the gateway used, for a server every person signs in to themselves. */
+  checkedBy?: string;
+  /** Problem is why the last look failed. The tools are then as they were at the look before. */
+  problem?: string;
+  /** Skipped are tools the server lists that can't be offered to anyone. */
+  skipped?: SkippedTool[];
+  /** Waiting is how many tools wait for a decision. */
+  waiting: number;
+  /** Tools are the tools by name. */
+  tools: ReviewedTool[];
+}
+
+/** SkippedTool is a tool that can't be offered to anyone. */
+export interface SkippedTool {
+  /** Name is the tool's name, as far as it can be shown. */
+  name: string;
+  /** Reason says why it was left out. */
+  reason: string;
+}
+
+/** ReviewedTool is one tool in a review. */
+export interface ReviewedTool {
+  /** Name is the tool's name. */
+  name: string;
+  /** State is `approved`, `new`, `changed`, `gone` or `revoked`. */
+  state: "approved" | "new" | "changed" | "gone" | "revoked";
+  /** Offered is what the server lists now. It is missing for a tool the server dropped. */
+  offered?: ToolDefinition;
+  /** Approved is what people get. It is missing for a tool nobody approved. */
+  approved?: ToolDefinition;
+  /** By is who approved the tool or took the approval back, and At when. */
+  by?: string;
+  at?: string;
+  /** OfferedAt is when the server first listed the tool in this form. */
+  offeredAt?: string;
+  /** Warnings are what a reviewer should know before approving. */
+  warnings?: string[];
+}
+
+/** ToolDefinition is one definition of a tool. */
+export interface ToolDefinition {
+  /** Hash names the definition. An approval names the hash it is for. */
+  hash: string;
+  /** Definition is the definition as a client gets it. */
+  definition: Record<string, unknown>;
+  /** ReadOnly, Destructive, Idempotent and OpenWorld are the server's own claims about the tool, with the protocol's defaults: a tool that doesn't say it only reads may change and destroy things. */
+  readOnly: boolean;
+  destructive: boolean;
+  idempotent: boolean;
+  openWorld: boolean;
+  /** Cleaned is how many invisible characters the gateway removed. */
+  cleaned?: number;
+}
+
+/** ToolApproval approves tools of a server. */
+export interface ToolApproval {
+  /** Tools are the tools to approve. */
+  tools: ToolApprovalItem[];
+}
+
+/** ToolApprovalItem names one definition. */
+export interface ToolApprovalItem {
+  /** Name is the tool's name. */
+  name: string;
+  /** Hash is the hash of the offered definition the reviewer read. It is empty for a tool the server dropped, which is then taken away. */
+  hash: string;
+}
+
+/** ToolApprovalResult says what an approval did. */
+export interface ToolApprovalResult {
+  /** Approved are the tools that are approved now. */
+  approved: string[];
+  /** Changed are the tools whose definition is no longer the one that was named. They are as they were. */
+  changed: string[];
+  /** Review is the server's tools after the approval. */
+  review: ToolReview;
+}
+
+/** ToolRevocation says what taking an approval back did. */
+export interface ToolRevocation {
+  /** Revoked is true if the tool had an approval. */
   revoked: boolean;
 }
 
@@ -993,11 +1089,13 @@ export interface SessionDetail extends Session {
 export const arrayFields: ReadonlySet<string> = new Set([
   "advice",
   "aliases",
+  "approved",
   "attempts",
   "breaks",
   "buckets",
   "budgets",
   "candidates",
+  "changed",
   "changes",
   "differences",
   "effort",
@@ -1021,6 +1119,7 @@ export const arrayFields: ReadonlySet<string> = new Set([
   "skipped",
   "tags",
   "tiers",
+  "tools",
   "tried",
   "usedBy",
   "warnings",

@@ -610,6 +610,10 @@ const (
 	// DocumentDirectory holds the users and groups an identity provider
 	// sent by SCIM.
 	DocumentDirectory = "directory"
+
+	// DocumentTools holds the approved tool definitions of the MCP
+	// servers.
+	DocumentTools = "mcp-tools"
 )
 
 // Document is something every replica loads.

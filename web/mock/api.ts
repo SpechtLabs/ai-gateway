@@ -22,8 +22,10 @@ import type {
   SessionList,
   ShadowReportList,
   StoredContent,
+  ToolApproval,
   ToolConnectionEnd,
   ToolConnectionStart,
+  ToolReview,
   ToolServer,
   ToolServerList,
   UpstreamList,
@@ -40,7 +42,7 @@ import { FilterError, matchesEvent, matchesSession, parseFilter, properties } fr
 import { healthReport } from "./health.ts";
 import { uuid7 } from "./ids.ts";
 import { refusalsOf, refusedDecision } from "./refusals.ts";
-import { endConnection, startConnection } from "./tools.ts";
+import { approveTools, checkTools, endConnection, revokeTool, startConnection } from "./tools.ts";
 
 export interface MockRequest {
   method: string;
@@ -160,6 +162,39 @@ function personal(data: MockData, key: string): ToolServer {
     throw new Failure(409, `The MCP server "${key}" needs no sign-in from you.`, ["It is ready to use."]);
   }
   return server;
+}
+
+/** What administrators do with the tools of a server. */
+function reviewTools(data: MockData, request: MockRequest, path: string[], now: number): unknown {
+  const [, , key, , fourth, fifth] = path;
+  const review = data.reviews[key];
+  const server = data.tools.find((tool) => tool.key === key);
+  if (!review) {
+    throw new Failure(404, `The MCP server "${key}" has no pinned tools, or doesn't exist.`, [
+      "Run `aigw mcp list` to see the servers.",
+      "A server with `tools: open` has nothing to approve.",
+    ]);
+  }
+  if (request.method === "GET") return review satisfies ToolReview;
+  if (request.method === "DELETE" && fifth === "approval") {
+    const revocation = revokeTool(review, server, fourth, me, now);
+    if (revocation.revoked) record(data, now, "mcp.tools.revoke", key, { tools: fourth });
+    return revocation;
+  }
+  if (fourth === "check") {
+    // The gateway asks a server people sign in to as the administrator who looks.
+    if (server?.signIn === "personal" && server.status !== "connected") {
+      throw new Failure(
+        409,
+        `The gateway asks the MCP server ${key} for its tools with your own sign-in there, and you have none.`,
+        [`Connect your account to the server under Tools, or with \`aigw mcp connect ${key}\`, and try again.`],
+      );
+    }
+    return checkTools(review, server, me, now);
+  }
+  const result = approveTools(review, server, request.body as unknown as ToolApproval, me, now);
+  if (result.approved.length) record(data, now, "mcp.tools.approve", key, { tools: result.approved.join(", ") });
+  return result;
 }
 
 function route(data: MockData, request: MockRequest, now: number): unknown {
@@ -387,10 +422,19 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
 
     case "GET mcp/*":
       return { items: empty ? [] : data.tools } satisfies ToolServerList;
+    case "GET mcp/*/*":
     case "POST mcp/*/*":
-      return startConnection(personal(data, path[2]), cookies.mock_consent, now) satisfies ToolConnectionStart;
-    case "DELETE mcp/*/*":
-      return endConnection(personal(data, path[2])) satisfies ToolConnectionEnd;
+    case "DELETE mcp/*/*": {
+      if (path[3] !== "tools") {
+        return method === "POST"
+          ? (startConnection(personal(data, path[2]), cookies.mock_consent, now) satisfies ToolConnectionStart)
+          : (endConnection(personal(data, path[2])) satisfies ToolConnectionEnd);
+      }
+      readAll();
+      if (method !== "GET" && role !== "admin")
+        throw new Failure(403, "Only admins can change this.", ["Ask an admin."]);
+      return reviewTools(data, request, path, now);
+    }
 
     case "GET grants":
       readAll();

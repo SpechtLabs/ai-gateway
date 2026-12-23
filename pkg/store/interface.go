@@ -11,6 +11,9 @@ package store
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"strings"
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -76,6 +79,112 @@ type Worker interface {
 	// SavePrices stores the current prices. One that changed ends the
 	// validity of the previous one. Models that are missing keep theirs.
 	SavePrices(ctx context.Context, prices []Price, now time.Time) humane.Error
+}
+
+// PinnedTool is one tool of an MCP server: what the server offers, and
+// what an administrator approved.
+type PinnedTool struct {
+	// Server is the key of the MCP server, and Name the tool's name.
+	Server string
+	Name   string
+
+	// Seen is the definition the server listed when the gateway last
+	// looked, with its hash, and empty for a tool it no longer lists.
+	// SeenAt is when it was first listed in this form. Cleaned is how
+	// many hidden characters were removed from it.
+	Seen     []byte
+	SeenHash string
+	SeenAt   time.Time
+	Cleaned  int
+
+	// Approved is the definition people get, with its hash, and empty for
+	// a tool nobody approved. ApprovedBy and ApprovedAt say who did, and
+	// when. A tool without an approved definition that names somebody is
+	// one whose approval that person took back.
+	Approved     []byte
+	ApprovedHash string
+	ApprovedBy   string
+	ApprovedAt   time.Time
+}
+
+// namedTools is how many tools an entry of the audit log names.
+const namedTools = 50
+
+// NamingTools returns the entry with the names of the tools it is about
+// among its details. A long list ends with how many more there are.
+func NamingTools(entry v1alpha1.AuditEntry, names []string) v1alpha1.AuditEntry {
+	details := maps.Clone(entry.Details)
+	if details == nil {
+		details = map[string]string{}
+	}
+
+	listed := strings.Join(names[:min(len(names), namedTools)], ", ")
+	if len(names) > namedTools {
+		listed += fmt.Sprintf(" and %d more", len(names)-namedTools)
+	}
+
+	details["tools"] = listed
+	entry.Details = details
+
+	return entry
+}
+
+// SkippedTool is a tool of a server that can't be offered to anyone.
+type SkippedTool struct {
+	// Name is the tool's name, and Reason why it was left out.
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+// ToolCheck is one look at the tools of an MCP server.
+type ToolCheck struct {
+	// Server is the key of the MCP server.
+	Server string
+
+	// At is when the gateway asked, and By the person whose sign-in it
+	// used. By is empty for a server everyone reaches the same way.
+	At time.Time
+	By string
+
+	// Problem is why the server's tools could not be read. Empty means
+	// that they were.
+	Problem string
+
+	// Skipped are the tools the server listed that nobody can be offered.
+	Skipped []SkippedTool
+}
+
+// Tools keeps what MCP servers offer and what was approved of it.
+type Tools interface {
+	// SeeTools stores a look at a server's tools. Tools that are missing
+	// from seen are no longer listed. A look with a problem only stores
+	// the check, and leaves what was seen before as it is.
+	SeeTools(ctx context.Context, check ToolCheck, seen []PinnedTool) humane.Error
+
+	// Tools returns the tools of a server by name, and the last look at
+	// it. A server nobody looked at has a zero check.
+	Tools(ctx context.Context, server string) ([]PinnedTool, ToolCheck, humane.Error)
+
+	// ApprovedTools returns every tool with an approved definition.
+	ApprovedTools(ctx context.Context) ([]PinnedTool, humane.Error)
+
+	// ToolChecks returns the last look at every server, with the number
+	// of tools that wait for an approval: new ones, changed ones and
+	// approved ones the server no longer lists. A tool whose approval
+	// somebody took back doesn't wait.
+	ToolChecks(ctx context.Context) ([]ToolCheck, map[string]int, humane.Error)
+
+	// ApproveTools approves the listed definition of each named tool, if
+	// its hash is still the given one, and returns the names it approved.
+	// A tool the server no longer lists is named with an empty hash, and
+	// approving that takes it away from people. The entry is stored if
+	// anything changed, with the names of those tools among its details.
+	ApproveTools(ctx context.Context, server string, hashes map[string]string, entry v1alpha1.AuditEntry) ([]string, humane.Error)
+
+	// RevokeTools takes the approval of the named tools back, and returns
+	// the names that had one. The entry is stored like that of an
+	// approval.
+	RevokeTools(ctx context.Context, server string, names []string, entry v1alpha1.AuditEntry) ([]string, humane.Error)
 }
 
 // Vaults lists the vault for MCP sign-ins as the database has it.

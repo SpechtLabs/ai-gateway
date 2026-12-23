@@ -12,6 +12,7 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/catalog"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/connect"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/portal"
 )
@@ -19,6 +20,12 @@ import (
 // ActionToolDisconnect is the audit log's action for a person who removed
 // their sign-in at an MCP server. Its target is the server.
 const ActionToolDisconnect = "mcp.disconnect"
+
+// What people get of a server's tools, as the API names it.
+const (
+	toolsPinned = "pinned"
+	toolsOpen   = "open"
+)
 
 // ToolServers is what a person sees and does with the MCP servers.
 // portal.Portal is one.
@@ -71,9 +78,15 @@ func (handler *Handler) toolServers(ctx context.Context, request call) (reply, h
 		return nil, readErr
 	}
 
+	overview, overviewErr := handler.toolOverview(ctx)
+	if overviewErr != nil {
+		return nil, overviewErr
+	}
+
 	for _, entry := range entries {
 		server := v1alpha1.ToolServer{
-			Key: entry.Key, Title: entry.Title, Description: entry.Description, URL: entry.URL, SignIn: "none", Status: string(entry.Status),
+			Tools: toolsOpen,
+			Key:   entry.Key, Title: entry.Title, Description: entry.Description, URL: entry.URL, SignIn: "none", Status: string(entry.Status),
 			Scopes: entry.Scopes, ConnectedAt: moment(entry.ConnectedAt), RenewedAt: moment(entry.RenewedAt),
 		}
 
@@ -85,10 +98,28 @@ func (handler *Handler) toolServers(ctx context.Context, request call) (reply, h
 			server.Title = entry.Key
 		}
 
+		if summary, pinned := overview[entry.Key]; pinned {
+			server.Tools, server.ToolCount = toolsPinned, &summary.Approved
+
+			// What waits is for the people who can look at it.
+			if request.seesAll() {
+				server.Waiting = &summary.Waiting
+			}
+		}
+
 		list.Items = append(list.Items, server)
 	}
 
 	return list, nil
+}
+
+// toolOverview returns how the tools of the pinned servers stand.
+func (handler *Handler) toolOverview(ctx context.Context) (map[string]catalog.Summary, humane.Error) {
+	if handler.review == nil {
+		return map[string]catalog.Summary{}, nil
+	}
+
+	return handler.review.Overview(ctx)
 }
 
 // noToolServers is the answer of a gateway without MCP servers.

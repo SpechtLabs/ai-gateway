@@ -5,7 +5,7 @@
     "path": "/home/eva/.codex/config.toml",
     "changed": false,
     "refreshed": true,
-    "content": "# mine\nmodel_provider = \"aigw\"\n\n[tui]\ntheme = \"dark\"\n\n[model_providers.aigw]\nname = \"AI gateway\"\nbase_url = \"http://gateway.test/v1\"\nwire_api = \"responses\"\nsupports_standalone_web_search = true\n\n[model_providers.aigw.auth]\ncommand = \"/usr/local/bin/aigw\"\nargs = [\"token\"]\nrefresh_interval_ms = 50000\n\n[model_providers.aigw.http_headers]\nX-Aigw-Setup = \"aigw/1.2.3\"\n",
+    "content": "# mine\nmodel_provider = \"aigw\"\n\n[tui]\ntheme = \"dark\"\n\n[model_providers.aigw]\nname = \"AI gateway\"\nbase_url = \"http://gateway.test/v1\"\nwire_api = \"responses\"\nsupports_standalone_web_search = true\n\n[model_providers.aigw.auth]\ncommand = \"/usr/local/bin/aigw\"\nargs = [\"token\"]\nrefresh_interval_ms = 50000\n\n[model_providers.aigw.http_headers]\nX-Aigw-Setup = \"aigw/1.2.3\"\n\n[mcp_servers.aigw-github]\nurl = \"https://ai.example.com/mcp/github\"\nhttp_headers_helper = \"/usr/local/bin/aigw mcp headers\"\n\n[mcp_servers.aigw-linear]\nurl = \"https://ai.example.com/mcp/linear\"\nhttp_headers_helper = \"/usr/local/bin/aigw mcp headers\"\n\n[mcp_servers.aigw-handbook]\nurl = \"https://ai.example.com/mcp/handbook\"\nhttp_headers_helper = \"/usr/local/bin/aigw mcp headers\"\n",
     "findings": [
       {
         "severity": "note",

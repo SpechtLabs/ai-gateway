@@ -83,7 +83,7 @@ func (handler *Handler) unconnected(writer http.ResponseWriter, passing exchange
 		}}}
 	case rpc.MethodToolsCall:
 		// Asking how to connect is no failure. Calling anything else is.
-		result = map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}, "isError": rpc.Name(passing.message) != connectTool}
+		result = toolResult(passing, text, rpc.Name(passing.message) != connectTool)
 	case rpc.MethodResourcesList:
 		result = map[string]any{"resources": []any{}}
 	case rpc.MethodTemplatesList:
@@ -97,7 +97,7 @@ func (handler *Handler) unconnected(writer http.ResponseWriter, passing exchange
 	}
 
 	if passing.era.modern {
-		result["resultType"] = "complete"
+		result["resultType"] = resultComplete
 
 		if passing.message.Method != rpc.MethodToolsCall {
 			result["ttlMs"], result["cacheScope"] = unconnectedLifetime, "private"

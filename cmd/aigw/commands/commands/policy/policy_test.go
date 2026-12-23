@@ -52,6 +52,9 @@ func TestVerbs(t *testing.T) {
 	broken := write("broken.sigil", "policy gateway.request: GatewayRequest@1\nwhen client.nme == \"x\" { deny(reason: not_allowed, message: \"m\") }\n")
 	input := write("input.json", `{"client":{"name":"claude-code","version":"2.1.99"},"request":{"format":"messages"}}`)
 	request := filepath.Join(planned, "request")
+	brokenTool := write("tool.sigil", "policy gateway.tool: GatewayTool@1\nwhen tool.readonly { deny(reason: not_allowed, message: \"m\") }\n")
+	call := write("call.json", `{"server":{"name":"github"},"tool":{"name":"merge_pull_request"},"call":{"arguments":{"base":"main"}}}`)
+	tool := filepath.Join(planned, "tool")
 
 	cases := []struct {
 		name  string
@@ -61,10 +64,13 @@ func TestVerbs(t *testing.T) {
 	}{
 		{name: "check the defaults", args: []string{"check", defaults}},
 		{name: "check a typo", args: []string{"check", broken}, fails: "nme"},
-		{name: "test the defaults", args: []string{"test", defaults}, want: "2 cases passed"},
-		{name: "test with the real host function", args: []string{"test", planned}, want: "13 cases passed"},
+		{name: "test the defaults", args: []string{"test", defaults}, want: "5 cases passed in 3 files"},
+		{name: "test with the real host function", args: []string{"test", planned}, want: "24 cases passed in 3 files"},
 		{name: "eval", args: []string{"eval", "--policy", "gateway.request", "--input", input, request}, want: "client_too_old"},
 		{name: "eval as JSON", args: []string{"eval", "--policy", "gateway.request", "--input", input, "--output", "json", request}, want: `"deny"`},
+		{name: "check a typo in a tool policy", args: []string{"check", brokenTool}, fails: "readonly"},
+		{name: "eval a tool", args: []string{"eval", "--policy", "gateway.tool", "--input", call, tool}, want: "Merging to main goes through the merge queue."},
+		{name: "eval a tool as JSON", args: []string{"eval", "--policy", "gateway.tool", "--input", call, "--output", "json", tool}, want: `"tool_not_allowed"`},
 		{name: "help names the gateway", args: []string{"check", "--help"}, want: "aigw policy check"},
 		{name: "unknown verb", args: []string{"bogus"}, fails: "bogus"},
 	}

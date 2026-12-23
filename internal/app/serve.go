@@ -122,7 +122,7 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 		return inference.failed(ctx, handlersErr)
 	}
 
-	tools, toolsErr := serving.mcp(ctx, handlers.verifier)
+	tools, toolsErr := serving.mcp(ctx, handlers)
 	if toolsErr != nil {
 		return inference.failed(ctx, toolsErr)
 	}
@@ -219,6 +219,8 @@ type handlers struct {
 	inference *endpoint.Handler
 	tools     *mcpendpoint.Handler
 	verifier  identity.Verifier
+	engine    *policy.Engine
+	scanner   *secret.Scanner
 	kept      *keep.Keeper
 	denied    *refused.Recorder
 	mirror    *shadow.Mirror
@@ -249,7 +251,8 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 	budgets := budget.New(settings.Budgets, settings.ModelGroups)
 	engine := policy.New()
 
-	screening := screen.New(engine, newScanner(settings.Secrets, keys), decider.Groups,
+	scanner := newScanner(settings.Secrets, keys)
+	screening := screen.New(engine, scanner, decider.Groups,
 		screen.WithEnforcement(settings.Secrets.Mode == config.SecretsEnforce), screen.WithMetrics(serving.metrics), screen.WithLogger(logger))
 
 	mirror, mirrorErr := serving.newMirror()
@@ -288,7 +291,7 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 
 	verifier := serving.verifier()
 	limits := endpoint.WithBodyLimits(settings.Server.MaxBodyMiB<<20, settings.Server.MaxBufferedMiB<<20)
-	found := &handlers{verifier: verifier, mirror: mirror, kept: serving.keeper(keys, logger), denied: refused.NewRecorder(serving.denials, refused.WithRecorderLogger(logger), refused.WithDropped(serving.metrics.RefusalDropped))}
+	found := &handlers{verifier: verifier, engine: engine, scanner: scanner, mirror: mirror, kept: serving.keeper(keys, logger), denied: refused.NewRecorder(serving.denials, refused.WithRecorderLogger(logger), refused.WithDropped(serving.metrics.RefusalDropped))}
 
 	found.inference = endpoint.New(verifier, decider, execute.New(serving.shared, providers, serving.replica, append(slices.Clone(executing), execute.WithMirror(mirror))...),
 		logger, serving.signals.Tracer, limits, endpoint.WithRules(screening), endpoint.WithAutoModels(serving.shared),

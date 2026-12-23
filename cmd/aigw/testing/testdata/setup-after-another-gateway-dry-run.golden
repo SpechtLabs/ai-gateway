@@ -20,6 +20,28 @@ Claude Code: /home/eva/.claude/settings.json would change:
     }
   }
   note     ANTHROPIC_AUTH_TOKEN was in the file and would have kept Claude Code from using the gateway, so it is taken out. `aigw setup --remove` puts it back.
+Claude Code: /home/eva/.claude.json would change:
++ {
++   "mcpServers": {
++     "aigw-github": {
++       "type": "http",
++       "url": "https://ai.example.com/mcp/github",
++       "headersHelper": "/usr/local/bin/aigw mcp headers"
++     },
++     "aigw-linear": {
++       "type": "http",
++       "url": "https://ai.example.com/mcp/linear",
++       "headersHelper": "/usr/local/bin/aigw mcp headers"
++     },
++     "aigw-handbook": {
++       "type": "http",
++       "url": "https://ai.example.com/mcp/handbook",
++       "headersHelper": "/usr/local/bin/aigw mcp headers"
++     }
++   }
++ }
+MCP servers in Claude Code: github, linear, handbook.
+  `aigw mcp list` says which of them want your own account.
 Not on this machine: Codex (codex), OpenCode (opencode), Kilo Code (kilo), Pi (pi), Zed (zed).
   `aigw setup <name>` connects one anyway, before its first start.
 

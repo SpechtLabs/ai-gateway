@@ -4,3 +4,5 @@ linear    not connected  https://ai.example.com/mcp/linear    Linear
 handbook  ready          https://ai.example.com/mcp/handbook  Engineering handbook
 
 Connect your account with `aigw mcp connect linear`.
+
+3 tools of github wait for a review: `aigw mcp review github`.

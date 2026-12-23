@@ -546,6 +546,85 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '409': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/servers/{server}/tools:
+    get:
+      operationId: reviewTools
+      summary: "The tools of an MCP server and their approvals"
+      description: "For a server with `tools: pinned`. Shows what the server listed at the gateway's last look next to what is approved, which is what people get. Needs the viewer or admin role."
+      parameters:
+        - $ref: '#/components/parameters/Server'
+      responses:
+        '200':
+          description: "The tools of an MCP server and their approvals"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolReview' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/servers/{server}/tools/check:
+    post:
+      operationId: checkTools
+      summary: "Ask an MCP server for its tools now"
+      description: "The gateway looks every 15 minutes by itself. A server that every person signs in to is asked with your own sign-in, so connect your account first. A server that doesn't answer is no error: the review says so in `problem`. Needs the admin role."
+      parameters:
+        - $ref: '#/components/parameters/Server'
+        - $ref: '#/components/parameters/CSRF'
+      responses:
+        '200':
+          description: "Ask an MCP server for its tools now"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolReview' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/servers/{server}/tools/approvals:
+    post:
+      operationId: approveTools
+      summary: "Approve tools of an MCP server"
+      description: "Each entry names a tool and the hash of the offered definition you read. A tool whose definition changed in the meantime stays as it was and is returned in `changed`. An empty hash for a tool the server dropped takes it away from people. Every replica has the new list within seconds. Needs the admin role."
+      parameters:
+        - $ref: '#/components/parameters/Server'
+        - $ref: '#/components/parameters/CSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ToolApproval' }
+      responses:
+        '200':
+          description: "Approve tools of an MCP server"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolApprovalResult' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/servers/{server}/tools/{tool}/approval:
+    delete:
+      operationId: revokeTool
+      summary: "Take the approval of a tool back"
+      description: "People lose the tool within seconds, and a call that is already running finishes. Needs the admin role."
+      parameters:
+        - $ref: '#/components/parameters/Server'
+        - $ref: '#/components/parameters/Tool'
+        - $ref: '#/components/parameters/CSRF'
+      responses:
+        '200':
+          description: "Take the approval of a tool back"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolRevocation' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /api/v1/shadow/reports:
     get:
       operationId: listShadowReports
@@ -617,6 +696,12 @@ components:
       in: path
       required: true
       description: The key of an MCP server
+      schema: { type: string }
+    Tool:
+      name: tool
+      in: path
+      required: true
+      description: The name of a tool
       schema: { type: string }
     ID:
       name: id
@@ -698,7 +783,7 @@ components:
           enum: [replay]
           default: replay
         policies:
-          description: A zip file with the directories `request` and `secrets`, at most 8 MiB. Needed for the tag `policies`, and refused for others.
+          description: A zip file with the directories `request`, `secrets` and `tool`, at most 8 MiB. A directory may be missing. Needed for the tag `policies`, and refused for others.
           type: string
           format: byte
         samplePercent: { type: number, exclusiveMinimum: 0, maximum: 100 }
@@ -1037,7 +1122,7 @@ components:
     ToolServer:
       description: "ToolServer is an MCP server behind the gateway, as the person who asks sees it."
       type: object
-      required: [key, title, url, signIn, status]
+      required: [key, title, url, signIn, status, tools]
       properties:
         key:
           description: "Key names the server in addresses and commands."
@@ -1072,6 +1157,16 @@ components:
           description: "RenewedAt is when the gateway last got new tokens from the server."
           type: string
           format: date-time
+        tools:
+          description: "Tools is `pinned` if people get the tools an administrator approved, and `open` if they get whatever the server lists."
+          type: string
+          enum: [pinned, open]
+        toolCount:
+          description: "ToolCount is how many tools of a server with pinned tools are approved."
+          type: integer
+        waiting:
+          description: "Waiting is how many tools wait for an administrator: new ones, changed ones and approved ones the server dropped. Only viewers and administrators get it."
+          type: integer
     ToolServerList:
       description: "ToolServerList is a list of MCP servers."
       type: object
@@ -1082,6 +1177,159 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ToolServer'
+    ToolReview:
+      description: "ToolReview is the tools of one MCP server, for the people who decide which of them everyone gets."
+      type: object
+      required: [server, waiting, tools]
+      properties:
+        server:
+          description: "Server is the key of the MCP server."
+          type: string
+        checkedAt:
+          description: "CheckedAt is when the gateway last asked the server for its tools. It is missing before the first look."
+          type: string
+          format: date-time
+        checkedBy:
+          description: "CheckedBy is whose sign-in the gateway used, for a server every person signs in to themselves."
+          type: string
+        problem:
+          description: "Problem is why the last look failed. The tools are then as they were at the look before."
+          type: string
+        skipped:
+          description: "Skipped are tools the server lists that can't be offered to anyone."
+          type: array
+          items:
+            $ref: '#/components/schemas/SkippedTool'
+        waiting:
+          description: "Waiting is how many tools wait for a decision."
+          type: integer
+        tools:
+          description: "Tools are the tools by name."
+          type: array
+          items:
+            $ref: '#/components/schemas/ReviewedTool'
+    SkippedTool:
+      description: "SkippedTool is a tool that can't be offered to anyone."
+      type: object
+      required: [name, reason]
+      properties:
+        name:
+          description: "Name is the tool's name, as far as it can be shown."
+          type: string
+        reason:
+          description: "Reason says why it was left out."
+          type: string
+    ReviewedTool:
+      description: "ReviewedTool is one tool in a review."
+      type: object
+      required: [name, state]
+      properties:
+        name:
+          description: "Name is the tool's name."
+          type: string
+        state:
+          description: "State is `approved`, `new`, `changed`, `gone` or `revoked`."
+          type: string
+          enum: [approved, new, changed, gone, revoked]
+        offered:
+          description: "Offered is what the server lists now. It is missing for a tool the server dropped."
+          allOf:
+            - $ref: '#/components/schemas/ToolDefinition'
+        approved:
+          description: "Approved is what people get. It is missing for a tool nobody approved."
+          allOf:
+            - $ref: '#/components/schemas/ToolDefinition'
+        by:
+          description: "By is who approved the tool or took the approval back."
+          type: string
+        at:
+          description: "At is when they did."
+          type: string
+          format: date-time
+        offeredAt:
+          description: "OfferedAt is when the server first listed the tool in this form."
+          type: string
+          format: date-time
+        warnings:
+          description: "Warnings are what a reviewer should know before approving."
+          type: array
+          items:
+            type: string
+    ToolDefinition:
+      description: "ToolDefinition is one definition of a tool."
+      type: object
+      required: [hash, definition, readOnly, destructive, idempotent, openWorld]
+      properties:
+        hash:
+          description: "Hash names the definition. An approval names the hash it is for."
+          type: string
+        definition:
+          description: "Definition is the definition as a client gets it."
+          type: object
+          additionalProperties: true
+        readOnly:
+          description: "ReadOnly is the server's claim that the tool changes nothing."
+          type: boolean
+        destructive:
+          description: "Destructive is true unless the server says the tool only adds. A tool that says nothing counts as destructive, as the protocol has it."
+          type: boolean
+        idempotent:
+          description: "Idempotent is the server's claim that a repeated call changes nothing more."
+          type: boolean
+        openWorld:
+          description: "OpenWorld is true unless the server says the tool reaches nothing outside itself."
+          type: boolean
+        cleaned:
+          description: "Cleaned is how many invisible characters the gateway removed."
+          type: integer
+    ToolApproval:
+      description: "ToolApproval approves tools of a server."
+      type: object
+      required: [tools]
+      properties:
+        tools:
+          description: "Tools are the tools to approve."
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolApprovalItem'
+    ToolApprovalItem:
+      description: "ToolApprovalItem names one definition."
+      type: object
+      required: [name, hash]
+      properties:
+        name:
+          description: "Name is the tool's name."
+          type: string
+        hash:
+          description: "Hash is the hash of the offered definition the reviewer read. It is empty for a tool the server dropped, which is then taken away."
+          type: string
+    ToolApprovalResult:
+      description: "ToolApprovalResult says what an approval did."
+      type: object
+      required: [approved, changed, review]
+      properties:
+        approved:
+          description: "Approved are the tools that are approved now."
+          type: array
+          items:
+            type: string
+        changed:
+          description: "Changed are the tools whose definition is no longer the one that was named. They are as they were."
+          type: array
+          items:
+            type: string
+        review:
+          description: "Review is the server's tools after the approval."
+          allOf:
+            - $ref: '#/components/schemas/ToolReview'
+    ToolRevocation:
+      description: "ToolRevocation says what taking an approval back did."
+      type: object
+      required: [revoked]
+      properties:
+        revoked:
+          description: "Revoked is true if the tool had an approval."
+          type: boolean
     ToolConnectionStart:
       description: "ToolConnectionStart is where a person gives their consent."
       type: object

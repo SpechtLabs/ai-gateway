@@ -17,5 +17,8 @@ Claude Code: /home/eva/.claude/settings.json would change:
 +     ]
 +   }
   }
+Claude Code: /home/eva/.claude.json would stay as it is.
+MCP servers in Claude Code: github, linear, handbook.
+  `aigw mcp list` says which of them want your own account.
 
 Nothing was written. Run the command without `--dry-run` to make the changes.

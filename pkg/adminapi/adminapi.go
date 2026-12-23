@@ -122,6 +122,7 @@ type Handler struct {
 	config       ConfigView
 	discovery    v1alpha1.Discovery
 	numbers      ShadowNumbers
+	review       ToolReview
 	tools        ToolServers
 	candidates   []string
 	signIn       http.Handler

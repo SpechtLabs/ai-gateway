@@ -10,20 +10,25 @@
       "repo"
     ],
     "connectedAt": "2100-01-01T00:00:00Z",
-    "renewedAt": "2100-01-01T00:00:00Z"
+    "renewedAt": "2100-01-01T00:00:00Z",
+    "tools": "pinned",
+    "toolCount": 2,
+    "waiting": 3
   },
   {
     "key": "linear",
     "title": "Linear",
     "url": "https://ai.example.com/mcp/linear",
     "signIn": "personal",
-    "status": "not_connected"
+    "status": "not_connected",
+    "tools": "open"
   },
   {
     "key": "handbook",
     "title": "Engineering handbook",
     "url": "https://ai.example.com/mcp/handbook",
     "signIn": "none",
-    "status": "ready"
+    "status": "ready",
+    "tools": "open"
   }
 ]

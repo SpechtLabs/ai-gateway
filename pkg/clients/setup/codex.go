@@ -2,7 +2,9 @@ package setup
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -12,7 +14,7 @@ import (
 // with the one the operator made its default, so its file names no model.
 type Codex struct{}
 
-var _ Client = Codex{}
+var _ Tooled = Codex{}
 
 const (
 	// provider is the name of the gateway in Codex's file.
@@ -28,6 +30,13 @@ const (
 	// codexHeaders is the table of headers Codex sends to a provider.
 	codexHeaders = "http_headers"
 	codexTitle   = "Codex's configuration file"
+
+	// codexServers is the table with the MCP servers, and codexHelper the
+	// key of a server with the command for its headers. Codex runs it in a
+	// shell, keeps the headers while it is connected, and runs it again
+	// after a 401. Both are in https://developers.openai.com/codex/mcp.
+	codexServers = "mcp_servers"
+	codexHelper  = "http_headers_helper"
 )
 
 // codexResult is what the file has to say once Apply is done.
@@ -40,6 +49,9 @@ type codexResult struct {
 		} `toml:"auth"`
 	} `toml:"model_providers"`
 }
+
+// ToolFile implements Tooled. Codex keeps its MCP servers in the same file.
+func (Codex) ToolFile() Client { return nil }
 
 // Name implements Client.
 func (Codex) Name() string { return "codex" }
@@ -99,6 +111,18 @@ func (Codex) Apply(existing []byte, plan Plan, before Record) ([]byte, Record, h
 		file.Set(codexTable+"."+codexHeaders, SetupHeader, TOMLString(plan.header()))
 	}
 
+	wanted, gone, names := plan.tools(before)
+	after.Servers = names
+
+	for _, name := range gone {
+		file.RemoveTable(codexServers + "." + name)
+	}
+
+	for _, server := range wanted {
+		file.Set(codexServers+"."+server.name, "url", TOMLString(server.address))
+		file.Set(codexServers+"."+server.name, codexHelper, TOMLString(headersHelper(plan.Program)))
+	}
+
 	if checkErr := codexChecked(file, address, plan.Program); checkErr != nil {
 		return nil, before, checkErr
 	}
@@ -115,6 +139,10 @@ func (Codex) Remove(existing []byte, before Record) ([]byte, humane.Error) {
 	}
 
 	file.RemoveTable(codexTable)
+
+	for _, name := range codexOwnServers(file, before) {
+		file.RemoveTable(codexServers + "." + name)
+	}
 
 	if current, isSet := file.Value("", codexSelects); isSet && current == TOMLString(provider) {
 		if earlier, was := before.Replaced[codexSelects]; was {
@@ -158,6 +186,31 @@ func (Codex) Check(written []byte, plan Plan, _ Lookup) []Finding {
 	}
 
 	return findings
+}
+
+// codexOwnServers names the MCP servers in the file that are the gateway's
+// beyond doubt: those the Record names, and those with the prefix whose
+// helper is `aigw mcp headers`.
+func codexOwnServers(file *TOMLFile, before Record) []string {
+	names := slices.Clone(before.Servers)
+
+	var settings struct {
+		Servers map[string]struct {
+			Helper string `toml:"http_headers_helper"`
+		} `toml:"mcp_servers"`
+	}
+
+	if file.Decode(&settings) != nil {
+		return names
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(settings.Servers)) {
+		if strings.HasPrefix(name, serverPrefix) && ownHelper(settings.Servers[name].Helper) && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+
+	return names
 }
 
 // codexChecked reads the edited file the way Codex will, and refuses a

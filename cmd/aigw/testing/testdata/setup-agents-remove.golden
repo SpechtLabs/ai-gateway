@@ -61,6 +61,25 @@ OpenCode: /home/eva/.config/opencode/opencode.json would change:
 -         }
 -       }
 -     }
+-   },
+-   "mcp": {
+-     "servers": {
+-       "aigw-github": {
+-         "type": "remote",
+-         "url": "https://ai.example.com/mcp/github",
+-         "identity": "aigw"
+-       },
+-       "aigw-linear": {
+-         "type": "remote",
+-         "url": "https://ai.example.com/mcp/linear",
+-         "identity": "aigw"
+-       },
+-       "aigw-handbook": {
+-         "type": "remote",
+-         "url": "https://ai.example.com/mcp/handbook",
+-         "identity": "aigw"
+-       }
+-     }
 -   }
 +   "model": "anthropic/claude-opus-5-5"
   }

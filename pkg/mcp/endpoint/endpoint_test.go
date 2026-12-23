@@ -55,15 +55,17 @@ func newStack(t testing.TB, options ...endpoint.Option) *stack {
 	doer := dial.NewClient(dial.WithPrivate(true))
 
 	servers := map[string]endpoint.Server{
-		"modern":  {Client: upstream.New("modern", modern.URL, doer), Title: "Modern"},
-		"legacy":  {Client: upstream.New("legacy", legacy.URL, doer, upstream.WithCredential(secret("shared"), ""))},
-		"keyed":   {Client: upstream.New("keyed", modern.URL, doer, upstream.WithCredential(secret("k-1"), "x-api-key"))},
-		"private": {Client: upstream.New("private", modern.URL, doer)},
-		"gone":    {Client: upstream.New("gone", "http://127.0.0.1:1", doer)},
+		"modern":   {Client: upstream.New("modern", modern.URL, doer), Title: "Modern"},
+		"pinned":   {Client: upstream.New("pinned", modern.URL, doer), Title: "Pinned", Pinned: true},
+		"pinned-l": {Client: upstream.New("pinned-l", legacy.URL, doer), Pinned: true},
+		"legacy":   {Client: upstream.New("legacy", legacy.URL, doer, upstream.WithCredential(secret("shared"), ""))},
+		"keyed":    {Client: upstream.New("keyed", modern.URL, doer, upstream.WithCredential(secret("k-1"), "x-api-key"))},
+		"private":  {Client: upstream.New("private", modern.URL, doer)},
+		"gone":     {Client: upstream.New("gone", "http://127.0.0.1:1", doer)},
 	}
 
 	policy := access.New(config.MCP{
-		Groups: map[string][]string{"open": {"modern", "legacy", "keyed", "gone"}, "inner": {"private"}},
+		Groups: map[string][]string{"open": {"modern", "legacy", "keyed", "gone", "pinned*"}, "inner": {"private"}},
 		Access: config.MCPAccess{Default: []string{"open"}, Restricted: []string{"inner"}, Grants: []config.MCPGrant{{Group: "staff", Servers: []string{"open", "inner"}}}},
 	})
 

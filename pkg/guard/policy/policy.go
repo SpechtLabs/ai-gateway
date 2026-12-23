@@ -1,21 +1,25 @@
-// Package policy lets Sigil policies decide about requests and about secrets
-// in them. Go collects the facts and carries out the decision.
+// Package policy lets Sigil policies decide about requests, about secrets in
+// them, and about the tools of MCP servers. Go collects the facts and
+// carries out the decision.
 //
 //	policy.go   the Engine that the gateway asks, and how it reloads
 //	request.go  the kind GatewayRequest
 //	secrets.go  the kind SecretFinding
+//	tool.go     the kind GatewayTool, and which arguments a policy may see
 //	set.go      compiles policies from a directory or a zip file
 //	pack.go     turns a directory into a zip file
 //	facts.go    which headers a policy may see
 //	version.go  the host function older_than
 //
 // The policies lie in one directory per kind, because Sigil refuses a bundle
-// that mixes kinds: `request/` with the policy `gateway.request`, and
-// `secrets/` with `gateway.secrets`. A missing directory means the default
-// of its kind, which lets everything through.
+// that mixes kinds: `request/` with the policy `gateway.request`,
+// `secrets/` with `gateway.secrets`, and `tool/` with `gateway.tool`. A
+// missing directory means the default of its kind, which lets everything
+// through.
 //
-// A policy sees who is asking, with which client, for which model. It never
-// sees a prompt or a secret.
+// A policy sees who is asking, with which client, for which model or tool.
+// It never sees a prompt or a secret. A policy about tools also sees the
+// top-level arguments of a call, which no policy may write to a log.
 package policy
 
 import (
@@ -28,10 +32,10 @@ import (
 // Decision is what a policy wants to happen.
 type Decision string
 
-// The decisions. Requests can be denied, flagged and allowed, and secrets
-// blocked, allowed, flagged and redacted.
+// The decisions. Requests and tools can be denied, flagged and allowed, and
+// secrets blocked, allowed, flagged and redacted.
 const (
-	// DecisionDeny refuses the request and shows the message.
+	// DecisionDeny refuses the request or the tool and shows the message.
 	DecisionDeny Decision = "deny"
 
 	// DecisionBlock refuses the request because of a secret.
@@ -67,7 +71,8 @@ type Verdict struct {
 	Rule string
 }
 
-// Refuses reports whether the request must not be sent.
+// Refuses reports whether the request must not be sent, or the tool not be
+// shown or called.
 func (verdict Verdict) Refuses() bool {
 	return verdict.Decision == DecisionDeny || verdict.Decision == DecisionBlock
 }
@@ -79,8 +84,8 @@ type Engine struct {
 	current atomic.Pointer[Set]
 }
 
-// New returns an engine without policies: it allows every request and flags
-// every secret.
+// New returns an engine without policies: it allows every request and every
+// tool, and flags every secret.
 func New() *Engine {
 	engine := &Engine{}
 	engine.current.Store(&Set{})
@@ -123,4 +128,9 @@ func (engine *Engine) Request(ctx context.Context, input RequestInput) (Verdict,
 // Secret decides about one secret, see Set.Secret.
 func (engine *Engine) Secret(ctx context.Context, input SecretInput) (Verdict, humane.Error) {
 	return engine.current.Load().Secret(ctx, input)
+}
+
+// Tool decides about one tool of an MCP server, see Set.Tool.
+func (engine *Engine) Tool(ctx context.Context, input ToolInput) (Verdict, humane.Error) {
+	return engine.current.Load().Tool(ctx, input)
 }

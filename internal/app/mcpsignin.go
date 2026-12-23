@@ -18,6 +18,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/identity/session"
 	"github.com/spechtlabs/ai-gateway/pkg/lifecycle"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/access"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/catalog"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/connect"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/dial"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/grant"
@@ -133,7 +134,7 @@ func (connections *connections) flow(settings *config.Config, personal *signIns,
 
 // adminParts builds the parts of the dashboard that need a secret: the
 // routes that sign people in, the stored content and the MCP servers.
-func (connections *connections) adminParts(ctx context.Context, settings *config.Config, shared *redis.Store, manager *session.Manager, signals *signals, audit store.Writer) (*adminPieces, humane.Error) {
+func (connections *connections) adminParts(ctx context.Context, settings *config.Config, shared *redis.Store, manager *session.Manager, signals *signals, audit store.Writer, approvals store.Tools) (*adminPieces, humane.Error) {
 	signIn := http.NewServeMux()
 	manager.Register(signIn)
 
@@ -142,15 +143,25 @@ func (connections *connections) adminParts(ctx context.Context, settings *config
 		return nil, storedErr
 	}
 
-	tools, callback, sealer, toolsErr := connections.toolServers(ctx, settings, shared, manager, signals, audit)
+	personal, personalErr := connections.newSignIns(ctx, settings, shared, connections.version)
+	if personalErr != nil {
+		return nil, personalErr
+	}
+
+	tools, callback, toolsErr := connections.toolServers(settings, personal, shared, manager, signals, audit)
 	if toolsErr != nil {
 		return nil, toolsErr
+	}
+
+	review, reviewErr := connections.toolReview(settings, personal, shared, approvals)
+	if reviewErr != nil {
+		return nil, reviewErr
 	}
 
 	// The consent pages of MCP servers send the browser back below /auth/.
 	callback(signIn)
 
-	return &adminPieces{signIn: signIn, options: []adminapi.Option{adminapi.WithContentStore(stored), tools}, sealer: sealer, logger: signals.Logger}, nil
+	return &adminPieces{signIn: signIn, options: []adminapi.Option{adminapi.WithContentStore(stored), tools}, review: review, sealer: personal.sealer, logger: signals.Logger}, nil
 }
 
 // recordConnect writes a sign-in at an MCP server to the audit log. The
@@ -169,6 +180,9 @@ func recordConnect(audit store.Writer, logger *otelzap.Logger) func(ctx context.
 type adminPieces struct {
 	signIn  *http.ServeMux
 	options []adminapi.Option
+
+	// review is nil where no server has pinned tools.
+	review *catalog.Reviewer
 
 	// sealer is nil where nobody signs in to an MCP server.
 	sealer *vault.Sealer
@@ -208,16 +222,11 @@ func (pieces *adminPieces) rotate(ctx context.Context, entries state.Vault, stor
 // toolServers builds what the dashboard shows and does about MCP servers:
 // the API for the list, and the address a server's consent page sends the
 // browser back to.
-func (connections *connections) toolServers(ctx context.Context, settings *config.Config, shared *redis.Store, manager *session.Manager, signals *signals, audit store.Writer) (adminapi.Option, func(mux *http.ServeMux), *vault.Sealer, humane.Error) {
+func (connections *connections) toolServers(settings *config.Config, personal *signIns, shared *redis.Store, manager *session.Manager, signals *signals, audit store.Writer) (adminapi.Option, func(mux *http.ServeMux), humane.Error) {
 	nothing := func(*http.ServeMux) {}
 
 	if len(settings.MCP.Servers) == 0 {
-		return adminapi.WithToolServers(nil), nothing, nil, nil
-	}
-
-	personal, personalErr := connections.newSignIns(ctx, settings, shared, connections.version)
-	if personalErr != nil {
-		return nil, nil, nil, personalErr
+		return adminapi.WithToolServers(nil), nothing, nil
 	}
 
 	servers := make([]portal.Server, 0, len(settings.MCP.Servers))
@@ -229,12 +238,12 @@ func (connections *connections) toolServers(ctx context.Context, settings *confi
 	policy := access.New(settings.MCP)
 
 	if personal.keeper == nil {
-		return adminapi.WithToolServers(portal.New(servers, policy, settings.GatewayURL())), nothing, nil, nil
+		return adminapi.WithToolServers(portal.New(servers, policy, settings.GatewayURL())), nothing, nil
 	}
 
 	flow, flowErr := connections.flow(settings, personal, shared, shared)
 	if flowErr != nil {
-		return nil, nil, nil, flowErr
+		return nil, nil, flowErr
 	}
 
 	who := func(request *http.Request) (string, bool) {
@@ -246,5 +255,5 @@ func (connections *connections) toolServers(ctx context.Context, settings *confi
 	handler := connect.NewHandler(flow, who, connect.WithPrefix(settings.PathPrefix()), connect.WithLogger(signals.Logger),
 		connect.WithRecord(recordConnect(audit, signals.Logger)))
 
-	return adminapi.WithToolServers(portal.New(servers, policy, settings.GatewayURL(), portal.WithKeeper(personal.keeper), portal.WithStarter(flow))), handler.Register, personal.sealer, nil
+	return adminapi.WithToolServers(portal.New(servers, policy, settings.GatewayURL(), portal.WithKeeper(personal.keeper), portal.WithStarter(flow))), handler.Register, nil
 }

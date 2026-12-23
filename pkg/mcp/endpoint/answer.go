@@ -46,6 +46,10 @@ func (handler *Handler) dispatch(writer http.ResponseWriter, request *http.Reque
 		return handler.initialize(writer, request, passing)
 	case message.Method == rpc.MethodDiscover:
 		return handler.discover(writer, request, passing)
+	case message.Method == rpc.MethodToolsList && passing.server.Pinned && handler.tools != nil:
+		return handler.listTools(writer, request, passing)
+	case message.Method == rpc.MethodToolsCall && handler.tools != nil:
+		return handler.callTool(writer, request, passing)
 	default:
 		return handler.forward(writer, request, passing)
 	}
@@ -97,7 +101,7 @@ func (handler *Handler) discover(writer http.ResponseWriter, request *http.Reque
 	}
 
 	result := map[string]any{
-		"resultType":        "complete",
+		"resultType":        resultComplete,
 		"supportedVersions": []string{rpc.Stateless},
 		"capabilities":      offered(facts.Capabilities),
 		"_meta":             map[string]any{rpc.MetaServerInfo: handler.serverInfo(passing, facts)},

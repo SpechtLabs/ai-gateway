@@ -1,0 +1,2 @@
+Error: Name the tools to approve, or pass `--all`, not both.
+  - Run `aigw mcp review github` to see what waits.

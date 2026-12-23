@@ -1152,6 +1152,16 @@ const (
 	MCPAuthUser = "user"
 )
 
+// What people get of an MCP server's tools.
+const (
+	// MCPToolsPinned offers the tools an administrator approved, in the
+	// form they were approved in. It is the default.
+	MCPToolsPinned = "pinned"
+
+	// MCPToolsOpen passes on whatever the server lists.
+	MCPToolsOpen = "open"
+)
+
 // MCPTransportHTTP is Streamable HTTP, of any revision.
 const MCPTransportHTTP = "http"
 
@@ -1207,6 +1217,13 @@ type MCPServer struct {
 	// default, gets it as a bearer token, and any other gets it as it is.
 	Header string `mapstructure:"header"`
 
+	// Tools says what people get of the server's tools. With `pinned`,
+	// the default, they get the tools an administrator approved, as they
+	// were when they were approved: a description the server changes
+	// later reaches nobody until somebody has read the change. With
+	// `open` they get whatever the server lists at the moment.
+	Tools string `mapstructure:"tools"`
+
 	// Private allows an address inside a private network. Without it the
 	// gateway refuses to call private, loopback and link-local addresses,
 	// so that a server's address can't point it at its own network.
@@ -1214,6 +1231,12 @@ type MCPServer struct {
 
 	// Timeout bounds one call. Empty means five minutes.
 	Timeout time.Duration `mapstructure:"timeout"`
+}
+
+// PinsTools reports whether people only get the tools of the server that
+// an administrator approved.
+func (server MCPServer) PinsTools() bool {
+	return server.Tools != MCPToolsOpen
 }
 
 // MCPOAuth is how the gateway asks an MCP server's authorization server

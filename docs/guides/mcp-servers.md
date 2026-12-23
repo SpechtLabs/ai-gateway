@@ -9,7 +9,8 @@ The agent sends the token it already has, the gateway checks who that is and whi
 The client's token never reaches the server.
 
 This guide covers what works today: servers that need no sign-in, servers with one credential that everyone shares, and servers where every person signs in as themselves.
-Tool rules and the audit pages are [planned](../mcp-plan.md).
+Rules for single tools can be [written and tested](#write-rules-for-tools) already, and take effect once tool pinning ships.
+The audit pages are [planned](../mcp-plan.md).
 
 ## Add a server
 
@@ -33,6 +34,68 @@ Set `header: X-Api-Key`, or whatever the server expects, to send it bare in anot
 The gateway refuses to call private, loopback and link-local addresses.
 A server's address is configuration today, but it will name further addresses once it has a sign-in of its own, and those must not lead into your network.
 For a server that lives there on purpose, set `private: true`.
+
+## Approve its tools
+
+A model reads the description of a tool as an instruction.
+A server that changes one after you looked at it can tell every coding agent in the company to read a key file and put it into an argument, and nobody sees it happen.
+So people get the tools of a server that an administrator approved, word for word as they were approved, and nothing else.
+A new server has no tools for anyone until somebody has read them.
+
+```console
+$ aigw mcp review docs --check
+docs: 3 waiting, asked at 2026-12-23T10:02:11Z.
+
+TOOL         STATE  ACCESS      HASH              NOTE
+delete_page  new    can delete  58a07c3e1f9b2d64
+read_page    new    reads       3b1e6f0a9c2d4e57
+search       new    reads       0d6b4a81c5e7f392
+
+$ aigw mcp review docs delete_page
+$ aigw mcp approve docs read_page search
+Approved 2 of docs: read_page, search.
+```
+
+**Tools** in the web UI does the same, with the old and the new text of a changed tool next to each other.
+Every replica has the new list within seconds, and the audit log names who approved what.
+
+The gateway asks every server for its tools every 15 minutes, and `--check` asks now.
+A server with `auth: user` is asked with the sign-in of the administrator who looks, so connect your own account first.
+What it finds is a state per tool:
+
+| State | What the server did | What people get |
+|---|---|---|
+| `new` | Lists a tool nobody approved | Nothing of it |
+| `changed` | Changed an approved tool: its description, its parameters or its annotations | The form that was approved. Calls go through |
+| `gone` | Dropped an approved tool | Still the approved form, and calls fail at the server. Approving the change takes it away |
+| `approved` | Nothing | The tool |
+| `revoked` | Nothing. An administrator took the approval back with `aigw mcp revoke` | Nothing of it |
+
+An approval names the hash of the definition you read.
+If the server changes the tool between your look and your approval, the approval does nothing for that tool and says so.
+
+A call of a tool that isn't approved never reaches the server.
+The model gets a tool result that says so, with HTTP 200, so that it can tell the person and the client keeps the server.
+Because the list comes from the gateway, it is the same on every turn, costs the server nothing, and is there while the server is down or before a person has connected their account.
+
+Before a definition is stored, the gateway removes invisible and control characters from every text in it, which is where instructions for a model are hidden from a human reviewer.
+The review says how many it removed.
+It also warns when the name a client makes of the server and the tool, `mcp__<key>__<tool>`, has more than 60 characters, which some clients cut.
+
+For a server you trust like your own, set `tools: open`:
+
+```yaml
+mcp:
+  servers:
+    handbook:
+      url: "https://mcp.handbook.example.com/mcp"
+      tools: open
+```
+
+People then get whatever the server lists at the moment.
+Rules still apply to every call, but they know only the tool's name, and count it as one that can delete and that reaches beyond its server.
+Pinned tools need the database, where approvals are kept.
+A gateway without one accepts only `tools: open`.
 
 ## Let people sign in as themselves
 
@@ -152,28 +215,118 @@ mcp:
 A person who may not use a server gets the same answer as for a server that doesn't exist.
 Blocking a user blocks their MCP requests on every replica within the two seconds it takes for inference.
 
+## Write rules for tools
+
+Groups decide who may use a server.
+A [Sigil](https://github.com/spechtlabs/sigil) policy of the kind `GatewayTool` decides about every single tool of it: who sees it, who may call it, and with which arguments.
+It lies in the directory `tool` of [`policies`](../reference/configuration.md#secrets-telemetry-and-policies), next to `request` and `secrets`.
+
+A policy is evaluated for every tool of a list, and again for every call.
+A tool that a rule denies for a list is left out of it, so a person doesn't see what they can't call.
+A denied call is answered with the rule's `message`, which the person and the model both read.
+
+| Input | Type | Meaning |
+|---|---|---|
+| `user.id`, `user.issuer`, `user.groups` | string, string, list | The person, as for request policies |
+| `client.name`, `client.version`, `client.entrypoint` | string | The program that asks. All of it is the program's own claim |
+| `server.name` | string | The key of the server under `mcp.servers` |
+| `server.groups` | list | The groups of `mcp.groups` the server belongs to |
+| `server.auth` | string | `none`, `service` or `user`, as configured |
+| `tool.name` | string | The name of the tool at its server, without the server in front |
+| `tool.read_only` | bool | The server says the tool changes nothing |
+| `tool.destructive` | bool | The server says the tool can delete or overwrite |
+| `tool.idempotent` | bool | The server says a second call does no more than the first |
+| `tool.open_world` | bool | The server says the tool reaches beyond itself, such as a web search |
+| `call.arguments` | map of strings | The top-level arguments of the call as text. Empty for a list |
+| `call.listing` | bool | `true` while a list is filtered, `false` for a call |
+
+The four booleans of `tool` come from the annotations the server gave the tool when it was approved.
+A tool without annotations counts as the protocol has it: it may change things, delete, and reach beyond its server, so `destructive` and `open_world` are `true` unless the server says otherwise or says that the tool only reads.
+They are the server's own claims: a rule that relies on `tool.read_only` trusts the server to tell the truth, and an approval is the moment to check it.
+For a server with `tools: open`, a list isn't filtered, and a call is judged as that of a tool without annotations.
+
+The arguments of every call are also searched for secrets, as prompts are, because they are on their way to a third party.
+With `secrets.mode: enforce` the [policy for secrets](../reference/configuration.md#secrets-telemetry-and-policies) decides: `block` refuses the call, and `redact` sends the server a placeholder in place of the secret.
+
+`call.arguments` holds strings as they are, and numbers and booleans as text, such as `"7"` and `"true"`.
+Objects, lists and nulls are left out, and a value longer than 4096 bytes is cut off there.
+An argument that is missing reads as `""`; `call.arguments has "base"` tells a missing one from an empty one.
+
+The decisions are `deny` and `flag`, each with a `reason` and a `message`, and `allow`.
+Without a matching rule a tool is allowed.
+`flag` lets the call through and records what a `deny` would have said.
+When several rules match, a `deny` wins over a `flag`, and among the same decision the reason that comes first in this list wins: `client_too_old`, `server_not_allowed`, `tool_not_allowed`, `argument_not_allowed`, `destructive`, `write_access`, `open_world`, `not_allowed`.
+The file `policies/kinds/gateway_tool.sigil` in the repository has all of this in one place, for your editor and for review.
+
+The first example keeps tools that delete or overwrite away from contractors, in lists and in calls, and records every write to Jira without refusing it:
+
+```sigil
+policy gateway.tool: GatewayTool@1
+
+let contractor = "contractors" in user.groups
+
+when contractor and tool.destructive {
+  deny(reason: tool_not_allowed, message: "Contractors can't run tools that delete or overwrite.")
+}
+
+when server.name == "jira" and not tool.read_only and not call.listing {
+  flag(reason: write_access, message: "A write to Jira.")
+}
+```
+
+The second one looks at an argument.
+A list has no arguments, so the tool stays visible and only the call to `main` is refused:
+
+```sigil
+policy gateway.tool: GatewayTool@1
+
+when server.name == "github" and tool.name == "merge_pull_request" and call.arguments["base"] == "main" {
+  deny(reason: argument_not_allowed, message: "Merging to main goes through the merge queue.")
+}
+```
+
+A rule that compares an argument with `!=` matches every list as well, because the argument reads as `""` there.
+Add `and not call.listing` to such a rule, or the tool disappears for everyone.
+
+Write a case for each rule in a `main_test.yaml` next to the policy, and run both commands before you publish it:
+
+```bash
+aigw policy check policies
+aigw policy test policies
+```
+
+`aigw policy eval --policy gateway.tool --input call.json policies/tool` shows which conditions led to a decision.
+The input is a JSON object with the keys of the table, such as `{"server": {"name": "github"}, "tool": {"name": "merge_pull_request"}, "call": {"arguments": {"base": "main"}}}`.
+
+The default policy in `policies/tool` allows every tool and flags the calls of tools that are marked as destructive.
+
 ## Connect a client
 
-The client needs the address and the token of the person's gateway sign-in.
-`aigw mcp list` prints the addresses, and `aigw mcp headers` prints the header as the JSON object that clients ask a command for.
-Claude Code runs that command each time it connects, so the token is always fresh:
+`aigw login` and `aigw setup` are all a person runs.
+`aigw setup` writes an entry for every server the person may use into Claude Code, Codex and OpenCode, named `aigw-<server>`, and removes the entry of a server that left their list on the next run.
+[What setup writes](../getting-started/connect-a-client.md#mcp-servers) shows the entries of each program.
+
+An entry holds the address and no token.
+The program asks `aigw` for the header whenever it connects: `aigw mcp headers` prints it as the JSON object that Claude Code's `headersHelper` and Codex's `http_headers_helper` ask a command for, and OpenCode sends the token of the `identities` entry that runs `aigw token`.
+This is the entry for Claude Code:
 
 ```json
 {
   "mcpServers": {
-    "docs": {
+    "aigw-docs": {
       "type": "http",
       "url": "https://aigw.example.com/mcp/docs",
-      "headersHelper": "aigw mcp headers"
+      "headersHelper": "/path/to/aigw mcp headers"
     }
   }
 }
 ```
 
-Put that into `~/.claude.json` or a `managed-mcp.json`.
+To connect a program by hand, or through device management, put the same entry into `~/.claude.json` or a `managed-mcp.json`; `aigw mcp list` prints the addresses.
 A helper in a project's `.mcp.json` runs without the credentials of the person, and `Bearer ${ANTHROPIC_AUTH_TOKEN}` in `headers` is sent empty, because Claude Code blanks its own credential variables there.
 
-Codex takes the same command as `http_headers_helper`, and OpenCode an `identities` entry of the kind `command`.
+Kilo Code, Pi and Zed can send a header only if it stands in their file or their environment.
+The gateway takes nothing but the short-lived token of the sign-in, so `aigw setup` writes no entry for them and says so.
 
 ## What the gateway does with a request
 
@@ -203,7 +356,8 @@ For every other pair the gateway declares no such capability to the server, so t
 
 [The local stack](../local-development.md) has a fake server of each generation, with the tools `echo`, `whoami` and `slow`, and a third one at `/mcp/personal` that every person signs in to on a consent page of the mock.
 Open **Tools** in the web UI to connect it.
-The first two need nothing:
+`legacy` has `tools: open`, so it works at once.
+The tools of `modern` and `personal` wait for an approval, under **Tools** or with `aigw mcp approve modern --all`.
 
 ```bash
 TOKEN=$(curl -s 'localhost:9000/token?user=eva&groups=engineering')

@@ -190,6 +190,7 @@ mcp:                                     # MCP servers behind the gateway's sign
       title: Documentation
       auth: service                      # one credential for everyone; `none` sends nothing
       credential: "gcp-sm://mcp-docs-token"
+      tools: pinned                      # the default: people get the tools an admin approved; `open` passes all on
     github:
       url: "https://api.githubcopilot.com/mcp/"
       title: GitHub

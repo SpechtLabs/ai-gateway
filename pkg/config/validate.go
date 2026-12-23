@@ -628,6 +628,15 @@ func (config *Config) checkMCPServer(found *problems, key string, server MCPServ
 
 	config.checkMCPAuth(found, where, server)
 
+	switch {
+	case server.Tools != "" && server.Tools != MCPToolsPinned && server.Tools != MCPToolsOpen:
+		found.addf("Set %s.tools to `pinned` or `open`, or remove it.", where)
+	case server.PinsTools() && config.Store.Postgres.Address == "":
+		// Approvals are kept in the database. Without one nothing could
+		// ever be approved, and the server would have no tools.
+		found.addf("Set `store.postgres.address`, or set %s.tools to `open`: the approved tools of a server are kept in the database.", where)
+	}
+
 	if server.Timeout < 0 {
 		found.addf("Set %s.timeout above 0, or remove it.", where)
 	}

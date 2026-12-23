@@ -75,6 +75,12 @@ func runGet(cmd *cobra.Command, opts *options) error {
 		text.WriteString("\nConnect your account with `aigw mcp connect " + waiting[0] + "`.\n")
 	}
 
+	for _, server := range list.Items {
+		if server.Waiting != nil && *server.Waiting > 0 {
+			_, _ = fmt.Fprintf(&text, "\n%d tools of %s wait for a review: `aigw mcp review %s`.\n", *server.Waiting, server.Key, server.Key)
+		}
+	}
+
 	if len(list.Items) == 0 {
 		text.Reset()
 		text.WriteString("No MCP server is set up for you yet. An admin adds them to the gateway and says which groups may use them.")

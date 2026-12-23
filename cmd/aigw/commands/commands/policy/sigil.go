@@ -15,7 +15,9 @@ const displayName = "aigw policy"
 
 // newSigil returns the Sigil CLI with the gateway's kinds.
 func newSigil() *cobra.Command {
-	root := command.NewCommand(command.WithKind(policy.GatewayRequest), command.WithKind(policy.SecretFinding))
+	root := command.NewCommand(
+		command.WithKind(policy.GatewayRequest), command.WithKind(policy.SecretFinding), command.WithKind(policy.GatewayTool),
+	)
 	root.Annotations = map[string]string{cobra.CommandDisplayNameAnnotation: displayName}
 
 	for _, verb := range root.Commands() {

@@ -53,6 +53,10 @@ type Server struct {
 
 	// Personal is true for a server every person signs in to themselves.
 	Personal bool
+
+	// Pinned is true for a server whose tools people only get as an
+	// administrator approved them.
+	Pinned bool
 }
 
 // Handler serves the MCP endpoints.
@@ -60,6 +64,7 @@ type Handler struct {
 	verifier  identity.Verifier
 	servers   map[string]Server
 	access    *access.Policy
+	tools     Tools
 	logger    *otelzap.Logger
 	blocked   func() map[string]string
 	clock     func() time.Time

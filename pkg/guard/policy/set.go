@@ -29,6 +29,11 @@ const (
 	secretDirectory = "secrets"
 	secretPolicy    = "gateway.secrets"
 
+	// toolDirectory and toolPolicy name the policy about tools of MCP
+	// servers.
+	toolDirectory = "tool"
+	toolPolicy    = "gateway.tool"
+
 	// extension is that of policies. Everything else is ignored.
 	extension = ".sigil"
 
@@ -48,6 +53,15 @@ type Set struct {
 	version  string
 	requests *policy.Policy[RequestInput]
 	secrets  *policy.Policy[SecretInput]
+	tools    *policy.Policy[ToolInput]
+}
+
+// sources are the policies of each directory by path, before they are
+// compiled.
+type sources struct {
+	requests map[string]string
+	secrets  map[string]string
+	tools    map[string]string
 }
 
 // Open compiles a directory or a zip file.
@@ -73,12 +87,12 @@ func Open(location string) (*Set, humane.Error) {
 	return Unpack(packed)
 }
 
-// Unpack compiles a zip file. Its directories `request` and `secrets` are at
-// the top.
+// Unpack compiles a zip file. Its directories `request`, `secrets` and `tool` are
+// at the top.
 func Unpack(packed []byte) (*Set, humane.Error) {
 	archive, zipErr := zip.NewReader(bytes.NewReader(packed), int64(len(packed)))
 	if zipErr != nil {
-		return nil, humane.Wrap(zipErr, "The policies are not a valid zip file.", "Pack the directory with `zip -r policies.zip request secrets`.")
+		return nil, humane.Wrap(zipErr, "The policies are not a valid zip file.", "Pack the directory with `zip -r policies.zip request secrets tool`.")
 	}
 
 	return Compile(archive)
@@ -87,15 +101,15 @@ func Unpack(packed []byte) (*Set, humane.Error) {
 // Compile compiles the policies of a file system. Everything has to compile,
 // or nothing is returned.
 func Compile(files fs.FS) (*Set, humane.Error) {
-	requests, secrets, readErr := readAll(files)
+	found, readErr := readAll(files)
 	if readErr != nil {
 		return nil, readErr
 	}
 
-	set := &Set{version: versionOf(requests, secrets)}
+	set := &Set{version: versionOf(found.requests, found.secrets, found.tools)}
 
-	if len(requests) > 0 {
-		compiled, loadErr := GatewayRequest.Load(policy.MapFS(requests), requestPolicy)
+	if len(found.requests) > 0 {
+		compiled, loadErr := GatewayRequest.Load(policy.MapFS(found.requests), requestPolicy)
 		if loadErr != nil {
 			return nil, humane.Wrap(loadErr, "The request policies don't compile.", checkAdvice)
 		}
@@ -103,8 +117,8 @@ func Compile(files fs.FS) (*Set, humane.Error) {
 		set.requests = compiled
 	}
 
-	if len(secrets) > 0 {
-		compiled, loadErr := SecretFinding.Load(policy.MapFS(secrets), secretPolicy)
+	if len(found.secrets) > 0 {
+		compiled, loadErr := SecretFinding.Load(policy.MapFS(found.secrets), secretPolicy)
 		if loadErr != nil {
 			return nil, humane.Wrap(loadErr, "The policies about secrets don't compile.", checkAdvice)
 		}
@@ -112,29 +126,43 @@ func Compile(files fs.FS) (*Set, humane.Error) {
 		set.secrets = compiled
 	}
 
+	if len(found.tools) > 0 {
+		compiled, loadErr := GatewayTool.Load(policy.MapFS(found.tools), toolPolicy)
+		if loadErr != nil {
+			return nil, humane.Wrap(loadErr, "The policies about tools don't compile.", checkAdvice)
+		}
+
+		set.tools = compiled
+	}
+
 	return set, nil
 }
 
-// readAll returns the policies of both directories by path.
-func readAll(files fs.FS) (requests, secrets map[string]string, problem humane.Error) {
+// readAll returns the policies of all directories by path.
+func readAll(files fs.FS) (sources, humane.Error) {
 	requests, requestErr := read(files, requestDirectory)
 	if requestErr != nil {
-		return nil, nil, requestErr
+		return sources{}, requestErr
 	}
 
 	secrets, secretErr := read(files, secretDirectory)
 	if secretErr != nil {
-		return nil, nil, secretErr
+		return sources{}, secretErr
 	}
 
-	if len(requests) == 0 && len(secrets) == 0 {
+	tools, toolErr := read(files, toolDirectory)
+	if toolErr != nil {
+		return sources{}, toolErr
+	}
+
+	if len(requests) == 0 && len(secrets) == 0 && len(tools) == 0 {
 		// Most likely the wrong directory, or a zip file with one directory
 		// around everything. Without this check it would switch off all rules.
-		return nil, nil, humane.New("There are no policies.",
-			"Put them into the directories `request` and `secrets`, or remove the setting `policies`.")
+		return sources{}, humane.New("There are no policies.",
+			"Put them into the directories `request`, `secrets` and `tool`, or remove the setting `policies`.")
 	}
 
-	return requests, secrets, nil
+	return sources{requests: requests, secrets: secrets, tools: tools}, nil
 }
 
 // read returns the policies of one directory by path. A missing directory
@@ -244,6 +272,19 @@ func (set *Set) Secret(ctx context.Context, input SecretInput) (Verdict, humane.
 	result, evalErr := set.secrets.Eval(ctx, input)
 
 	return verdictOf(result, evalErr, DecisionBlock)
+}
+
+// Tool decides about one tool of an MCP server, for a list or for a call.
+// With an error the verdict is a deny: the tool has to stay hidden, and the
+// call has to be refused.
+func (set *Set) Tool(ctx context.Context, input ToolInput) (Verdict, humane.Error) {
+	if set == nil || set.tools == nil {
+		return Verdict{Decision: DecisionAllow, Reason: "no_rule_matched"}, nil
+	}
+
+	result, evalErr := set.tools.Eval(ctx, input)
+
+	return verdictOf(result, evalErr, DecisionDeny)
 }
 
 // verdictOf translates a result of Sigil.
