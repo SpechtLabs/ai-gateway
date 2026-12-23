@@ -34,6 +34,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/jwt"
 	"github.com/spechtlabs/ai-gateway/pkg/lifecycle"
+	mcpendpoint "github.com/spechtlabs/ai-gateway/pkg/mcp/endpoint"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/budget"
 	"github.com/spechtlabs/ai-gateway/pkg/provider"
 	"github.com/spechtlabs/ai-gateway/pkg/shadow"
@@ -121,6 +122,13 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 		return inference.failed(ctx, handlersErr)
 	}
 
+	tools, toolsErr := serving.mcp(handlers.verifier)
+	if toolsErr != nil {
+		return inference.failed(ctx, toolsErr)
+	}
+
+	handlers.tools = tools
+
 	lease := lifecycle.NewLease(func(ctx context.Context) humane.Error {
 		renewErr := store.Renew(ctx, serving.replica, lifecycle.LeaseDuration)
 		shared.Observe(renewErr)
@@ -149,6 +157,10 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 
 	inference.register = func(mux *http.ServeMux) {
 		handlers.inference.Register(mux)
+
+		if handlers.tools != nil {
+			handlers.tools.Register(mux)
+		}
 		handlers.registerReplay(mux)
 	}
 	inference.ready = func() bool {
@@ -204,6 +216,8 @@ type serving struct {
 // handlers are what the server offers.
 type handlers struct {
 	inference *endpoint.Handler
+	tools     *mcpendpoint.Handler
+	verifier  identity.Verifier
 	kept      *keep.Keeper
 	denied    *refused.Recorder
 	mirror    *shadow.Mirror
@@ -273,7 +287,7 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 
 	verifier := serving.verifier()
 	limits := endpoint.WithBodyLimits(settings.Server.MaxBodyMiB<<20, settings.Server.MaxBufferedMiB<<20)
-	found := &handlers{mirror: mirror, kept: serving.keeper(keys, logger), denied: refused.NewRecorder(serving.denials, refused.WithRecorderLogger(logger), refused.WithDropped(serving.metrics.RefusalDropped))}
+	found := &handlers{verifier: verifier, mirror: mirror, kept: serving.keeper(keys, logger), denied: refused.NewRecorder(serving.denials, refused.WithRecorderLogger(logger), refused.WithDropped(serving.metrics.RefusalDropped))}
 
 	found.inference = endpoint.New(verifier, decider, execute.New(serving.shared, providers, serving.replica, append(slices.Clone(executing), execute.WithMirror(mirror))...),
 		logger, serving.signals.Tracer, limits, endpoint.WithRules(screening), endpoint.WithAutoModels(serving.shared),

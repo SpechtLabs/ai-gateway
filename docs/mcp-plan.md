@@ -1,6 +1,6 @@
 # MCP gateway plan
 
-Status: a design, written on 2026-12-23. Nothing in it is built. Decisions are marked MD1 to MD24 and listed under [Decisions](#decisions). Facts that no test of ours has confirmed are marked MS1 to MS12 under [Open facts](#open-facts).
+Status: a design, written on 2026-12-23. The first part of MM1 is built and described in [the guide](guides/mcp-servers.md): `/mcp/{server}` for both revisions, servers without a sign-in or with a shared credential, access groups and the address checks. Everything else is planned. Decisions are marked MD1 to MD24 and listed under [Decisions](#decisions). Facts that no test of ours has confirmed are marked MS1 to MS12 under [Open facts](#open-facts).
 
 The inference gateway already sits between a coding agent and its models. This plan puts it between the agent and its MCP servers as well, so that one sign-in, one set of rules and one audit trail cover both.
 
@@ -106,7 +106,7 @@ Steps 1 to 6 touch nothing outside the process. Postgres stays off this path, as
 
 The stateless revision needs none, so a request from Claude Code, OpenCode, Goose or Devin can land on any replica.
 
-For clients that still open with `initialize`, the session ID is a sealed value that carries the user, the server, the revision agreed on and the time it was issued. Every replica can open it with the keyring, so there is no session table to look up and no replica that owns a session. Kong does the same. A session that was ended is on a short list in the snapshot, which replicas reload every 2 s, and gets a 404, which Claude Code, Cursor, VS Code and Codex answer by starting a new one.
+For clients that still open with `initialize`, the session ID carries the revision agreed on and the time it was issued, and a digest that ties it to the person and the server. Every replica can check it, so there is no session table to look up and no replica that owns a session. Kong keeps its session state inside the ID too, encrypted. This one holds nothing secret and grants nothing, because every request still carries a token, so it needs no key. A session that was ended is on a short list in the snapshot, which replicas reload every 2 s, and gets a 404, which Claude Code, Cursor, VS Code and Codex answer by starting a new one.
 
 Upstream servers that still use sessions are the one place where state remains. The gateway keeps the upstream's session ID in Redis under the user, the server and the client's session, initializes it under a lock, and on a 404 from the upstream initializes again and repeats the request once. The client never learns of it.
 
@@ -187,20 +187,29 @@ An upstream's metadata tells the gateway where to send secrets, so it is treated
 
 **Servers are config (MD10).** A server has a key of at most 16 characters from `a-z`, `0-9` and `-`, which keeps the combined name within Cursor's 60 characters and avoids the underscore that Gemini CLI splits on. Access works like model access: groups of servers, grants to directory groups, and a `restricted` flag for servers that need a grant.
 
+The first block exists today.
+The second shows the keys MM2 adds.
+
 ```yaml
+mcp:
+  servers:
+    docs:
+      url: https://mcp.docs.example.com/mcp
+      auth: service
+      credential: gcp-sm://mcp-docs-token
+  groups:
+    common: [docs]
+  access:
+    default: [common]
+```
+
+```text
 mcp:
   servers:
     github:
       url: https://api.githubcopilot.com/mcp/
       auth: user
       oauth: {clientId: Iv1.example, clientSecret: gcp-sm://mcp-github, scopes: [repo, read:org]}
-    docs:
-      url: https://mcp.docs.example.com/mcp
-      auth: service
-      credential: gcp-sm://mcp-docs-token
-  access:
-    - groups: [engineering]
-      servers: [github, docs]
 ```
 
 **Tool definitions are pinned (MD11).** When an admin approves a server, the gateway stores every tool's name, description, schema and annotations and a hash over them. `tools/list` is answered from that catalog, in a fixed order, with `ttlMs`. Three things follow:
@@ -286,7 +295,7 @@ For the clients with no registry setting, `aigw setup` writes the entries and `a
 
 | | Question | Recommendation |
 |---|---|---|
-| MD1 | Which revisions towards clients? | Both: `2026-07-28` natively, `2025-11-25` and older through sealed session IDs |
+| MD1 | Which revisions towards clients? | Both: `2026-07-28` natively, `2025-11-25` and older through session IDs that every replica can check |
 | MD2 | Which transports upstream? | Streamable HTTP of both eras and legacy SSE. No stdio |
 | MD3 | One endpoint or one per server? | One per server first, because clients add their own prefix and allowlists match a URL pattern. The combined `/mcp` follows in MM7 with names `<key>_<tool>` |
 | MD4 | Which role serves MCP? | `serve` for the protocol, `admin` for everything with a browser or Postgres |
@@ -325,14 +334,14 @@ For the clients with no registry setting, `aigw setup` writes the entries and `a
 | MS8 | Upstreams of the stateless revision answer `server/discover` as specified | The mock, and each real server at approval |
 | MS9 | Cursor falls back to SSE on a 400, so the gateway must answer 401, not 400, to a request without a token | Cursor against the local stack |
 | MS10 | VS Code doesn't send `MCP-Protocol-Version` after `initialize` | VS Code against the local stack |
-| MS11 | A sealed session ID fits the header limits of every client | The size is about 200 bytes. Checked per client in e2e |
+| MS11 | Every client sends a session ID of 60 characters back unchanged | Checked per client in e2e |
 | MS12 | How LiteLLM stores per-user MCP tokens and shares sessions between workers | Its documentation and source, before the comparison is published |
 
 ## Milestones
 
 | | Delivers | Done when |
 |---|---|---|
-| MM1 | `pkg/mcp`: JSON-RPC, both revisions towards clients, sealed sessions, the upstream client with address checks, `auth: none` and `service`, config, a mock MCP server in `aigw-mock` | Claude Code, Codex and OpenCode list and call a tool of the mock through three replicas, and a killed replica loses no session |
+| MM1 | `pkg/mcp`: JSON-RPC, both revisions towards clients, session IDs, the upstream client with address checks, `auth: none` and `service`, config, a mock MCP server in `aigw-mock` | Claude Code, Codex and OpenCode list and call a tool of the mock through three replicas, and a killed replica loses no session |
 | MM2 | The vault and `auth: user`: connect page, callback bound to the browser session, sealed storage, the single refresher, `aigw mcp connect` and `aigw mcp headers`, `aigw setup` entries | Two replicas refreshing at once keep the sign-in. Replaying another person's link is refused. Emptying Redis loses no connection |
 | MM3 | The pinned catalog, `GatewayTool`, access groups, argument scanning | A changed description is held back. A denied tool is missing from the list and refused when called |
 | MM4 | Events, sessions, the five levers, the four pages, metrics and spans | Ending a session closes an open stream within 2 seconds on every replica. A marker string in an argument appears in no log, span or table |

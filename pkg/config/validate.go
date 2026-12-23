@@ -52,6 +52,7 @@ func (config *Config) Validate() humane.Error {
 	config.checkAccess(found)
 	config.checkBudgets(found)
 	config.checkServices(found)
+	config.checkMCP(found)
 
 	if len(found.found) == 0 {
 		return nil
@@ -568,6 +569,77 @@ func (config *Config) checkAccess(found *problems) {
 		if _, known := config.ModelGroups[name]; !known {
 			found.addf("`modelAccess` names the model group %q, which is not in `modelGroups`.", name)
 		}
+	}
+}
+
+// serverKey is what a key of `mcp.servers` looks like. It goes into the
+// address and in front of tool names, where clients allow little.
+var serverKey = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,15}$`)
+
+func (config *Config) checkMCP(found *problems) {
+	for _, key := range slices.Sorted(maps.Keys(config.MCP.Servers)) {
+		config.checkMCPServer(found, key, config.MCP.Servers[key])
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(config.MCP.Groups)) {
+		checkPatterns(found, fmt.Sprintf("the group %q of `mcp.groups`", name), config.MCP.Groups[name])
+	}
+
+	named := slices.Concat(config.MCP.Access.Restricted, config.MCP.Access.Default)
+	for _, grant := range config.MCP.Access.Grants {
+		if (grant.Group == "") == (grant.User == "") {
+			found.addf("Give every entry in `mcp.access.grants` either a `group` or a `user`.")
+		}
+
+		named = append(named, grant.Servers...)
+	}
+
+	slices.Sort(named)
+
+	for _, name := range slices.Compact(named) {
+		if _, known := config.MCP.Groups[name]; !known {
+			found.addf("`mcp.access` names the group %q, which is not in `mcp.groups`.", name)
+		}
+	}
+}
+
+func (config *Config) checkMCPServer(found *problems, key string, server MCPServer) {
+	where := fmt.Sprintf("`mcp.servers.%s`", key)
+
+	if !serverKey.MatchString(key) {
+		found.addf("Rename %s: a key has 1 to 16 characters of `a-z`, `0-9` and `-`, and doesn't start with `-`.", where)
+	}
+
+	address, parseErr := url.Parse(server.URL)
+
+	switch {
+	case parseErr != nil || address.Host == "" || address.User != nil || address.Fragment != "":
+		found.addf("Set %s.url to the server's MCP address, without a user or a fragment.", where)
+	case address.Scheme != "https" && (address.Scheme != "http" || !config.Development && !server.Private):
+		found.addf("Use https in %s.url. Plain http is only for `private: true` and for `development`.", where)
+	}
+
+	// The older transport with two addresses is not built yet. Accepting
+	// it would give a server that fails at the first call.
+	if server.Transport != "" && server.Transport != MCPTransportHTTP {
+		found.addf("Set %s.transport to `http`, or remove it. Servers that only speak the older SSE transport can't be used yet.", where)
+	}
+
+	switch server.Auth {
+	case "", MCPAuthNone:
+		if server.Credential != "" {
+			found.addf("Set %s.auth to `service`, or remove its `credential`: with `none` nothing is sent.", where)
+		}
+	case MCPAuthService:
+		if server.Credential == "" {
+			found.addf("Set %s.credential to a reference to the secret, such as `gcp-sm://name`.", where)
+		}
+	default:
+		found.addf("Set %s.auth to `none` or `service`.", where)
+	}
+
+	if server.Timeout < 0 {
+		found.addf("Set %s.timeout above 0, or remove it.", where)
 	}
 }
 

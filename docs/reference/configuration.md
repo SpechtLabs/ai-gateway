@@ -355,6 +355,33 @@ Runs the web searches of Claude Code and Codex [where the upstream has no web se
 | `maxUses` | number | `8` | Most searches in one request |
 | `retention` | string | `any` | What the search service keeps. With `any`, search is off for requests that need `none` |
 
+## `mcp`
+
+Puts MCP servers behind the gateway's sign-in, as described in [the guide](../guides/mcp-servers.md).
+A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `servers.<key>.url` | string | none | The server's MCP address. `https`, or `http` with `private: true` or `development` |
+| `servers.<key>.transport` | string | `http` | `http` for Streamable HTTP of any revision. Servers that only speak the older SSE transport can't be used yet |
+| `servers.<key>.title` | string | empty | What people see in place of the key |
+| `servers.<key>.description` | string | empty | One sentence on what the server is for |
+| `servers.<key>.auth` | string | `none` | How the gateway signs in: `none`, or `service` for one credential that everyone shares |
+| `servers.<key>.credential` | string | empty | A [reference](#rules-for-the-whole-file) to the secret for `service` |
+| `servers.<key>.header` | string | `Authorization` | The header the credential goes into. `Authorization` gets it as a bearer token, any other as it is |
+| `servers.<key>.private` | boolean | `false` | Allows an address inside a private network. Without it the gateway refuses private, loopback and link-local addresses |
+| `servers.<key>.timeout` | duration | `5m` | The longest one call may take |
+| `groups` | map | empty | Names for lists of patterns over the keys |
+| `access.restricted` | list | empty | Groups that only a grant by name opens |
+| `access.default` | list | empty | Groups of people that no grant matches |
+| `access.grants[].group`, `.user` | string | none | Whom the grant is for, as in `modelAccess` |
+| `access.grants[].servers` | list | none | Names of groups. Grants add up |
+
+A key has 1 to 16 characters of `a-z`, `0-9` and `-`.
+Clients put it in front of every tool name, and Cursor allows 60 characters for both.
+
+Without `groups`, everyone who can sign in may use every server.
+
 ## `dataPolicies`
 
 A list of rules about where data may go.

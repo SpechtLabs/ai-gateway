@@ -59,6 +59,12 @@ policies: ./policies
 userLimits: ./limits.csv
 secrets: { mode: enforce }
 
+# One fake MCP server of each revision, at /mcp/modern and /mcp/legacy.
+mcp:
+  servers:
+    modern: { url: "http://mock:9000/mcp/modern", title: "Mock, stateless" }
+    legacy: { url: "http://mock:9000/mcp/legacy", title: "Mock, with sessions" }
+
 webSearch:
   {
     provider: mock,

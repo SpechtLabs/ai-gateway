@@ -107,6 +107,9 @@ type Config struct {
 	// WebSearch runs the web searches of clients where the upstream has none.
 	WebSearch WebSearch `mapstructure:"webSearch"`
 
+	// MCP puts MCP servers behind the gateway's sign-in.
+	MCP MCP `mapstructure:"mcp"`
+
 	// Shadow says who may send copies of requests to this gateway.
 	Shadow Shadow `mapstructure:"shadow"`
 
@@ -1134,6 +1137,93 @@ type WebSearch struct {
 	// Retention is what the search service keeps: `none` or `any`. With
 	// `any`, it is off for requests that need `none`.
 	Retention string `mapstructure:"retention"`
+}
+
+// The ways the gateway signs in to an MCP server.
+const (
+	// MCPAuthNone sends no credential.
+	MCPAuthNone = "none"
+
+	// MCPAuthService sends one credential for everyone.
+	MCPAuthService = "service"
+)
+
+// MCPTransportHTTP is Streamable HTTP, of any revision.
+const MCPTransportHTTP = "http"
+
+// MCP puts MCP servers behind the gateway's sign-in. A client reaches the
+// server `github` at `<gateway>/mcp/github`.
+type MCP struct {
+	// Servers are the MCP servers on offer, by their key. A key has at
+	// most 16 characters of `a-z`, `0-9` and `-`: clients put it in front
+	// of every tool name, and some allow 60 characters for both.
+	Servers map[string]MCPServer `mapstructure:"servers"`
+
+	// Groups name sets of servers, as patterns of their keys.
+	Groups map[string][]string `mapstructure:"groups"`
+
+	// Access decides who may use which groups of servers. Without any
+	// group, everyone who can sign in may use every server.
+	Access MCPAccess `mapstructure:"access"`
+}
+
+// MCPServer is one MCP server behind the gateway.
+type MCPServer struct {
+	// URL is the server's MCP address.
+	URL string `mapstructure:"url"`
+
+	// Transport is `http` for Streamable HTTP, the only one so far.
+	Transport string `mapstructure:"transport"`
+
+	// Title is what people see instead of the key.
+	Title string `mapstructure:"title"`
+
+	// Description says in a sentence what the server is for.
+	Description string `mapstructure:"description"`
+
+	// Auth is how the gateway signs in to the server: `none`, the default,
+	// or `service` for one credential that everyone shares.
+	Auth string `mapstructure:"auth"`
+
+	// Credential is a reference to the secret for `auth: service`, such
+	// as `gcp-sm://mcp-docs`.
+	Credential string `mapstructure:"credential"`
+
+	// Header is the header the credential goes into. `Authorization`, the
+	// default, gets it as a bearer token, and any other gets it as it is.
+	Header string `mapstructure:"header"`
+
+	// Private allows an address inside a private network. Without it the
+	// gateway refuses to call private, loopback and link-local addresses,
+	// so that a server's address can't point it at its own network.
+	Private bool `mapstructure:"private"`
+
+	// Timeout bounds one call. Empty means five minutes.
+	Timeout time.Duration `mapstructure:"timeout"`
+}
+
+// MCPAccess decides who may use which groups of servers.
+type MCPAccess struct {
+	// Restricted groups are only open to people granted them by name.
+	Restricted []string `mapstructure:"restricted"`
+
+	// Default applies to people no grant matches.
+	Default []string `mapstructure:"default"`
+
+	// Grants add up.
+	Grants []MCPGrant `mapstructure:"grants"`
+}
+
+// MCPGrant gives a group of people some groups of servers.
+type MCPGrant struct {
+	// Group is a group from the user's token.
+	Group string `mapstructure:"group"`
+
+	// User is a user's ID or sign-in name, instead of a group.
+	User string `mapstructure:"user"`
+
+	// Servers are names of server groups.
+	Servers []string `mapstructure:"servers"`
 }
 
 // Shadow says who may send copies of requests.

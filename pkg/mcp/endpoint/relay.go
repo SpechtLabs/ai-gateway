@@ -1,0 +1,199 @@
+package endpoint
+
+import (
+	"bytes"
+	"io"
+	"mime"
+	"net/http"
+	"strings"
+	"time"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/rpc"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/upstream"
+)
+
+const (
+	// maxAnswer bounds an answer that is not a stream. It is the size
+	// Claude Code accepts for one.
+	maxAnswer = 16 << 20
+
+	eventStream = "text/event-stream"
+
+	chunkSize = 32 << 10
+)
+
+// beat is the comment line that keeps an idle stream open. Clients ignore
+// lines that start with a colon.
+var beat = []byte(": keepalive\n\n")
+
+func (handler *Handler) call(passing exchange, request *http.Request) upstream.Call {
+	params := http.Header{}
+
+	for name, values := range request.Header {
+		if strings.HasPrefix(name, rpc.HeaderParam) {
+			params[name] = values
+		}
+	}
+
+	return upstream.Call{
+		Owner: owner(passing.caller, passing.era.session), Message: passing.message, Body: passing.body,
+		Modern: passing.era.modern, Params: params,
+	}
+}
+
+// notify passes on a message that gets no answer.
+func (handler *Handler) notify(writer http.ResponseWriter, request *http.Request, passing exchange) int {
+	answer, sendErr := passing.server.Client.Send(request.Context(), handler.call(passing, request))
+	if sendErr != nil {
+		return unavailable(writer, nil, sendErr)
+	}
+
+	_ = answer.Body.Close()
+
+	writer.WriteHeader(http.StatusAccepted)
+
+	return http.StatusAccepted
+}
+
+// forward passes a request on and the answer back.
+func (handler *Handler) forward(writer http.ResponseWriter, request *http.Request, passing exchange) int {
+	answer, sendErr := passing.server.Client.Send(request.Context(), handler.call(passing, request))
+	if sendErr != nil {
+		return unavailable(writer, passing.message.ID, sendErr)
+	}
+
+	// Closing the body ends the call at the server, which is how the
+	// modern revision cancels.
+	defer func() { _ = answer.Body.Close() }()
+
+	kind, _, _ := mime.ParseMediaType(answer.Header.Get("Content-Type"))
+	if answer.StatusCode == http.StatusOK && kind == eventStream {
+		handler.stream(writer, request, answer.Body)
+
+		return http.StatusOK
+	}
+
+	return handler.whole(writer, passing, answer)
+}
+
+// whole passes on an answer that is one message. The status of the server
+// only reaches the client along with a message of the protocol: a bare 401
+// or 404 would tell the client something about its sign-in or its session
+// with the gateway, and both are fine.
+func (handler *Handler) whole(writer http.ResponseWriter, passing exchange, answer *http.Response) int {
+	content, readErr := io.ReadAll(io.LimitReader(answer.Body, maxAnswer+1))
+
+	_, isMessage := rpc.Parse(bytes.TrimSpace(content))
+	refused := answer.StatusCode == http.StatusUnauthorized || answer.StatusCode == http.StatusForbidden
+
+	switch {
+	case readErr != nil:
+		return unavailable(writer, passing.message.ID, humane.New("The MCP server "+passing.key+" stopped in the middle of its answer.", "Try again."))
+	case len(content) > maxAnswer:
+		return unavailable(writer, passing.message.ID, humane.New("The answer of the MCP server "+passing.key+" is larger than 16 MiB.",
+			"Ask for less at once."))
+	case refused:
+		return unavailable(writer, passing.message.ID, humane.New("The MCP server "+passing.key+" refused the gateway's sign-in.",
+			"Ask an administrator to check `mcp.servers."+passing.key+".auth` and its credential."))
+	case !isMessage:
+		return unavailable(writer, passing.message.ID, humane.New("The MCP server "+passing.key+" didn't answer as an MCP server does.",
+			"Try again.", "Ask an administrator to check `mcp.servers."+passing.key+".url` if it keeps happening."))
+	}
+
+	write(writer, answer.StatusCode, content)
+
+	return answer.StatusCode
+}
+
+// stream passes on a stream of events as it arrives. While the server is
+// silent it sends comment lines, so that nothing between the client and the
+// gateway takes the silence for a dead connection.
+func (handler *Handler) stream(writer http.ResponseWriter, request *http.Request, body io.Reader) {
+	writer.Header().Set("Content-Type", eventStream)
+	writer.Header().Set("Cache-Control", "no-cache")
+	writer.Header().Set("X-Accel-Buffering", "no")
+	writer.WriteHeader(http.StatusOK)
+
+	out := http.NewResponseController(writer)
+	_ = out.Flush()
+
+	chunks := make(chan []byte)
+	done := request.Context().Done()
+
+	// It ends with the server's stream, which the caller closes.
+	go pump(body, chunks, done)
+
+	ticker := time.NewTicker(handler.beat) //nolint:golint-sl,nolintlint // a pause between two comment lines. Nothing depends on when it ends.
+	defer ticker.Stop()
+
+	// tail is the end of what was written. A comment may only go between
+	// two events.
+	tail := []byte("\n\n")
+
+	for {
+		next := beat
+
+		select {
+		case chunk, open := <-chunks:
+			if !open {
+				return
+			}
+
+			next, tail = chunk, lastBytes(append(tail, chunk...))
+
+			ticker.Reset(handler.beat)
+		case <-ticker.C:
+			if !betweenEvents(tail) {
+				continue
+			}
+		case <-done:
+			return
+		}
+
+		if _, writeErr := writer.Write(next); writeErr != nil {
+			return
+		}
+
+		_ = out.Flush()
+	}
+}
+
+// betweenEvents reports whether what was written ends with an empty line.
+func betweenEvents(tail []byte) bool {
+	return bytes.HasSuffix(tail, []byte("\n\n")) || bytes.HasSuffix(tail, []byte("\r\n\r\n"))
+}
+
+// pump reads the stream into the channel until it ends or nobody listens.
+func pump(body io.Reader, chunks chan<- []byte, done <-chan struct{}) {
+	defer close(chunks)
+
+	buffer := make([]byte, chunkSize)
+
+	for {
+		read, readErr := body.Read(buffer)
+		if read > 0 {
+			select {
+			case chunks <- bytes.Clone(buffer[:read]):
+			case <-done:
+				return
+			}
+		}
+
+		if readErr != nil {
+			return
+		}
+	}
+}
+
+// lastBytes keeps enough of the end to see an empty line.
+func lastBytes(written []byte) []byte {
+	const keep = 4
+
+	if len(written) > keep {
+		return bytes.Clone(written[len(written)-keep:])
+	}
+
+	return written
+}

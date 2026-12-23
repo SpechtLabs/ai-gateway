@@ -1,0 +1,257 @@
+// Package mock is a small MCP server for tests and local work. It speaks
+// the revision without sessions or the older ones with a handshake, so
+// that the gateway can be tried against both.
+//
+// Its tools:
+//
+//	echo    returns its `text` argument
+//	whoami  returns the credential the caller sent
+//	slow    answers as a stream, with a progress message first
+package mock
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/rpc"
+)
+
+// Server is the fake. It is safe for concurrent use.
+type Server struct {
+	modern bool
+	delay  time.Duration
+
+	mutex    sync.Mutex
+	sessions map[string]bool
+	received []Received
+}
+
+// Received is one message the server got.
+type Received struct {
+	// Method is the message's method, Name the tool or resource it is
+	// about, and Session the session it came in.
+	Method  string
+	Name    string
+	Session string
+
+	// Header are the request's headers.
+	Header http.Header
+
+	// Body is the message as it arrived.
+	Body []byte
+}
+
+// Option changes how a server is built.
+type Option func(*Server)
+
+// WithDelay is how long the tool `slow` waits before it answers.
+func WithDelay(delay time.Duration) Option {
+	return func(server *Server) { server.delay = delay }
+}
+
+// NewModern returns a server of the revision without sessions.
+func NewModern(options ...Option) *Server {
+	return build(true, options)
+}
+
+// NewLegacy returns a server of the revisions with a handshake.
+func NewLegacy(options ...Option) *Server {
+	return build(false, options)
+}
+
+func build(modern bool, options []Option) *Server {
+	server := &Server{modern: modern, sessions: map[string]bool{}}
+	for _, option := range options {
+		option(server)
+	}
+
+	return server
+}
+
+// Forget makes the server lose its sessions, as a restart does.
+func (server *Server) Forget() {
+	server.mutex.Lock()
+	defer server.mutex.Unlock()
+
+	clear(server.sessions)
+}
+
+// Received returns the messages so far.
+func (server *Server) Received() []Received {
+	server.mutex.Lock()
+	defer server.mutex.Unlock()
+
+	return append([]Received(nil), server.received...)
+}
+
+// ServeHTTP implements http.Handler.
+func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+
+		return
+	}
+
+	body, _ := io.ReadAll(io.LimitReader(request.Body, 1<<20))
+
+	message, isMessage := rpc.Parse(body)
+	if !isMessage {
+		writer.WriteHeader(http.StatusBadRequest)
+
+		return
+	}
+
+	server.mutex.Lock()
+	server.received = append(server.received, Received{
+		Method: message.Method, Name: rpc.Name(message), Session: request.Header.Get(rpc.HeaderSession),
+		Header: request.Header.Clone(), Body: body,
+	})
+	server.mutex.Unlock()
+
+	if server.modern {
+		server.serveModern(writer, request, message)
+
+		return
+	}
+
+	server.serveLegacy(writer, request, message)
+}
+
+func (server *Server) serveModern(writer http.ResponseWriter, request *http.Request, message rpc.Message) {
+	// What a server of this revision answers to a client of an older one.
+	if request.Header.Get(rpc.HeaderVersion) != rpc.Stateless || rpc.Text(rpc.Meta(message.Params, rpc.MetaVersion)) != rpc.Stateless {
+		reply(writer, http.StatusBadRequest, rpc.Failure(message.ID, rpc.Error{
+			Code: rpc.CodeVersion, Message: "Unsupported protocol version", Data: json.RawMessage(`{"supported":["` + rpc.Stateless + `"]}`),
+		}))
+
+		return
+	}
+
+	if message.Method == rpc.MethodDiscover {
+		reply(writer, http.StatusOK, rpc.Result(message.ID, json.RawMessage(`{"resultType":"complete","supportedVersions":["`+rpc.Stateless+
+			`"],"capabilities":{"tools":{"listChanged":true}},"instructions":"A server for tests.","_meta":{"`+rpc.MetaServerInfo+
+			`":{"name":"mock-modern","version":"1.0.0"}},"ttlMs":60000,"cacheScope":"public"}`)))
+
+		return
+	}
+
+	server.answer(writer, request, message)
+}
+
+func (server *Server) serveLegacy(writer http.ResponseWriter, request *http.Request, message rpc.Message) {
+	if message.Method == rpc.MethodInitialize {
+		id := newID()
+
+		server.mutex.Lock()
+		server.sessions[id] = true
+		server.mutex.Unlock()
+
+		writer.Header().Set(rpc.HeaderSession, id)
+		reply(writer, http.StatusOK, rpc.Result(message.ID, json.RawMessage(`{"protocolVersion":"`+rpc.Latest+
+			`","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"mock-legacy","version":"1.0.0"},"instructions":"A server for tests."}`)))
+
+		return
+	}
+
+	server.mutex.Lock()
+	known := server.sessions[request.Header.Get(rpc.HeaderSession)]
+	server.mutex.Unlock()
+
+	switch {
+	case !known:
+		// A server of this kind knows neither the modern request nor a
+		// session it didn't open.
+		writer.WriteHeader(http.StatusNotFound)
+	case message.IsNotification():
+		writer.WriteHeader(http.StatusAccepted)
+	default:
+		server.answer(writer, request, message)
+	}
+}
+
+// answer handles what both revisions share.
+func (server *Server) answer(writer http.ResponseWriter, request *http.Request, message rpc.Message) {
+	switch message.Method {
+	case rpc.MethodToolsList:
+		reply(writer, http.StatusOK, rpc.Result(message.ID, json.RawMessage(tools)))
+	case rpc.MethodToolsCall:
+		server.call(writer, request, message)
+	default:
+		reply(writer, http.StatusNotFound, rpc.Failure(message.ID, rpc.Error{Code: rpc.CodeNoMethod, Message: "Method not found"}))
+	}
+}
+
+const tools = `{"tools":[` +
+	`{"name":"echo","description":"Returns its text.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]},"annotations":{"readOnlyHint":true}},` +
+	`{"name":"whoami","description":"Returns the credential the caller sent.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},` +
+	`{"name":"slow","description":"Answers as a stream, after a while.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]}`
+
+func (server *Server) call(writer http.ResponseWriter, request *http.Request, message rpc.Message) {
+	var params struct {
+		Name      string `json:"name"`
+		Arguments struct {
+			Text string `json:"text"`
+		} `json:"arguments"`
+	}
+
+	_ = json.Unmarshal(message.Params, &params)
+
+	switch params.Name {
+	case "echo":
+		reply(writer, http.StatusOK, rpc.Result(message.ID, text(params.Arguments.Text)))
+	case "whoami":
+		reply(writer, http.StatusOK, rpc.Result(message.ID, text(request.Header.Get("Authorization")+request.Header.Get("X-Api-Key"))))
+	case "slow":
+		server.slow(writer, request, message)
+	default:
+		reply(writer, http.StatusOK, rpc.Failure(message.ID, rpc.Error{Code: rpc.CodeInvalidParams, Message: "Unknown tool: " + params.Name}))
+	}
+}
+
+// slow answers as a stream: a progress message at once, the result after
+// the delay.
+func (server *Server) slow(writer http.ResponseWriter, request *http.Request, message rpc.Message) {
+	writer.Header().Set("Content-Type", "text/event-stream")
+	writer.WriteHeader(http.StatusOK)
+
+	out := http.NewResponseController(writer)
+
+	_, _ = writer.Write([]byte("event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progress\":1,\"progressToken\":\"t\"}}\n\n"))
+	_ = out.Flush()
+
+	select {
+	case <-time.After(server.delay): //nolint:golint-sl,nolintlint // a fake that is slow on purpose
+	case <-request.Context().Done():
+		return
+	}
+
+	_, _ = writer.Write(append(append([]byte("event: message\ndata: "), rpc.Result(message.ID, text("done"))...), "\n\n"...))
+	_ = out.Flush()
+}
+
+func text(content string) json.RawMessage {
+	// A string always encodes.
+	encoded, _ := json.Marshal(map[string]any{"content": []map[string]string{{"type": "text", "text": content}}, "isError": false})
+
+	return encoded
+}
+
+func reply(writer http.ResponseWriter, status int, body []byte) {
+	writer.Header().Set("Content-Type", "application/json")
+	writer.WriteHeader(status)
+	_, _ = writer.Write(body)
+}
+
+func newID() string {
+	raw := make([]byte, 16)
+
+	// crypto/rand doesn't fail on the systems Go supports.
+	_, _ = rand.Read(raw)
+
+	return hex.EncodeToString(raw)
+}

@@ -1,0 +1,266 @@
+// Package endpoint is the HTTP side of the MCP gateway: `/mcp/{server}`.
+//
+//	endpoint.go  the routes and who may use them
+//	era.go       which revision a client speaks, and its session
+//	answer.go    what the gateway answers itself
+//	relay.go     passing a server's answer on
+//	refuse.go    errors, as the protocol writes them
+//
+// A client of the revision without sessions is served by any replica with
+// nothing to remember. A client of an older revision gets a session ID
+// that every replica can check.
+package endpoint
+
+import (
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	humane "github.com/sierrasoftworks/humane-errors-go"
+	"github.com/spechtlabs/go-otel-utils/otelzap"
+	"go.uber.org/zap"
+
+	"github.com/spechtlabs/ai-gateway/pkg/identity"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/access"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/rpc"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/upstream"
+)
+
+const (
+	// maxBody bounds one message of a client. Tool arguments are small,
+	// and a file goes through a resource, not through an argument.
+	maxBody = 4 << 20
+
+	// keepAlive is how often an idle stream gets a comment line. Load
+	// balancers cut streams that are silent for longer than their idle
+	// timeout, which is 30 seconds at the shortest.
+	keepAlive = 20 * time.Second
+
+	serverValue = "server"
+)
+
+// Server is one MCP server on offer.
+type Server struct {
+	// Client talks to it.
+	Client *upstream.Client
+
+	// Title is what people see instead of the key.
+	Title string
+}
+
+// Handler serves the MCP endpoints.
+type Handler struct {
+	verifier identity.Verifier
+	servers  map[string]Server
+	access   *access.Policy
+	logger   *otelzap.Logger
+	blocked  func() map[string]string
+	clock    func() time.Time
+	host     string
+	version  string
+	beat     time.Duration
+}
+
+// Option changes how a handler is built.
+type Option func(*Handler)
+
+// WithBlocked tells the handler who is blocked, as the snapshot of the
+// replica knows it.
+func WithBlocked(blocked func() map[string]string) Option {
+	return func(handler *Handler) { handler.blocked = blocked }
+}
+
+// WithClock injects the clock.
+func WithClock(clock func() time.Time) Option {
+	return func(handler *Handler) { handler.clock = clock }
+}
+
+// WithPublicURL refuses requests for other host names.
+func WithPublicURL(address string) Option {
+	return func(handler *Handler) {
+		if parsed, parseErr := url.Parse(address); parseErr == nil {
+			handler.host = parsed.Hostname()
+		}
+	}
+}
+
+// WithVersion is the gateway's version, which clients are told.
+func WithVersion(version string) Option {
+	return func(handler *Handler) { handler.version = version }
+}
+
+// WithKeepAlive changes how often an idle stream gets a comment line.
+func WithKeepAlive(interval time.Duration) Option {
+	return func(handler *Handler) { handler.beat = interval }
+}
+
+// New returns a handler for the servers.
+func New(verifier identity.Verifier, servers map[string]Server, policy *access.Policy, logger *otelzap.Logger, options ...Option) *Handler {
+	handler := &Handler{
+		verifier: verifier, servers: servers, access: policy, logger: logger,
+		blocked: func() map[string]string { return nil }, clock: time.Now, version: "dev", beat: keepAlive,
+	}
+
+	for _, option := range options {
+		option(handler)
+	}
+
+	return handler
+}
+
+// Register adds the routes to the mux.
+func (handler *Handler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /mcp/{"+serverValue+"}", handler.post)
+	mux.HandleFunc("DELETE /mcp/{"+serverValue+"}", handler.end)
+
+	// The stream a client of the older revisions opens for messages that
+	// belong to no request. The gateway has none to send, and the
+	// protocol's answer to that is 405.
+	mux.HandleFunc("GET /mcp/{"+serverValue+"}", handler.noStream)
+}
+
+// caller is who sent a request and what for.
+type caller struct {
+	principal identity.Principal
+	key       string
+	server    Server
+}
+
+// admit checks the token, the account and whether the server is for this
+// person. It has answered already when it reports false.
+func (handler *Handler) admit(writer http.ResponseWriter, request *http.Request) (caller, bool) {
+	principal, status, problem := handler.authenticate(request)
+	if problem != nil {
+		if status == http.StatusUnauthorized {
+			// Without this header some clients take the answer for a
+			// server that doesn't speak the protocol.
+			writer.Header().Set("WWW-Authenticate", "Bearer")
+		}
+
+		refuse(writer, status, nil, rpc.CodeInvalidRequest, problem)
+
+		return caller{}, false
+	}
+
+	key := request.PathValue(serverValue)
+
+	server, exists := handler.servers[key]
+	if !exists || !handler.access.Allows(principal, key) {
+		// The same answer for a server that doesn't exist and one that is
+		// somebody else's.
+		refuse(writer, http.StatusNotFound, nil, rpc.CodeInvalidRequest, humane.New("This gateway has no MCP server of that name for you.",
+			"Check the address, or ask an administrator which servers you can use."))
+
+		return caller{}, false
+	}
+
+	return caller{principal: principal, key: key, server: server}, true
+}
+
+// authenticate verifies the token.
+func (handler *Handler) authenticate(request *http.Request) (identity.Principal, int, humane.Error) {
+	if handler.host != "" && !strings.EqualFold(hostOf(request), handler.host) {
+		return identity.Principal{}, http.StatusMisdirectedRequest, humane.New("This address doesn't take requests.", "Use https://"+handler.host+".")
+	}
+
+	token, hasBearer := strings.CutPrefix(request.Header.Get("Authorization"), "Bearer ")
+	if !hasBearer || token == "" {
+		return identity.Principal{}, http.StatusUnauthorized, humane.New("You are not signed in.",
+			"Send the token from `aigw token` as `Authorization: Bearer <token>`.")
+	}
+
+	principal, verifyErr := handler.verifier.Verify(request.Context(), token)
+
+	switch {
+	case verifyErr == nil:
+	case errors.Is(verifyErr, identity.ErrIssuerUnreachable):
+		return identity.Principal{}, http.StatusServiceUnavailable, verifyErr
+	case errors.Is(verifyErr, identity.ErrDeactivated), errors.Is(verifyErr, identity.ErrNotProvisioned):
+		return identity.Principal{}, http.StatusForbidden, verifyErr
+	default:
+		// The cause names claims and addresses, never the token.
+		handler.logger.Ctx(request.Context()).Warn("token refused", zap.String("problem", verifyErr.Error()), zap.NamedError("cause", errors.Unwrap(verifyErr)))
+
+		return identity.Principal{}, http.StatusUnauthorized, verifyErr
+	}
+
+	if _, blocked := handler.blocked()[principal.ID]; blocked {
+		return identity.Principal{}, http.StatusForbidden, humane.New("Your account is blocked.", "Contact an administrator.")
+	}
+
+	return principal, http.StatusOK, nil
+}
+
+func hostOf(request *http.Request) string {
+	if host, _, splitErr := net.SplitHostPort(request.Host); splitErr == nil {
+		return host
+	}
+
+	return request.Host
+}
+
+// post handles one message of a client.
+func (handler *Handler) post(writer http.ResponseWriter, request *http.Request) {
+	started := handler.clock()
+
+	from, admitted := handler.admit(writer, request)
+	if !admitted {
+		return
+	}
+
+	body, readErr := io.ReadAll(http.MaxBytesReader(writer, request.Body, maxBody))
+	if readErr != nil {
+		refuse(writer, http.StatusRequestEntityTooLarge, nil, rpc.CodeInvalidRequest, humane.New("The message is larger than 4 MiB.",
+			"Send large content as a resource instead of as an argument."))
+
+		return
+	}
+
+	message, isMessage := rpc.Parse(body)
+	if !isMessage {
+		refuse(writer, http.StatusBadRequest, nil, rpc.CodeParse, humane.New("The body is not one JSON-RPC 2.0 message.",
+			"Send one request, notification or response per POST. The protocol has no batches."))
+
+		return
+	}
+
+	speaking, known := handler.eraOf(writer, request, from, message)
+	if !known {
+		return
+	}
+
+	status := handler.dispatch(writer, request, exchange{caller: from, era: speaking, message: message, body: body})
+
+	handler.logger.Ctx(request.Context()).Info("mcp", zap.String("user", from.principal.ID), zap.String("server", from.key),
+		zap.String("method", message.Method), zap.String("name", rpc.Name(message)), zap.String("revision", speaking.version),
+		zap.Int("status", status), zap.Duration("duration", handler.clock().Sub(started)))
+}
+
+// noStream answers the GET of the older revisions.
+func (handler *Handler) noStream(writer http.ResponseWriter, request *http.Request) {
+	if _, admitted := handler.admit(writer, request); !admitted {
+		return
+	}
+
+	writer.Header().Set("Allow", "POST, DELETE")
+	refuse(writer, http.StatusMethodNotAllowed, nil, rpc.CodeInvalidRequest, humane.New("This server sends nothing outside of answers.",
+		"Send requests with POST."))
+}
+
+// end closes a session of the older revisions.
+func (handler *Handler) end(writer http.ResponseWriter, request *http.Request) {
+	from, admitted := handler.admit(writer, request)
+	if !admitted {
+		return
+	}
+
+	if held, valid := handler.sessionOf(request, from); valid {
+		from.server.Client.Close(request.Context(), owner(from, held.ID))
+	}
+
+	writer.WriteHeader(http.StatusNoContent)
+}

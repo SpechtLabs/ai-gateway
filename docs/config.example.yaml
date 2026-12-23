@@ -183,6 +183,18 @@ webSearch:                               # Claude's web search where the upstrea
   maxUses: 5
   retention: any                         # off for requests that need `none`, until S12 is answered
 
+mcp:                                     # MCP servers behind the gateway's sign-in, at <gateway>/mcp/<key>
+  servers:
+    docs:
+      url: "https://mcp.docs.example.com/mcp"
+      title: Documentation
+      auth: service                      # one credential for everyone; `none` sends nothing
+      credential: "gcp-sm://mcp-docs-token"
+  groups:
+    common: [docs]
+  access:
+    default: [common]
+
 # --- Rules about data -------------------------------------------------------
 
 dataPolicies:                            # every matching rule applies, the strictest wins

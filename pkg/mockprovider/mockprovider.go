@@ -33,13 +33,25 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	mcpmock "github.com/spechtlabs/ai-gateway/pkg/mcp/mock"
 )
+
+// slowTool is how long the tool `slow` of the MCP servers takes.
+const slowTool = 3 * time.Second
+
+// tools are the fake MCP servers.
+type tools struct {
+	modern *mcpmock.Server
+	legacy *mcpmock.Server
+}
 
 // Server is the fake outside world.
 type Server struct {
 	issuer   *issuer
 	searches *searches
 	clock    func() time.Time
+	tools    tools
 
 	mutex     sync.Mutex
 	providers map[string]*provider
@@ -61,7 +73,10 @@ func New(issuerURL string, options ...Option) (*Server, error) {
 		return nil, issuerErr
 	}
 
-	server := &Server{issuer: tokens, searches: &searches{}, clock: time.Now, providers: map[string]*provider{}}
+	server := &Server{
+		issuer: tokens, searches: &searches{}, clock: time.Now, providers: map[string]*provider{},
+		tools: tools{modern: mcpmock.NewModern(mcpmock.WithDelay(slowTool)), legacy: mcpmock.NewLegacy(mcpmock.WithDelay(slowTool))},
+	}
 	for _, option := range options {
 		option(server)
 	}
@@ -93,6 +108,10 @@ func (server *Server) Handler() http.Handler {
 	}
 
 	server.issuer.register(mux)
+
+	// One MCP server of each revision, for the gateway's MCP endpoints.
+	mux.Handle("/mcp/modern", server.tools.modern)
+	mux.Handle("/mcp/legacy", server.tools.legacy)
 
 	return mux
 }
