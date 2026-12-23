@@ -114,7 +114,7 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 	gate := retention.NewGate(residencies(settings))
 	watcher := snapshot.New(store, gate, signals.Logger)
 	shared := grace.New(stateotel.New(store, signals.Tracer), watcher.Blocked, signals.Logger)
-	serving := &serving{settings: settings, connections: connections, gate: gate, watcher: watcher, shared: shared, metrics: metrics, signals: signals, counters: store, contents: store, denials: store, replica: processID(), version: app.build.Version}
+	serving := &serving{settings: settings, connections: connections, gate: gate, watcher: watcher, shared: shared, metrics: metrics, signals: signals, counters: store, contents: store, denials: store, vault: store, replica: processID(), version: app.build.Version}
 	serving.refusals = refused.New(store, serving.replica)
 
 	handlers, handlersErr := serving.handlers(ctx)
@@ -122,7 +122,7 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 		return inference.failed(ctx, handlersErr)
 	}
 
-	tools, toolsErr := serving.mcp(handlers.verifier)
+	tools, toolsErr := serving.mcp(ctx, handlers.verifier)
 	if toolsErr != nil {
 		return inference.failed(ctx, toolsErr)
 	}
@@ -208,6 +208,7 @@ type serving struct {
 	counters    state.Counters
 	contents    state.Contents
 	denials     state.Denials
+	vault       state.Vault
 	refusals    *refused.Tally
 	replica     string
 	version     string
@@ -239,7 +240,7 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 		return nil, providersErr
 	}
 
-	keys, keysErr := serving.connections.newKeys(ctx, settings.Sealing)
+	keys, keysErr := serving.connections.newKeys(ctx, settings.Sealing, "sealing.keys")
 	if keysErr != nil {
 		return nil, keysErr
 	}

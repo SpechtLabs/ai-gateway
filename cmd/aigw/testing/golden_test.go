@@ -46,6 +46,7 @@ func adminRole(t *testing.T) string {
 	t.Helper()
 
 	started := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
+	farAway := time.Date(2100, time.January, 1, 0, 0, 0, 0, time.UTC)
 	answers := map[string]any{
 		"GET /.well-known/ai-gateway": v1alpha1.Discovery{},
 		"GET /v1/models": map[string]any{"data": []map[string]any{
@@ -137,6 +138,18 @@ func adminRole(t *testing.T) string {
 			Group:  v1alpha1.Group{ID: "019b76da-a800-7000-8000-00000000000b", Name: "design", Source: v1alpha1.GroupSourceSCIM, UsedBy: []string{}, LastSync: &started},
 			People: []v1alpha1.GroupMember{},
 		},
+		// GitHub is connected at a moment after every test, so that
+		// `aigw mcp connect` sees a sign-in newer than its own start.
+		"GET /api/v1/mcp/servers": v1alpha1.ToolServerList{Items: []v1alpha1.ToolServer{
+			{Key: "github", Title: "GitHub", Description: "Issues and pull requests.", URL: "https://ai.example.com/mcp/github", SignIn: "personal",
+				Status: v1alpha1.ToolServerConnected, Scopes: []string{"repo"}, ConnectedAt: &farAway, RenewedAt: &farAway},
+			{Key: "linear", Title: "Linear", URL: "https://ai.example.com/mcp/linear", SignIn: "personal", Status: v1alpha1.ToolServerNotConnected},
+			{Key: "handbook", Title: "Engineering handbook", URL: "https://ai.example.com/mcp/handbook", SignIn: "none", Status: v1alpha1.ToolServerReady},
+		}},
+		"POST /api/v1/mcp/servers/github/connection":   v1alpha1.ToolConnectionStart{URL: "https://github.example/login/oauth/authorize?state=once", ExpiresAt: farAway},
+		"POST /api/v1/mcp/servers/linear/connection":   v1alpha1.ToolConnectionStart{URL: "https://linear.example/oauth/authorize?state=once", ExpiresAt: farAway},
+		"DELETE /api/v1/mcp/servers/github/connection": v1alpha1.ToolConnectionEnd{Removed: true, Revoked: false},
+		"DELETE /api/v1/mcp/servers/linear/connection": v1alpha1.ToolConnectionEnd{},
 		"GET /api/v1/shadow/reports": v1alpha1.ShadowReportList{Items: []v1alpha1.ShadowReport{{
 			Run:      v1alpha1.ShadowRun{ID: "run_1", Tag: "v2", SamplePercent: 10, StartedAt: started, EndsAt: started.Add(time.Hour)},
 			Compared: 200, Identical: 197, Dropped: 1,
@@ -581,6 +594,24 @@ func TestGolden(t *testing.T) {
 		{name: "users-show-two", args: []string{"users", "show", "a", "b"}, wantExit: 2},
 		{name: "users-unknown-verb", args: []string{"users", "delete"}, wantExit: 2},
 		{name: "users-list-no-address", signedOut: true, args: []string{"users", "list"}, wantExit: 1},
+		{name: "mcp-help", args: []string{"mcp", "--help"}},
+		{name: "mcp-get-help", args: []string{"mcp", "get", "--help"}},
+		{name: "mcp-connect-help", args: []string{"mcp", "connect", "--help"}},
+		{name: "mcp-disconnect-help", args: []string{"mcp", "disconnect", "--help"}},
+		{name: "mcp-headers-help", args: []string{"mcp", "headers", "--help"}},
+		{name: "mcp-list", args: []string{"mcp", "list", "--address", address}},
+		{name: "mcp-list-json", args: []string{"mcp", "get", "--address", address, "-o", "json"}},
+		{name: "mcp-connect", args: []string{"mcp", "connect", "github", "--address", address}},
+		{name: "mcp-connect-no-browser", args: []string{"mcp", "connect", "github", "--no-browser", "--address", address}},
+		{name: "mcp-connect-no-wait", args: []string{"mcp", "connect", "linear", "--no-wait", "--address", address}},
+		{name: "mcp-connect-no-wait-json", args: []string{"mcp", "connect", "linear", "--no-wait", "--address", address, "-o", "json"}},
+		{name: "mcp-connect-unknown", args: []string{"mcp", "connect", "payroll", "--address", address}, wantExit: 1},
+		{name: "mcp-connect-nothing", args: []string{"mcp", "connect"}, wantExit: 2},
+		{name: "mcp-disconnect", args: []string{"mcp", "disconnect", "github", "--address", address}},
+		{name: "mcp-disconnect-not-connected", args: []string{"mcp", "disconnect", "linear", "--address", address}},
+		{name: "mcp-headers", args: []string{"mcp", "headers"}},
+		{name: "mcp-headers-signed-out", signedOut: true, args: []string{"mcp", "headers"}, wantExit: 1},
+		{name: "mcp-unknown-verb", args: []string{"mcp", "revoke"}, wantExit: 2},
 		{name: "groups-help", args: []string{"groups", "--help"}},
 		{name: "groups-get-help", args: []string{"groups", "get", "--help"}},
 		{name: "groups-list", args: []string{"groups", "list", "--address", address}},

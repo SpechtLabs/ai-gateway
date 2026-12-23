@@ -498,6 +498,54 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/servers:
+    get:
+      operationId: listToolServers
+      summary: "The MCP servers you can use"
+      description: "Every MCP server behind the gateway that the caller may use, with the address a client connects to and whether the caller has signed in to it. A server the caller may not use is left out."
+      responses:
+        '200':
+          description: "The MCP servers you can use"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolServerList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/servers/{server}/connection:
+    post:
+      operationId: connectToolServer
+      summary: "Start your sign-in at an MCP server"
+      description: "Returns the address of the server's consent page. Open it in the browser in which you are signed in to the dashboard: the answer is accepted from nobody else. The address works once and for ten minutes. Connecting again replaces the sign-in that was there."
+      parameters:
+        - $ref: '#/components/parameters/Server'
+        - $ref: '#/components/parameters/CSRF'
+      responses:
+        '200':
+          description: "Where to give your consent"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolConnectionStart' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: disconnectToolServer
+      summary: "Remove your sign-in at an MCP server"
+      description: "Deletes the tokens the gateway keeps for you, and tells the server to take them back. Not every server has a way to hear that: `revoked` says whether it did. Without it your consent still stands at the server, where only you can remove it."
+      parameters:
+        - $ref: '#/components/parameters/Server'
+        - $ref: '#/components/parameters/CSRF'
+      responses:
+        '200':
+          description: "What the disconnect did"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolConnectionEnd' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /api/v1/shadow/reports:
     get:
       operationId: listShadowReports
@@ -564,6 +612,12 @@ components:
       name: __Host-aigw-session
       description: The session of the web UI, which `/auth/login` starts.
   parameters:
+    Server:
+      name: server
+      in: path
+      required: true
+      description: The key of an MCP server
+      schema: { type: string }
     ID:
       name: id
       in: path
@@ -980,6 +1034,77 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/UsageEvent'
+    ToolServer:
+      description: "ToolServer is an MCP server behind the gateway, as the person who asks sees it."
+      type: object
+      required: [key, title, url, signIn, status]
+      properties:
+        key:
+          description: "Key names the server in addresses and commands."
+          type: string
+        title:
+          description: "Title is what people call it."
+          type: string
+        description:
+          description: "Description says in a sentence what it is for."
+          type: string
+        url:
+          description: "URL is the address a client connects to."
+          type: string
+        signIn:
+          description: "SignIn is `personal` if every person signs in to the server themselves, and `none` if there is nothing for them to do."
+          type: string
+          enum: [personal, none]
+        status:
+          description: "Status is `ready`, `connected`, `not_connected` or `expired`."
+          type: string
+          enum: [ready, connected, not_connected, expired]
+        scopes:
+          description: "Scopes are the permissions the person gave the gateway."
+          type: array
+          items:
+            type: string
+        connectedAt:
+          description: "ConnectedAt is when the person gave their consent."
+          type: string
+          format: date-time
+        renewedAt:
+          description: "RenewedAt is when the gateway last got new tokens from the server."
+          type: string
+          format: date-time
+    ToolServerList:
+      description: "ToolServerList is a list of MCP servers."
+      type: object
+      required: [items]
+      properties:
+        items:
+          description: "Items are the servers the person may use."
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolServer'
+    ToolConnectionStart:
+      description: "ToolConnectionStart is where a person gives their consent."
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url:
+          description: "URL is the consent page of the server. It works once, for ten minutes, and only in the browser of the person it was made for."
+          type: string
+        expiresAt:
+          description: "ExpiresAt is when the link stops working."
+          type: string
+          format: date-time
+    ToolConnectionEnd:
+      description: "ToolConnectionEnd says what a disconnect did."
+      type: object
+      required: [removed, revoked]
+      properties:
+        removed:
+          description: "Removed is true if there was a sign-in, which the gateway has now deleted."
+          type: boolean
+        revoked:
+          description: "Revoked is true if the server was told and took its tokens back. Without that, the person's consent still stands at the server, and only they can remove it there."
+          type: boolean
     Me:
       description: "Me is the person who is signed in."
       type: object

@@ -48,6 +48,13 @@ type Worker interface {
 	// SaveDenials stores why requests were refused before they started.
 	SaveDenials(ctx context.Context, denials []state.Denial) humane.Error
 
+	// SaveVault stores changed entries of the vault for MCP sign-ins. An
+	// entry only replaces an older version of itself.
+	SaveVault(ctx context.Context, entries []state.Vaulted) humane.Error
+
+	// Vault returns every entry of the vault, the removed ones included.
+	Vault(ctx context.Context) ([]state.Vaulted, humane.Error)
+
 	// ExpireDenials deletes the refusals from before the given moment.
 	ExpireDenials(ctx context.Context, before time.Time) humane.Error
 

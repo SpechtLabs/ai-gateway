@@ -1,0 +1,26 @@
+List the MCP servers you can use, and whether you are connected.
+
+A server that is `ready` needs nothing from you. One that is `not connected`
+wants your own account: run `aigw mcp connect` with its name. `sign-in ended`
+means the server stopped accepting the sign-in the gateway had for you, and
+connecting again fixes it.
+
+ADDRESS is what a coding agent connects to. `aigw setup` writes it there.
+
+Usage:
+  aigw mcp get [flags]
+
+Aliases:
+  get, list, ls, status
+
+Examples:
+  aigw mcp list
+  aigw mcp get --output json
+
+Flags:
+  -h, --help   help for get
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

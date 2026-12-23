@@ -41,6 +41,17 @@ async function openRow(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle");
 }
 
+const gitHub = (page: Page) => page.locator("li", { hasText: "GitHub" });
+
+/** The mock remembers a disconnect, and the pictures before it need GitHub connected. */
+async function connectGitHub(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    fetch("/api/v1/mcp/servers/github/connection", { method: "POST", headers: { "X-Aigw-Csrf": "1" } }),
+  );
+  await page.reload();
+  await gitHub(page).getByText("Connected", { exact: true }).waitFor();
+}
+
 const shots: Shot[] = [
   { name: "overview", path: "/" },
   { name: "overview-empty", path: "/", cookies: { mock_empty: "1" } },
@@ -55,6 +66,38 @@ const shots: Shot[] = [
   { name: "model-locked", path: "/models/view?name=claude-fable-5-2", cookies: { mock_role: "user" } },
   { name: "model-auto", path: "/models/view?name=auto" },
   { name: "connect", path: "/connect" },
+  { name: "tools", path: "/tools", prepare: connectGitHub },
+  { name: "tools-empty", path: "/tools", cookies: { mock_empty: "1" } },
+  { name: "tools-failed", path: "/tools", cookies: { mock_fail: "/api/v1/mcp" } },
+  {
+    name: "tools-disconnect",
+    path: "/tools",
+    prepare: async (page) => {
+      await connectGitHub(page);
+      await gitHub(page).getByRole("button", { name: "Disconnect" }).click();
+    },
+  },
+  {
+    name: "tools-disconnected",
+    path: "/tools",
+    prepare: async (page) => {
+      await connectGitHub(page);
+      await gitHub(page).getByRole("button", { name: "Disconnect" }).click();
+      await page.getByRole("button", { name: "Disconnect GitHub" }).click();
+      await page.getByRole("status").filter({ hasText: "is disconnected" }).waitFor();
+    },
+  },
+  { name: "tool-connect", path: "/tools/connect?server=linear" },
+  { name: "tool-connect-already", path: "/tools/connect?server=github" },
+  { name: "tool-connect-unknown", path: "/tools/connect?server=payroll" },
+  { name: "tool-connected", path: "/tools/connected?result=connected&server=linear" },
+  { name: "tool-canceled", path: "/tools/connected?result=canceled&server=linear" },
+  { name: "tool-expired", path: "/tools/connected?result=expired" },
+  { name: "tool-other-user", path: "/tools/connected?result=other-user&server=linear" },
+  {
+    name: "tool-refused",
+    path: "/tools/connected?result=refused&server=linear&detail=invalid_scope%3A+the+scope+write+is+not+allowed",
+  },
   { name: "admin-usage", path: "/admin/usage" },
   { name: "flow", path: "/admin/usage", clip: flowSection },
   {

@@ -1,0 +1,4 @@
+Error: `aigw mcp connect` needs the name of one server, from `aigw mcp list`.
+  - Usage: aigw mcp connect <server> [flags]
+  - For example: `aigw mcp connect github`
+  - Run `aigw mcp connect --help` for more.

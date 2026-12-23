@@ -190,8 +190,20 @@ mcp:                                     # MCP servers behind the gateway's sign
       title: Documentation
       auth: service                      # one credential for everyone; `none` sends nothing
       credential: "gcp-sm://mcp-docs-token"
+    github:
+      url: "https://api.githubcopilot.com/mcp/"
+      title: GitHub
+      auth: user                         # every person signs in themselves, once, in the browser
+      oauth:                             # optional: without a client the gateway registers itself
+        clientId: Iv1.example            # redirect address: <dashboard>/auth/mcp/callback
+        clientSecret: "gcp-sm://mcp-github"
+        scopes: [repo, "read:org"]
+  vault:                                 # seals people's tokens; other keys than `sealing`
+    active: "2026-12"
+    keys:
+      - { id: "2026-12", secret: "gcp-sm://mcp-vault-2026-12" }
   groups:
-    common: [docs]
+    common: [docs, github]
   access:
     default: [common]
 

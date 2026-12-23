@@ -13,6 +13,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/groups"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/login"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/logout"
+	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/mcp"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/migrate"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/models"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/policy"
@@ -62,6 +63,7 @@ func NewRoot(options ...Option) *cobra.Command {
 		setup.NewCommand(setup.WithApp(application), setup.WithSessions(sessions)),
 		status.NewCommand(status.WithApp(application), status.WithSessions(sessions)),
 		token.NewCommand(token.WithSessions(sessions)),
+		mcp.NewCommand(mcp.WithClient(admins), mcp.WithSessions(sessions), mcp.WithBrowser(resolved.browser), mcp.WithPause(resolved.pause)),
 		run.NewCommand(run.WithSessions(sessions), run.WithStart(resolved.start)),
 	)...)...)
 

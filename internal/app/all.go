@@ -11,6 +11,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/scim"
 	"github.com/spechtlabs/ai-gateway/pkg/lifecycle"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/connect"
 	"github.com/spechtlabs/ai-gateway/pkg/store/postgres"
 	"github.com/spechtlabs/ai-gateway/pkg/telemetry/metric"
 )
@@ -19,7 +20,7 @@ import (
 // address serves everything. A load balancer in front of three services
 // splits the same way, and the inference API has the rest.
 func adminPaths() []string {
-	return []string{"/ui", adminapi.UIPath, "/api/", "/auth/", "GET /{$}", scim.Path}
+	return []string{"/ui", adminapi.UIPath, "/api/", "/auth/", "GET /{$}", scim.Path, "GET " + connect.DocumentPath}
 }
 
 // All runs the inference API, the web UI with its API, and the background

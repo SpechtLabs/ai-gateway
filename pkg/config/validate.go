@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -625,6 +626,15 @@ func (config *Config) checkMCPServer(found *problems, key string, server MCPServ
 		found.addf("Set %s.transport to `http`, or remove it. Servers that only speak the older SSE transport can't be used yet.", where)
 	}
 
+	config.checkMCPAuth(found, where, server)
+
+	if server.Timeout < 0 {
+		found.addf("Set %s.timeout above 0, or remove it.", where)
+	}
+}
+
+// checkMCPAuth checks how the gateway signs in to a server.
+func (config *Config) checkMCPAuth(found *problems, where string, server MCPServer) {
 	switch server.Auth {
 	case "", MCPAuthNone:
 		if server.Credential != "" {
@@ -634,12 +644,38 @@ func (config *Config) checkMCPServer(found *problems, key string, server MCPServ
 		if server.Credential == "" {
 			found.addf("Set %s.credential to a reference to the secret, such as `gcp-sm://name`.", where)
 		}
+	case MCPAuthUser:
+		config.checkMCPSignIn(found, where, server)
 	default:
-		found.addf("Set %s.auth to `none` or `service`.", where)
+		found.addf("Set %s.auth to `none`, `service` or `user`.", where)
 	}
 
-	if server.Timeout < 0 {
-		found.addf("Set %s.timeout above 0, or remove it.", where)
+	if server.Auth != MCPAuthUser && !reflect.DeepEqual(server.OAuth, MCPOAuth{}) {
+		found.addf("Set %s.auth to `user`, or remove its `oauth`: only a person's own sign-in uses it.", where)
+	}
+}
+
+// checkMCPSignIn checks a server people sign in to themselves.
+func (config *Config) checkMCPSignIn(found *problems, where string, server MCPServer) {
+	if server.Credential != "" {
+		found.addf("Remove %s.credential: with `auth: user` every person brings their own sign-in.", where)
+	}
+
+	if config.MCP.Vault.Active == "" {
+		found.addf("Set `mcp.vault`: %s keeps people's tokens, and they are sealed with its keys. Create a key with `openssl rand -base64 32`.", where)
+	}
+
+	if server.OAuth.ClientSecret != "" && server.OAuth.ClientID == "" {
+		found.addf("Set %s.oauth.clientId: a secret belongs to a client.", where)
+	}
+
+	if server.OAuth.MetadataURL == "" {
+		return
+	}
+
+	address, parseErr := url.Parse(server.OAuth.MetadataURL)
+	if parseErr != nil || address.Host == "" || address.Scheme != "https" && !config.Development && !server.Private {
+		found.addf("Set %s.oauth.metadataUrl to the https address of the authorization server's metadata document.", where)
 	}
 }
 

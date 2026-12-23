@@ -56,7 +56,7 @@ func (handler *Handler) dispatch(writer http.ResponseWriter, request *http.Reque
 func (handler *Handler) initialize(writer http.ResponseWriter, request *http.Request, passing exchange) int {
 	opened := session.New(passing.principal.ID, passing.key, passing.era.version, handler.clock())
 
-	facts, factsErr := passing.server.Client.Describe(request.Context(), owner(passing.caller, opened.ID))
+	facts, _, factsErr := handler.describe(request, passing, owner(passing.caller, opened.ID))
 	if factsErr != nil {
 		return unavailable(writer, passing.message.ID, factsErr)
 	}
@@ -91,7 +91,7 @@ func (handler *Handler) discover(writer http.ResponseWriter, request *http.Reque
 		return http.StatusNotFound
 	}
 
-	facts, factsErr := passing.server.Client.Describe(request.Context(), owner(passing.caller, ""))
+	facts, lifetime, factsErr := handler.describe(request, passing, owner(passing.caller, ""))
 	if factsErr != nil {
 		return unavailable(writer, passing.message.ID, factsErr)
 	}
@@ -101,7 +101,7 @@ func (handler *Handler) discover(writer http.ResponseWriter, request *http.Reque
 		"supportedVersions": []string{rpc.Stateless},
 		"capabilities":      offered(facts.Capabilities),
 		"_meta":             map[string]any{rpc.MetaServerInfo: handler.serverInfo(passing, facts)},
-		"ttlMs":             discoveryLifetime,
+		"ttlMs":             lifetime,
 		// What a person may use depends on who they are.
 		"cacheScope": "private",
 	}

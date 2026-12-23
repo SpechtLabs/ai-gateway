@@ -1,0 +1,6 @@
+NAME      STATUS         ADDRESS                              TITLE
+github    connected      https://ai.example.com/mcp/github    GitHub
+linear    not connected  https://ai.example.com/mcp/linear    Linear
+handbook  ready          https://ai.example.com/mcp/handbook  Engineering handbook
+
+Connect your account with `aigw mcp connect linear`.

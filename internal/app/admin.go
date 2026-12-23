@@ -19,6 +19,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/identity/jwt"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/session"
 	"github.com/spechtlabs/ai-gateway/pkg/lifecycle"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/connect"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/budget"
 	"github.com/spechtlabs/ai-gateway/pkg/routing/route"
 	"github.com/spechtlabs/ai-gateway/pkg/shadow"
@@ -110,23 +111,20 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 		return people.failed(ctx, scimErr)
 	}
 
-	signIn := http.NewServeMux()
-	manager.Register(signIn)
-
-	stored, storedErr := connections.contentStore(ctx, settings)
-	if storedErr != nil {
-		return people.failed(ctx, storedErr)
+	signIn, parts, partsErr := connections.adminParts(ctx, settings, shared, manager, signals, app.build.Version)
+	if partsErr != nil {
+		return people.failed(ctx, partsErr)
 	}
 
-	handler := adminapi.New(database, shared, manager, budgets, newCatalog(settings),
+	handler := adminapi.New(database, shared, manager, budgets, newCatalog(settings), append(parts,
 		adminapi.WithAdminGroups(settings.Auth.AdminGroups), adminapi.WithViewerGroups(settings.Auth.ViewerGroups),
-		adminapi.WithContentStore(stored),
 		adminapi.WithConfig(view), listsProvisioned(settings, database), adminapi.WithSupport(settings.Admin.Support.Name, settings.Admin.Support.URL), adminapi.WithDiscovery(discoveryOf(settings, app.build.Version)), adminapi.WithLogger(signals.Logger), adminapi.WithSignIn(signIn), adminapi.WithPrefix(settings.PathPrefix()), adminapi.WithWebUI(web.NewHandler(web.WithPrefix(settings.PathPrefix()))),
 		adminapi.WithShadowCandidates(slices.Sorted(maps.Keys(settings.Shadow.Candidates))), adminapi.WithShadowNumbers(&numbers{counters: shared}),
-	)
+	)...)
 
 	people.register = func(mux *http.ServeMux) {
 		mux.Handle("/", handler)
+		mux.Handle("GET "+connect.DocumentPath, signIn)
 		provisioning(mux)
 	}
 	people.ready = watcher.Informed
@@ -265,7 +263,7 @@ func (connections *connections) contentStore(ctx context.Context, settings *conf
 		return stored, nil
 	}
 
-	keys, keysErr := connections.newKeys(ctx, settings.Sealing)
+	keys, keysErr := connections.newKeys(ctx, settings.Sealing, "sealing.keys")
 	if keysErr != nil {
 		return stored, humane.Wrap(keysErr, "The stored content can't be opened without the sealing keys.",
 			"Give the admin role the same `sealing.keys` as the replicas, or set `store.content` to `none`.")

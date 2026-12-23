@@ -332,6 +332,64 @@ func (client *Client) Group(ctx context.Context, identifier string) (v1alpha1.Gr
 }
 
 // refused passes on what the gateway said.
+// ToolServers returns the MCP servers the caller may use, with where they
+// stand with each.
+func (client *Client) ToolServers(ctx context.Context) (v1alpha1.ToolServerList, humane.Error) {
+	var list v1alpha1.ToolServerList
+
+	return list, client.call(ctx, http.MethodGet, "/api/v1/mcp/servers", nil, &list)
+}
+
+// ConnectToolServer starts the caller's sign-in at an MCP server, and
+// returns where they give their consent.
+func (client *Client) ConnectToolServer(ctx context.Context, key string) (v1alpha1.ToolConnectionStart, humane.Error) {
+	var start v1alpha1.ToolConnectionStart
+
+	return start, client.call(ctx, http.MethodPost, "/api/v1/mcp/servers/"+url.PathEscape(key)+"/connection", nil, &start)
+}
+
+// DisconnectToolServer removes the caller's sign-in at an MCP server.
+func (client *Client) DisconnectToolServer(ctx context.Context, key string) (v1alpha1.ToolConnectionEnd, humane.Error) {
+	var end v1alpha1.ToolConnectionEnd
+
+	return end, client.call(ctx, http.MethodDelete, "/api/v1/mcp/servers/"+url.PathEscape(key)+"/connection", nil, &end)
+}
+
+// AwaitToolServer waits until the caller's sign-in at an MCP server is
+// newer than `since`, asking every `pause`. It returns the server as soon
+// as it is connected, and what it is otherwise when ctx ends.
+func (client *Client) AwaitToolServer(ctx context.Context, key string, since time.Time, pause time.Duration) (v1alpha1.ToolServer, humane.Error) {
+	ticker := time.NewTicker(pause) //nolint:golint-sl,nolintlint // A pause between two questions. Nothing depends on when it ends.
+	defer ticker.Stop()
+
+	var last v1alpha1.ToolServer
+
+	for {
+		list, listErr := client.ToolServers(ctx)
+		if listErr != nil && ctx.Err() == nil {
+			return last, listErr
+		}
+
+		for _, server := range list.Items {
+			if server.Key != key {
+				continue
+			}
+
+			last = server
+
+			if server.Status == v1alpha1.ToolServerConnected && server.ConnectedAt != nil && server.ConnectedAt.After(since) {
+				return server, nil
+			}
+		}
+
+		select {
+		case <-ctx.Done():
+			return last, nil
+		case <-ticker.C:
+		}
+	}
+}
+
 func refused(status int, body []byte) humane.Error {
 	var answer v1alpha1.Error
 	if json.Unmarshal(body, &answer) != nil || answer.Message == "" {

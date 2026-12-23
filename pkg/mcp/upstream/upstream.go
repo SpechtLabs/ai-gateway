@@ -69,6 +69,10 @@ type Call struct {
 	// and their client's session if it has one.
 	Owner string
 
+	// User is the person who calls, as `issuer:user`. A server people
+	// sign in to gets their own token.
+	User string
+
 	// Message is the parsed message and Body its bytes.
 	Message rpc.Message
 	Body    []byte
@@ -87,6 +91,7 @@ type Client struct {
 	address string
 	doer    *http.Client
 	source  credential.Source
+	grants  Grants
 	header  string
 	timeout time.Duration
 	clock   func() time.Time
@@ -118,6 +123,20 @@ func WithCredential(source credential.Source, header string) Option {
 			client.header = http.CanonicalHeaderKey(header)
 		}
 	}
+}
+
+// Grants hands out what a server gave to a person.
+type Grants interface {
+	// Token returns the person's access token for the server.
+	Token(ctx context.Context, user, server string) (string, humane.Error)
+
+	// Renew returns another token than the one the server just refused.
+	Renew(ctx context.Context, user, server, refused string) (string, humane.Error)
+}
+
+// WithGrants sends every person's own token, which the grants hand out.
+func WithGrants(grants Grants) Option {
+	return func(client *Client) { client.grants = grants }
 }
 
 // WithTimeout bounds one call.
@@ -156,13 +175,13 @@ func New(name, address string, doer *http.Client, options ...Option) *Client {
 
 // Describe returns what the server says about itself. For an older server
 // that opens the owner's session.
-func (client *Client) Describe(ctx context.Context, owner string) (Facts, humane.Error) {
-	facts, factsErr := client.era(ctx)
+func (client *Client) Describe(ctx context.Context, owner, user string) (Facts, humane.Error) {
+	facts, factsErr := client.era(ctx, user)
 	if factsErr != nil || facts.Modern {
 		return facts, factsErr
 	}
 
-	opened, openErr := client.open(ctx, owner)
+	opened, openErr := client.open(ctx, owner, user)
 	if openErr != nil {
 		return Facts{}, openErr
 	}
@@ -173,13 +192,13 @@ func (client *Client) Describe(ctx context.Context, owner string) (Facts, humane
 // Send passes the call on and returns the server's answer as it is. The
 // caller closes its body, which also ends the call.
 func (client *Client) Send(ctx context.Context, call Call) (*http.Response, humane.Error) {
-	facts, factsErr := client.era(ctx)
+	facts, factsErr := client.era(ctx, call.User)
 	if factsErr != nil {
 		return nil, factsErr
 	}
 
 	if facts.Modern {
-		return client.post(ctx, client.timeout, modernBody(call), modernHeader(call))
+		return client.post(ctx, client.timeout, modernBody(call), modernHeader(call), call.User)
 	}
 
 	return client.sendLegacy(ctx, call)
@@ -188,12 +207,12 @@ func (client *Client) Send(ctx context.Context, call Call) (*http.Response, huma
 // sendLegacy sends within the owner's session. A server that has forgotten
 // the session answers 404, and gets the call again in a new one.
 func (client *Client) sendLegacy(ctx context.Context, call Call) (*http.Response, humane.Error) {
-	opened, openErr := client.open(ctx, call.Owner)
+	opened, openErr := client.open(ctx, call.Owner, call.User)
 	if openErr != nil {
 		return nil, openErr
 	}
 
-	answer, sendErr := client.post(ctx, client.timeout, call.Body, legacyHeader(opened))
+	answer, sendErr := client.post(ctx, client.timeout, call.Body, legacyHeader(opened), call.User)
 	if sendErr != nil || answer.StatusCode != http.StatusNotFound {
 		return answer, sendErr
 	}
@@ -202,16 +221,16 @@ func (client *Client) sendLegacy(ctx context.Context, call Call) (*http.Response
 
 	client.forget(call.Owner, opened)
 
-	opened, openErr = client.open(ctx, call.Owner)
+	opened, openErr = client.open(ctx, call.Owner, call.User)
 	if openErr != nil {
 		return nil, openErr
 	}
 
-	return client.post(ctx, client.timeout, call.Body, legacyHeader(opened))
+	return client.post(ctx, client.timeout, call.Body, legacyHeader(opened), call.User)
 }
 
 // Close ends the owner's session with an older server, if there is one.
-func (client *Client) Close(ctx context.Context, owner string) {
+func (client *Client) Close(ctx context.Context, owner, user string) {
 	client.mutex.Lock()
 	opened := client.sessions[owner]
 	delete(client.sessions, owner)
@@ -223,62 +242,101 @@ func (client *Client) Close(ctx context.Context, owner string) {
 
 	// The server may refuse or not know DELETE. Either way the session is
 	// gone for the gateway.
-	if answer, sendErr := client.do(ctx, setupTimeout, http.MethodDelete, nil, legacyHeader(opened)); sendErr == nil {
+	if answer, sendErr := client.do(ctx, setupTimeout, http.MethodDelete, nil, legacyHeader(opened), user); sendErr == nil {
 		_ = answer.Body.Close()
 	}
 }
 
 // post sends one message.
-func (client *Client) post(ctx context.Context, timeout time.Duration, body []byte, header http.Header) (*http.Response, humane.Error) {
+func (client *Client) post(ctx context.Context, timeout time.Duration, body []byte, header http.Header, user string) (*http.Response, humane.Error) {
 	header.Set("Content-Type", "application/json")
 	header.Set("Accept", "application/json, text/event-stream")
 
-	return client.do(ctx, timeout, http.MethodPost, body, header)
+	return client.do(ctx, timeout, http.MethodPost, body, header, user)
 }
 
-// do sends one request with the gateway's sign-in. The timeout covers the
-// answer's body too, and ends when the body is closed.
-func (client *Client) do(ctx context.Context, timeout time.Duration, method string, body []byte, header http.Header) (*http.Response, humane.Error) {
+// do sends one request with the sign-in the server asks for. A server
+// that refuses a person's token gets the request once more with the next
+// one, because a token can end before its time: the person may have
+// signed out at the server, or the server may count differently.
+func (client *Client) do(ctx context.Context, timeout time.Duration, method string, body []byte, header http.Header, user string) (*http.Response, humane.Error) {
+	answer, used, sendErr := client.attempt(ctx, timeout, method, body, header, user, "")
+	if sendErr != nil || client.grants == nil || answer.StatusCode != http.StatusUnauthorized {
+		return answer, sendErr
+	}
+
+	_ = answer.Body.Close()
+
+	next, renewErr := client.grants.Renew(ctx, user, client.name, used)
+	if renewErr != nil {
+		return nil, renewErr
+	}
+
+	answer, _, sendErr = client.attempt(ctx, timeout, method, body, header.Clone(), user, next)
+
+	return answer, sendErr
+}
+
+// attempt sends the request once and returns the secret it carried. The
+// timeout covers the answer's body too, and ends when the body is closed.
+func (client *Client) attempt(ctx context.Context, timeout time.Duration, method string, body []byte, header http.Header, user, token string) (*http.Response, string, humane.Error) {
 	bounded, cancel := context.WithTimeout(ctx, timeout)
 
 	request, buildErr := http.NewRequestWithContext(bounded, method, client.address, bytes.NewReader(body))
 	if buildErr != nil {
 		cancel()
 
-		return nil, humane.Wrap(buildErr, "The address of the MCP server "+client.name+" can't be used.", "Check `mcp.servers."+client.name+".url`.")
+		return nil, "", humane.Wrap(buildErr, "The address of the MCP server "+client.name+" can't be used.", "Check `mcp.servers."+client.name+".url`.")
 	}
 
 	request.Header = header
 	request.Header.Set("User-Agent", "aigw/"+client.agent)
 
-	if signErr := client.sign(bounded, request); signErr != nil {
+	used, signErr := client.sign(bounded, request, user, token)
+	if signErr != nil {
 		cancel()
 
-		return nil, signErr
+		return nil, "", signErr
 	}
 
 	answer, sendErr := client.doer.Do(request)
 	if sendErr != nil {
 		cancel()
 
-		return nil, humane.Wrap(sendErr, "The MCP server "+client.name+" can't be reached.",
+		return nil, "", humane.Wrap(sendErr, "The MCP server "+client.name+" can't be reached.",
 			"Try again.", "Check `mcp.servers."+client.name+".url` if it keeps happening.")
 	}
 
 	answer.Body = &timedBody{ReadCloser: answer.Body, cancel: cancel}
 
-	return answer, nil
+	return answer, used, nil
 }
 
-// sign adds the shared credential, if the server has one.
-func (client *Client) sign(ctx context.Context, request *http.Request) humane.Error {
+// sign adds the person's token or the shared credential, whichever the
+// server has, and returns it. A token that is passed in is used as it is.
+func (client *Client) sign(ctx context.Context, request *http.Request, user, token string) (string, humane.Error) {
+	if client.grants != nil {
+		if token == "" {
+			granted, grantErr := client.grants.Token(ctx, user, client.name)
+			if grantErr != nil {
+				return "", grantErr
+			}
+
+			token = granted
+		}
+
+		request.Header.Set(authorization, "Bearer "+token)
+
+		return token, nil
+	}
+
 	if client.source == nil {
-		return nil
+		return "", nil
 	}
 
 	secret, secretErr := client.source.Token(ctx)
 	if secretErr != nil {
-		return humane.Wrap(secretErr, "The gateway's credential for the MCP server "+client.name+" can't be read.",
+		return "", humane.Wrap(secretErr, "The gateway's credential for the MCP server "+client.name+" can't be read.",
 			"Check `mcp.servers."+client.name+".credential`.")
 	}
 
@@ -288,7 +346,7 @@ func (client *Client) sign(ctx context.Context, request *http.Request) humane.Er
 
 	request.Header.Set(client.header, secret)
 
-	return nil
+	return secret, nil
 }
 
 // timedBody ends the call's timeout with the body.

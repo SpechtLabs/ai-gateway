@@ -42,8 +42,10 @@ const slowTool = 3 * time.Second
 
 // tools are the fake MCP servers.
 type tools struct {
-	modern *mcpmock.Server
-	legacy *mcpmock.Server
+	modern   *mcpmock.Server
+	legacy   *mcpmock.Server
+	personal *mcpmock.Server
+	consent  *mcpmock.Issuer
 }
 
 // Server is the fake outside world.
@@ -75,7 +77,13 @@ func New(issuerURL string, options ...Option) (*Server, error) {
 
 	server := &Server{
 		issuer: tokens, searches: &searches{}, clock: time.Now, providers: map[string]*provider{},
-		tools: tools{modern: mcpmock.NewModern(mcpmock.WithDelay(slowTool)), legacy: mcpmock.NewLegacy(mcpmock.WithDelay(slowTool))},
+		tools: tools{
+			modern: mcpmock.NewModern(mcpmock.WithDelay(slowTool)), legacy: mcpmock.NewLegacy(mcpmock.WithDelay(slowTool)),
+			personal: mcpmock.NewModern(mcpmock.WithDelay(slowTool)),
+			// A browser reaches the consent page where it reaches the issuer
+			// of the sign-in, whatever name the gateway knows the mock by.
+			consent: mcpmock.NewIssuer(mcpmock.WithBrowserURL(issuerURL)),
+		},
 	}
 	for _, option := range options {
 		option(server)
@@ -112,6 +120,11 @@ func (server *Server) Handler() http.Handler {
 	// One MCP server of each revision, for the gateway's MCP endpoints.
 	mux.Handle("/mcp/modern", server.tools.modern)
 	mux.Handle("/mcp/legacy", server.tools.legacy)
+
+	// And one that every person signs in to themselves, with its own
+	// authorization server, which asks for consent on a page.
+	server.tools.consent.Register(mux)
+	server.tools.consent.Protect(mux, "/mcp/personal", server.tools.personal)
 
 	return mux
 }

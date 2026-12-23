@@ -2,6 +2,7 @@ package mocks
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -34,6 +35,44 @@ type Worker struct {
 
 	denials      []state.Denial
 	deniedBefore time.Time
+
+	vault map[string]state.Vaulted
+}
+
+// SaveVault implements store.Worker.
+func (worker *Worker) SaveVault(_ context.Context, entries []state.Vaulted) humane.Error {
+	if worker.Problem != nil {
+		return worker.Problem
+	}
+
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	if worker.vault == nil {
+		worker.vault = map[string]state.Vaulted{}
+	}
+
+	for _, entry := range entries {
+		key := entry.Kind + "\x00" + entry.User + "\x00" + entry.Server
+		if worker.vault[key].Version < entry.Version {
+			worker.vault[key] = entry
+		}
+	}
+
+	return nil
+}
+
+// Vault implements store.Worker.
+func (worker *Worker) Vault(context.Context) ([]state.Vaulted, humane.Error) {
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	entries := make([]state.Vaulted, 0, len(worker.vault))
+	for _, key := range slices.Sorted(maps.Keys(worker.vault)) {
+		entries = append(entries, worker.vault[key])
+	}
+
+	return entries, worker.Problem
 }
 
 // SaveRefusals implements store.Worker.

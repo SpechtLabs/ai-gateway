@@ -137,6 +137,9 @@ Without a role you see your own usage, a viewer sees everyone's, and only an adm
 | `GET /api/v1/usage/summary` | user | Totals by `user`, `group`, `model`, `upstream`, `client`, `session`, `day` or `hour`, with the time spent, the failures a provider caused and the requests that needed a second provider. `top=N` keeps the N most expensive values of the first dimension and adds the rest up in rows whose key for it is empty |
 | `GET /api/v1/sessions`, `/sessions/{id}` | user | Conversations and their cost |
 | `GET /api/v1/filter/properties` | user | The names and types a filter expression can use, for the search field of the web UI and for `aigw usage get` |
+| `GET /api/v1/mcp/servers` | user | [The MCP servers you may use](../guides/mcp-servers.md), with the address a client connects to and your `status` at each: `ready`, `connected`, `not_connected` or `expired` |
+| `POST /api/v1/mcp/servers/{server}/connection` | user | Starts your own sign-in at a server with `auth: user`, and returns the `url` of its consent page. It works once, for ten minutes, and its answer counts only in a browser where you are signed in to the web UI |
+| `DELETE /api/v1/mcp/servers/{server}/connection` | user | Deletes your sign-in at a server. `revoked` says whether the server took its tokens back as well |
 | `GET /api/v1/users`, `/users/{id}`, `/users/{id}/budgets` | viewer | People and their budgets. With SCIM, the list also has [the people the identity provider sent](#people-and-groups) |
 | `GET /api/v1/groups`, `/groups/{id}` | viewer | [The groups rules can name](#people-and-groups), and the people in one of them |
 | `GET /api/v1/upstreams` | viewer | Health, quota and retention proof of each upstream. `mock` is true for the fake provider of a development setup; requests to every other upstream are billed by a real provider |

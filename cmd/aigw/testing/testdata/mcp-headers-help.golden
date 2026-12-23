@@ -1,0 +1,24 @@
+Print the headers that sign a coding agent in to the gateway's MCP servers, as
+one JSON object, for programs that run a command to get them. `aigw setup`
+makes the coding agents run it that can.
+
+The header carries the token of your gateway sign-in, as `aigw token` prints
+it. aigw gets the next one by itself before it ends, so a program runs the
+command whenever it connects and doesn't keep the output.
+
+The output is a secret: it lets anyone act as you at the gateway until the
+token ends.
+
+Usage:
+  aigw mcp headers [flags]
+
+Examples:
+  aigw mcp headers
+
+Flags:
+  -h, --help   help for headers
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

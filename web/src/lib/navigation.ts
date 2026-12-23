@@ -33,6 +33,13 @@ export const destinations: readonly Destination[] = [
     group: "You",
   },
   {
+    href: "/tools",
+    label: "Tools",
+    about: "MCP servers your agent can use, and your sign-ins there",
+    key: "t",
+    group: "You",
+  },
+  {
     href: "/connect",
     label: "Connect",
     about: "Set up Claude Code, Codex and your own code",

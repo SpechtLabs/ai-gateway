@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"maps"
 	"slices"
 
@@ -15,7 +16,7 @@ import (
 )
 
 // mcp builds the MCP endpoints, or nothing without a server.
-func (serving *serving) mcp(verifier identity.Verifier) (*mcpendpoint.Handler, humane.Error) {
+func (serving *serving) mcp(ctx context.Context, verifier identity.Verifier) (*mcpendpoint.Handler, humane.Error) {
 	settings := serving.settings
 	if len(settings.MCP.Servers) == 0 {
 		return nil, nil //nolint:nilnil // no servers is a valid configuration, not a failure
@@ -24,6 +25,12 @@ func (serving *serving) mcp(verifier identity.Verifier) (*mcpendpoint.Handler, h
 	// Two clients, so that the check of the address is a property of the
 	// connection and not a decision per request.
 	public, private := dial.NewClient(), dial.NewClient(dial.WithPrivate(true))
+
+	personal, personalErr := serving.connections.newSignIns(ctx, settings, serving.vault, serving.version)
+	if personalErr != nil {
+		return nil, personalErr
+	}
+
 	servers := make(map[string]mcpendpoint.Server, len(settings.MCP.Servers))
 
 	for _, key := range slices.Sorted(maps.Keys(settings.MCP.Servers)) {
@@ -44,9 +51,13 @@ func (serving *serving) mcp(verifier identity.Verifier) (*mcpendpoint.Handler, h
 			doer = private
 		}
 
-		servers[key] = mcpendpoint.Server{Client: upstream.New(key, server.URL, doer, options...), Title: server.Title}
+		if server.Auth == config.MCPAuthUser {
+			options = append(options, upstream.WithGrants(personal.keeper))
+		}
+
+		servers[key] = mcpendpoint.Server{Client: upstream.New(key, server.URL, doer, options...), Title: server.Title, Personal: server.Auth == config.MCPAuthUser}
 	}
 
 	return mcpendpoint.New(verifier, servers, access.New(settings.MCP), serving.signals.Logger,
-		mcpendpoint.WithBlocked(serving.watcher.Blocked), mcpendpoint.WithPublicURL(settings.Server.PublicURL), mcpendpoint.WithVersion(serving.version)), nil
+		mcpendpoint.WithBlocked(serving.watcher.Blocked), mcpendpoint.WithPublicURL(settings.Server.PublicURL), mcpendpoint.WithDashboard(settings.DashboardURL()), mcpendpoint.WithVersion(serving.version)), nil
 }

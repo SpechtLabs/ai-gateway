@@ -17,7 +17,7 @@ import (
 // specification tells clients to: the request without a session first, and
 // `initialize` if the server doesn't know that.
 // https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
-func (client *Client) era(ctx context.Context) (Facts, humane.Error) {
+func (client *Client) era(ctx context.Context, user string) (Facts, humane.Error) {
 	client.mutex.Lock()
 	facts, fresh := client.facts, client.clock().Sub(client.known) < factsLifetime && !client.known.IsZero()
 	client.mutex.Unlock()
@@ -26,7 +26,7 @@ func (client *Client) era(ctx context.Context) (Facts, humane.Error) {
 		return facts, nil
 	}
 
-	facts, askErr := client.discover(ctx)
+	facts, askErr := client.discover(ctx, user)
 	if askErr != nil {
 		return Facts{}, askErr
 	}
@@ -40,12 +40,12 @@ func (client *Client) era(ctx context.Context) (Facts, humane.Error) {
 
 // discover asks the server what it supports. Anything but a list with the
 // modern revision in it means an older server.
-func (client *Client) discover(ctx context.Context) (Facts, humane.Error) {
+func (client *Client) discover(ctx context.Context, user string) (Facts, humane.Error) {
 	header := http.Header{}
 	header.Set(rpc.HeaderVersion, rpc.Stateless)
 	header.Set(rpc.HeaderMethod, rpc.MethodDiscover)
 
-	answer, sendErr := client.post(ctx, setupTimeout, discoverRequest(client.agent), header)
+	answer, sendErr := client.post(ctx, setupTimeout, discoverRequest(client.agent), header, user)
 	if sendErr != nil {
 		return Facts{}, sendErr
 	}
@@ -73,7 +73,7 @@ func (client *Client) discover(ctx context.Context) (Facts, humane.Error) {
 
 // open returns the owner's session with an older server, and starts one if
 // there is none.
-func (client *Client) open(ctx context.Context, owner string) (*session, humane.Error) {
+func (client *Client) open(ctx context.Context, owner, user string) (*session, humane.Error) {
 	now := client.clock()
 
 	client.mutex.Lock()
@@ -88,7 +88,7 @@ func (client *Client) open(ctx context.Context, owner string) (*session, humane.
 
 	client.mutex.Unlock()
 
-	opened, startErr := client.initialize(ctx)
+	opened, startErr := client.initialize(ctx, user)
 	if startErr != nil {
 		return nil, startErr
 	}
@@ -134,8 +134,8 @@ func (client *Client) evict(now time.Time) {
 }
 
 // initialize runs the handshake of the older revisions.
-func (client *Client) initialize(ctx context.Context) (*session, humane.Error) {
-	answer, sendErr := client.post(ctx, setupTimeout, initializeRequest(client.agent), http.Header{})
+func (client *Client) initialize(ctx context.Context, user string) (*session, humane.Error) {
+	answer, sendErr := client.post(ctx, setupTimeout, initializeRequest(client.agent), http.Header{}, user)
 	if sendErr != nil {
 		return nil, sendErr
 	}
@@ -158,7 +158,7 @@ func (client *Client) initialize(ctx context.Context) (*session, humane.Error) {
 	}}
 
 	// The server may only be used after this notification.
-	ready, readyErr := client.post(ctx, setupTimeout, []byte(`{"jsonrpc":"2.0","method":"`+rpc.MethodInitialized+`"}`), legacyHeader(opened))
+	ready, readyErr := client.post(ctx, setupTimeout, []byte(`{"jsonrpc":"2.0","method":"`+rpc.MethodInitialized+`"}`), legacyHeader(opened), user)
 	if readyErr != nil {
 		return nil, readyErr
 	}

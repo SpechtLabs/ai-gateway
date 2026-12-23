@@ -1,0 +1,31 @@
+Connect your own account at an MCP server.
+
+The command prints the address of the server's sign-in page and opens it in
+your browser. There you sign in to the server and allow the gateway. The page
+then comes back to the gateway's web UI, which asks you to sign in if you
+aren't: a sign-in only counts in the browser of the person who started it.
+
+The address works once and for ten minutes. The command waits until the
+gateway has your sign-in, and says so. Ctrl-C stops the waiting, not the
+sign-in: finish in the browser and it still counts.
+
+`--no-browser` only prints the address, for a machine without a browser: open
+it on another one. `--no-wait` returns at once, for a script.
+
+Usage:
+  aigw mcp connect <server> [flags]
+
+Examples:
+  aigw mcp connect github
+  aigw mcp connect github --no-browser
+  aigw mcp connect github --no-wait --output json
+
+Flags:
+  -h, --help         help for connect
+      --no-browser   print the address without opening a browser
+      --no-wait      return once the address is printed
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

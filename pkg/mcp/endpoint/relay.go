@@ -2,6 +2,7 @@ package endpoint
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/grant"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/rpc"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/upstream"
 )
@@ -38,7 +40,7 @@ func (handler *Handler) call(passing exchange, request *http.Request) upstream.C
 	}
 
 	return upstream.Call{
-		Owner: owner(passing.caller, passing.era.session), Message: passing.message, Body: passing.body,
+		Owner: owner(passing.caller, passing.era.session), User: passing.principal.ID, Message: passing.message, Body: passing.body,
 		Modern: passing.era.modern, Params: params,
 	}
 }
@@ -46,6 +48,14 @@ func (handler *Handler) call(passing exchange, request *http.Request) upstream.C
 // notify passes on a message that gets no answer.
 func (handler *Handler) notify(writer http.ResponseWriter, request *http.Request, passing exchange) int {
 	answer, sendErr := passing.server.Client.Send(request.Context(), handler.call(passing, request))
+
+	if _, needed := errors.AsType[*grant.NeededError](sendErr); needed {
+		// There is nobody to tell: a notification gets no answer.
+		writer.WriteHeader(http.StatusAccepted)
+
+		return http.StatusAccepted
+	}
+
 	if sendErr != nil {
 		return unavailable(writer, nil, sendErr)
 	}
@@ -61,7 +71,7 @@ func (handler *Handler) notify(writer http.ResponseWriter, request *http.Request
 func (handler *Handler) forward(writer http.ResponseWriter, request *http.Request, passing exchange) int {
 	answer, sendErr := passing.server.Client.Send(request.Context(), handler.call(passing, request))
 	if sendErr != nil {
-		return unavailable(writer, passing.message.ID, sendErr)
+		return handler.failed(writer, passing, sendErr)
 	}
 
 	// Closing the body ends the call at the server, which is how the
@@ -94,6 +104,9 @@ func (handler *Handler) whole(writer http.ResponseWriter, passing exchange, answ
 	case len(content) > maxAnswer:
 		return unavailable(writer, passing.message.ID, humane.New("The answer of the MCP server "+passing.key+" is larger than 16 MiB.",
 			"Ask for less at once."))
+	case refused && passing.server.Personal && answer.StatusCode == http.StatusForbidden:
+		return unavailable(writer, passing.message.ID, humane.New("The MCP server "+passing.key+" says your account there may not do this.",
+			"Ask the owner of the data for access. If you connected with the wrong account, disconnect under Connections and connect again."))
 	case refused:
 		return unavailable(writer, passing.message.ID, humane.New("The MCP server "+passing.key+" refused the gateway's sign-in.",
 			"Ask an administrator to check `mcp.servers."+passing.key+".auth` and its credential."))

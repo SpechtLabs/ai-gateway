@@ -9,6 +9,7 @@ import type {
   ModelRoute,
   Session,
   ShadowReport,
+  ToolServer,
   Upstream,
   UsageEvent,
   User,
@@ -16,6 +17,7 @@ import type {
 import { emptyUsage } from "../src/lib/usage.ts";
 import { type MockRefusal, stageFailures, stageRefusals } from "./health.ts";
 import { uuid7 } from "./ids.ts";
+import { stageTools } from "./tools.ts";
 
 /** A small random generator with a seed (mulberry32). */
 function randomFrom(seed: number): () => number {
@@ -220,6 +222,7 @@ export interface MockData {
   reports: ShadowReport[];
   breaks: Break[];
   refusals: MockRefusal[];
+  tools: ToolServer[];
 }
 
 function hashText(text: string): number {
@@ -758,7 +761,7 @@ export function generateData(now: number): MockData {
     });
   }
 
-  return { now, events, sessions, users, grants, audit, upstreams, reports, breaks, refusals };
+  return { now, events, sessions, users, grants, audit, upstreams, reports, breaks, refusals, tools: stageTools(now) };
 }
 
 export const configYAML = `server:

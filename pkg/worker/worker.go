@@ -53,6 +53,7 @@ type Worker struct {
 	quotas    []Quota
 	contents  state.Contents
 	denials   state.Denials
+	vault     state.VaultJobs
 	logger    *otelzap.Logger
 	clock     func() time.Time
 	numbers   *numbers
@@ -114,6 +115,12 @@ func WithDenials(denials state.Denials) Option {
 	return func(worker *Worker) { worker.denials = denials }
 }
 
+// WithVault copies the sign-ins at MCP servers to the database, and puts
+// them back when Redis has lost them.
+func WithVault(vault state.VaultJobs) Option {
+	return func(worker *Worker) { worker.vault = vault }
+}
+
 // WithPrices refreshes the prices.
 func WithPrices(prices Prices) Option {
 	return func(worker *Worker) { worker.prices = prices }
@@ -162,6 +169,10 @@ func (worker *Worker) Run(ctx context.Context) {
 
 		if worker.contents != nil {
 			loop("store the content of requests", contentInterval, worker.StoreContent)
+		}
+
+		if worker.vault != nil {
+			loop("store the sign-ins at MCP servers", vaultInterval, worker.StoreVault)
 		}
 
 		// Ingest waits for events itself.

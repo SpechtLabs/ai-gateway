@@ -35,6 +35,8 @@ x-aigw: &aigw
     # Not secret: everything here only holds made-up data.
     AIGW_POSTGRES_PASSWORD: local
     AIGW_SEALING_KEY: bG9jYWwtc2VhbGluZy1rZXktbm90LWEtc2VjcmV0ISE=
+    # The same for people's sign-ins at MCP servers, with a key of its own.
+    AIGW_MCP_VAULT_KEY: bG9jYWwtbWNwLXZhdWx0LWtleS1ub3QtYS1zZWNyZXQ=
   volumes:
     - ./local:/etc/aigw:ro
   depends_on:

@@ -1,0 +1,21 @@
+Remove your sign-in at an MCP server.
+
+The gateway deletes what it keeps for you at once, so no coding agent can use
+the server as you any more, in any session. It also asks the server to stop
+accepting the sign-in. Not every server has a way to hear that: the command
+says whether it did. If not, the server still lists the gateway among the apps
+you allowed, and only you can remove it there.
+
+Usage:
+  aigw mcp disconnect <server> [flags]
+
+Examples:
+  aigw mcp disconnect github
+
+Flags:
+  -h, --help   help for disconnect
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"time"
 
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/commands/commands/run"
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
@@ -14,6 +15,7 @@ type deps struct {
 	sessions    support.Sessions
 	browser     func(ctx context.Context, address string) error
 	start       run.Start
+	pause       time.Duration
 }
 
 // Option configures the root command.
@@ -40,9 +42,15 @@ func WithStart(start run.Start) Option {
 	return func(deps *deps) { deps.start = start }
 }
 
+// WithPause sets how often `aigw mcp connect` asks whether the person has
+// finished in the browser.
+func WithPause(pause time.Duration) Option {
+	return func(deps *deps) { deps.pause = pause }
+}
+
 // resolveDeps applies the options over the production defaults.
 func resolveDeps(options []Option) *deps {
-	resolved := &deps{sessions: support.SessionStore}
+	resolved := &deps{sessions: support.SessionStore, pause: 2 * time.Second}
 
 	for _, option := range options {
 		option(resolved)

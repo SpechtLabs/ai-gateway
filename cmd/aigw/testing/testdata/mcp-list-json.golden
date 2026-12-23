@@ -1,0 +1,29 @@
+[
+  {
+    "key": "github",
+    "title": "GitHub",
+    "description": "Issues and pull requests.",
+    "url": "https://ai.example.com/mcp/github",
+    "signIn": "personal",
+    "status": "connected",
+    "scopes": [
+      "repo"
+    ],
+    "connectedAt": "2100-01-01T00:00:00Z",
+    "renewedAt": "2100-01-01T00:00:00Z"
+  },
+  {
+    "key": "linear",
+    "title": "Linear",
+    "url": "https://ai.example.com/mcp/linear",
+    "signIn": "personal",
+    "status": "not_connected"
+  },
+  {
+    "key": "handbook",
+    "title": "Engineering handbook",
+    "url": "https://ai.example.com/mcp/handbook",
+    "signIn": "none",
+    "status": "ready"
+  }
+]

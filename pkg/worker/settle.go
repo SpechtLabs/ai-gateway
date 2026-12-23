@@ -62,6 +62,12 @@ func (worker *Worker) restore(ctx context.Context) humane.Error {
 		restored = found
 	}
 
+	// The sign-ins at MCP servers come back before the mark that Redis is
+	// complete, so that nobody is told to connect again in between.
+	if vaultErr := worker.restoreVault(ctx); vaultErr != nil {
+		return vaultErr
+	}
+
 	if restoreErr := worker.jobs.Restore(ctx, restored); restoreErr != nil {
 		return restoreErr
 	}

@@ -22,6 +22,10 @@ import type {
   SessionList,
   ShadowReportList,
   StoredContent,
+  ToolConnectionEnd,
+  ToolConnectionStart,
+  ToolServer,
+  ToolServerList,
   UpstreamList,
   UsageEvent,
   UsageEventList,
@@ -36,6 +40,7 @@ import { FilterError, matchesEvent, matchesSession, parseFilter, properties } fr
 import { healthReport } from "./health.ts";
 import { uuid7 } from "./ids.ts";
 import { refusalsOf, refusedDecision } from "./refusals.ts";
+import { endConnection, startConnection } from "./tools.ts";
 
 export interface MockRequest {
   method: string;
@@ -142,6 +147,21 @@ export function createMock(now: () => number = Date.now): (request: MockRequest)
   };
 }
 
+/** A server the person signs in to themselves. */
+function personal(data: MockData, key: string): ToolServer {
+  const server = data.tools.find((tool) => tool.key === key);
+  if (!server) {
+    throw new Failure(404, `There is no MCP server "${key}" that you can use.`, [
+      "Run `aigw mcp list` to see the servers you can use.",
+      "Ask an administrator if one is missing.",
+    ]);
+  }
+  if (server.signIn !== "personal") {
+    throw new Failure(409, `The MCP server "${key}" needs no sign-in from you.`, ["It is ready to use."]);
+  }
+  return server;
+}
+
 function route(data: MockData, request: MockRequest, now: number): unknown {
   const { method, url, cookies } = request;
   const params = url.searchParams;
@@ -175,8 +195,10 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
   if (cookies.mock_without && url.pathname.startsWith(cookies.mock_without)) {
     throw new Failure(404, "There is no such endpoint.", ["Check the path."]);
   }
+  // A person's own sign-ins at MCP servers are theirs to change.
+  const own = url.pathname.startsWith("/api/v1/mcp/servers/");
   if (method !== "GET") {
-    if (role !== "admin") throw new Failure(403, "Only admins can change this.", ["Ask an admin."]);
+    if (role !== "admin" && !own) throw new Failure(403, "Only admins can change this.", ["Ask an admin."]);
     if (!request.csrf) throw new Failure(403, "The X-Aigw-Csrf header is missing.", ["Send X-Aigw-Csrf: 1."]);
   }
 
@@ -362,6 +384,13 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
       record(data, now, "user.unblock", user.id);
       return user;
     }
+
+    case "GET mcp/*":
+      return { items: empty ? [] : data.tools } satisfies ToolServerList;
+    case "POST mcp/*/*":
+      return startConnection(personal(data, path[2]), cookies.mock_consent, now) satisfies ToolConnectionStart;
+    case "DELETE mcp/*/*":
+      return endConnection(personal(data, path[2])) satisfies ToolConnectionEnd;
 
     case "GET grants":
       readAll();

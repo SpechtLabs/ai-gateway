@@ -30,7 +30,7 @@ cmd/aigw/
 `commands/root.go` composes two kinds of top-level command:
 
 - **Singleton** — a standalone root action with no noun/verb split: `login`, `logout`, `setup`, `status`, `run`, `token`, `serve`, `worker`, `admin`, `all`, `migrate`, `version`. Cobra adds `completion` and `help` itself.
-- **Subject** — a noun in the subject-first grammar `aigw <subject> <verb>`: `config` (`validate`, `resolve`, `bundle`, `diff`, `schema`), `dashboard` (`get`), `models` (`get`, `explain`), `policy` (`check`, `test`, `eval`), `shadow` (`start`, `report`, `stop`), `usage` (`get`, `explain`, `refusals`, `import`), `users` (`get`), `groups` (`get`).
+- **Subject** — a noun in the subject-first grammar `aigw <subject> <verb>`: `config` (`validate`, `resolve`, `bundle`, `diff`, `schema`), `dashboard` (`get`), `mcp` (`get`, `connect`, `disconnect`, `headers`), `models` (`get`, `explain`), `policy` (`check`, `test`, `eval`), `shadow` (`start`, `report`, `stop`), `usage` (`get`, `explain`, `refusals`, `import`), `users` (`get`), `groups` (`get`).
 
 Verb count does not decide this.
 A subject with one verb is still a subject package, because a second verb could land there later.
@@ -43,7 +43,7 @@ Both live in its `command.go`. Do not copy this for a new command: give it a sub
 
 `NewRoot` puts every command into one of three groups from `support`, in the order a person meets them:
 
-- `GroupUse` ("Use a gateway"): `login`, `logout`, `setup`, `status`, `run`, `token`, `models`, `usage`.
+- `GroupUse` ("Use a gateway"): `login`, `logout`, `setup`, `status`, `run`, `token`, `mcp`, `models`, `usage`.
 - `GroupOperate` ("Operate a gateway"): `config`, `dashboard`, `groups`, `policy`, `shadow`, `users`.
 - `GroupRun` ("Run a gateway"): `serve`, `worker`, `admin`, `all`, `migrate`.
 

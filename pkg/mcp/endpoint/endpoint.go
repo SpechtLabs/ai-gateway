@@ -50,19 +50,23 @@ type Server struct {
 
 	// Title is what people see instead of the key.
 	Title string
+
+	// Personal is true for a server every person signs in to themselves.
+	Personal bool
 }
 
 // Handler serves the MCP endpoints.
 type Handler struct {
-	verifier identity.Verifier
-	servers  map[string]Server
-	access   *access.Policy
-	logger   *otelzap.Logger
-	blocked  func() map[string]string
-	clock    func() time.Time
-	host     string
-	version  string
-	beat     time.Duration
+	verifier  identity.Verifier
+	servers   map[string]Server
+	access    *access.Policy
+	logger    *otelzap.Logger
+	blocked   func() map[string]string
+	clock     func() time.Time
+	host      string
+	dashboard string
+	version   string
+	beat      time.Duration
 }
 
 // Option changes how a handler is built.
@@ -86,6 +90,12 @@ func WithPublicURL(address string) Option {
 			handler.host = parsed.Hostname()
 		}
 	}
+}
+
+// WithDashboard is the address of the dashboard, where people connect
+// their accounts.
+func WithDashboard(address string) Option {
+	return func(handler *Handler) { handler.dashboard = strings.TrimRight(address, "/") }
 }
 
 // WithVersion is the gateway's version, which clients are told.
@@ -259,7 +269,7 @@ func (handler *Handler) end(writer http.ResponseWriter, request *http.Request) {
 	}
 
 	if held, valid := handler.sessionOf(request, from); valid {
-		from.server.Client.Close(request.Context(), owner(from, held.ID))
+		from.server.Client.Close(request.Context(), owner(from, held.ID), from.principal.ID)
 	}
 
 	writer.WriteHeader(http.StatusNoContent)

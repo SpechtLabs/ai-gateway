@@ -64,6 +64,20 @@ mcp:
   servers:
     modern: { url: "http://mock:9000/mcp/modern", title: "Mock, stateless" }
     legacy: { url: "http://mock:9000/mcp/legacy", title: "Mock, with sessions" }
+    # Everybody signs in to this one themselves, on a consent page of the mock.
+    personal:
+      {
+        url: "http://mock:9000/mcp/personal",
+        title: "Mock, with your own sign-in",
+        description: "The same tools, called with your own account at the mock.",
+        auth: user,
+      }
+  # What people's sign-ins are sealed with. A real key comes from a secret
+  # store, and is another one than `sealing`: openssl rand -base64 32
+  vault:
+    active: local
+    keys:
+      - { id: local, secret: "env://AIGW_MCP_VAULT_KEY" }
 
 webSearch:
   {

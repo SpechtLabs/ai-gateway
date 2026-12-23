@@ -87,6 +87,9 @@ func (handler *Handler) routes() []route {
 		{pattern: "GET /api/v1/sessions", need: roleUser, handle: handler.sessions},
 		{pattern: "GET /api/v1/sessions/{id}", need: roleUser, handle: handler.session},
 		{pattern: "GET /api/v1/filter/properties", need: roleUser, handle: filterProperties},
+		{pattern: "GET /api/v1/mcp/servers", need: roleUser, handle: handler.toolServers},
+		{pattern: "POST /api/v1/mcp/servers/{server}/connection", need: roleUser, changes: true, handle: handler.connectToolServer},
+		{pattern: "DELETE /api/v1/mcp/servers/{server}/connection", need: roleUser, changes: true, handle: handler.disconnectToolServer},
 
 		{pattern: "GET /api/v1/users", need: roleViewer, handle: handler.users},
 		{pattern: "GET /api/v1/users/{id}", need: roleViewer, handle: handler.user},

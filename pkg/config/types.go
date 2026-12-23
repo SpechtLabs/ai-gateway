@@ -1146,6 +1146,10 @@ const (
 
 	// MCPAuthService sends one credential for everyone.
 	MCPAuthService = "service"
+
+	// MCPAuthUser sends the token the server gave to the person who calls,
+	// which the gateway keeps for them.
+	MCPAuthUser = "user"
 )
 
 // MCPTransportHTTP is Streamable HTTP, of any revision.
@@ -1161,6 +1165,12 @@ type MCP struct {
 
 	// Groups name sets of servers, as patterns of their keys.
 	Groups map[string][]string `mapstructure:"groups"`
+
+	// Vault holds the keys that seal what servers hand out for people:
+	// their tokens. It is needed as soon as a server has `auth: user`,
+	// and is a keyset of its own, so that reading stored prompts and
+	// using somebody's sign-in are two different secrets.
+	Vault Sealing `mapstructure:"vault"`
 
 	// Access decides who may use which groups of servers. Without any
 	// group, everyone who can sign in may use every server.
@@ -1182,8 +1192,12 @@ type MCPServer struct {
 	Description string `mapstructure:"description"`
 
 	// Auth is how the gateway signs in to the server: `none`, the default,
-	// or `service` for one credential that everyone shares.
+	// `service` for one credential that everyone shares, or `user` for
+	// each person's own sign-in at the server.
 	Auth string `mapstructure:"auth"`
+
+	// OAuth says how people sign in at the server, for `auth: user`.
+	OAuth MCPOAuth `mapstructure:"oauth"`
 
 	// Credential is a reference to the secret for `auth: service`, such
 	// as `gcp-sm://mcp-docs`.
@@ -1201,6 +1215,38 @@ type MCPServer struct {
 	// Timeout bounds one call. Empty means five minutes.
 	Timeout time.Duration `mapstructure:"timeout"`
 }
+
+// MCPOAuth is how the gateway asks an MCP server's authorization server
+// for a person's consent. Everything in it is optional: without a client
+// ID the gateway registers itself, and without a metadata address it finds
+// the authorization server the way the protocol describes.
+type MCPOAuth struct {
+	// ClientID is the client an administrator registered for the gateway
+	// at the authorization server. Its redirect address is the gateway's
+	// own, `/auth/mcp/callback` at the address of the dashboard.
+	ClientID string `mapstructure:"clientId"`
+
+	// ClientSecret is a reference to that client's secret, such as
+	// `gcp-sm://mcp-github`. Empty for a public client.
+	ClientSecret string `mapstructure:"clientSecret"`
+
+	// Scopes are the permissions to ask for. Empty asks for what the
+	// server names.
+	Scopes []string `mapstructure:"scopes"`
+
+	// MetadataURL is the authorization server's metadata document, for a
+	// server that doesn't say where it is. Both the OAuth and the OpenID
+	// Connect document work.
+	MetadataURL string `mapstructure:"metadataUrl"`
+
+	// Resource is what the gateway names as the resource it wants a token
+	// for. Empty names the server's address, and `none` leaves it out,
+	// which authorization servers such as Entra ID need.
+	Resource string `mapstructure:"resource"`
+}
+
+// MCPResourceNone leaves the resource out of the sign-in at a server.
+const MCPResourceNone = "none"
 
 // MCPAccess decides who may use which groups of servers.
 type MCPAccess struct {

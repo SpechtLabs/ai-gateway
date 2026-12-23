@@ -1,6 +1,6 @@
 # MCP gateway plan
 
-Status: a design, written on 2026-12-23. The first part of MM1 is built and described in [the guide](guides/mcp-servers.md): `/mcp/{server}` for both revisions, servers without a sign-in or with a shared credential, access groups and the address checks. Everything else is planned. Decisions are marked MD1 to MD24 and listed under [Decisions](#decisions). Facts that no test of ours has confirmed are marked MS1 to MS12 under [Open facts](#open-facts).
+Status: a design, written on 2026-12-23. Two parts are built and described in [the guide](guides/mcp-servers.md). The first part of MM1: `/mcp/{server}` for both revisions, servers without a sign-in or with a shared credential, access groups and the address checks. Most of MM2: `auth: user` with the sealed vault, the single refresher, the Tools pages and `aigw mcp`. Of MM2, the entries `aigw setup` writes and the job that seals entries again after a key rotation are still missing. Everything else is planned. Decisions are marked MD1 to MD24 and listed under [Decisions](#decisions). Facts that no test of ours has confirmed are marked MS1 to MS12 under [Open facts](#open-facts).
 
 The inference gateway already sits between a coding agent and its models. This plan puts it between the agent and its MCP servers as well, so that one sign-in, one set of rules and one audit trail cover both.
 
@@ -93,7 +93,7 @@ MCP traffic is served by `serve`, on the address clients already use. Everything
 | `GET /.well-known/oauth-protected-resource/mcp/...` | `serve` | Where a client finds the sign-in. Names no server |
 | `GET /v0.1/servers...` | `serve` | The registry, filtered for the caller |
 | `/oauth/...`, `/.well-known/oauth-authorization-server` | `admin` | Sign-in for clients that can't send a header (MD6) |
-| `/ui/connections`, `/auth/mcp/callback` | `admin` | Connecting a person to an upstream server |
+| `/ui/tools`, `/auth/mcp/callback`, `/oauth/client.json` | `admin` | Connecting a person to an upstream server |
 | `/api/v1/mcp/...` | `admin` | Servers, grants, sessions, calls, approvals |
 
 The code is a new domain, `pkg/mcp`, laid out like the others: `interface.go`, an implementation, an `otel` wrapper and `mocks/`. It can't live under `pkg/gateway`, whose import rules it would inherit, and it can't use the provider transport, which only `pkg/provider` and `pkg/gateway/execute` may import. It gets its own HTTP client with the address checks below.
@@ -200,8 +200,8 @@ An upstream's metadata tells the gateway where to send secrets, so it is treated
 
 **Servers are config (MD10).** A server has a key of at most 16 characters from `a-z`, `0-9` and `-`, which keeps the combined name within Cursor's 60 characters and avoids the underscore that Gemini CLI splits on. Access works like model access: groups of servers, grants to directory groups, and a `restricted` flag for servers that need a grant.
 
-The first block exists today.
-The second shows the keys MM2 adds.
+Both blocks exist today.
+The second needs `mcp.vault` as well.
 
 ```yaml
 mcp:
@@ -216,13 +216,17 @@ mcp:
     default: [common]
 ```
 
-```text
+```yaml
 mcp:
   servers:
     github:
       url: https://api.githubcopilot.com/mcp/
       auth: user
       oauth: {clientId: Iv1.example, clientSecret: gcp-sm://mcp-github, scopes: [repo, read:org]}
+  vault:
+    active: "2026-12"
+    keys:
+      - {id: "2026-12", secret: gcp-sm://mcp-vault-2026-12}
 ```
 
 **Tool definitions are pinned (MD11).** When an admin approves a server, the gateway stores every tool's name, description, schema and annotations and a hash over them. `tools/list` is answered from that catalog, in a fixed order, with `ttlMs`. Three things follow:
@@ -332,7 +336,7 @@ For the clients with no registry setting, `aigw setup` writes the entries and `a
 | MD21 | Rate limits? | Calls per person and server per minute, in config |
 | MD22 | Charge for tool calls? | No. They are counted, not priced |
 | MD23 | A broken tool policy? | Denies, as the request policy does |
-| MD24 | Tool search for clients without it? | Not in this plan. Claude Code, Codex, Cursor and VS Code defer tools themselves |
+| MD24 | Tool search for clients without it? | Not now. Claude Code, Codex, Cursor and VS Code defer tools themselves, and a search tool in front of them would hide the tools from their own search. It comes with the combined `/mcp` endpoint (MM7) as a mode a client opts into, as a keyword search over the pinned catalog, so it needs no embedding model and gives the same answer on every replica. What moves forward instead is a check at approval that the key and the longest tool name fit the 60 characters some clients allow |
 
 ## Open facts
 

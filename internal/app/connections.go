@@ -165,13 +165,14 @@ func (connections *connections) newProvers(settings *config.Config) (map[string]
 	return provers, nil
 }
 
-// newKeys returns the sealing keys, or nothing if none are configured.
-func (connections *connections) newKeys(ctx context.Context, settings config.Sealing) ([]keyring.Key, humane.Error) {
+// newKeys returns the keys of a key set, or nothing if none are configured.
+// `where` is the setting they come from, for the messages.
+func (connections *connections) newKeys(ctx context.Context, settings config.Sealing, where string) ([]keyring.Key, humane.Error) {
 	keys := make([]keyring.Key, 0, len(settings.Keys))
 
 	for _, configured := range settings.Keys {
 		wrap := func(cause humane.Error) humane.Error {
-			return humane.Wrap(cause, fmt.Sprintf("The sealing key %q can't be used.", configured.ID), "Check its entry in `sealing.keys`.")
+			return humane.Wrap(cause, fmt.Sprintf("The key %q can't be used.", configured.ID), "Check its entry in `"+where+"`.")
 		}
 
 		source, sourceErr := connections.secrets.Source(configured.Secret)

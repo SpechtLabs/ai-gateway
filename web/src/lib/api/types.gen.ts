@@ -755,6 +755,50 @@ export interface Break {
   lastRequestId?: string;
 }
 
+/** ToolServer is an MCP server behind the gateway, as the person who asks sees it. */
+export interface ToolServer {
+  /** Key names the server in addresses and commands. */
+  key: string;
+  /** Title is what people call it. */
+  title: string;
+  /** Description says in a sentence what it is for. */
+  description?: string;
+  /** URL is the address a client connects to. */
+  url: string;
+  /** SignIn is `personal` if every person signs in to the server themselves, and `none` if there is nothing for them to do. */
+  signIn: string;
+  /** Status is `ready`, `connected`, `not_connected` or `expired`. */
+  status: string;
+  /** Scopes are the permissions the person gave the gateway. */
+  scopes?: string[];
+  /** ConnectedAt is when the person gave their consent. */
+  connectedAt?: string;
+  /** RenewedAt is when the gateway last got new tokens from the server. */
+  renewedAt?: string;
+}
+
+/** ToolServerList is a list of MCP servers. */
+export interface ToolServerList {
+  /** Items are the servers the person may use. */
+  items: ToolServer[];
+}
+
+/** ToolConnectionStart is where a person gives their consent. */
+export interface ToolConnectionStart {
+  /** URL is the consent page of the server. It works once, for ten minutes, and only in the browser of the person it was made for. */
+  url: string;
+  /** ExpiresAt is when the link stops working. */
+  expiresAt: string;
+}
+
+/** ToolConnectionEnd says what a disconnect did. */
+export interface ToolConnectionEnd {
+  /** Removed is true if there was a sign-in, which the gateway has now deleted. */
+  removed: boolean;
+  /** Revoked is true if the server was told and took its tokens back. Without that, the person's consent still stands at the server, and only they can remove it there. */
+  revoked: boolean;
+}
+
 /** Usage counts tokens. The fields don't overlap. */
 export interface Usage {
   /** Input is new input. */

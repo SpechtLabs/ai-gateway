@@ -295,6 +295,22 @@ Prints the gateway's Grafana dashboard, to import or to provision from a file.
 The verb is `get` as for the other commands, and `list`, `ls` and `show` are other names for it.
 [The API reference](api.md#people-and-groups) explains the sources and the IDs.
 
+## Use MCP servers
+
+`aigw mcp` asks the admin role too, as the person who is signed in.
+Everyone may use it: it only shows and changes the caller's own sign-ins.
+[The guide](../guides/mcp-servers.md#let-people-sign-in-as-themselves) explains what a sign-in at a server is.
+
+| Command | Does |
+|---|---|
+| `aigw mcp list` | Lists the MCP servers you can use, the address a coding agent connects to, and whether you are connected: `ready`, `connected`, `not connected` or `sign-in ended` |
+| `aigw mcp connect <server>` | Prints the address of the server's sign-in page, opens it in the browser and waits until the gateway has your sign-in. `--no-browser` only prints the address, and `--no-wait` returns at once |
+| `aigw mcp disconnect <server>` | Deletes your sign-in at the gateway and asks the server to stop accepting it. Says whether the server did |
+| `aigw mcp headers` | Prints the header that signs a coding agent in to the gateway's MCP servers, as a JSON object. It is a secret |
+
+The address of `aigw mcp connect` works once and for ten minutes.
+After the sign-in the browser returns to the gateway's web UI, where you have to be signed in as the same person.
+
 ## Other commands
 
 `aigw version` prints the version, the commit and the build date.

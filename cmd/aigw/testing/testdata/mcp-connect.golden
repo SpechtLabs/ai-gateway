@@ -1,0 +1,7 @@
+Sign in at github and allow the gateway, at this address:
+
+  https://github.example/login/oauth/authorize?state=once
+
+It works once and for ten minutes. Waiting for you to finish in the browser. Ctrl-C stops the waiting.
+The browser didn't open. Go to the address above yourself.
+Connected github. Your coding agent can use it now: ask it again.

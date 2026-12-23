@@ -366,9 +366,16 @@ A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
 | `servers.<key>.transport` | string | `http` | `http` for Streamable HTTP of any revision. Servers that only speak the older SSE transport can't be used yet |
 | `servers.<key>.title` | string | empty | What people see in place of the key |
 | `servers.<key>.description` | string | empty | One sentence on what the server is for |
-| `servers.<key>.auth` | string | `none` | How the gateway signs in: `none`, or `service` for one credential that everyone shares |
+| `servers.<key>.auth` | string | `none` | How the gateway signs in: `none`, `service` for one credential that everyone shares, or `user` for [every person's own sign-in](../guides/mcp-servers.md#let-people-sign-in-as-themselves) |
 | `servers.<key>.credential` | string | empty | A [reference](#rules-for-the-whole-file) to the secret for `service` |
 | `servers.<key>.header` | string | `Authorization` | The header the credential goes into. `Authorization` gets it as a bearer token, any other as it is |
+| `servers.<key>.oauth.clientId` | string | empty | For `user`: a client you registered at the server's authorization server, with the redirect address `<dashboard>/auth/mcp/callback`. Without it the gateway registers itself |
+| `servers.<key>.oauth.clientSecret` | string | empty | A reference to that client's secret. Empty for a public client |
+| `servers.<key>.oauth.scopes` | list | empty | The permissions to ask for. Empty asks for what the server names |
+| `servers.<key>.oauth.metadataUrl` | string | empty | The authorization server's metadata document, for a server that doesn't say where it is. `https` |
+| `servers.<key>.oauth.resource` | string | the server's address | What the gateway names as the resource of the token. `none` leaves it out, which Entra ID needs |
+| `vault.active` | string | empty | ID of the key that seals new sign-ins. Needed as soon as one server has `auth: user` |
+| `vault.keys[]` | list | empty | Keys as in [`sealing`](#sealing): `id`, `secret` and `kmsKey`. The `serve` and the `admin` role read them. Use other keys than `sealing` has |
 | `servers.<key>.private` | boolean | `false` | Allows an address inside a private network. Without it the gateway refuses private, loopback and link-local addresses |
 | `servers.<key>.timeout` | duration | `5m` | The longest one call may take |
 | `groups` | map | empty | Names for lists of patterns over the keys |
