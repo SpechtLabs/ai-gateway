@@ -3,6 +3,8 @@
 package openai
 
 import (
+	"cmp"
+
 	"github.com/tidwall/gjson"
 
 	"github.com/spechtlabs/ai-gateway/pkg/translate/ir"
@@ -67,7 +69,8 @@ func DecodeError(body []byte, status int) ir.Failure {
 
 // FailureOf reads the error inside a body or an event.
 func FailureOf(problem gjson.Result, status int) ir.Failure {
-	failure := ir.Failure{Kind: ir.KindOfStatus(status), Message: problem.Get("message").String()}
+	// AWS spells the field with a capital in some of its errors.
+	failure := ir.Failure{Kind: ir.KindOfStatus(status), Message: cmp.Or(problem.Get("message").String(), problem.Get("Message").String())}
 
 	// The type `invalid_request_error` also comes with a 404 and a 413, where
 	// the status says more.

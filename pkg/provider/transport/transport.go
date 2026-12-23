@@ -78,8 +78,8 @@ type Client struct {
 	passOn           []string
 }
 
-// New returns a client. Besides Content-Type and Retry-After, it passes on
-// the named response headers. Rate limits must not be among them: they belong
+// New returns a client. Besides Content-Type and the hints when to try
+// again, it passes on the named response headers. Rate limits must not be among them: they belong
 // to the whole organization and would mislead one person's client.
 func New(settings Settings, passOn ...string) *Client {
 	client := &Client{
@@ -88,7 +88,7 @@ func New(settings Settings, passOn ...string) *Client {
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		firstByteTimeout: settings.FirstByteTimeout, idleTimeout: settings.IdleTimeout,
-		passOn: append([]string{"Content-Type", "Retry-After"}, passOn...),
+		passOn: append([]string{"Content-Type", "Retry-After", "Retry-After-Ms", "X-Ms-Retry-After-Ms"}, passOn...),
 	}
 
 	if client.firstByteTimeout <= 0 {

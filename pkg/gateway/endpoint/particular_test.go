@@ -293,3 +293,125 @@ func TestChatWithGPT(t *testing.T) {
 		})
 	}
 }
+
+func respondWith(status int, header http.Header, body string) answerFunc {
+	return func(context.Context, provider.Call) (*provider.Response, humane.Error) {
+		return &provider.Response{Status: status, Header: header.Clone(), Body: io.NopCloser(strings.NewReader(body))}, nil
+	}
+}
+
+// A status alone doesn't say whose fault an error is. Bedrock and Foundry
+// name it, and a request that another upstream can answer moves there.
+func TestNamedErrorsMove(t *testing.T) {
+	t.Parallel()
+
+	aws := func(name string) http.Header {
+		return http.Header{"Content-Type": {"application/json"}, "X-Amzn-Errortype": {name}}
+	}
+	plain := http.Header{"Content-Type": {"application/json"}}
+
+	cases := []struct {
+		name       string
+		a          answerFunc
+		wantStatus int
+		wantB      int
+		wantKind   state.FailureKind
+	}{
+		{name: "the model failed behind Bedrock", a: respondWith(424, aws("ModelErrorException"), `{"message":"The model returned an error."}`), wantStatus: 200, wantB: 1, wantKind: state.FailureServer},
+		{name: "Bedrock throttles with a 400", a: respondWith(400, aws("ThrottlingException"), `{"message":"Too many requests."}`), wantStatus: 200, wantB: 1, wantKind: state.FailureRateLimit},
+		{
+			name: "Bedrock wants an inference profile", wantStatus: 200, wantB: 1, wantKind: state.FailureAuth,
+			a: respondWith(400, aws("ValidationException"), `{"message":"Invocation of model ID a-opus with on-demand throughput isn’t supported."}`),
+		},
+		{
+			name: "Foundry's deployment has another API", wantStatus: 200, wantB: 1, wantKind: state.FailureAuth,
+			a: respondWith(400, plain, `{"error":{"code":"OperationNotSupported","message":"The operation does not work with the specified model."}}`),
+		},
+		{name: "Bedrock refuses the request", a: respondWith(400, aws("ValidationException"), `{"message":"max_tokens: must be at least 1"}`), wantStatus: 400},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			fleet := newFleet(tc.a, respond(200, "application/json", answered), func(settings *config.Config) {
+				settings.Failover.Retries = config.FailureCounts{}
+			})
+
+			got := fleet.post(t.Context(), "/v1/messages", prompt("opus", ""))
+			if got.Code != tc.wantStatus || len(fleet.b.Calls()) != tc.wantB {
+				t.Fatalf("answer = %d %s after %d calls of the second upstream, want %d after %d", got.Code, got.Body, len(fleet.b.Calls()), tc.wantStatus, tc.wantB)
+			}
+
+			failures := fleet.store.Failures()
+			if tc.wantKind == "" {
+				if len(failures) != 0 {
+					t.Errorf("failures = %+v, want none", failures)
+				}
+
+				return
+			}
+
+			if len(failures) != 1 || failures[0].Kind != tc.wantKind {
+				t.Errorf("failures = %+v, want one of the kind %q", failures, tc.wantKind)
+			}
+		})
+	}
+}
+
+// The SDKs read the message of an error from one place. A provider that
+// answers in a shape of its own would leave the person with no message.
+func TestErrorsComeInTheClientsShape(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		path string
+		body string
+		sent string
+		kind string
+		want string
+		same bool
+	}{
+		{name: "Bedrock's shape for Claude Code", path: "/v1/messages", body: prompt("opus", ""), sent: `{"message":"max_tokens: must be at least 1"}`, want: "max_tokens: must be at least 1"},
+		{name: "AWS's capital", path: "/v1/messages", body: prompt("opus", ""), sent: `{"Message":"Too big."}`, want: "Too big."},
+		{name: "a page of HTML", path: "/v1/messages", body: prompt("opus", ""), sent: `<html><body>Bad Request</body></html>`, kind: "text/html", want: "The model provider reported an error without a message."},
+		{name: "Bedrock's shape for Codex", path: "/v1/responses", body: ask("gpt", ""), sent: `{"message":"Invalid 'input'."}`, want: "Invalid 'input'."},
+		{name: "Anthropic's own shape", path: "/v1/messages", body: prompt("opus", ""), sent: promptTooLong, same: true},
+		{name: "OpenAI's own shape", path: "/v1/responses", body: ask("gpt", ""), sent: `{"error":{"message":"No.","type":"invalid_request_error","param":"input","code":"invalid_value"}}`, same: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			kind := tc.kind
+			if kind == "" {
+				kind = "application/json"
+			}
+
+			fleet := newFleet(respond(400, kind, tc.sent), nil, nil)
+
+			got := fleet.post(t.Context(), tc.path, tc.body)
+			if got.Code != 400 {
+				t.Fatalf("answer = %d %s, want 400", got.Code, got.Body)
+			}
+
+			if tc.same {
+				if got.Body.String() != tc.sent {
+					t.Errorf("body = %s, want the provider's own bytes %s", got.Body, tc.sent)
+				}
+
+				return
+			}
+
+			if message := gjson.GetBytes(got.Body.Bytes(), "error.message").String(); message != tc.want || got.Header().Get("Content-Type") != "application/json" {
+				t.Errorf("message = %q as %q in %s, want %q as JSON", message, got.Header().Get("Content-Type"), got.Body, tc.want)
+			}
+
+			if strings.HasPrefix(tc.path, "/v1/messages") && gjson.GetBytes(got.Body.Bytes(), "type").String() != "error" {
+				t.Errorf("body = %s, want Anthropic's `type` of an error", got.Body)
+			}
+		})
+	}
+}

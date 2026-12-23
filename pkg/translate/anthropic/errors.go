@@ -1,6 +1,7 @@
 package anthropic
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -45,7 +46,8 @@ func failureOf(problem gjson.Result, status int) ir.Failure {
 		kind = ir.KindOfStatus(status)
 	}
 
-	message := problem.Get("message").String()
+	// AWS spells the field with a capital in some of its errors.
+	message := cmp.Or(problem.Get("message").String(), problem.Get("Message").String())
 	if kind == ir.FailureRequest && strings.Contains(strings.ToLower(message), tooLong) {
 		kind = ir.FailureContext
 	}

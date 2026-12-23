@@ -34,6 +34,9 @@ export default defineUserConfig({
   },
 
   theme: plumeTheme({
+    // Where the site is served. The sitemap and the canonical links use it.
+    hostname: "https://aigw.specht-labs.de",
+
     docsRepo: "https://github.com/SpechtLabs/ai-gateway",
     docsDir: "docs",
     docsBranch: "main",

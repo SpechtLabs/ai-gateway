@@ -16,6 +16,12 @@ import (
 // https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModelWithResponseStream.html
 const eventStreamType = "application/vnd.amazon.eventstream"
 
+// errorEvent is the name of an error in all three formats.
+const errorEvent = "error"
+
+// typeField names an event and an error in all three formats.
+const typeField = "type"
+
 // eventReader turns the binary stream into server-sent events while it is
 // read. The decoder checks the checksums of every message.
 type eventReader struct {
@@ -73,7 +79,7 @@ func (reader *eventReader) convert(message eventstream.Message) {
 	}
 
 	if reader.format == protocol.FormatMessages || reader.format == protocol.FormatResponses {
-		if name := gjson.GetBytes(chunk.Bytes, "type").String(); name != "" {
+		if name := gjson.GetBytes(chunk.Bytes, typeField).String(); name != "" {
 			fmt.Fprintf(&reader.pending, "event: %s\n", name)
 		}
 	}
@@ -81,7 +87,9 @@ func (reader *eventReader) convert(message eventstream.Message) {
 	fmt.Fprintf(&reader.pending, "data: %s\n\n", chunk.Bytes)
 }
 
-// fail ends the stream with an error event in Anthropic's shape.
+// fail ends the stream with an error in the shape of the format that the
+// stream is in, so that the meters and the client's SDK both read it. The
+// exception's own text is left out: it can repeat parts of the prompt.
 func (reader *eventReader) fail(message eventstream.Message) {
 	reader.ended = true
 
@@ -90,27 +98,60 @@ func (reader *eventReader) fail(message eventstream.Message) {
 		reason = header(message, eventstream.ErrorCodeHeader)
 	}
 
-	content, jsonErr := json.Marshal(map[string]any{
-		"type": "error", "error": map[string]string{"type": errorType(reason), "message": "Bedrock ended the stream: " + reason},
-	})
+	said := "Bedrock ended the stream: " + reason
+
+	var (
+		event   string
+		content any
+	)
+
+	switch reader.format {
+	case protocol.FormatResponses:
+		event, content = "event: error\n", map[string]any{typeField: errorEvent, "code": openAICode(reason), "message": said, "param": nil}
+	case protocol.FormatChat:
+		content = map[string]any{errorEvent: map[string]any{typeField: openAICode(reason), "code": openAICode(reason), "message": said, "param": nil}}
+	default:
+		event, content = "event: error\n", map[string]any{typeField: errorEvent, errorEvent: map[string]string{typeField: errorType(reason), "message": said}}
+	}
+
+	encoded, jsonErr := json.Marshal(content)
 	if jsonErr != nil {
 		return
 	}
 
-	fmt.Fprintf(&reader.pending, "event: error\ndata: %s\n\n", content)
+	fmt.Fprintf(&reader.pending, "%sdata: %s\n\n", event, encoded)
 }
 
-// errorType translates the exceptions clients should tell apart.
+// errorType translates the exceptions clients should tell apart, in
+// Anthropic's words.
 func errorType(reason string) string {
 	switch reason {
 	case "throttlingException":
 		return "rate_limit_error"
 	case "validationException":
 		return "invalid_request_error"
-	case "serviceUnavailableException":
+	case "serviceUnavailableException", "modelNotReadyException":
 		return "overloaded_error"
+	case "modelTimeoutException":
+		return "timeout_error"
 	default:
 		return "api_error"
+	}
+}
+
+// openAICode does the same in OpenAI's words.
+func openAICode(reason string) string {
+	switch reason {
+	case "throttlingException":
+		return "rate_limit_exceeded"
+	case "validationException":
+		return "invalid_request_error"
+	case "serviceUnavailableException", "modelNotReadyException":
+		return "server_is_overloaded"
+	case "modelTimeoutException":
+		return "timeout"
+	default:
+		return "server_error"
 	}
 }
 

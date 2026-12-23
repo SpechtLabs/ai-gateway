@@ -175,6 +175,20 @@ func TestEventStream(t *testing.T) {
 			},
 			want: "event: error\ndata: {\"error\":{\"message\":\"Bedrock ended the stream: throttlingException\",\"type\":\"rate_limit_error\"},\"type\":\"error\"}\n\n",
 		},
+		{
+			name: "exception for Codex", format: protocol.FormatResponses,
+			write: func(writer io.Writer) {
+				frame(t, writer, eventstream.ExceptionMessageType, "modelStreamErrorException", `{"message":"secret-text"}`)
+			},
+			want: "event: error\ndata: {\"code\":\"server_error\",\"message\":\"Bedrock ended the stream: modelStreamErrorException\",\"param\":null,\"type\":\"error\"}\n\n",
+		},
+		{
+			name: "exception in Chat Completions", format: protocol.FormatChat,
+			write: func(writer io.Writer) {
+				frame(t, writer, eventstream.ExceptionMessageType, "throttlingException", `{"message":"secret-text"}`)
+			},
+			want: "data: {\"error\":{\"code\":\"rate_limit_exceeded\",\"message\":\"Bedrock ended the stream: throttlingException\",\"param\":null,\"type\":\"rate_limit_exceeded\"}}\n\n",
+		},
 		{name: "damaged", damaged: true, write: func(writer io.Writer) { _, _ = writer.Write([]byte(strings.Repeat("x", 64))) }},
 	}
 

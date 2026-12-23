@@ -21,8 +21,9 @@ It also has budgets per person by hour, day, week, month or session, four API fo
 
 LiteLLM changes quickly, so check its documentation for what it does today.
 It is ahead where it counts for other jobs: it talks to far more providers, it has a response cache and integrations this gateway doesn't have, and it has years of real traffic behind it.
-This gateway has none: **of the real providers, only Anthropic's own API has answered through it, on a developer's machine.**
-The tests run against a mock provider, and the clients for Amazon Bedrock, Azure Foundry, Vercel AI Gateway and Oracle Cloud follow their documentation and have met none of the four.
+This gateway has almost none: **of the real providers, Anthropic's own API has answered through it on a developer's machine, and Amazon Bedrock and Azure Foundry in one trial with Claude Code, Codex and OpenCode.**
+That trial found requests that both refused. They are fixed and tested against the mock provider, and the fixes haven't met the two providers again.
+The clients for Vercel AI Gateway and Oracle Cloud follow their documentation and have met neither.
 [The plan](docs/plan.md#what-is-proven-so-far) lists what is proven and what is open.
 
 ## Try it
@@ -56,6 +57,8 @@ ANTHROPIC_BASE_URL=http://localhost:8080 ANTHROPIC_AUTH_TOKEN=$TOKEN claude
 [The quickstart](docs/getting-started/quickstart.md) walks through the same steps with the output you should see.
 
 ## Documentation
+
+The pages below are also a website: <https://aigw.specht-labs.de>.
 
 | If you want to | Read |
 |---|---|

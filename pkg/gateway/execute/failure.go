@@ -2,6 +2,7 @@ package execute
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,11 +13,13 @@ import (
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
+	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/convert"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
+	"github.com/spechtlabs/ai-gateway/pkg/protocol/codecs"
 	"github.com/spechtlabs/ai-gateway/pkg/provider"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
@@ -85,29 +88,17 @@ func unanswered(ctx context.Context, callErr humane.Error) outcome {
 }
 
 // rejected classifies an answer with an error status, and reads it.
-func rejected(response *provider.Response) outcome {
+func rejected(response *provider.Response, now time.Time) outcome {
 	body, _ := io.ReadAll(io.LimitReader(response.Body, maxErrorBody))
 	_ = response.Body.Close()
 
 	failed := outcome{
 		status: response.Status, body: body, contentType: response.Header.Get("Content-Type"), requestID: upstreamRequestID(response.Header),
-		err: fmt.Errorf("status %d", response.Status), //nolint:err113 // Only for the log.
+		retryAfter: retryHint(response.Header, now),
+		err:        fmt.Errorf("status %d", response.Status), //nolint:err113 // Only for the log.
 	}
 
-	if seconds, parseErr := strconv.Atoi(response.Header.Get("Retry-After")); parseErr == nil {
-		failed.retryAfter = time.Duration(seconds) * time.Second
-	}
-
-	switch {
-	case response.Status == http.StatusTooManyRequests:
-		failed.kind = state.FailureRateLimit
-	case response.Status == http.StatusRequestTimeout:
-		failed.kind = state.FailureTimeout
-	case response.Status >= http.StatusInternalServerError:
-		failed.kind = state.FailureServer
-	case hidden(response.Status):
-		failed.kind = state.FailureAuth
-	default:
+	if failed.kind = kindOf(response.Status, response.Header, body); failed.kind == "" {
 		failed.final = true
 		failed.unreadable = convert.Refused(response.Status, body)
 	}
@@ -137,26 +128,69 @@ func upstreamRequestID(header http.Header) string {
 // and then it isn't too late for another upstream. An answer without any
 // byte is no answer either, as a stream or whole: passing it on would give
 // the client a 200 with nothing in it, and charge a guess for it.
-func (*Executor) checkStart(run *run, prepared prepared, response *provider.Response) outcome {
+func (executor *Executor) checkStart(run *run, prepared prepared, response *provider.Response) outcome {
 	if hidden(response.Status) {
-		return rejected(response)
+		return rejected(response, executor.clock())
 	}
 
 	first := make([]byte, streamBuffer)
 	count, readErr := response.Body.Read(first)
 	first = first[:count]
 
-	refused := run.job.Request.Stream && bytes.HasPrefix(bytes.TrimSpace(first), []byte("event: error"))
+	reported := ""
+	if run.job.Request.Stream {
+		reported = startsFailed(prepared.direction.Upstream, first)
+	}
 
-	if refused || (readErr != nil && count == 0) {
+	if reported != "" || (readErr != nil && count == 0) {
 		_ = response.Body.Close()
 
-		return outcome{kind: state.FailureServer, status: response.Status, requestID: upstreamRequestID(response.Header), err: humane.New("The answer began with an error or was empty.", "Try again later.")}
+		kind := state.FailureServer
+		if reported != "" {
+			kind = kindInStream(reported)
+		}
+
+		return outcome{kind: kind, status: response.Status, requestID: upstreamRequestID(response.Header), err: humane.New("The answer began with an error or was empty.", "Try again later.")}
 	}
 
 	response.Body = &resumed{Reader: io.MultiReader(bytes.NewReader(first), response.Body), Closer: response.Body}
 
 	return outcome{response: response, prepared: prepared}
+}
+
+// startsFailed returns the error that a stream reports in its first bytes,
+// in the words of the upstream's format: an `error` event of Anthropic, a
+// `response.failed` of the Responses API, or a chunk of Chat Completions
+// that holds an error where its choices should be. A stream that already
+// said something isn't one of these, since a part of the answer may be
+// worth more to the client than a second try.
+func startsFailed(format protocol.Format, first []byte) string {
+	if bytes.HasPrefix(bytes.TrimSpace(first), []byte("event: error")) {
+		data := gjson.ParseBytes(dataOf(first))
+
+		return cmp.Or(data.Get("error.type").String(), data.Get("error.code").String(), data.Get("code").String(), "error")
+	}
+
+	meter := codecs.For(format).NewMeter()
+	meter.Feed(first)
+
+	if usage, _ := meter.Usage(); usage.Output > 0 {
+		return ""
+	}
+
+	return meter.Failed()
+}
+
+// dataOf returns the data of the first event.
+func dataOf(first []byte) []byte {
+	_, after, found := bytes.Cut(first, []byte("data:"))
+	if !found {
+		return nil
+	}
+
+	line, _, _ := bytes.Cut(after, []byte("\n"))
+
+	return bytes.TrimSpace(line)
 }
 
 // resumed is a body whose first bytes were read already.
@@ -214,7 +248,7 @@ func (*Executor) passError(writer http.ResponseWriter, failed outcome) {
 	protocol.SetRetry(writer.Header(), protocol.Failure{RetryAfter: failed.retryAfter, Code: protocol.CodeUpstreamError})
 
 	body, contentType := failed.body, failed.contentType
-	if failed.prepared.translated {
+	if failed.prepared.translated || !shaped(failed.prepared.direction.Client, body) {
 		body, contentType = failed.prepared.error(failed.status, body), "application/json"
 	}
 
@@ -222,6 +256,20 @@ func (*Executor) passError(writer http.ResponseWriter, failed outcome) {
 	writer.WriteHeader(failed.status)
 
 	_, _ = writer.Write(body) // The client is gone when this fails.
+}
+
+// shaped reports whether an error has the shape that the SDKs of a format
+// read their message from. Providers that resell a model answer some errors
+// in their own: Bedrock with `{"message": …}`, a load balancer with a page
+// of HTML. An SDK shows nothing of those, or all of it.
+func shaped(format protocol.Format, body []byte) bool {
+	if format == protocol.FormatSystemOne {
+		return true
+	}
+
+	problem := gjson.GetBytes(body, "error")
+
+	return problem.IsObject() && problem.Get("message").Type == gjson.String && (format != protocol.FormatMessages || gjson.GetBytes(body, "type").String() == "error")
 }
 
 func errorCode(failure protocol.Failure) string {

@@ -14,6 +14,7 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/spechtlabs/go-otel-utils/otelzap"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/spechtlabs/ai-gateway/pkg/lifecycle"
 )
@@ -214,6 +215,47 @@ func TestLoop(t *testing.T) {
 
 		if runs != 4 {
 			t.Errorf("the job ran %d times in 35 seconds, want 4", runs)
+		}
+	})
+}
+
+// A job that fails the same way every minute says so once, then rarely, and
+// says when it works again. Another failure is new and is logged at once.
+func TestLoopLogsARepeatedFailureOnce(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := context.WithTimeout(t.Context(), 405*time.Second)
+		defer stop()
+
+		core, logs := observer.New(zap.InfoLevel)
+		runs := 0
+
+		lifecycle.Loop(ctx, "test", 10*time.Second, otelzap.New(zap.New(core)), func(context.Context) humane.Error {
+			runs++
+
+			switch {
+			case runs <= 35:
+				return humane.New("The role may not read this.", "Grant it.")
+			case runs == 36:
+				return nil
+			case runs <= 38:
+				return humane.New("The network is down.", "Wait.")
+			default:
+				return nil
+			}
+		})
+
+		got := make([]string, 0, logs.Len())
+		for _, entry := range logs.All() {
+			got = append(got, entry.Message)
+		}
+
+		// Runs 1 and 31 of the first failure, the recovery, run 37 of the
+		// second failure, and its recovery.
+		want := []string{"job failed", "job failed", "job works again", "job failed", "job works again"}
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("after %d runs the log has %q, want %q", runs, got, want)
 		}
 	})
 }

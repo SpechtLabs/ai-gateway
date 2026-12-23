@@ -73,8 +73,26 @@ A 429, a 5xx, a failed connection and a missing first byte move a request to the
 Other 4xx answers don't: the request is wrong, and another provider would say the same.
 A provider's 401, 402, 403 or 404 is about the gateway's own login or setup, never the user's, so it counts as a failure of the upstream and the client gets a 502 if nothing else answers.
 
+The status doesn't always say whose fault an error is, so the gateway also reads the name that the provider gives it:
+
+| The provider says | It counts as |
+|---|---|
+| 409, 424, 425 | Server error. Bedrock answers 424 when the model failed behind it, and the vendors' own SDKs retry a 409. |
+| `ThrottlingException`, `ModelNotReadyException` or `ServiceQuotaExceededException` in `X-Amzn-Errortype`, whatever the status | Rate limit |
+| `ModelTimeoutException` | Timeout |
+| `overloaded_error`, `api_error` or `server_error` in the body of a 400 | Server error |
+| A 400 that says the model needs an inference profile, that the model ID is invalid, or that the deployment doesn't have this API | Refused login. The upstream is set up wrongly, and the client couldn't change that. |
+
+How long to wait comes from `retry-after-ms`, `x-ms-retry-after-ms` or `Retry-After`, as seconds or as a date.
+A wait of up to two seconds is spent at the same upstream; with a longer one, the next upstream is faster.
+
+When no upstream answers and the last one sent an error of its own, the client gets that error with the same status.
+Bedrock words some errors as `{"message": …}` and a load balancer sends HTML, and the SDKs of Anthropic and OpenAI show nothing of either.
+The gateway rewrites those into the error shape of the client's format and keeps the provider's message.
+
 Failover ends with the first byte that reaches the client.
 A provider that is overloaded often answers with status 200 and an error as the first event; the gateway reads the start of every answer before it passes anything on, so that case still moves.
+It knows the error in each format: Anthropic's `error` event, `response.failed` in a Responses stream, and a Chat Completions chunk with an `error` where the choices should be.
 An answer with status 200 and not a single byte in it moves too, and nobody is charged for it.
 
 The numbers come from `failover` in the configuration:
