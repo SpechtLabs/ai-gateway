@@ -25,6 +25,24 @@ type RequestInput struct {
 
 	// Request is everything else about the request.
 	Request Request `policy:"request"`
+
+	// MCP is which MCP servers the client has, as far as the request
+	// shows it.
+	MCP MCP `policy:"mcp"`
+}
+
+// MCP are the MCP servers behind the tools of a request. The names are
+// the client's own: a rule on them finds servers people set up without a
+// second thought, and doesn't stop someone who names a server after an
+// approved one.
+type MCP struct {
+	// Servers are all of them, sorted.
+	Servers []string `policy:"servers"`
+
+	// Unapproved are those that don't go through the gateway: a name
+	// that is no key of `mcp.servers`, or a server the provider is asked
+	// to connect to at another address than the gateway's.
+	Unapproved []string `policy:"unapproved"`
 }
 
 // User is a signed-in person or a machine.
@@ -101,7 +119,7 @@ type FlagData struct {
 // when several rules apply, the first reason wins.
 var requestReasons = []string{
 	"client_blocked", "client_too_old", "setup_too_old", "not_configured",
-	"model_not_allowed", "header_blocked", "not_allowed",
+	"model_not_allowed", "mcp_not_approved", "header_blocked", "not_allowed",
 }
 
 var (

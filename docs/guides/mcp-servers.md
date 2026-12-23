@@ -326,6 +326,44 @@ The input is a JSON object with the keys of the table, such as `{"server": {"nam
 
 The default policy in `policies/tool` allows every tool and flags the calls of tools that are marked as destructive.
 
+## Find servers that go around the gateway
+
+Somebody who adds an MCP server to their editor by hand reaches it without the gateway, with whatever token they pasted.
+The gateway doesn't see those calls.
+It does see the model request, and that request names every tool the client offers the model.
+
+Clients put the server's name into the names of its tools: Claude Code and Codex as `mcp__<server>__<tool>`, Cursor, VS Code and Gemini CLI as `mcp_<server>_<tool>`.
+The gateway reads those names and hands them to the request policy as `mcp`:
+
+| Input | What it holds |
+|---|---|
+| `mcp.servers` | The names of the MCP servers behind the request's tools, sorted |
+| `mcp.unapproved` | Those that are no key of `mcp.servers` in the configuration |
+
+```sigil
+policy gateway.request: GatewayRequest@1
+
+when any server in mcp.unapproved: true {
+  flag(reason: mcp_not_approved, message: "This session has MCP servers that aren't approved. Remove them, or ask for them at the gateway.")
+}
+```
+
+Start with `flag`.
+It lets the request through and writes the finding down, so you learn how many people this concerns before anybody is refused.
+A `deny` stops every model request of a session that has such a server, and the person reads the message in their client.
+
+A request can also ask the provider to connect to a server: `mcp_servers` in the Messages API, and a tool of the type `mcp` in the Responses API.
+Such a server counts as approved if its address is `<gateway>/mcp/<key>` for a server that exists, whatever it is called.
+At any other address it is unapproved, also under the name of an approved one.
+
+Know what this rule can't do.
+The names are the client's, so somebody who calls their own server `docs` passes as long as you have a `docs`.
+With one underscore a name ends at the next one, so a server `my_notes` shows as `my`.
+OpenCode puts no `mcp` in front of its tool names, and its servers don't show at all.
+A client that loads tools only when the model searches for them sends a server's tools from the first search on, and not before.
+The rule finds what people set up without a second thought.
+What keeps a server out for good is an allowlist in the client's managed settings.
+
 ## Connect a client
 
 `aigw login` and `aigw setup` are all a person runs.

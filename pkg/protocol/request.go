@@ -39,6 +39,10 @@ type Request struct {
 	// or OpenAI.
 	WebSearch bool
 
+	// MCP are the MCP servers the request shows, by the names of its
+	// tools and by what it asks the provider to connect to.
+	MCP []scan.MCPServer
+
 	// Stores names the parts of the request that are not known to work
 	// without the provider storing something.
 	Stores []string

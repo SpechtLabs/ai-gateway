@@ -478,6 +478,7 @@ A directory that is missing means the default of its kind.
 
 The repository's `policies` directory holds a default for each kind, with examples, and `policies/kinds` holds the inputs, decisions and reasons of each kind as a file.
 [Write rules for tools](../guides/mcp-servers.md#write-rules-for-tools) describes the third kind.
+A request policy also sees which MCP servers a client has that don't go through the gateway, see [Find servers that go around the gateway](../guides/mcp-servers.md#find-servers-that-go-around-the-gateway).
 
 ## `aliases`, `models` and `clients`
 

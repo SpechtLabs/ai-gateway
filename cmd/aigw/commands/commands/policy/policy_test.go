@@ -64,7 +64,7 @@ func TestVerbs(t *testing.T) {
 	}{
 		{name: "check the defaults", args: []string{"check", defaults}},
 		{name: "check a typo", args: []string{"check", broken}, fails: "nme"},
-		{name: "test the defaults", args: []string{"test", defaults}, want: "5 cases passed in 3 files"},
+		{name: "test the defaults", args: []string{"test", defaults}, want: "6 cases passed in 3 files"},
 		{name: "test with the real host function", args: []string{"test", planned}, want: "24 cases passed in 3 files"},
 		{name: "eval", args: []string{"eval", "--policy", "gateway.request", "--input", input, request}, want: "client_too_old"},
 		{name: "eval as JSON", args: []string{"eval", "--policy", "gateway.request", "--input", input, "--output", "json", request}, want: `"deny"`},

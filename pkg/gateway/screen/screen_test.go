@@ -13,6 +13,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/codecs"
+	"github.com/spechtlabs/ai-gateway/pkg/protocol/scan"
 )
 
 const (
@@ -81,6 +82,52 @@ func TestCheck(t *testing.T) {
 
 			if denied == nil || denied.Error() != tc.wantDenied || len(findings) != 1 {
 				t.Errorf("denied = %v, findings = %v", denied, findings)
+			}
+		})
+	}
+}
+
+const denyUnapproved = `policy gateway.request: GatewayRequest@1
+
+when any server in mcp.unapproved: true {
+  deny(reason: mcp_not_approved, message: "Remove the MCP servers that aren't approved.")
+}
+`
+
+func TestMCPServersOutsideTheGateway(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		servers []scan.MCPServer
+		denied  bool
+	}{
+		{name: "no servers"},
+		{name: "servers of the gateway", servers: []scan.MCPServer{{Name: "docs"}, {Name: "wiki"}}},
+		{name: "one the gateway doesn't have", servers: []scan.MCPServer{{Name: "docs"}, {Name: "github"}}, denied: true},
+		{name: "the provider connects through the gateway", servers: []scan.MCPServer{{Name: "anything", URL: "https://aigw.example.com/mcp/docs"}}},
+		{name: "the provider connects elsewhere, under an approved name", servers: []scan.MCPServer{{Name: "docs", URL: "https://mcp.example.net/mcp"}}, denied: true},
+		{name: "the gateway's address for a server it doesn't have", servers: []scan.MCPServer{{Name: "docs", URL: "https://aigw.example.com/mcp/other"}}, denied: true},
+		{name: "an address that only starts like the gateway's", servers: []scan.MCPServer{{Name: "docs", URL: "https://aigw.example.com.evil.example/mcp/docs"}}, denied: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			engine := policy.New()
+			engine.Use(compile(t, denyUnapproved, noSecretRules))
+
+			screening := screen.New(engine, secret.New([]byte("key")), func(string) []string { return nil },
+				screen.WithMCP([]string{"docs", "wiki"}, "https://aigw.example.com/"))
+
+			findings, denied, failed := screening.Check(t.Context(), endpoint.Facts{Model: "opus", Format: protocol.FormatMessages, MCP: tc.servers})
+			if failed != nil {
+				t.Fatal(failed.Display())
+			}
+
+			if (denied != nil) != tc.denied || (tc.denied && findings[0].Reason != "mcp_not_approved") {
+				t.Errorf("denied = %v, findings = %v, want denied = %t", denied, findings, tc.denied)
 			}
 		})
 	}

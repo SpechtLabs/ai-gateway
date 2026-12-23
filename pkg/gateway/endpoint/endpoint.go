@@ -35,6 +35,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/codecs"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/responses"
+	"github.com/spechtlabs/ai-gateway/pkg/protocol/scan"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/telemetry/content"
 	"github.com/spechtlabs/ai-gateway/pkg/telemetry/metric"
@@ -68,6 +69,9 @@ type Facts struct {
 
 	// Models are all models the request names.
 	Models []string
+
+	// MCP are the MCP servers the request shows.
+	MCP []scan.MCPServer
 
 	// Header holds the headers, also those with credentials. No policy may
 	// see them.

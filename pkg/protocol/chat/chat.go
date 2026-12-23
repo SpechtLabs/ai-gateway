@@ -63,6 +63,7 @@ func (Codec) Parse(body []byte) (*protocol.Request, humane.Error) {
 		MaxOutput:   max(object.Get("max_completion_tokens").Int(), object.Get("max_tokens").Int()),
 		Tools:       len(tools) > 0,
 		Effort:      object.Get("reasoning_effort").String(),
+		MCP:         scan.MCPServers(tools),
 		Stores: openai.Stores(object, []string{
 			"model", "messages", "tools", "tool_choice", "parallel_tool_calls", "functions", "function_call", "reasoning_effort", "store", "stream",
 			"stream_options", "response_format", "max_tokens", "max_completion_tokens", "temperature", "top_p", "n", "stop", "presence_penalty",

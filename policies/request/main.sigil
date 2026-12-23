@@ -23,4 +23,12 @@
 // when client.name == "codex" and setup.tool == "" {
 //   flag(reason: not_configured, message: "Set Codex up with the company's setup tool.")
 // }
+//
+// MCP servers that don't go through the gateway. `mcp.unapproved` holds
+// the names the client gives them, so this finds what people set up
+// without a second thought. Start with the flag and read the audit log.
+//
+// when any server in mcp.unapproved: true {
+//   flag(reason: mcp_not_approved, message: "This session has MCP servers that aren't approved. Remove them, or ask for them at the gateway.")
+// }
 policy gateway.request: GatewayRequest@1

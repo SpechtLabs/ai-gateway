@@ -60,6 +60,7 @@ func (Codec) Parse(body []byte) (*protocol.Request, humane.Error) {
 		Tools:       len(tools) > 0,
 		Effort:      object.Get("output_config").Get("effort").String(),
 		WebSearch:   slices.ContainsFunc(tools, func(tool gjson.Result) bool { return strings.HasPrefix(tool.Get("type").String(), "web_search_") }),
+		MCP:         scan.MCPServers(tools, object.Get("mcp_servers").Array()...),
 		Stores:      stores(object, tools),
 		Opening:     protocol.Opening(object.Get("system"), object.Get("messages")),
 		Body:        object,

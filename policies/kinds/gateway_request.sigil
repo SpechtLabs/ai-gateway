@@ -31,21 +31,27 @@ type Request {
   headers: map<string, string>
 }
 
+type MCP {
+  servers: list<string>
+  unapproved: list<string>
+}
+
 input user: User
 input client: Client
 input setup: Setup
 input model: Model
 input request: Request
+input mcp: MCP
 
 fn older_than(string, string) -> bool
 
 decision deny {
-  reason: client_blocked | client_too_old | setup_too_old | not_configured | model_not_allowed | header_blocked | not_allowed
+  reason: client_blocked | client_too_old | setup_too_old | not_configured | model_not_allowed | mcp_not_approved | header_blocked | not_allowed
   message: string
 }
 
 decision flag {
-  reason: client_blocked | client_too_old | setup_too_old | not_configured | model_not_allowed | header_blocked | not_allowed
+  reason: client_blocked | client_too_old | setup_too_old | not_configured | model_not_allowed | mcp_not_approved | header_blocked | not_allowed
   message: string
 }
 
@@ -55,7 +61,7 @@ decision allow {
 
 collect one
 precedence deny > flag > allow
-precedence deny: client_blocked > client_too_old > setup_too_old > not_configured > model_not_allowed > header_blocked > not_allowed
-precedence flag: client_blocked > client_too_old > setup_too_old > not_configured > model_not_allowed > header_blocked > not_allowed
+precedence deny: client_blocked > client_too_old > setup_too_old > not_configured > model_not_allowed > mcp_not_approved > header_blocked > not_allowed
+precedence flag: client_blocked > client_too_old > setup_too_old > not_configured > model_not_allowed > mcp_not_approved > header_blocked > not_allowed
 
 default allow(reason: no_rule_matched)

@@ -5,6 +5,7 @@ package screen
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/guard/secret"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
+	"github.com/spechtlabs/ai-gateway/pkg/protocol/scan"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/telemetry/metric"
 )
@@ -30,6 +32,11 @@ type Screen struct {
 	groups  func(model string) []string
 	metrics *metric.Request
 	logger  *otelzap.Logger
+
+	// servers are the keys of the MCP servers at the gateway, and address
+	// is where the gateway serves them, ending in `/mcp/`.
+	servers []string
+	address string
 
 	candidate atomic.Pointer[policy.Set]
 	comparing func() bool
@@ -48,6 +55,18 @@ type Option func(*Screen)
 // it, the policy only reports.
 func WithEnforcement(enforce bool) Option {
 	return func(screen *Screen) { screen.enforce = enforce }
+}
+
+// WithMCP tells the request policy which MCP servers go through the
+// gateway: those with these keys, at the gateway's address.
+func WithMCP(keys []string, gateway string) Option {
+	return func(screen *Screen) {
+		screen.servers = keys
+
+		if gateway != "" {
+			screen.address = strings.TrimSuffix(gateway, "/") + "/mcp/"
+		}
+	}
 }
 
 // WithMetrics counts findings.
@@ -89,6 +108,7 @@ func (screen *Screen) Check(ctx context.Context, facts endpoint.Facts) ([]state.
 		User: userOf(facts.Principal), Client: clientOf(facts.Client), Setup: policy.Setup{Tool: facts.Client.SetupTool, Version: facts.Client.SetupVersion},
 		Model:   policy.Model{Name: facts.Model, Requested: facts.RequestedModel, Groups: facts.ModelGroups},
 		Request: policy.Request{Format: facts.Format, Models: facts.Models, Headers: policy.Headers(facts.Header)},
+		MCP:     screen.mcpOf(facts.MCP),
 	}
 	verdict, evaluateErr := screen.engine.Request(ctx, input)
 
@@ -206,6 +226,47 @@ func blocked(found secret.Finding, verdict policy.Verdict) humane.Error {
 	}
 
 	return humane.New(message, fmt.Sprintf("The gateway found something that looks like %q in `%s`. Your prompt was not sent.", found.Detector, found.Location.Field))
+}
+
+// mcpOf sorts the MCP servers of a request into those that go through
+// the gateway and those that don't.
+func (screen *Screen) mcpOf(found []scan.MCPServer) policy.MCP {
+	if len(found) == 0 {
+		return policy.MCP{}
+	}
+
+	result := policy.MCP{Servers: make([]string, 0, len(found))}
+
+	for _, server := range found {
+		name := server.Name
+		if name == "" {
+			name = server.URL
+		}
+
+		if !slices.Contains(result.Servers, name) {
+			result.Servers = append(result.Servers, name)
+		}
+
+		if !screen.approved(server) && !slices.Contains(result.Unapproved, name) {
+			result.Unapproved = append(result.Unapproved, name)
+		}
+	}
+
+	return result
+}
+
+// approved reports whether a server goes through the gateway. One the
+// provider connects to does if its address is the gateway's for a server
+// that exists. Its name doesn't count then: the address is where the
+// calls go.
+func (screen *Screen) approved(server scan.MCPServer) bool {
+	if server.URL == "" {
+		return slices.Contains(screen.servers, server.Name)
+	}
+
+	key, atGateway := strings.CutPrefix(strings.TrimSuffix(server.URL, "/"), screen.address)
+
+	return atGateway && screen.address != "" && slices.Contains(screen.servers, key)
 }
 
 func userOf(principal identity.Principal) policy.User {

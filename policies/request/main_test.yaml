@@ -7,3 +7,11 @@ cases:
       model: { name: claude-fable-5-2 }
       request: { format: messages }
     expect: { decision: allow, reason: no_rule_matched }
+  - name: MCP servers outside the gateway are allowed until a rule says otherwise
+    input:
+      user: { id: "corp:eva", groups: [engineering] }
+      client: { name: claude-code }
+      model: { name: claude-sonnet-5-5 }
+      request: { format: messages }
+      mcp: { servers: [docs, github], unapproved: [github] }
+    expect: { decision: allow, reason: no_rule_matched }

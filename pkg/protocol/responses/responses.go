@@ -63,6 +63,7 @@ func (Codec) Parse(body []byte) (*protocol.Request, humane.Error) {
 		Tools:       len(tools) > 0,
 		Effort:      object.Get("reasoning").Get("effort").String(),
 		WebSearch:   slices.ContainsFunc(tools, func(tool gjson.Result) bool { return strings.HasPrefix(tool.Get("type").String(), "web_search") }),
+		MCP:         scan.MCPServers(tools),
 		Stores: openai.Stores(object, []string{
 			"model", "input", "instructions", "tools", "tool_choice", "parallel_tool_calls", "max_tool_calls", "reasoning", "store", "stream",
 			"stream_options", "include", "text", "truncation", "max_output_tokens", "temperature", "top_p", "top_logprobs", "metadata",
