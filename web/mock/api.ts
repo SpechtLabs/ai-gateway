@@ -17,6 +17,7 @@ import type {
   GroupList,
   Me,
   ModelList,
+  PersonConnectionList,
   RefusedRequestList,
   SessionDetail,
   SessionList,
@@ -26,9 +27,13 @@ import type {
   ToolCallList,
   ToolConnectionEnd,
   ToolConnectionStart,
+  ToolControl,
+  ToolDisconnection,
   ToolReview,
   ToolServer,
   ToolServerList,
+  ToolSessionList,
+  ToolStop,
   UpstreamList,
   UsageEvent,
   UsageEventList,
@@ -44,6 +49,7 @@ import { healthReport } from "./health.ts";
 import { uuid7 } from "./ids.ts";
 import { refusalsOf, refusedDecision } from "./refusals.ts";
 import { stageCalls } from "./tool-calls.ts";
+import { controlState, disconnect, stopFor } from "./tool-control.ts";
 import { approveTools, checkTools, endConnection, revokeTool, startConnection } from "./tools.ts";
 
 export interface MockRequest {
@@ -422,8 +428,61 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
       return user;
     }
 
+    case "POST mcp/*": {
+      // Cut a person off from one server, or from all of them.
+      const { user, server, reason } = request.body as { user?: string; server?: string; reason?: string };
+      if (!user) throw new Failure(400, 'The field "user" is missing.', ["Fill it in and send the request again."]);
+      const done = disconnect(data.control, user, server);
+      record(data, now, "mcp.user.disconnect", user, {
+        ...(reason ? { reason } : {}),
+        server: server ?? "",
+        removed: done.removed.map((gone) => gone.server).join(", "),
+      });
+      return done satisfies ToolDisconnection;
+    }
+    case "PUT mcp/*/*": {
+      if (role !== "admin") throw new Failure(403, "Only admins can change this.", ["Ask an admin."]);
+      const { reason, disconnect: everyone } = request.body as { reason?: string; disconnect?: boolean };
+      if (!reason?.trim())
+        throw new Failure(400, 'The field "reason" is missing.', ["Fill it in and send the request again."]);
+      const stop: ToolStop = { at: new Date(now).toISOString(), by: me, byName: "Eva Example", reason: reason.trim() };
+      if (path[1] === "control") {
+        data.control.off = stop;
+        record(data, now, "mcp.off", "mcp", { reason: stop.reason ?? "" });
+        return controlState(data.control, data.tools) satisfies ToolControl;
+      }
+      const server = data.tools.find((tool) => tool.key === path[2]);
+      if (!server)
+        throw new Failure(404, "This gateway has no MCP server of that name.", ["`aigw mcp list` shows the servers."]);
+      data.control.disabled[server.key] = stop;
+      let removed = 0;
+      if (everyone) {
+        removed = data.control.connections.filter((held) => held.server === server.key).length;
+        data.control.connections = data.control.connections.filter((held) => held.server !== server.key);
+      }
+      record(data, now, "mcp.server.disable", server.key, {
+        reason: stop.reason ?? "",
+        ...(everyone ? { disconnect: "everyone" } : {}),
+      });
+      return controlState(data.control, data.tools, removed) satisfies ToolControl;
+    }
     case "GET mcp/*": {
-      if (path[1] !== "calls") return { items: empty ? [] : data.tools } satisfies ToolServerList;
+      if (path[1] === "control" || path[1] === "connections" || path[1] === "sessions") {
+        readAll();
+        if (path[1] === "control") return controlState(data.control, empty ? [] : data.tools) satisfies ToolControl;
+        if (path[1] === "sessions") return { items: empty ? [] : data.control.sessions } satisfies ToolSessionList;
+        const wanted = params.get("server");
+        return {
+          items: data.control.connections.filter((held) => !empty && (!wanted || held.server === wanted)),
+        } satisfies PersonConnectionList;
+      }
+      if (path[1] !== "calls") {
+        return {
+          items: empty
+            ? []
+            : data.tools.map((tool) => ({ ...tool, off: stopFor(data.control, tool.key, role !== "user") })),
+        } satisfies ToolServerList;
+      }
       // A user gets their own. Viewers and admins get everybody's, or one person's.
       const whose = params.get("user");
       if (role === "user" && whose && whose !== me) {
@@ -446,6 +505,36 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
     case "GET mcp/*/*":
     case "POST mcp/*/*":
     case "DELETE mcp/*/*": {
+      if (path[1] === "sessions") {
+        const { session, reason } = request.body as { session?: string; reason?: string };
+        const held = data.control.sessions.find((item) => item.session === session);
+        if (!session)
+          throw new Failure(400, 'The field "session" is missing.', ["Fill it in and send the request again."]);
+        const ended: ToolStop = {
+          at: new Date(now).toISOString(),
+          by: me,
+          byName: "Eva Example",
+          reason: reason || undefined,
+        };
+        if (held) held.ended = ended;
+        record(data, now, "mcp.session.end", held?.user ?? session, {
+          session,
+          ...(held ? { server: held.server } : {}),
+          ...(reason ? { reason } : {}),
+        });
+        return ended satisfies ToolStop;
+      }
+      if (path[1] === "control" || path[3] === "disabled") {
+        if (role !== "admin") throw new Failure(403, "Only admins can change this.", ["Ask an admin."]);
+        if (path[1] === "control") {
+          if (data.control.off) record(data, now, "mcp.on", "mcp");
+          data.control.off = undefined;
+        } else {
+          if (data.control.disabled[path[2]]) record(data, now, "mcp.server.enable", path[2]);
+          delete data.control.disabled[path[2]];
+        }
+        return controlState(data.control, data.tools) satisfies ToolControl;
+      }
       if (path[3] !== "tools") {
         return method === "POST"
           ? (startConnection(personal(data, path[2]), cookies.mock_consent, now) satisfies ToolConnectionStart)

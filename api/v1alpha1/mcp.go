@@ -63,6 +63,11 @@ type ToolServer struct {
 	// changed ones and approved ones the server dropped. Only viewers
 	// and administrators get it.
 	Waiting *int `json:"waiting,omitempty"`
+
+	// Off is set while nobody reaches the server, because an
+	// administrator switched it or all of MCP off. Only viewers and
+	// administrators are told who did.
+	Off *ToolStop `json:"off,omitempty"`
 }
 
 // ToolServerList is a list of MCP servers.
@@ -297,4 +302,160 @@ type ToolCallList struct {
 
 	// NextPage is the `page` of the next request, or empty at the end.
 	NextPage string `json:"nextPage,omitempty"`
+}
+
+// ToolStop is one switch an administrator pulled.
+type ToolStop struct {
+	// At is when.
+	At time.Time `json:"at"`
+
+	// By is the ID of the administrator.
+	By string `json:"by,omitempty"`
+
+	// ByName is their name, where the gateway knows one.
+	ByName string `json:"byName,omitempty"`
+
+	// Reason is what they wrote. People whose requests are refused are
+	// told it.
+	Reason string `json:"reason,omitempty"`
+}
+
+// ToolControl is what is switched off about MCP, and the servers.
+type ToolControl struct {
+	// Off is set while every MCP request is refused.
+	Off *ToolStop `json:"off,omitempty"`
+
+	// Servers are the MCP servers, sorted by key.
+	Servers []ControlledServer `json:"servers"`
+
+	// Disconnected is how many sign-ins the request that got this answer
+	// removed.
+	Disconnected int `json:"disconnected,omitempty"`
+}
+
+// ControlledServer is an MCP server as an administrator switches it.
+type ControlledServer struct {
+	// Key is the key in the configuration, and Title what people see.
+	Key   string `json:"key"`
+	Title string `json:"title"`
+
+	// SignIn is `personal` for a server every person signs in to
+	// themselves, and `shared` for the others.
+	SignIn string `json:"signIn"`
+
+	// Disabled is set while nobody reaches the server.
+	Disabled *ToolStop `json:"disabled,omitempty"`
+
+	// Connected is how many people have a sign-in at the server.
+	Connected int `json:"connected"`
+}
+
+// ToolStopOrder switches MCP, or one server, off.
+type ToolStopOrder struct {
+	// Reason is why. People whose requests are refused are told it.
+	Reason string `json:"reason"`
+
+	// Disconnect also removes the sign-in of everyone at the server, for
+	// a server that is switched off.
+	Disconnect bool `json:"disconnect,omitempty"`
+}
+
+// PersonConnection is one person's sign-in at an MCP server.
+type PersonConnection struct {
+	// User is the ID of the person, and UserName their name, where the
+	// gateway knows one.
+	User     string `json:"user"`
+	UserName string `json:"userName,omitempty"`
+
+	// Server is the key of the MCP server.
+	Server string `json:"server"`
+
+	// Lost is true if the server no longer accepts the sign-in.
+	Lost bool `json:"lost,omitempty"`
+
+	// ConnectedAt is when the person gave their consent, and RenewedAt
+	// when the gateway last got new tokens.
+	ConnectedAt time.Time `json:"connectedAt"`
+	RenewedAt   time.Time `json:"renewedAt"`
+}
+
+// PersonConnectionList is the sign-ins people have at MCP servers.
+type PersonConnectionList struct {
+	// Items are sorted by server and person.
+	Items []PersonConnection `json:"items"`
+
+	// Truncated is true if there are more than the list holds.
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+// ToolDisconnectionOrder cuts a person off from MCP servers.
+type ToolDisconnectionOrder struct {
+	// User is the ID of the person.
+	User string `json:"user"`
+
+	// Server is the key of one MCP server. Empty means all of them.
+	Server string `json:"server,omitempty"`
+
+	// Reason is why, for the audit log.
+	Reason string `json:"reason,omitempty"`
+}
+
+// ToolDisconnection says what cutting a person off did.
+type ToolDisconnection struct {
+	// Removed are the sign-ins the gateway deleted.
+	Removed []RemovedConnection `json:"removed"`
+}
+
+// RemovedConnection is a sign-in the gateway deleted.
+type RemovedConnection struct {
+	// Server is the key of the MCP server.
+	Server string `json:"server"`
+
+	// Revoked is true if the server confirmed that it no longer accepts
+	// the tokens. Without that, the person's consent still stands there.
+	Revoked bool `json:"revoked"`
+}
+
+// ToolSession is a session of a client of an older revision of the
+// protocol, as the calls made in it show it.
+type ToolSession struct {
+	// Session is the session ID.
+	Session string `json:"session"`
+
+	// User is the ID of the person, and UserName their name, where the
+	// gateway knows one.
+	User     string `json:"user"`
+	UserName string `json:"userName,omitempty"`
+
+	// Server is the key of the MCP server, and Client the program.
+	Server string `json:"server"`
+	Client string `json:"client,omitempty"`
+
+	// First and Last are when its first and its last call arrived.
+	First time.Time `json:"first"`
+	Last  time.Time `json:"last"`
+
+	// Calls is how many calls it made, and Denied how many of them the
+	// gateway refused.
+	Calls  int `json:"calls"`
+	Denied int `json:"denied"`
+
+	// Ended is set for a session an administrator ended.
+	Ended *ToolStop `json:"ended,omitempty"`
+}
+
+// ToolSessionList is the sessions of the last day, the one with the
+// newest call first.
+type ToolSessionList struct {
+	// Items are the sessions.
+	Items []ToolSession `json:"items"`
+}
+
+// ToolSessionEndOrder ends a session.
+type ToolSessionEndOrder struct {
+	// Session is the session ID.
+	Session string `json:"session"`
+
+	// Reason is why, for the audit log.
+	Reason string `json:"reason,omitempty"`
 }

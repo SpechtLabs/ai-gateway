@@ -1,0 +1,4 @@
+Error: `aigw mcp end` needs one session ID, from `aigw mcp sessions`.
+  - Usage: aigw mcp end <session> [flags]
+  - For example: `aigw mcp end 0c1d7e52-6f0b-4a57-9d55-1f2f8c1b7a10 --reason "Looping on delete_branch"`
+  - Run `aigw mcp end --help` for more.

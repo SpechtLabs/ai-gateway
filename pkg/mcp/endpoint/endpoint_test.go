@@ -43,12 +43,20 @@ type stack struct {
 	modern  *mock.Server
 	legacy  *mock.Server
 	blocked map[string]string
+	handler *endpoint.Handler
 }
 
 func newStack(t testing.TB, options ...endpoint.Option) *stack {
 	t.Helper()
 
-	built := &stack{modern: mock.NewModern(mock.WithDelay(120 * time.Millisecond)), legacy: mock.NewLegacy(mock.WithDelay(120 * time.Millisecond)), blocked: map[string]string{}}
+	return newStackWith(t, 120*time.Millisecond, options...)
+}
+
+// newStackWith builds a stack whose tool `slow` takes the given time.
+func newStackWith(t testing.TB, delay time.Duration, options ...endpoint.Option) *stack {
+	t.Helper()
+
+	built := &stack{modern: mock.NewModern(mock.WithDelay(delay)), legacy: mock.NewLegacy(mock.WithDelay(delay)), blocked: map[string]string{}}
 
 	modern := httptest.NewServer(built.modern)
 	legacy := httptest.NewServer(built.legacy)
@@ -75,8 +83,9 @@ func newStack(t testing.TB, options ...endpoint.Option) *stack {
 	}}
 
 	mux := http.NewServeMux()
-	endpoint.New(verifier, servers, policy, otelzap.New(zap.NewNop()),
-		append([]endpoint.Option{endpoint.WithBlocked(func() map[string]string { return built.blocked })}, options...)...).Register(mux)
+	built.handler = endpoint.New(verifier, servers, policy, otelzap.New(zap.NewNop()),
+		append([]endpoint.Option{endpoint.WithBlocked(func() map[string]string { return built.blocked })}, options...)...)
+	built.handler.Register(mux)
 
 	built.gateway = httptest.NewServer(mux)
 

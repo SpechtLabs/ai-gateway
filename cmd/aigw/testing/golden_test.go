@@ -47,6 +47,12 @@ func adminRole(t *testing.T) string {
 
 	started := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 	farAway := time.Date(2100, time.January, 1, 0, 0, 0, 0, time.UTC)
+	switchedAt := time.Date(2026, time.December, 23, 9, 30, 0, 0, time.UTC)
+	toolControl := v1alpha1.ToolControl{Servers: []v1alpha1.ControlledServer{
+		{Key: "github", Title: "GitHub", SignIn: "personal", Connected: 41},
+		{Key: "handbook", Title: "Engineering handbook", SignIn: "shared"},
+		{Key: "linear", Title: "Linear", SignIn: "personal", Connected: 7, Disabled: &v1alpha1.ToolStop{At: switchedAt, By: "entra:object-ada", Reason: "Linear reported a breach"}},
+	}}
 	twoTools, threeTools := 2, 3
 	listIssues := &v1alpha1.ToolDefinition{Hash: "3b1e6f0a9c2d4e57", ReadOnly: true, Definition: json.RawMessage(`{"name":"list_issues","description":"Lists the issues of a repository.","annotations":{"readOnlyHint":true}}`)}
 	githubTools := v1alpha1.ToolReview{
@@ -164,6 +170,21 @@ func adminRole(t *testing.T) string {
 			{Key: "linear", Title: "Linear", URL: "https://ai.example.com/mcp/linear", SignIn: "personal", Status: v1alpha1.ToolServerNotConnected, Tools: "open"},
 			{Key: "handbook", Title: "Engineering handbook", URL: "https://ai.example.com/mcp/handbook", SignIn: "none", Status: v1alpha1.ToolServerReady, Tools: "open"},
 		}},
+		"GET /api/v1/mcp/control":                    toolControl,
+		"PUT /api/v1/mcp/control/off":                v1alpha1.ToolControl{Off: &v1alpha1.ToolStop{At: switchedAt, By: "entra:object-ada", Reason: "Incident 42"}, Servers: toolControl.Servers},
+		"DELETE /api/v1/mcp/control/off":             toolControl,
+		"PUT /api/v1/mcp/servers/github/disabled":    v1alpha1.ToolControl{Servers: toolControl.Servers, Disconnected: 41},
+		"DELETE /api/v1/mcp/servers/linear/disabled": v1alpha1.ToolControl{Off: &v1alpha1.ToolStop{At: switchedAt}, Servers: toolControl.Servers},
+		"GET /api/v1/mcp/connections": v1alpha1.PersonConnectionList{Items: []v1alpha1.PersonConnection{
+			{User: "entra:object-ada", UserName: "ada@example.com", Server: "github", ConnectedAt: switchedAt, RenewedAt: switchedAt.Add(time.Hour)},
+			{User: "entra:object-grace", Server: "github", Lost: true, ConnectedAt: switchedAt, RenewedAt: switchedAt},
+		}},
+		"POST /api/v1/mcp/disconnections": v1alpha1.ToolDisconnection{Removed: []v1alpha1.RemovedConnection{{Server: "github", Revoked: true}, {Server: "linear"}}},
+		"GET /api/v1/mcp/sessions": v1alpha1.ToolSessionList{Items: []v1alpha1.ToolSession{
+			{Session: "0c1d7e52-6f0b-4a57-9d55-1f2f8c1b7a10", User: "entra:object-ada", UserName: "ada@example.com", Server: "github", Client: "cursor", First: switchedAt, Last: switchedAt.Add(40 * time.Minute), Calls: 212, Denied: 3},
+			{Session: "7be0\x1b[2Jx", User: "entra:object-grace", Server: "linear", First: switchedAt, Last: switchedAt.Add(time.Minute), Calls: 4, Ended: &v1alpha1.ToolStop{At: switchedAt.Add(2 * time.Minute), By: "entra:object-ada"}},
+		}},
+		"POST /api/v1/mcp/sessions/endings": v1alpha1.ToolStop{At: switchedAt, By: "entra:object-ada", Reason: "Looping"},
 		"GET /api/v1/mcp/calls": v1alpha1.ToolCallList{Items: []v1alpha1.ToolCall{
 			{ID: "019b76da-a800-7a1a-8000-0000000000d4", At: time.Date(2026, 12, 1, 9, 41, 3, 0, time.UTC), User: "entra:0f6c2a", UserName: "Ada Example", Client: "claude-code",
 				Server: "github", Tool: "delete_repository\x1b[2J", Decision: "denied", Reason: "not_approved", Why: "No administrator approved this tool.", Status: 200, ArgumentBytes: 31},
@@ -662,6 +683,26 @@ func TestGolden(t *testing.T) {
 		{name: "mcp-approve-nothing-named", args: []string{"mcp", "approve", "github", "--address", address}, wantExit: 1},
 		{name: "mcp-revoke", args: []string{"mcp", "revoke", "github", "list_issues", "--address", address}},
 		{name: "mcp-revoke-not-approved", args: []string{"mcp", "revoke", "github", "search_code", "--address", address}},
+		{name: "mcp-switches", args: []string{"mcp", "switches", "--address", address}},
+		{name: "mcp-switches-json", args: []string{"mcp", "switches", "--address", address, "-o", "json"}},
+		{name: "mcp-off-help", args: []string{"mcp", "off", "--help"}},
+		{name: "mcp-off", args: []string{"mcp", "off", "--reason", "Incident 42", "--address", address}},
+		{name: "mcp-off-no-reason", args: []string{"mcp", "off", "--address", address}, wantExit: 2},
+		{name: "mcp-on", args: []string{"mcp", "on", "--address", address}},
+		{name: "mcp-disable-help", args: []string{"mcp", "disable", "--help"}},
+		{name: "mcp-disable-disconnect", args: []string{"mcp", "disable", "github", "--disconnect", "--reason", "Rotating every token", "--address", address}},
+		{name: "mcp-disable-no-reason", args: []string{"mcp", "disable", "github", "--address", address}, wantExit: 2},
+		{name: "mcp-enable-while-off", args: []string{"mcp", "enable", "linear", "--address", address}},
+		{name: "mcp-connections", args: []string{"mcp", "connections", "github", "--address", address}},
+		{name: "mcp-sessions-help", args: []string{"mcp", "sessions", "--help"}},
+		{name: "mcp-sessions", args: []string{"mcp", "sessions", "--address", address}},
+		{name: "mcp-end-help", args: []string{"mcp", "end", "--help"}},
+		{name: "mcp-end", args: []string{"mcp", "end", "0c1d7e52-6f0b-4a57-9d55-1f2f8c1b7a10", "--reason", "Looping", "--address", address}},
+		{name: "mcp-end-nothing", args: []string{"mcp", "end"}, wantExit: 2},
+		{name: "mcp-disconnect-user", args: []string{"mcp", "disconnect", "--user", "entra:object-grace", "--reason", "Laptop stolen", "--address", address}},
+		{name: "mcp-disconnect-user-json", args: []string{"mcp", "disconnect", "github", "--user", "entra:object-grace", "--address", address, "-o", "json"}},
+		{name: "mcp-disconnect-nothing", args: []string{"mcp", "disconnect"}, wantExit: 2},
+		{name: "mcp-disconnect-own-with-reason", args: []string{"mcp", "disconnect", "github", "--reason", "x"}, wantExit: 2},
 		{name: "mcp-calls-help", args: []string{"mcp", "calls", "--help"}},
 		{name: "mcp-calls", args: []string{"mcp", "calls", "--address", address}},
 		{name: "mcp-calls-filtered", args: []string{"mcp", "calls", "github", "--decision", "denied", "--tool", "delete_repository", "--since", "7d", "--limit", "2", "--address", address}},

@@ -83,8 +83,11 @@ func (handler *Handler) toolServers(ctx context.Context, request call) (reply, h
 		return nil, overviewErr
 	}
 
+	stops := handler.stopsFor(ctx, request)
+
 	for _, entry := range entries {
 		server := v1alpha1.ToolServer{
+			Off:   stops(entry.Key),
 			Tools: toolsOpen,
 			Key:   entry.Key, Title: entry.Title, Description: entry.Description, URL: entry.URL, SignIn: "none", Status: string(entry.Status),
 			Scopes: entry.Scopes, ConnectedAt: moment(entry.ConnectedAt), RenewedAt: moment(entry.RenewedAt),

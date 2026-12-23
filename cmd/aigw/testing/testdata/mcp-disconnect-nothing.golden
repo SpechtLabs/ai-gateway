@@ -1,0 +1,3 @@
+Error: No server named.
+  - Name the server to remove your sign-in from, as `aigw mcp list` shows it.
+  - To cut somebody else off from every server, add `--user`.

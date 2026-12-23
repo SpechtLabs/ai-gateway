@@ -68,7 +68,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 }
 
 /** Changes something. The header proves that our own page sent it. */
-export function mutate<T>(method: "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+export function mutate<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
   return request<T>(path, {
     method,
     headers: { "X-Aigw-Csrf": "1", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },

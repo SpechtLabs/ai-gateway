@@ -59,7 +59,7 @@ func (handler *Handler) block(ctx context.Context, request call) (reply, humane.
 		return nil, bodyErr
 	}
 
-	reason, reasonErr := required("reason", order.Reason)
+	reason, reasonErr := required(fieldReason, order.Reason)
 	if reasonErr != nil {
 		return nil, reasonErr
 	}
@@ -81,7 +81,7 @@ func (handler *Handler) block(ctx context.Context, request call) (reply, humane.
 			"To keep them out, disable them in the identity provider. Once they sent a request, they have an ID that can be blocked."))
 	}
 
-	entry := handler.entry(request, "user.block", user.ID, map[string]string{"reason": reason})
+	entry := handler.entry(request, "user.block", user.ID, map[string]string{fieldReason: reason})
 	effectErr := handler.state.Block(ctx, user.ID, reason)
 	recordErr := handler.store.Block(ctx, user.ID, reason, entry)
 
@@ -95,6 +95,8 @@ func (handler *Handler) block(ctx context.Context, request call) (reply, humane.
 
 		return nil, humane.Wrap(recordErr, "The user is blocked, but this could not be recorded.", "Try again once Postgres is back. Until then, the block is lost if Redis loses its data.")
 	}
+
+	handler.cutOff(ctx, user.ID)
 
 	user.Blocked, user.BlockReason = true, reason
 

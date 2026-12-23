@@ -144,6 +144,13 @@ Without a role you see your own usage, a viewer sees everyone's, and only an adm
 | `POST /api/v1/mcp/servers/{server}/tools/approvals` | admin | Approves `tools`, each with its `name` and the `hash` of the offered definition. What changed in the meantime comes back in `changed`, untouched |
 | `DELETE /api/v1/mcp/servers/{server}/tools/{tool}/approval` | admin | Takes the approval of one tool back |
 | `GET /api/v1/mcp/calls` | user | [The calls of MCP tools](../guides/mcp-servers.md#see-what-was-called), the newest first, with the `decision` of each and `why`. `server`, `tool`, `decision`, `from` and `to` narrow the list. Users get their own; viewers and admins get everybody's, or one person's with `user` |
+| `GET /api/v1/mcp/control` | viewer | [What is switched off](../guides/mcp-servers.md#stop-something-now) about MCP, and the servers with how many people are signed in at each |
+| `PUT /api/v1/mcp/control/off` | admin | Switches MCP off for everyone, with a `reason` people are told. `DELETE` switches it on again |
+| `PUT /api/v1/mcp/servers/{server}/disabled` | admin | Switches one server off, with a `reason`. `disconnect: true` also deletes everyone's sign-in there. `DELETE` switches it on again |
+| `GET /api/v1/mcp/connections` | viewer | Who has a sign-in at MCP servers, or at one with `server`. No entry has a token |
+| `POST /api/v1/mcp/disconnections` | admin | Cuts a `user` off from one `server`, or from all of them without one. The answer says for each server whether it confirmed |
+| `GET /api/v1/mcp/sessions` | viewer | The sessions of MCP clients that called a tool in the last 24 hours |
+| `POST /api/v1/mcp/sessions/endings` | admin | Ends one `session` |
 | `DELETE /api/v1/mcp/servers/{server}/connection` | user | Deletes your sign-in at a server. `revoked` says whether the server took its tokens back as well |
 | `GET /api/v1/users`, `/users/{id}`, `/users/{id}/budgets` | viewer | People and their budgets. With SCIM, the list also has [the people the identity provider sent](#people-and-groups) |
 | `GET /api/v1/groups`, `/groups/{id}` | viewer | [The groups rules can name](#people-and-groups), and the people in one of them |

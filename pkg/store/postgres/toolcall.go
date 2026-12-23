@@ -123,3 +123,59 @@ func (database *Database) Calls(ctx context.Context, filter store.CallFilter) (s
 
 	return page, nil
 }
+
+// Connected implements store.Reader.
+func (database *Database) Connected(ctx context.Context, server string) ([]store.Connected, humane.Error) {
+	rows, queryErr := database.pool.Query(ctx, `
+		SELECT user_id, coalesce((SELECT name FROM users WHERE users.id = user_id), ''), server, state, connected_at, updated_at
+		FROM mcp_vault WHERE kind = $1 AND NOT deleted AND ($2 = '' OR server = $2)
+		ORDER BY server, user_id LIMIT $3`, state.KindGrant, server, store.MaxConnected)
+	if queryErr != nil {
+		return nil, humane.Wrap(queryErr, "The sign-ins at MCP servers could not be read.", advice)
+	}
+
+	found, collectErr := pgx.CollectRows(rows, func(row pgx.CollectableRow) (store.Connected, error) {
+		var (
+			connected store.Connected
+			standing  string
+		)
+
+		scanErr := row.Scan(&connected.User, &connected.UserName, &connected.Server, &standing, &connected.ConnectedAt, &connected.RenewedAt)
+		connected.Lost = standing == state.GrantLost
+		connected.ConnectedAt, connected.RenewedAt = connected.ConnectedAt.UTC(), connected.RenewedAt.UTC()
+
+		return connected, scanErr
+	})
+	if collectErr != nil {
+		return nil, humane.Wrap(collectErr, "The sign-ins at MCP servers could not be read.", advice)
+	}
+
+	return found, nil
+}
+
+// CallSessions implements store.Reader.
+func (database *Database) CallSessions(ctx context.Context, since time.Time) ([]store.CallSession, humane.Error) {
+	rows, queryErr := database.pool.Query(ctx, `
+		SELECT record->>'session', user_id, coalesce((SELECT name FROM users WHERE users.id = user_id), ''), server,
+			coalesce(max(record->>'client'), ''), min(at), max(at), count(*), count(*) FILTER (WHERE decision = $2)
+		FROM mcp_calls WHERE at >= $1 AND record->>'session' <> ''
+		GROUP BY record->>'session', user_id, server
+		ORDER BY max(at) DESC, record->>'session' LIMIT $3`, since, state.CallDenied, store.MaxCallSessions)
+	if queryErr != nil {
+		return nil, humane.Wrap(queryErr, "The sessions of MCP clients could not be read.", advice)
+	}
+
+	found, collectErr := pgx.CollectRows(rows, func(row pgx.CollectableRow) (store.CallSession, error) {
+		var session store.CallSession
+
+		scanErr := row.Scan(&session.Session, &session.User, &session.UserName, &session.Server, &session.Client, &session.First, &session.Last, &session.Calls, &session.Denied)
+		session.First, session.Last = session.First.UTC(), session.Last.UTC()
+
+		return session, scanErr
+	})
+	if collectErr != nil {
+		return nil, humane.Wrap(collectErr, "The sessions of MCP clients could not be read.", advice)
+	}
+
+	return found, nil
+}

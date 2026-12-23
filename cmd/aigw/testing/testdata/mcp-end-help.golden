@@ -1,0 +1,24 @@
+End one session of an MCP client.
+
+Within 2 seconds every replica closes what the session has open and stops
+accepting its ID. The client is told to start a new session, and most do so by
+themselves: this stops a session that is stuck or runs away, and nobody for
+good. The person keeps their sign-ins. To keep somebody out, use `aigw mcp
+disconnect --user`, or block them.
+
+The audit log names you and the person. Needs the admin role.
+
+Usage:
+  aigw mcp end <session> [flags]
+
+Examples:
+  aigw mcp end 0c1d7e52-6f0b-4a57-9d55-1f2f8c1b7a10 --reason "Looping on delete_branch"
+
+Flags:
+  -h, --help            help for end
+      --reason string   why, for the audit log
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

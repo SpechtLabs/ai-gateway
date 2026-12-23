@@ -114,6 +114,10 @@ func (worker *Worker) maintain(ctx context.Context) humane.Error {
 		}
 	}
 
+	if expireErr := worker.database.ExpireStops(ctx, worker.clock()); expireErr != nil {
+		return expireErr
+	}
+
 	if keep := worker.settings.MCP.KeepCalls; keep > 0 {
 		if expireErr := worker.database.ExpireCalls(ctx, worker.clock().Add(-keep)); expireErr != nil {
 			return expireErr

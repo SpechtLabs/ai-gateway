@@ -1,0 +1,2 @@
+MCP is off. Every replica refuses MCP requests within 2 seconds and closes the open ones.
+`aigw mcp on` switches it on again.

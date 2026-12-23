@@ -139,7 +139,7 @@ func (handler *Handler) addGrant(ctx context.Context, request call) (reply, huma
 		CreatedBy: request.principal.ID, CreatedAt: now, ExpiresAt: end.UTC(), WindowStart: start.UTC(),
 	}
 	entry := handler.entry(request, "grant.create", order.User, map[string]string{
-		"grant": grant.ID, "budget": order.Budget, "amountMicros": strconv.FormatInt(order.AmountMicros, 10), "reason": order.Reason,
+		"grant": grant.ID, "budget": order.Budget, "amountMicros": strconv.FormatInt(order.AmountMicros, 10), fieldReason: order.Reason,
 	})
 
 	recordErr := handler.store.AddGrant(ctx, grant, entry)
@@ -171,7 +171,7 @@ func (handler *Handler) grantOrder(ctx context.Context, request call) (grantOrde
 		return order, budget.Applied{}, bodyErr
 	}
 
-	for name, field := range map[string]*string{"user": &order.User, "budget": &order.Budget, "reason": &order.Reason} {
+	for name, field := range map[string]*string{"user": &order.User, "budget": &order.Budget, fieldReason: &order.Reason} {
 		text, missingErr := required(name, *field)
 		if missingErr != nil {
 			return order, budget.Applied{}, missingErr

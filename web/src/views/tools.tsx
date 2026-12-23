@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, TriangleAlert } from "lucide-react";
+import { Check, CircleOff, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { ActionDialog } from "@/components/action-dialog";
@@ -13,17 +13,32 @@ import { Button } from "@/components/ui/button";
 import { Moment } from "@/components/values";
 import { ApiError, mutate } from "@/lib/api/client";
 import { type Loaded, useApi } from "@/lib/api/hooks";
-import type { ToolConnectionEnd, ToolConnectionStart, ToolServer, ToolServerList } from "@/lib/api/types.gen";
+import type { ToolConnectionEnd, ToolConnectionStart, ToolServer, ToolServerList, ToolStop } from "@/lib/api/types.gen";
 import { reviewHref } from "@/lib/tool-review";
 import { connectionPath, lead, sorted, statusOf } from "@/lib/tools";
 import { useUrlState } from "@/lib/url-state";
 import { useNow } from "@/lib/use-now";
 import { ToolCalls } from "@/views/tool-calls";
+import { ToolControlView } from "@/views/tool-control";
 
-const views = [
+type View = "servers" | "calls" | "admin";
+
+const views: readonly { value: View; label: string }[] = [
   { value: "servers", label: "Servers" },
   { value: "calls", label: "Calls" },
-] as const;
+];
+
+// Viewers and admins also get the switches that end access.
+const withAdmin: readonly { value: View; label: string }[] = [...views, { value: "admin", label: "Stop access" }];
+
+const descriptions: Record<View, string> = {
+  servers:
+    "MCP servers your coding agent reaches through the gateway. Some want to know who you are: you sign in to them once, here, and the gateway keeps that sign-in for your requests alone.",
+  calls:
+    "Every call of a tool that went through the gateway, and every call it refused. The gateway keeps who called what and what it decided. It never keeps what a call said or what came back.",
+  admin:
+    "For when something has to stop now: one session, one person at a server, one server, or all of MCP. Each switch is in effect on every replica within 2 seconds, and the audit log names who pulled it.",
+};
 
 /** What a disconnect did, for the notice above the list. */
 interface Ended {
@@ -38,26 +53,28 @@ export function ToolsView() {
   const [ended, setEnded] = useState<Ended>();
   const items = servers.data?.items;
   const [show, setShow] = useUrlState("show", "servers");
-  const calls = show === "calls";
+  const view: View = show === "calls" ? "calls" : show === "admin" && canView ? "admin" : "servers";
+  const off = view === "servers" ? items?.find((server) => server.off)?.off : undefined;
+  const everything = Boolean(off) && Boolean(items?.every((server) => server.off));
 
   return (
     <>
       <PageHeader
         title="Tools"
-        lead={!calls && items?.length ? lead(items) : undefined}
-        description={
-          calls
-            ? "Every call of a tool that went through the gateway, and every call it refused. The gateway keeps who called what and what it decided. It never keeps what a call said or what came back."
-            : "MCP servers your coding agent reaches through the gateway. Some want to know who you are: you sign in to them once, here, and the gateway keeps that sign-in for your requests alone."
-        }
+        lead={view === "servers" && items?.length ? lead(items) : undefined}
+        description={descriptions[view]}
       />
       {/* The page stacks its parts at full width, and the choice is only as wide as its words. */}
       <div>
-        <Segmented label="What to show" value={calls ? "calls" : "servers"} options={views} onChange={setShow} />
+        <Segmented label="What to show" value={view} options={canView ? withAdmin : views} onChange={setShow} />
       </div>
-      {calls && <ToolCalls servers={items ?? []} now={now} />}
-      {!calls && ended && <EndedNote ended={ended} />}
-      {!calls && <Servers servers={servers} now={now} canView={canView} onEnded={setEnded} />}
+      {view === "calls" && <ToolCalls servers={items ?? []} now={now} />}
+      {view === "admin" && <ToolControlView now={now} />}
+      {view === "servers" && everything && off && <OffNote stop={off} now={now} />}
+      {view === "servers" && ended && <EndedNote ended={ended} />}
+      {view === "servers" && (
+        <Servers servers={servers} now={now} canView={canView} quiet={everything} onEnded={setEnded} />
+      )}
     </>
   );
 }
@@ -66,9 +83,11 @@ function Servers({
   servers,
   now,
   canView,
+  quiet,
   onEnded,
 }: {
   servers: Loaded<ToolServerList>;
+  quiet: boolean;
   now: number;
   canView: boolean;
   onEnded: (ended: Ended) => void;
@@ -84,6 +103,7 @@ function Servers({
                 server={server}
                 now={now}
                 canView={canView}
+                quiet={quiet}
                 onEnded={(end) => {
                   onEnded({ title: server.title, end });
                   servers.reload();
@@ -98,6 +118,27 @@ function Servers({
         )
       }
     </Result>
+  );
+}
+
+/** Says that nothing here works at the moment, and that the person can't fix it. */
+function OffNote({ stop, now }: { stop: ToolStop; now: number }) {
+  return (
+    <div
+      role="status"
+      className="grid max-w-3xl grid-cols-[auto_minmax(0,1fr)] gap-x-3 rounded-sm bg-critical-wash p-4"
+    >
+      <CircleOff aria-hidden className="mt-0.5 size-5 text-critical" />
+      <div>
+        <p className="font-bold">An administrator switched the MCP servers off</p>
+        <p className="text-pretty">
+          Since <Moment time={stop.at} now={now} />
+          {stop.reason ? <>: “{stop.reason}”</> : "."} Your coding agent gets this answer in place of the tools. Nothing
+          is wrong with your sign-ins, and there is nothing for you to do: the servers come back when an administrator
+          switches them on.
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -136,9 +177,12 @@ function ServerRow({
   server,
   now,
   canView,
+  quiet,
   onEnded,
 }: {
   server: ToolServer;
+  /** True if the notice above the list already says why the server is off. */
+  quiet: boolean;
   now: number;
   canView: boolean;
   onEnded: (end: ToolConnectionEnd) => void;
@@ -153,6 +197,13 @@ function ServerRow({
           <ToolStatus server={server} />
         </div>
         {server.description && <p className="mt-1 max-w-prose text-pretty">{server.description}</p>}
+        {server.off && !quiet && (
+          <p className="mt-1 max-w-prose text-pretty">
+            An administrator switched it off <Moment time={server.off.at} now={now} />
+            {server.off.reason ? <>: “{server.off.reason}”</> : "."} Your coding agent can't use it until it is on
+            again.
+          </p>
+        )}
         <p className="mt-1 max-w-prose text-pretty text-muted-foreground">
           <Standing server={server} now={now} />
         </p>

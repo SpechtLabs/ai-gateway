@@ -5,6 +5,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
@@ -15,6 +16,7 @@ import (
 	mcpendpoint "github.com/spechtlabs/ai-gateway/pkg/mcp/endpoint"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/gate"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/journal"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/stop"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/upstream"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
@@ -56,6 +58,11 @@ func (serving *serving) mcp(ctx context.Context, found *handlers) (*mcpendpoint.
 		serving.watcher.Require(state.DocumentTools, book.Load)
 	}
 
+	// What administrators switched off. A replica that has not seen the
+	// document yet stops nothing: a switch is the exception.
+	stops := stop.NewBoard(time.Now)
+	serving.watcher.Handle(state.DocumentStops, stops.Load)
+
 	found.calls = journal.New(serving.calls, journal.WithLogger(serving.signals.Logger),
 		journal.WithDropped(serving.metrics.CallDropped), journal.WithCounted(serving.metrics.ToolCall))
 
@@ -66,7 +73,7 @@ func (serving *serving) mcp(ctx context.Context, found *handlers) (*mcpendpoint.
 
 	return mcpendpoint.New(found.verifier, servers, policy, serving.signals.Logger,
 		mcpendpoint.WithBlocked(serving.watcher.Blocked), mcpendpoint.WithPublicURL(settings.Server.PublicURL), mcpendpoint.WithDashboard(settings.DashboardURL()),
-		mcpendpoint.WithVersion(serving.version), mcpendpoint.WithCalls(found.calls), mcpendpoint.WithTools(gate.New(book, found.engine, known, options...))), nil
+		mcpendpoint.WithVersion(serving.version), mcpendpoint.WithCalls(found.calls), mcpendpoint.WithStops(stops), mcpendpoint.WithTools(gate.New(book, found.engine, known, options...))), nil
 }
 
 // upstreams builds the clients that talk to the MCP servers, by key.

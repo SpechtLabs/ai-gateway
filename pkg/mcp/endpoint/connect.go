@@ -117,5 +117,11 @@ func (handler *Handler) failed(writer http.ResponseWriter, passing exchange, pro
 		return handler.unconnected(writer, passing, needed)
 	}
 
+	if passing.opening.ended() {
+		write(writer, http.StatusServiceUnavailable, rpc.Failure(passing.message.ID, rpc.Error{Code: rpc.CodeInvalidRequest, Message: endedText}))
+
+		return http.StatusServiceUnavailable
+	}
+
 	return unavailable(writer, passing.message.ID, problem)
 }

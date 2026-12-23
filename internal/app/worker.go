@@ -100,6 +100,10 @@ func (app *App) openWorker(ctx context.Context, settings *config.Config, path st
 			documents = append(documents, toolsDocument(database, pinned))
 		}
 
+		if len(settings.MCP.Servers) > 0 {
+			documents = append(documents, stopsDocument(database, time.Now))
+		}
+
 		options = append(options, worker.WithDocuments(documents...))
 	}
 

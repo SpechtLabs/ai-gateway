@@ -1,0 +1,27 @@
+{
+  "servers": [
+    {
+      "key": "github",
+      "title": "GitHub",
+      "signIn": "personal",
+      "connected": 41
+    },
+    {
+      "key": "handbook",
+      "title": "Engineering handbook",
+      "signIn": "shared",
+      "connected": 0
+    },
+    {
+      "key": "linear",
+      "title": "Linear",
+      "signIn": "personal",
+      "disabled": {
+        "at": "2026-12-23T09:30:00Z",
+        "by": "entra:object-ada",
+        "reason": "Linear reported a breach"
+      },
+      "connected": 7
+    }
+  ]
+}

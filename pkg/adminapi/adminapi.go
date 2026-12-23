@@ -123,6 +123,7 @@ type Handler struct {
 	discovery    v1alpha1.Discovery
 	numbers      ShadowNumbers
 	review       ToolReview
+	control      ToolControl
 	tools        ToolServers
 	candidates   []string
 	signIn       http.Handler

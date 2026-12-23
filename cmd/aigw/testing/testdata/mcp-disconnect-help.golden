@@ -6,14 +6,23 @@ accepting the sign-in. Not every server has a way to hear that: the command
 says whether it did. If not, the server still lists the gateway among the apps
 you allowed, and only you can remove it there.
 
+Admins cut somebody else off with `--user`: from one server, or from all of
+them without a server. Besides deleting the sign-ins, every replica closes what
+the person has open there within 2 seconds. They can connect again afterwards.
+To keep them out, block them, or take the server out of their groups.
+
 Usage:
-  aigw mcp disconnect <server> [flags]
+  aigw mcp disconnect [server] [flags]
 
 Examples:
   aigw mcp disconnect github
+  aigw mcp disconnect github --user entra:0f6c2a --reason "Laptop stolen"
+  aigw mcp disconnect --user entra:0f6c2a
 
 Flags:
-  -h, --help   help for disconnect
+  -h, --help            help for disconnect
+      --reason string   why, for the audit log (with --user)
+      --user string     the ID of the person to cut off, for admins
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

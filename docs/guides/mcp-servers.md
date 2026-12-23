@@ -177,6 +177,7 @@ Authorization servers that replace the refresh token with every use end the whol
 Every sign-in that comes back from a server goes to the audit log as `mcp.connect`, with the person, the server and how it ended.
 That includes the ones that didn't work: a person who said no, a server that refused, and a link somebody else tried to use.
 A removed sign-in is `mcp.disconnect`, with whether the server was told.
+The switches are `mcp.off`, `mcp.on`, `mcp.server.disable`, `mcp.server.enable`, `mcp.session.end` and, for a person an administrator cut off, `mcp.user.disconnect`.
 The entries are on the Audit log page and under `GET /api/v1/audit`.
 
 ### Change the key
@@ -404,6 +405,62 @@ A record reaches the list a few seconds after its call ended.
 The replicas hand records to Redis, a worker stores them in Postgres, and a worker deletes them after `mcp.keepCalls`, 90 days by default.
 Redis holds the last hundred thousand while no worker runs.
 Handing a record over never holds a call up: when Redis is slow, the record is dropped and `aigw_mcp_call_records_dropped_total` counts it.
+
+## Stop something now
+
+Four switches end access, from narrow to wide.
+Each one is in effect on every replica within 2 seconds, closes the requests that are open, and is written to the audit log with your name.
+They are on the Tools page under **Stop access** for admins, and viewers see there how things stand.
+
+| You want to stop | Command | What it does |
+|---|---|---|
+| One session that is stuck or runs away | `aigw mcp end <session>` | Closes what the session has open and stops accepting its ID. The client is told to start a new session, and most do so by themselves |
+| One person | `aigw mcp disconnect [server] --user <id>` | Deletes their sign-in at one server, or at all of them without a server, asks each server to stop accepting it, and closes what they have open |
+| One server | `aigw mcp disable <server> --reason "..."` | Nobody reaches the server. Sign-ins stay unless you add `--disconnect` |
+| Everything | `aigw mcp off --reason "..."` | Every MCP request is refused. Models are not affected, and nobody loses a sign-in |
+
+`aigw mcp enable <server>` and `aigw mcp on` put things back, and `aigw mcp switches` shows what is off, since when, by whom and why.
+
+```console
+$ aigw mcp disable linear --reason "Linear reported a breach"
+linear is off. Every replica refuses requests to it within 2 seconds and closes the open ones.
+`aigw mcp enable linear` switches it on again.
+$ aigw mcp switches
+MCP is on.
+
+SERVER    STATE  SIGNED IN  SWITCHED
+github    on     41
+handbook  on     -
+linear    off    7          since 2026-12-23 09:30 UTC, by entra:0f6c2a: Linear reported a breach
+```
+
+A switch for a server or for everything needs a reason, because people read it.
+A request for something that is off gets status 503 with the reason in its answer, and the Tools page shows it next to the server.
+The status is neither 401 nor 404 on purpose: those make a client ask the person to sign in again or open a new session, and neither would help.
+A stream that was open ends with an answer that says an administrator ended it.
+
+### Which switch for which case
+
+Ending a session keeps nobody out.
+It is for the agent that calls the same tool in a loop: the session ends, the person keeps their sign-in, and their client starts over.
+Only clients of an MCP revision before 2026-07-28 have sessions, and `aigw mcp sessions` lists the ones that called a tool in the last 24 hours.
+Clients of the newest revision send every request on its own, so there is nothing to end: disconnect the person.
+
+Disconnecting a person takes their token away, which is what you want for a stolen laptop.
+They can connect again afterwards, so to keep them out, block them under People, which also removes their sign-ins at every server, or take the server out of their groups.
+The command says for each server whether it confirmed that it no longer accepts the token.
+Where a server offers no way to hear that, the person's consent still stands there, and only they can remove it in their account.
+
+Switching a server off with `--disconnect` is for when the tokens themselves are in doubt.
+It deletes everyone's sign-in there, and everyone connects again once the server is on.
+Without it, switching the server on puts everything back as it was.
+
+### If half of it fails
+
+A switch tells the replicas through Redis first and writes the database second.
+If Redis can't be reached, nothing is switched and the answer says so.
+If only the database fails, the answer says that the switch is in effect and not stored.
+Do it again once Postgres answers: until then, the next worker that reaches Postgres publishes what the database says, and the switch is gone within a minute.
 
 ## What the log says
 

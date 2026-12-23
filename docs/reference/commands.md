@@ -316,11 +316,19 @@ Everyone may use it: it only shows and changes the caller's own sign-ins.
 |---|---|
 | `aigw mcp list` | Lists the MCP servers you can use, the address a coding agent connects to, and whether you are connected: `ready`, `connected`, `not connected` or `sign-in ended` |
 | `aigw mcp connect <server>` | Prints the address of the server's sign-in page, opens it in the browser and waits until the gateway has your sign-in. `--no-browser` only prints the address, and `--no-wait` returns at once |
-| `aigw mcp disconnect <server>` | Deletes your sign-in at the gateway and asks the server to stop accepting it. Says whether the server did |
+| `aigw mcp disconnect <server>` | Deletes your sign-in at the gateway and asks the server to stop accepting it. Says whether the server did. With `--user <id>`, admins [cut somebody else off](../guides/mcp-servers.md#stop-something-now), from one server or from all of them without a server |
 | `aigw mcp review <server> [tool]` | Shows [the tools a server offers](../guides/mcp-servers.md#approve-its-tools) and which are approved. With a tool, the whole definition, and both forms of a changed one. `--check` asks the server now. Needs the viewer role, `--check` the admin role |
 | `aigw mcp approve <server> [tool...]` | Lets people use tools in the form the server offers now. `name@hash` approves exactly the definition with that hash, and `--all` everything that waits. Needs the admin role |
 | `aigw mcp revoke <server> <tool>` | Takes a tool away from everyone within seconds. Needs the admin role |
 | `aigw mcp calls [server]` | Lists [the calls of MCP tools](../guides/mcp-servers.md#see-what-was-called), the newest first, with what the gateway decided about each. `--decision`, `--tool`, `--user`, `--since` and `--limit` narrow it. You see your own; viewers and admins see everybody's |
+| `aigw mcp switches` | Shows [what is switched off](../guides/mcp-servers.md#stop-something-now) about MCP, since when, by whom and why, and how many people are signed in at each server. Needs the viewer role |
+| `aigw mcp off --reason <text>` | Refuses every MCP request on every replica within 2 seconds and closes the open ones. Models are not affected. Needs the admin role |
+| `aigw mcp on` | Ends that. Servers that are off by themselves stay off |
+| `aigw mcp disable <server> --reason <text>` | Switches one server off for everyone. `--disconnect` also deletes everyone's sign-in there. Needs the admin role |
+| `aigw mcp enable <server>` | Switches the server on again |
+| `aigw mcp sessions` | Lists the sessions of MCP clients that called a tool in the last 24 hours. Needs the viewer role |
+| `aigw mcp end <session>` | Ends one session: closes what it has open and stops accepting its ID. `--reason` goes into the audit log. Needs the admin role |
+| `aigw mcp connections [server]` | Lists who has a sign-in at MCP servers, without any token. Needs the viewer role |
 | `aigw mcp headers` | Prints the header that signs a coding agent in to the gateway's MCP servers, as a JSON object. It is a secret |
 
 The address of `aigw mcp connect` works once and for ten minutes.

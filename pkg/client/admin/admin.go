@@ -451,6 +451,72 @@ func (client *Client) RevokeTool(ctx context.Context, key, tool string) (v1alpha
 	return revocation, client.call(ctx, http.MethodDelete, toolsPath(key)+"/"+url.PathEscape(tool)+"/approval", nil, &revocation)
 }
 
+// ToolControl returns what is switched off about MCP.
+func (client *Client) ToolControl(ctx context.Context) (v1alpha1.ToolControl, humane.Error) {
+	var control v1alpha1.ToolControl
+
+	return control, client.call(ctx, http.MethodGet, "/api/v1/mcp/control", nil, &control)
+}
+
+// SwitchTools switches MCP off, with a reason, or on again.
+func (client *Client) SwitchTools(ctx context.Context, off bool, reason string) (v1alpha1.ToolControl, humane.Error) {
+	var control v1alpha1.ToolControl
+
+	if !off {
+		return control, client.call(ctx, http.MethodDelete, "/api/v1/mcp/control/off", nil, &control)
+	}
+
+	return control, client.call(ctx, http.MethodPut, "/api/v1/mcp/control/off", v1alpha1.ToolStopOrder{Reason: reason}, &control)
+}
+
+// DisableToolServer switches one MCP server off.
+func (client *Client) DisableToolServer(ctx context.Context, key string, order v1alpha1.ToolStopOrder) (v1alpha1.ToolControl, humane.Error) {
+	var control v1alpha1.ToolControl
+
+	return control, client.call(ctx, http.MethodPut, "/api/v1/mcp/servers/"+url.PathEscape(key)+"/disabled", order, &control)
+}
+
+// EnableToolServer switches one MCP server on again.
+func (client *Client) EnableToolServer(ctx context.Context, key string) (v1alpha1.ToolControl, humane.Error) {
+	var control v1alpha1.ToolControl
+
+	return control, client.call(ctx, http.MethodDelete, "/api/v1/mcp/servers/"+url.PathEscape(key)+"/disabled", nil, &control)
+}
+
+// ToolConnections lists who has a sign-in at one MCP server, or at all of
+// them for an empty key.
+func (client *Client) ToolConnections(ctx context.Context, key string) (v1alpha1.PersonConnectionList, humane.Error) {
+	var list v1alpha1.PersonConnectionList
+
+	path := "/api/v1/mcp/connections"
+	if key != "" {
+		path += "?" + url.Values{"server": {key}}.Encode()
+	}
+
+	return list, client.call(ctx, http.MethodGet, path, nil, &list)
+}
+
+// DisconnectPerson cuts a person off from MCP servers.
+func (client *Client) DisconnectPerson(ctx context.Context, order v1alpha1.ToolDisconnectionOrder) (v1alpha1.ToolDisconnection, humane.Error) {
+	var done v1alpha1.ToolDisconnection
+
+	return done, client.call(ctx, http.MethodPost, "/api/v1/mcp/disconnections", order, &done)
+}
+
+// ToolSessions lists the sessions of MCP clients of the last day.
+func (client *Client) ToolSessions(ctx context.Context) (v1alpha1.ToolSessionList, humane.Error) {
+	var list v1alpha1.ToolSessionList
+
+	return list, client.call(ctx, http.MethodGet, "/api/v1/mcp/sessions", nil, &list)
+}
+
+// EndToolSession ends one session of an MCP client.
+func (client *Client) EndToolSession(ctx context.Context, order v1alpha1.ToolSessionEndOrder) (v1alpha1.ToolStop, humane.Error) {
+	var ended v1alpha1.ToolStop
+
+	return ended, client.call(ctx, http.MethodPost, "/api/v1/mcp/sessions/endings", order, &ended)
+}
+
 // AwaitToolServer waits until the caller's sign-in at an MCP server is
 // newer than `since`, asking every `pause`. It returns the server as soon
 // as it is connected, and what it is otherwise when ctx ends.

@@ -1,0 +1,3 @@
+Cut entra:object-grace off from every MCP server. Every replica closes what they have open there within 2 seconds.
+Deleted their sign-in at github, and the server confirmed that it no longer accepts it.
+Deleted their sign-in at linear. The server did not confirm: their consent still stands there, and only they can remove it.

@@ -1,0 +1,12 @@
+{
+  "removed": [
+    {
+      "server": "github",
+      "revoked": true
+    },
+    {
+      "server": "linear",
+      "revoked": false
+    }
+  ]
+}

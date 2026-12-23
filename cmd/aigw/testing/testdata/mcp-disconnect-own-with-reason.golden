@@ -1,0 +1,2 @@
+Error: `--reason` only goes with `--user`.
+  - Leave it out to remove your own sign-in.

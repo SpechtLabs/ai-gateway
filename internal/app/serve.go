@@ -143,14 +143,7 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 	inference.later(func(context.Context) { stop() })
 
 	go lifecycle.Loop(background, "renew lease", lifecycle.LeaseInterval, signals.Logger, lease.Renew)
-	go lifecycle.Loop(background, "refresh snapshot", app.refresh, signals.Logger, func(ctx context.Context) humane.Error {
-		refreshErr := watcher.Refresh(ctx)
-		if refreshErr == nil && watcher.Complete() {
-			shared.Restored()
-		}
-
-		return refreshErr
-	})
+	go lifecycle.Loop(background, "refresh snapshot", app.refresh, signals.Logger, serving.refresh(handlers))
 	go lifecycle.Loop(background, "settle late", flushInterval, signals.Logger, shared.Flush)
 	go lifecycle.Loop(background, "count refusals", refused.Interval, signals.Logger, serving.refusals.Flush)
 	go lifecycle.Loop(background, "count unlisted refusals", refused.Interval, signals.Logger, handlers.denied.Flush)
@@ -215,6 +208,32 @@ type serving struct {
 	refusals    *refused.Tally
 	replica     string
 	version     string
+}
+
+// refresh returns what looks for news in Redis, and acts on it.
+func (serving *serving) refresh(handlers *handlers) func(ctx context.Context) humane.Error {
+	return func(ctx context.Context) humane.Error {
+		refreshErr := serving.watcher.Refresh(ctx)
+		if refreshErr != nil {
+			return refreshErr
+		}
+
+		if serving.watcher.Complete() {
+			serving.shared.Restored()
+		}
+
+		handlers.sweep(ctx)
+
+		return nil
+	}
+}
+
+// sweep ends the MCP requests an administrator stopped since the last
+// look, now and not when their calls happen to end.
+func (handlers *handlers) sweep(ctx context.Context) {
+	if handlers.tools != nil {
+		handlers.tools.Sweep(ctx)
+	}
 }
 
 // handlers are what the server offers.

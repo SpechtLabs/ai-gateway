@@ -208,16 +208,20 @@ func (server *Server) offer() string {
 	return `{"tools":` + server.offered + `}`
 }
 
+// longestSlow is how many seconds the tool `slow` waits at most.
+const longestSlow = 120
+
 const tools = `{"tools":[` +
 	`{"name":"echo","description":"Returns its text.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]},"annotations":{"readOnlyHint":true}},` +
 	`{"name":"whoami","description":"Returns the credential the caller sent.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},` +
-	`{"name":"slow","description":"Answers as a stream, after a while.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]}`
+	`{"name":"slow","description":"Answers as a stream, after a while, or after the given seconds.","inputSchema":{"type":"object","properties":{"seconds":{"type":"integer","minimum":1,"maximum":120}}},"annotations":{"readOnlyHint":true}}]}`
 
 func (server *Server) call(writer http.ResponseWriter, request *http.Request, message rpc.Message) {
 	var params struct {
 		Name      string `json:"name"`
 		Arguments struct {
-			Text string `json:"text"`
+			Text    string `json:"text"`
+			Seconds int    `json:"seconds"`
 		} `json:"arguments"`
 	}
 
@@ -229,15 +233,20 @@ func (server *Server) call(writer http.ResponseWriter, request *http.Request, me
 	case "whoami":
 		reply(writer, http.StatusOK, rpc.Result(message.ID, text(request.Header.Get("Authorization")+request.Header.Get("X-Api-Key"))))
 	case "slow":
-		server.slow(writer, request, message)
+		server.slow(writer, request, message, params.Arguments.Seconds)
 	default:
 		reply(writer, http.StatusOK, rpc.Failure(message.ID, rpc.Error{Code: rpc.CodeInvalidParams, Message: "Unknown tool: " + params.Name}))
 	}
 }
 
 // slow answers as a stream: a progress message at once, the result after
-// the delay.
-func (server *Server) slow(writer http.ResponseWriter, request *http.Request, message rpc.Message) {
+// the delay, or after the seconds the caller asked for.
+func (server *Server) slow(writer http.ResponseWriter, request *http.Request, message rpc.Message, seconds int) {
+	delay := server.delay
+	if seconds > 0 {
+		delay = time.Duration(min(seconds, longestSlow)) * time.Second
+	}
+
 	writer.Header().Set("Content-Type", "text/event-stream")
 	writer.WriteHeader(http.StatusOK)
 
@@ -247,7 +256,7 @@ func (server *Server) slow(writer http.ResponseWriter, request *http.Request, me
 	_ = out.Flush()
 
 	select {
-	case <-time.After(server.delay): //nolint:golint-sl,nolintlint // a fake that is slow on purpose
+	case <-time.After(delay): //nolint:golint-sl,nolintlint // a fake that is slow on purpose
 	case <-request.Context().Done():
 		return
 	}

@@ -80,7 +80,7 @@ func (handler *Handler) forward(writer http.ResponseWriter, request *http.Reques
 
 	kind, _, _ := mime.ParseMediaType(answer.Header.Get("Content-Type"))
 	if answer.StatusCode == http.StatusOK && kind == eventStream {
-		handler.stream(writer, request, answer.Body)
+		handler.stream(writer, request, answer.Body, passing)
 
 		return http.StatusOK
 	}
@@ -123,7 +123,7 @@ func (handler *Handler) whole(writer http.ResponseWriter, passing exchange, answ
 // stream passes on a stream of events as it arrives. While the server is
 // silent it sends comment lines, so that nothing between the client and the
 // gateway takes the silence for a dead connection.
-func (handler *Handler) stream(writer http.ResponseWriter, request *http.Request, body io.Reader) {
+func (handler *Handler) stream(writer http.ResponseWriter, request *http.Request, body io.Reader, passing exchange) {
 	writer.Header().Set("Content-Type", eventStream)
 	writer.Header().Set("Cache-Control", "no-cache")
 	writer.Header().Set("X-Accel-Buffering", "no")
@@ -162,6 +162,14 @@ func (handler *Handler) stream(writer http.ResponseWriter, request *http.Request
 				continue
 			}
 		case <-done:
+			// A client that only sees its stream close can't tell an
+			// administrator from a broken network. The answer to its
+			// request says which it was, where an event can still start.
+			if passing.opening.ended() && betweenEvents(tail) && len(passing.message.ID) > 0 {
+				_, _ = writer.Write(append(append([]byte("event: message\ndata: "), rpc.Failure(passing.message.ID, rpc.Error{Code: rpc.CodeInvalidRequest, Message: endedText})...), "\n\n"...))
+				_ = out.Flush()
+			}
+
 			return
 		}
 

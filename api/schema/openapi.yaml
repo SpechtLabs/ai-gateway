@@ -657,6 +657,182 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/control:
+    get:
+      operationId: getToolControl
+      summary: "What is switched off about MCP"
+      description: "Whether MCP is switched off, and for every MCP server whether it is, with how many people have a sign-in there. Needs the viewer role."
+      responses:
+        '200':
+          description: "What is switched off about MCP"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolControl' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/control/off:
+    put:
+      operationId: switchToolsOff
+      summary: "Switch MCP off"
+      description: "Every replica refuses every MCP request within 2 seconds and closes the ones that are open. Inference is not affected. People are told the reason. Sign-ins at MCP servers stay. If the answer is 503 and says the switch is in effect but not recorded, it holds until a worker next republishes; send the request again. Needs the admin role."
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ToolStopOrder' }
+      responses:
+        '200':
+          description: "Switch MCP off"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolControl' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: switchToolsOn
+      summary: "Switch MCP on again"
+      description: "Servers that are switched off by themselves stay off. Needs the admin role."
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+      responses:
+        '200':
+          description: "Switch MCP on again"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolControl' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/servers/{server}/disabled:
+    put:
+      operationId: disableToolServer
+      summary: "Switch one MCP server off"
+      description: "Every replica refuses requests to the server within 2 seconds and closes the ones that are open. People are told the reason. With `disconnect`, the gateway also deletes the sign-in of everyone there and tells the server to stop accepting the tokens. Needs the admin role."
+      parameters:
+        - $ref: '#/components/parameters/Server'
+        - $ref: '#/components/parameters/CSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ToolStopOrder' }
+      responses:
+        '200':
+          description: "Switch one MCP server off"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolControl' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: enableToolServer
+      summary: "Switch one MCP server on again"
+      description: "Sign-ins that were removed stay removed: people connect again. Needs the admin role."
+      parameters:
+        - $ref: '#/components/parameters/Server'
+        - $ref: '#/components/parameters/CSRF'
+      responses:
+        '200':
+          description: "Switch one MCP server on again"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolControl' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/connections:
+    get:
+      operationId: listToolConnections
+      summary: "Who has a sign-in at MCP servers"
+      description: "One entry for every person and server, without any secret. Needs the viewer role."
+      parameters:
+        - name: server
+          in: query
+          description: "The key of one MCP server"
+          schema: { type: string }
+      responses:
+        '200':
+          description: "Who has a sign-in at MCP servers"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PersonConnectionList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/disconnections:
+    post:
+      operationId: disconnectPerson
+      summary: "Cut a person off from MCP servers"
+      description: "Deletes the sign-ins the person has at one server, or at all of them, tells each server to stop accepting the tokens, and closes what the person has open within 2 seconds. The person can connect again; to keep them out, block them. `revoked` is false for a server that did not confirm, where the person's consent still stands. Needs the admin role."
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ToolDisconnectionOrder' }
+      responses:
+        '200':
+          description: "Cut a person off from MCP servers"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolDisconnection' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/sessions:
+    get:
+      operationId: listToolSessions
+      summary: "Sessions of MCP clients"
+      description: "The sessions of the last 24 hours in which a tool was called, the one with the newest call first, at most 500. Only clients of protocol revisions before 2026-07-28 have sessions. Needs the viewer role."
+      responses:
+        '200':
+          description: "Sessions of MCP clients"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolSessionList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/sessions/endings:
+    post:
+      operationId: endToolSession
+      summary: "End a session of an MCP client"
+      description: "Its open streams close within 2 seconds on every replica, and its next request gets 404, which makes a client start a new session. The person's sign-ins stay. Needs the admin role."
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ToolSessionEndOrder' }
+      responses:
+        '200':
+          description: "End a session of an MCP client"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolStop' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /api/v1/shadow/reports:
     get:
       operationId: listShadowReports
@@ -1199,6 +1375,10 @@ components:
         waiting:
           description: "Waiting is how many tools wait for an administrator: new ones, changed ones and approved ones the server dropped. Only viewers and administrators get it."
           type: integer
+        off:
+          description: "Off is set while nobody reaches the server, because an administrator switched it or all of MCP off. Only viewers and administrators are told who did."
+          allOf:
+            - $ref: '#/components/schemas/ToolStop'
     ToolServerList:
       description: "ToolServerList is a list of MCP servers."
       type: object
@@ -1992,6 +2172,206 @@ components:
             $ref: '#/components/schemas/ToolCall'
         nextPage:
           description: "NextPage is the `page` of the next request, or empty at the end."
+          type: string
+    ToolStop:
+      description: "ToolStop is one switch an administrator pulled."
+      type: object
+      required: [at]
+      properties:
+        at:
+          description: "At is when."
+          type: string
+          format: date-time
+        by:
+          description: "By is the ID of the administrator."
+          type: string
+        byName:
+          description: "ByName is their name, where the gateway knows one."
+          type: string
+        reason:
+          description: "Reason is what they wrote. People whose requests are refused are told it."
+          type: string
+    ToolControl:
+      description: "ToolControl is what is switched off about MCP, and the servers."
+      type: object
+      required: [servers]
+      properties:
+        off:
+          description: "Off is set while every MCP request is refused."
+          allOf:
+            - $ref: '#/components/schemas/ToolStop'
+        servers:
+          description: "Servers are the MCP servers, sorted by key."
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlledServer'
+        disconnected:
+          description: "Disconnected is how many sign-ins the request that got this answer removed."
+          type: integer
+    ControlledServer:
+      description: "ControlledServer is an MCP server as an administrator switches it."
+      type: object
+      required: [key, title, signIn, connected]
+      properties:
+        key:
+          description: "Key is the key in the configuration."
+          type: string
+        title:
+          description: "Title is what people see."
+          type: string
+        signIn:
+          description: "SignIn is `personal` for a server every person signs in to themselves, and `shared` for the others."
+          type: string
+          enum: [personal, shared]
+        disabled:
+          description: "Disabled is set while nobody reaches the server."
+          allOf:
+            - $ref: '#/components/schemas/ToolStop'
+        connected:
+          description: "Connected is how many people have a sign-in at the server."
+          type: integer
+    ToolStopOrder:
+      description: "ToolStopOrder switches MCP, or one server, off."
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          description: "Reason is why. People whose requests are refused are told it."
+          type: string
+        disconnect:
+          description: "Disconnect also removes the sign-in of everyone at the server, for a server that is switched off."
+          type: boolean
+    PersonConnection:
+      description: "PersonConnection is one person's sign-in at an MCP server."
+      type: object
+      required: [user, server, connectedAt, renewedAt]
+      properties:
+        user:
+          description: "User is the ID of the person."
+          type: string
+        userName:
+          description: "UserName is their name, where the gateway knows one."
+          type: string
+        server:
+          description: "Server is the key of the MCP server."
+          type: string
+        lost:
+          description: "Lost is true if the server no longer accepts the sign-in."
+          type: boolean
+        connectedAt:
+          description: "ConnectedAt is when the person gave their consent."
+          type: string
+          format: date-time
+        renewedAt:
+          description: "RenewedAt is when the gateway last got new tokens."
+          type: string
+          format: date-time
+    PersonConnectionList:
+      description: "PersonConnectionList is the sign-ins people have at MCP servers."
+      type: object
+      required: [items]
+      properties:
+        items:
+          description: "Items are sorted by server and person."
+          type: array
+          items:
+            $ref: '#/components/schemas/PersonConnection'
+        truncated:
+          description: "Truncated is true if there are more than the list holds."
+          type: boolean
+    ToolDisconnectionOrder:
+      description: "ToolDisconnectionOrder cuts a person off from MCP servers."
+      type: object
+      required: [user]
+      properties:
+        user:
+          description: "User is the ID of the person."
+          type: string
+        server:
+          description: "Server is the key of one MCP server. Empty means all of them."
+          type: string
+        reason:
+          description: "Reason is why, for the audit log."
+          type: string
+    ToolDisconnection:
+      description: "ToolDisconnection says what cutting a person off did."
+      type: object
+      required: [removed]
+      properties:
+        removed:
+          description: "Removed are the sign-ins the gateway deleted."
+          type: array
+          items:
+            $ref: '#/components/schemas/RemovedConnection'
+    RemovedConnection:
+      description: "RemovedConnection is a sign-in the gateway deleted."
+      type: object
+      required: [server, revoked]
+      properties:
+        server:
+          description: "Server is the key of the MCP server."
+          type: string
+        revoked:
+          description: "Revoked is true if the server confirmed that it no longer accepts the tokens. Without that, the person's consent still stands there."
+          type: boolean
+    ToolSession:
+      description: "ToolSession is a session of a client of an older revision of the protocol, as the calls made in it show it."
+      type: object
+      required: [session, user, server, first, last, calls, denied]
+      properties:
+        session:
+          description: "Session is the session ID."
+          type: string
+        user:
+          description: "User is the ID of the person."
+          type: string
+        userName:
+          description: "UserName is their name, where the gateway knows one."
+          type: string
+        server:
+          description: "Server is the key of the MCP server."
+          type: string
+        client:
+          description: "Client is the program."
+          type: string
+        first:
+          description: "First is when its first call arrived."
+          type: string
+          format: date-time
+        last:
+          description: "Last is when its last call arrived."
+          type: string
+          format: date-time
+        calls:
+          description: "Calls is how many calls it made."
+          type: integer
+        denied:
+          description: "Denied is how many of them the gateway refused."
+          type: integer
+        ended:
+          description: "Ended is set for a session an administrator ended."
+          allOf:
+            - $ref: '#/components/schemas/ToolStop'
+    ToolSessionList:
+      description: "ToolSessionList is the sessions of the last day, the one with the newest call first."
+      type: object
+      required: [items]
+      properties:
+        items:
+          description: "Items are the sessions."
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolSession'
+    ToolSessionEndOrder:
+      description: "ToolSessionEndOrder ends a session."
+      type: object
+      required: [session]
+      properties:
+        session:
+          description: "Session is the session ID."
+          type: string
+        reason:
+          description: "Reason is why, for the audit log."
           type: string
     StoredBody:
       description: "StoredBody is one body of a request as it was on the wire."

@@ -26,6 +26,18 @@ export function sorted(servers: readonly ToolServer[]): ToolServer[] {
 
 /** The sentence that answers the page: is there something to do? */
 export function lead(servers: readonly ToolServer[]): string {
+  // What is switched off is the news: no sign-in helps while it lasts.
+  const off = servers.filter((server) => server.off);
+  if (off.length > 0 && off.length === servers.length) {
+    return servers.length === 1 ? `${servers[0].title} is switched off.` : "Every server is switched off.";
+  }
+  if (off.length === 1) return `${off[0].title} is switched off. ${rest(servers.filter((server) => !server.off))}`;
+  if (off.length > 1) return `${off.length} servers are switched off. ${rest(servers.filter((server) => !server.off))}`;
+  return rest(servers);
+}
+
+/** The sentence about the servers that are on. */
+function rest(servers: readonly ToolServer[]): string {
   const waiting = servers.filter(needsSignIn);
   if (waiting.length === 0) {
     return servers.length === 1

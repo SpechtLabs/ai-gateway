@@ -27,6 +27,10 @@ const (
 	// defaultPause is the time between two tries.
 	defaultPause = 3 * time.Second
 
+	// lockPause is the time between two questions for the lock of a
+	// migration while somebody else holds it.
+	lockPause = 200 * time.Millisecond
+
 	// lockNotAvailable is the code Postgres returns when lock_timeout ends
 	// the wait for a table.
 	lockNotAvailable = "55P03"
@@ -97,6 +101,31 @@ func New(migrations []Migration, options ...Option) *Runner {
 	return runner
 }
 
+// take waits for the lock of a migration by asking for it again and again.
+// Waiting inside one `pg_advisory_lock` would be a statement that runs for
+// as long as somebody else migrates, and an index that is built
+// `CONCURRENTLY` waits for every running statement to end: the two would
+// wait for each other until Postgres ends one of them as a deadlock.
+func (runner *Runner) take(ctx context.Context, connection *pgx.Conn) humane.Error {
+	for {
+		var taken bool
+
+		lockErr := connection.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, runner.lock).Scan(&taken)
+		if lockErr != nil {
+			return humane.Wrap(lockErr, "The lock for migrations could not be taken.", advice)
+		}
+
+		if taken {
+			return nil
+		}
+
+		if waitErr := sleep(ctx, lockPause); waitErr != nil {
+			return humane.Wrap(waitErr, "The wait for somebody else's migration was ended.",
+				"Run `aigw migrate status` to see how far the other one got, and try again.")
+		}
+	}
+}
+
 // Up applies the migrations the database lacks and finishes the indexes
 // that are still being built. It returns what it applied. Several may run
 // it at once: the others wait and then find nothing to do.
@@ -104,8 +133,8 @@ func New(migrations []Migration, options ...Option) *Runner {
 // The connection is used alone and for the whole time, because the lock
 // belongs to it.
 func (runner *Runner) Up(ctx context.Context, connection *pgx.Conn) ([]Applied, humane.Error) {
-	if _, lockErr := connection.Exec(ctx, `SELECT pg_advisory_lock($1)`, runner.lock); lockErr != nil {
-		return nil, humane.Wrap(lockErr, "The lock for migrations could not be taken.", advice)
+	if lockErr := runner.take(ctx, connection); lockErr != nil {
+		return nil, lockErr
 	}
 
 	// Postgres frees the lock by itself when the connection ends.

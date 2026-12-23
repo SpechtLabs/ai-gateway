@@ -65,6 +65,9 @@ type Worker interface {
 	// moment.
 	ExpireCalls(ctx context.Context, before time.Time) humane.Error
 
+	// ExpireStops deletes the MCP switches that ended by the given moment.
+	ExpireStops(ctx context.Context, now time.Time) humane.Error
+
 	// ExpireDenials deletes the refusals from before the given moment.
 	ExpireDenials(ctx context.Context, before time.Time) humane.Error
 
@@ -248,6 +251,16 @@ type Reader interface {
 	// Denial returns why a request was refused before it started, or
 	// NotFoundError.
 	Denial(ctx context.Context, requestID string) (state.Denial, humane.Error)
+
+	// Connected lists the sign-ins people have at one MCP server, or at
+	// all of them for an empty key, sorted by server and person. It
+	// returns at most MaxConnected.
+	Connected(ctx context.Context, server string) ([]Connected, humane.Error)
+
+	// CallSessions lists the sessions in which a tool was called since the
+	// given moment, the one with the newest call first. It returns at
+	// most MaxCallSessions.
+	CallSessions(ctx context.Context, since time.Time) ([]CallSession, humane.Error)
 
 	// Calls lists calls of MCP tools, the newest first.
 	Calls(ctx context.Context, filter CallFilter) (CallPage, humane.Error)

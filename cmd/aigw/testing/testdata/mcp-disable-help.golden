@@ -1,0 +1,27 @@
+Switch one MCP server off for everyone.
+
+Within 2 seconds every replica refuses requests to the server and closes the
+ones that are under way. The other servers are not affected. People are told
+the reason you give. The audit log names you. Needs the admin role.
+
+With `--disconnect` the gateway also deletes the sign-in of everyone at the
+server and asks it to stop accepting them. Use that when the tokens themselves
+are in doubt. Everyone then has to connect again after `aigw mcp enable`.
+
+Usage:
+  aigw mcp disable <server> [flags]
+
+Examples:
+  aigw mcp disable github --reason "GitHub reported a breach"
+  aigw mcp disable github --disconnect --reason "Rotating every token"
+
+Flags:
+      --disconnect      also delete everyone's sign-in at the server
+  -h, --help            help for disable
+      --reason string   why, in a sentence: people whose requests are
+                        refused are told it
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

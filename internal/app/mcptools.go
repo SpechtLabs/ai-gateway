@@ -1,17 +1,20 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
+	"go.uber.org/zap"
 
 	"github.com/spechtlabs/ai-gateway/pkg/adminapi"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/lifecycle"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/catalog"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/stop"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/store"
 	"github.com/spechtlabs/ai-gateway/pkg/worker"
@@ -95,4 +98,52 @@ func (pieces *adminPieces) watchTools(ctx context.Context) {
 
 		return reviewer.CheckAll(ctx)
 	})
+}
+
+// stopsDocument is what administrators switched off about MCP. The
+// dashboard publishes a switch the moment it is pulled. The worker repeats
+// what the database says, so that it comes back after Redis lost it, and
+// so that a stop that ended by itself leaves the document.
+func stopsDocument(stored stop.Stored, clock func() time.Time) worker.Document {
+	return worker.Document{
+		Name: state.DocumentStops,
+		Read: func(ctx context.Context) ([]byte, humane.Error) {
+			return stop.Content(ctx, stored, clock())
+		},
+		Check: func(content []byte) humane.Error {
+			_, parseErr := stop.Parse(content)
+
+			return parseErr
+		},
+	}
+}
+
+// toolControl builds the switches of MCP for the dashboard, or nothing
+// without a server.
+func (connections *connections) toolControl(ctx context.Context, settings *config.Config, personal *signIns, shelf stop.Shelf, stored stop.Stored, signals *signals) []adminapi.Option {
+	if len(settings.MCP.Servers) == 0 {
+		return nil
+	}
+
+	servers := make([]stop.Server, 0, len(settings.MCP.Servers))
+	for _, key := range slices.Sorted(maps.Keys(settings.MCP.Servers)) {
+		server := settings.MCP.Servers[key]
+		servers = append(servers, stop.Server{Key: key, Title: cmp.Or(server.Title, key), Personal: server.Auth == config.MCPAuthUser})
+	}
+
+	// A nil keeper in the interface would not be nil.
+	var tokens stop.Tokens
+	if personal.keeper != nil {
+		tokens = personal.keeper
+	}
+
+	lever := stop.NewSwitch(stored, shelf, time.Now)
+
+	// After a start the replicas get what the database says, without
+	// waiting for a worker.
+	if publishErr := lever.Publish(ctx); publishErr != nil {
+		signals.Logger.Ctx(ctx).Warn("the MCP switches could not be published at the start, a worker does it within a minute", zap.Error(publishErr))
+	}
+
+	return []adminapi.Option{adminapi.WithToolControl(stop.NewControl(lever, tokens, servers))}
 }

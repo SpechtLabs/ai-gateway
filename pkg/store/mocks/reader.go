@@ -54,6 +54,9 @@ type Reader struct {
 	ToolCalls  []state.ToolCall
 	AskedCalls store.CallFilter
 
+	// SignedIn are the sign-ins people have at MCP servers.
+	SignedIn []store.Connected
+
 	// Stored names the requests whose content is stored.
 	Stored map[string]bool
 
@@ -172,6 +175,62 @@ func (reader *Reader) Denial(_ context.Context, requestID string) (state.Denial,
 	found, known := reader.Refused[requestID]
 	if !known {
 		return state.Denial{}, store.NotFound("There is no such request.", "Use one the test knows.")
+	}
+
+	return found, nil
+}
+
+// Connected implements store.Reader.
+func (reader *Reader) Connected(_ context.Context, server string) ([]store.Connected, humane.Error) {
+	if reader.Problem != nil {
+		return nil, reader.Problem
+	}
+
+	found := []store.Connected{}
+
+	for _, connected := range reader.SignedIn {
+		if server == "" || connected.Server == server {
+			found = append(found, connected)
+		}
+	}
+
+	return found, nil
+}
+
+// CallSessions implements store.Reader: one session for every session ID
+// among the calls, in the order of their first call in ToolCalls.
+func (reader *Reader) CallSessions(_ context.Context, since time.Time) ([]store.CallSession, humane.Error) {
+	if reader.Problem != nil {
+		return nil, reader.Problem
+	}
+
+	found := []store.CallSession{}
+
+	for _, call := range reader.ToolCalls {
+		if call.Session == "" || call.At.Before(since) {
+			continue
+		}
+
+		at := slices.IndexFunc(found, func(session store.CallSession) bool { return session.Session == call.Session })
+		if at < 0 {
+			found = append(found, store.CallSession{Session: call.Session, User: call.User, Server: call.Server, Client: call.Client, First: call.At, Last: call.At})
+			at = len(found) - 1
+		}
+
+		session := &found[at]
+		session.Calls++
+
+		if call.Decision == state.CallDenied {
+			session.Denied++
+		}
+
+		if call.At.Before(session.First) {
+			session.First = call.At
+		}
+
+		if call.At.After(session.Last) {
+			session.Last = call.At
+		}
 	}
 
 	return found, nil

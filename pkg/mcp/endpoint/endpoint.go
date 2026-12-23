@@ -68,6 +68,8 @@ type Handler struct {
 	calls     Calls
 	logger    *otelzap.Logger
 	blocked   func() map[string]string
+	stops     Stops
+	under     openings
 	clock     func() time.Time
 	host      string
 	dashboard string
@@ -118,7 +120,7 @@ func WithKeepAlive(interval time.Duration) Option {
 func New(verifier identity.Verifier, servers map[string]Server, policy *access.Policy, logger *otelzap.Logger, options ...Option) *Handler {
 	handler := &Handler{
 		verifier: verifier, servers: servers, access: policy, logger: logger,
-		blocked: func() map[string]string { return nil }, clock: time.Now, version: "dev", beat: keepAlive,
+		blocked: func() map[string]string { return nil }, stops: nothingStopped{}, clock: time.Now, version: "dev", beat: keepAlive,
 	}
 
 	for _, option := range options {
@@ -171,6 +173,10 @@ func (handler *Handler) admit(writer http.ResponseWriter, request *http.Request)
 		refuse(writer, http.StatusNotFound, nil, rpc.CodeInvalidRequest, humane.New("This gateway has no MCP server of that name for you.",
 			"Check the address, or ask an administrator which servers you can use."))
 
+		return caller{}, false
+	}
+
+	if handler.stopped(writer, key) {
 		return caller{}, false
 	}
 
@@ -249,7 +255,10 @@ func (handler *Handler) post(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 
-	passing := exchange{caller: from, era: speaking, message: message, body: body, trail: nameOf(message)}
+	request, entry, done := handler.track(request, from, speaking)
+	defer done()
+
+	passing := exchange{caller: from, era: speaking, message: message, body: body, trail: nameOf(message), opening: entry}
 	status := handler.dispatch(writer, request, passing)
 
 	handler.record(request, passing, status, started)

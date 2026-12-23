@@ -11,6 +11,12 @@ shows what a server offers, and `aigw mcp approve` lets it through.
 
 `aigw mcp calls` lists what was called, and what the gateway refused.
 
+When something has to stop now, admins have four switches, from narrow to wide:
+`aigw mcp end` for one session, `aigw mcp disconnect --user` for one person,
+`aigw mcp disable` for one server, and `aigw mcp off` for everything. Each is in
+effect on every replica within 2 seconds, and `aigw mcp switches` shows what
+is switched off.
+
 Sign in to the gateway with `aigw login` first.
 
 Usage:
@@ -21,11 +27,19 @@ Available Commands:
   approve     Let people use tools of an MCP server
   calls       List the calls of MCP tools
   connect     Connect your own account at an MCP server
-  disconnect  Remove your sign-in at an MCP server
+  connections List who has a sign-in at MCP servers
+  disable     Switch one MCP server off for everyone
+  disconnect  Remove a sign-in at an MCP server
+  enable      Switch one MCP server on again
+  end         End one session of an MCP client
   get         List the MCP servers you can use, and whether you are connected
   headers     Print the headers that sign a coding agent in to the gateway's MCP servers
+  off         Switch MCP off for everyone
+  on          Switch MCP on again
   review      Show the tools an MCP server offers, and which are approved
   revoke      Take a tool of an MCP server away from people
+  sessions    List the sessions of MCP clients
+  switches    Show what is switched off about MCP
 
 Flags:
       --address string   address of the gateway's web UI and admin API, if

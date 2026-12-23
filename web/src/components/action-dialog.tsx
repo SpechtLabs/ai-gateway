@@ -12,8 +12,10 @@ export function ActionDialog({
   title,
   action,
   danger = false,
+  ready = true,
   children,
   run,
+  onOpen,
   onDone,
 }: {
   trigger: string;
@@ -21,6 +23,10 @@ export function ActionDialog({
   /** The label of the button that makes the change. */
   action: string;
   danger?: boolean;
+  /** False while the form lacks something a field asks for in words, such as a typed phrase. */
+  ready?: boolean;
+  /** Called when the dialog opens, to start from an empty form. */
+  onOpen?: () => void;
   children: ReactNode;
   run: (form: FormData) => Promise<unknown>;
   onDone: () => void;
@@ -54,6 +60,7 @@ export function ActionDialog({
         className="relative"
         onClick={() => {
           setError(undefined);
+          onOpen?.();
           setOpen(true);
         }}
       >
@@ -76,7 +83,7 @@ export function ActionDialog({
             {error && <ErrorNote error={error} />}
             <DialogFooter>
               <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-              <Button type="submit" variant={danger ? "danger" : "default"} disabled={busy}>
+              <Button type="submit" variant={danger ? "danger" : "default"} disabled={busy || !ready}>
                 {action}
               </Button>
             </DialogFooter>

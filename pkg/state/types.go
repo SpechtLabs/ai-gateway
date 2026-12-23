@@ -614,6 +614,9 @@ const (
 	// DocumentTools holds the approved tool definitions of the MCP
 	// servers.
 	DocumentTools = "mcp-tools"
+
+	// DocumentStops holds what administrators switched off about MCP.
+	DocumentStops = "mcp-stops"
 )
 
 // Document is something every replica loads.

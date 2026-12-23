@@ -1,0 +1,22 @@
+List the sessions of MCP clients of the last 24 hours in which a tool was
+called, the one with the newest call first: whose it is, at which server, with
+which program, and how many calls it made. Needs the viewer role.
+
+Only clients of an MCP revision before 2026-07-28 have sessions. Newer clients
+send every request on its own: `aigw mcp calls` shows theirs, and `aigw mcp
+disconnect --user` stops them.
+
+Usage:
+  aigw mcp sessions [flags]
+
+Examples:
+  aigw mcp sessions
+  aigw mcp sessions --output json
+
+Flags:
+  -h, --help   help for sessions
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

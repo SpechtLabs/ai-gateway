@@ -32,6 +32,9 @@ type exchange struct {
 
 	// trail collects what the record of a tool call says.
 	trail *trail
+
+	// opening is the request among the open ones.
+	opening *opening
 }
 
 // eraOf finds out which revision the request is in and checks what that
@@ -86,7 +89,7 @@ func (handler *Handler) legacyEra(writer http.ResponseWriter, request *http.Requ
 	}
 
 	held, valid := handler.sessionOf(request, from)
-	if !valid {
+	if !valid || handler.stops.Ended(held.ID) {
 		// 404 is how the protocol says: start a new session.
 		refuse(writer, http.StatusNotFound, message.ID, rpc.CodeInvalidRequest, humane.New("The session has ended.", "Send `initialize` again."))
 

@@ -1,0 +1,3 @@
+github is off. Every replica refuses requests to it within 2 seconds and closes the open ones.
+The gateway deleted 41 sign-ins there.
+`aigw mcp enable github` switches it on again.

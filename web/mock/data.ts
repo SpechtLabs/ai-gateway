@@ -1,5 +1,6 @@
 // Invented usage for the mock API: about five weeks of sessions up to now.
 // The same seed gives the same data, apart from the clock.
+
 import type {
   AuditEntry,
   Break,
@@ -18,6 +19,7 @@ import type {
 import { emptyUsage } from "../src/lib/usage.ts";
 import { type MockRefusal, stageFailures, stageRefusals } from "./health.ts";
 import { uuid7 } from "./ids.ts";
+import { type MockControl, stageControl } from "./tool-control.ts";
 import { stageReviews, stageTools } from "./tools.ts";
 
 /** A small random generator with a seed (mulberry32). */
@@ -225,6 +227,7 @@ export interface MockData {
   refusals: MockRefusal[];
   tools: ToolServer[];
   reviews: Record<string, ToolReview>;
+  control: MockControl;
 }
 
 function hashText(text: string): number {
@@ -763,6 +766,7 @@ export function generateData(now: number): MockData {
     });
   }
 
+  const tools = stageTools(now);
   return {
     now,
     events,
@@ -774,8 +778,9 @@ export function generateData(now: number): MockData {
     reports,
     breaks,
     refusals,
-    tools: stageTools(now),
+    tools,
     reviews: stageReviews(now),
+    control: stageControl(now, users, tools),
   };
 }
 

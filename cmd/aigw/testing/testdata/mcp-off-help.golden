@@ -1,0 +1,25 @@
+Switch MCP off for everyone.
+
+Within 2 seconds every replica refuses every MCP request and closes the ones
+that are under way. Coding agents keep working: models are not affected. People
+are told the reason you give, and nobody loses a sign-in, so `aigw mcp on` puts
+everything back as it was. The audit log names you. Needs the admin role.
+
+To stop less, use `aigw mcp disable` for one server, `aigw mcp disconnect
+--user` for one person, or `aigw mcp end` for one session.
+
+Usage:
+  aigw mcp off [flags]
+
+Examples:
+  aigw mcp off --reason "Incident 42: a token leaked. Back within the hour."
+
+Flags:
+  -h, --help            help for off
+      --reason string   why, in a sentence: people whose requests are
+                        refused are told it
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

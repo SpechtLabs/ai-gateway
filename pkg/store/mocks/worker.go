@@ -178,6 +178,11 @@ func (worker *Worker) ExpireCalls(_ context.Context, before time.Time) humane.Er
 	return worker.Problem
 }
 
+// ExpireStops implements store.Worker.
+func (worker *Worker) ExpireStops(context.Context, time.Time) humane.Error {
+	return worker.Problem
+}
+
 // SaveDenials implements store.Worker.
 func (worker *Worker) SaveDenials(_ context.Context, denials []state.Denial) humane.Error {
 	if worker.Problem != nil {

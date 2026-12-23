@@ -22,6 +22,12 @@ const actions: Record<string, string> = {
   "mcp.disconnect": "Removed their sign-in at an MCP server",
   "mcp.tools.approve": "Approved tools of an MCP server",
   "mcp.tools.revoke": "Revoked a tool of an MCP server",
+  "mcp.off": "Switched MCP off for everyone",
+  "mcp.on": "Switched MCP on again",
+  "mcp.server.disable": "Switched an MCP server off",
+  "mcp.server.enable": "Switched an MCP server on again",
+  "mcp.session.end": "Ended an MCP session",
+  "mcp.user.disconnect": "Disconnected a person from MCP servers",
 };
 
 /** How a sign-in at an MCP server ended, in words. */
@@ -53,6 +59,10 @@ const details: Record<string, (value: string, now: number) => Detail> = {
   result: (value) => ({ name: "result", value: results[value] ?? value }),
   tools: (value) => ({ name: "tools", value }),
   revoked: (value) => ({ name: "server told", value: value === "true" ? "yes" : "no" }),
+  server: (value) => ({ name: "server", value: value || "all of them" }),
+  removed: (value) => ({ name: "sign-ins removed at", value: value || "none" }),
+  disconnect: (value) => ({ name: "sign-ins removed", value }),
+  session: (value) => ({ name: "session", value, id: true }),
 };
 
 /** What an entry says beyond who did what to whom: the reason first, IDs last. */

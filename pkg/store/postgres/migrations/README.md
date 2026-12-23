@@ -50,6 +50,7 @@ Requests go on in the meantime.
 Partitions that the worker creates later get the index by themselves.
 
 An index on a table without partitions is built with `CREATE INDEX CONCURRENTLY` in a file with `-- aigw:no-transaction`.
+Start the file with `DROP INDEX CONCURRENTLY IF EXISTS`: a build that was interrupted leaves the file unapplied and an index behind that Postgres never uses.
 
 ## New tables
 

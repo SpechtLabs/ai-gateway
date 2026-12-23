@@ -1,0 +1,2 @@
+Error: `--reason` is missing.
+  - Say why in a sentence, such as `--reason "Incident 42"`. People whose requests are refused are told it, and the audit log keeps it.

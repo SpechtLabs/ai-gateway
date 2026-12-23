@@ -781,6 +781,8 @@ export interface ToolServer {
   toolCount?: number;
   /** Waiting is how many tools wait for an administrator: new ones, changed ones and approved ones the server dropped. Only viewers and administrators get it. */
   waiting?: number;
+  /** Off is set while nobody reaches the server, because an administrator switched it or all of MCP off. Only viewers and administrators are told who did. */
+  off?: ToolStop;
 }
 
 /** ToolServerList is a list of MCP servers. */
@@ -937,6 +939,129 @@ export interface ToolCallList {
   items: ToolCall[];
   /** NextPage is the `page` of the next request, or empty at the end. */
   nextPage?: string;
+}
+
+/** ToolStop is one switch an administrator pulled. */
+export interface ToolStop {
+  /** At is when. */
+  at: string;
+  /** By is the ID of the administrator. */
+  by?: string;
+  /** ByName is their name, where the gateway knows one. */
+  byName?: string;
+  /** Reason is what they wrote. People whose requests are refused are told it. */
+  reason?: string;
+}
+
+/** ToolControl is what is switched off about MCP, and the servers. */
+export interface ToolControl {
+  /** Off is set while every MCP request is refused. */
+  off?: ToolStop;
+  /** Servers are the MCP servers, sorted by key. */
+  servers: ControlledServer[];
+  /** Disconnected is how many sign-ins the request that got this answer removed. */
+  disconnected?: number;
+}
+
+/** ControlledServer is an MCP server as an administrator switches it. */
+export interface ControlledServer {
+  /** Key is the key in the configuration, and Title what people see. */
+  key: string;
+  title: string;
+  /** SignIn is `personal` for a server every person signs in to themselves, and `shared` for the others. */
+  signIn: string;
+  /** Disabled is set while nobody reaches the server. */
+  disabled?: ToolStop;
+  /** Connected is how many people have a sign-in at the server. */
+  connected: number;
+}
+
+/** ToolStopOrder switches MCP, or one server, off. */
+export interface ToolStopOrder {
+  /** Reason is why. People whose requests are refused are told it. */
+  reason: string;
+  /** Disconnect also removes the sign-in of everyone at the server, for a server that is switched off. */
+  disconnect?: boolean;
+}
+
+/** PersonConnection is one person's sign-in at an MCP server. */
+export interface PersonConnection {
+  /** User is the ID of the person, and UserName their name, where the gateway knows one. */
+  user: string;
+  userName?: string;
+  /** Server is the key of the MCP server. */
+  server: string;
+  /** Lost is true if the server no longer accepts the sign-in. */
+  lost?: boolean;
+  /** ConnectedAt is when the person gave their consent, and RenewedAt when the gateway last got new tokens. */
+  connectedAt: string;
+  renewedAt: string;
+}
+
+/** PersonConnectionList is the sign-ins people have at MCP servers. */
+export interface PersonConnectionList {
+  /** Items are sorted by server and person. */
+  items: PersonConnection[];
+  /** Truncated is true if there are more than the list holds. */
+  truncated?: boolean;
+}
+
+/** ToolDisconnectionOrder cuts a person off from MCP servers. */
+export interface ToolDisconnectionOrder {
+  /** User is the ID of the person. */
+  user: string;
+  /** Server is the key of one MCP server. Empty means all of them. */
+  server?: string;
+  /** Reason is why, for the audit log. */
+  reason?: string;
+}
+
+/** ToolDisconnection says what cutting a person off did. */
+export interface ToolDisconnection {
+  /** Removed are the sign-ins the gateway deleted. */
+  removed: RemovedConnection[];
+}
+
+/** RemovedConnection is a sign-in the gateway deleted. */
+export interface RemovedConnection {
+  /** Server is the key of the MCP server. */
+  server: string;
+  /** Revoked is true if the server confirmed that it no longer accepts the tokens. Without that, the person's consent still stands there. */
+  revoked: boolean;
+}
+
+/** ToolSession is a session of a client of an older revision of the protocol, as the calls made in it show it. */
+export interface ToolSession {
+  /** Session is the session ID. */
+  session: string;
+  /** User is the ID of the person, and UserName their name, where the gateway knows one. */
+  user: string;
+  userName?: string;
+  /** Server is the key of the MCP server, and Client the program. */
+  server: string;
+  client?: string;
+  /** First and Last are when its first and its last call arrived. */
+  first: string;
+  last: string;
+  /** Calls is how many calls it made, and Denied how many of them the gateway refused. */
+  calls: number;
+  denied: number;
+  /** Ended is set for a session an administrator ended. */
+  ended?: ToolStop;
+}
+
+/** ToolSessionList is the sessions of the last day, the one with the newest call first. */
+export interface ToolSessionList {
+  /** Items are the sessions. */
+  items: ToolSession[];
+}
+
+/** ToolSessionEndOrder ends a session. */
+export interface ToolSessionEndOrder {
+  /** Session is the session ID. */
+  session: string;
+  /** Reason is why, for the audit log. */
+  reason?: string;
 }
 
 /** Usage counts tokens. The fields don't overlap. */
@@ -1157,10 +1282,12 @@ export const arrayFields: ReadonlySet<string> = new Set([
   "pools",
   "provisionedGroups",
   "refusals",
+  "removed",
   "route",
   "rules",
   "scopes",
   "secrets",
+  "servers",
   "skipped",
   "tags",
   "tiers",

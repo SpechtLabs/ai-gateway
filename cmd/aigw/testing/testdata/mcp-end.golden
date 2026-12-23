@@ -1,0 +1,1 @@
+Ended the session. Every replica closes what it has open within 2 seconds, and its ID is no longer accepted.

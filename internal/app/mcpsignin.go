@@ -24,6 +24,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/grant"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/oauth"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/portal"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/stop"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/vault"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/state/redis"
@@ -134,7 +135,7 @@ func (connections *connections) flow(settings *config.Config, personal *signIns,
 
 // adminParts builds the parts of the dashboard that need a secret: the
 // routes that sign people in, the stored content and the MCP servers.
-func (connections *connections) adminParts(ctx context.Context, settings *config.Config, shared *redis.Store, manager *session.Manager, signals *signals, audit store.Writer, approvals store.Tools) (*adminPieces, humane.Error) {
+func (connections *connections) adminParts(ctx context.Context, settings *config.Config, shared *redis.Store, manager *session.Manager, signals *signals, audit store.Writer, approvals store.Tools, stops stop.Stored) (*adminPieces, humane.Error) {
 	signIn := http.NewServeMux()
 	manager.Register(signIn)
 
@@ -161,7 +162,9 @@ func (connections *connections) adminParts(ctx context.Context, settings *config
 	// The consent pages of MCP servers send the browser back below /auth/.
 	callback(signIn)
 
-	return &adminPieces{signIn: signIn, options: []adminapi.Option{adminapi.WithContentStore(stored), tools}, review: review, sealer: personal.sealer, logger: signals.Logger}, nil
+	options := append([]adminapi.Option{adminapi.WithContentStore(stored), tools}, connections.toolControl(ctx, settings, personal, shared, stops, signals)...)
+
+	return &adminPieces{signIn: signIn, options: options, review: review, sealer: personal.sealer, logger: signals.Logger}, nil
 }
 
 // recordConnect writes a sign-in at an MCP server to the audit log. The

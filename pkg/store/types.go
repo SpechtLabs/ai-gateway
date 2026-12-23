@@ -281,6 +281,58 @@ func (change MemberChange) Empty() bool {
 	return !change.Replace && len(change.Add) == 0 && len(change.Remove) == 0
 }
 
+const (
+	// MaxConnected is how many sign-ins Connected returns.
+	MaxConnected = 5000
+
+	// MaxCallSessions is how many sessions CallSessions returns.
+	MaxCallSessions = 500
+)
+
+// Connected is one person's sign-in at an MCP server. It holds no secret.
+type Connected struct {
+	// User is the ID of the person, and UserName their name, where the
+	// gateway knows one.
+	User     string
+	UserName string
+
+	// Server is the key of the MCP server.
+	Server string
+
+	// Lost is true if the server no longer accepts the sign-in.
+	Lost bool
+
+	// ConnectedAt is when the person gave their consent, and RenewedAt
+	// when the gateway last got new tokens.
+	ConnectedAt time.Time
+	RenewedAt   time.Time
+}
+
+// CallSession is a session of a client of an older revision of the
+// protocol, as the calls made in it show it.
+type CallSession struct {
+	// Session is the session ID.
+	Session string
+
+	// User is the ID of the person, and UserName their name, where the
+	// gateway knows one.
+	User     string
+	UserName string
+
+	// Server is the key of the MCP server, and Client the program.
+	Server string
+	Client string
+
+	// First and Last are when its first and its last call arrived.
+	First time.Time
+	Last  time.Time
+
+	// Calls is how many calls it made, and Denied how many of them the
+	// gateway refused.
+	Calls  int
+	Denied int
+}
+
 // CallFilter says which tool calls are asked for. An empty field is no
 // condition.
 type CallFilter struct {
