@@ -37,6 +37,7 @@ import (
 	mcpendpoint "github.com/spechtlabs/ai-gateway/pkg/mcp/endpoint"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/issuer"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/journal"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/registry"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/budget"
 	"github.com/spechtlabs/ai-gateway/pkg/provider"
 	"github.com/spechtlabs/ai-gateway/pkg/shadow"
@@ -155,6 +156,7 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 
 		if handlers.tools != nil {
 			handlers.tools.Register(mux)
+			handlers.registry.Register(mux)
 		}
 		handlers.registerReplay(mux)
 	}
@@ -242,6 +244,7 @@ func (handlers *handlers) sweep(ctx context.Context) {
 type handlers struct {
 	inference *endpoint.Handler
 	tools     *mcpendpoint.Handler
+	registry  *registry.Handler
 	verifier  identity.Verifier
 	people    provisioned
 	engine    *policy.Engine

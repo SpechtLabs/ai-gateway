@@ -44,6 +44,7 @@ const slowTool = 3 * time.Second
 type tools struct {
 	modern   *mcpmock.Server
 	legacy   *mcpmock.Server
+	older    *mcpmock.SSE
 	personal *mcpmock.Server
 	consent  *mcpmock.Issuer
 }
@@ -78,7 +79,7 @@ func New(issuerURL string, options ...Option) (*Server, error) {
 	server := &Server{
 		issuer: tokens, searches: &searches{}, clock: time.Now, providers: map[string]*provider{},
 		tools: tools{
-			modern: mcpmock.NewModern(mcpmock.WithDelay(slowTool)), legacy: mcpmock.NewLegacy(mcpmock.WithDelay(slowTool)),
+			modern: mcpmock.NewModern(mcpmock.WithDelay(slowTool)), legacy: mcpmock.NewLegacy(mcpmock.WithDelay(slowTool)), older: mcpmock.NewSSE(mcpmock.WithDelay(slowTool)),
 			personal: mcpmock.NewModern(mcpmock.WithDelay(slowTool)),
 			// A browser reaches the consent page where it reaches the issuer
 			// of the sign-in, whatever name the gateway knows the mock by.
@@ -120,6 +121,7 @@ func (server *Server) Handler() http.Handler {
 	// One MCP server of each revision, for the gateway's MCP endpoints.
 	mux.Handle("/mcp/modern", server.tools.modern)
 	mux.Handle("/mcp/legacy", server.tools.legacy)
+	mux.Handle("/mcp/older", server.tools.older)
 
 	// And one that every person signs in to themselves, with its own
 	// authorization server, which asks for consent on a page.

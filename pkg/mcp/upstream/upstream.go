@@ -97,10 +97,14 @@ type Client struct {
 	clock   func() time.Time
 	agent   string
 
+	// sse is true for a server of the older transport with one stream.
+	sse bool
+
 	mutex    sync.Mutex
 	facts    Facts
 	known    time.Time
 	sessions map[string]*session
+	streams  map[string]*stream
 }
 
 // session is one session with an older server.
@@ -139,6 +143,12 @@ func WithGrants(grants Grants) Option {
 	return func(client *Client) { client.grants = grants }
 }
 
+// WithSSE talks the older transport, "HTTP with SSE" of 2024-11-05: one
+// stream that stays open, and messages posted beside it.
+func WithSSE() Option {
+	return func(client *Client) { client.sse = true }
+}
+
 // WithTimeout bounds one call.
 func WithTimeout(timeout time.Duration) Option {
 	return func(client *Client) {
@@ -163,7 +173,7 @@ func WithVersion(version string) Option {
 func New(name, address string, doer *http.Client, options ...Option) *Client {
 	client := &Client{
 		name: name, address: address, doer: doer, header: authorization, timeout: DefaultTimeout,
-		clock: time.Now, agent: "dev", sessions: map[string]*session{},
+		clock: time.Now, agent: "dev", sessions: map[string]*session{}, streams: map[string]*stream{},
 	}
 
 	for _, option := range options {
@@ -176,6 +186,15 @@ func New(name, address string, doer *http.Client, options ...Option) *Client {
 // Describe returns what the server says about itself. For an older server
 // that opens the owner's session.
 func (client *Client) Describe(ctx context.Context, owner, user string) (Facts, humane.Error) {
+	if client.sse {
+		opened, _, openErr := client.stream(ctx, owner, user)
+		if openErr != nil {
+			return Facts{}, openErr
+		}
+
+		return opened.facts, nil
+	}
+
 	facts, factsErr := client.era(ctx, user)
 	if factsErr != nil || facts.Modern {
 		return facts, factsErr
@@ -192,6 +211,10 @@ func (client *Client) Describe(ctx context.Context, owner, user string) (Facts, 
 // Send passes the call on and returns the server's answer as it is. The
 // caller closes its body, which also ends the call.
 func (client *Client) Send(ctx context.Context, call Call) (*http.Response, humane.Error) {
+	if client.sse {
+		return client.sendSSE(ctx, call)
+	}
+
 	facts, factsErr := client.era(ctx, call.User)
 	if factsErr != nil {
 		return nil, factsErr
@@ -231,6 +254,12 @@ func (client *Client) sendLegacy(ctx context.Context, call Call) (*http.Response
 
 // Close ends the owner's session with an older server, if there is one.
 func (client *Client) Close(ctx context.Context, owner, user string) {
+	if client.sse {
+		client.closeStream(owner)
+
+		return
+	}
+
 	client.mutex.Lock()
 	opened := client.sessions[owner]
 	delete(client.sessions, owner)
@@ -260,7 +289,13 @@ func (client *Client) post(ctx context.Context, timeout time.Duration, body []by
 // one, because a token can end before its time: the person may have
 // signed out at the server, or the server may count differently.
 func (client *Client) do(ctx context.Context, timeout time.Duration, method string, body []byte, header http.Header, user string) (*http.Response, humane.Error) {
-	answer, used, sendErr := client.attempt(ctx, timeout, method, body, header, user, "")
+	return client.doAt(ctx, timeout, method, client.address, body, header, user)
+}
+
+// doAt is do for another address of the server, which the older
+// transport has for messages.
+func (client *Client) doAt(ctx context.Context, timeout time.Duration, method, address string, body []byte, header http.Header, user string) (*http.Response, humane.Error) {
+	answer, used, sendErr := client.attempt(ctx, timeout, method, address, body, header, user, "")
 	if sendErr != nil || client.grants == nil || answer.StatusCode != http.StatusUnauthorized {
 		return answer, sendErr
 	}
@@ -272,17 +307,21 @@ func (client *Client) do(ctx context.Context, timeout time.Duration, method stri
 		return nil, renewErr
 	}
 
-	answer, _, sendErr = client.attempt(ctx, timeout, method, body, header.Clone(), user, next)
+	answer, _, sendErr = client.attempt(ctx, timeout, method, address, body, header.Clone(), user, next)
 
 	return answer, sendErr
 }
 
 // attempt sends the request once and returns the secret it carried. The
 // timeout covers the answer's body too, and ends when the body is closed.
-func (client *Client) attempt(ctx context.Context, timeout time.Duration, method string, body []byte, header http.Header, user, token string) (*http.Response, string, humane.Error) {
-	bounded, cancel := context.WithTimeout(ctx, timeout)
+// Without one the request lasts as long as ctx, which a stream needs.
+func (client *Client) attempt(ctx context.Context, timeout time.Duration, method, address string, body []byte, header http.Header, user, token string) (*http.Response, string, humane.Error) {
+	bounded, cancel := ctx, context.CancelFunc(func() {})
+	if timeout > 0 {
+		bounded, cancel = context.WithTimeout(ctx, timeout)
+	}
 
-	request, buildErr := http.NewRequestWithContext(bounded, method, client.address, bytes.NewReader(body))
+	request, buildErr := http.NewRequestWithContext(bounded, method, address, bytes.NewReader(body))
 	if buildErr != nil {
 		cancel()
 

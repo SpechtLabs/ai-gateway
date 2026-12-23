@@ -60,6 +60,8 @@ func newStackWith(t testing.TB, delay time.Duration, options ...endpoint.Option)
 
 	modern := httptest.NewServer(built.modern)
 	legacy := httptest.NewServer(built.legacy)
+	olderFake := mock.NewSSE(mock.WithDelay(delay))
+	older := httptest.NewServer(olderFake)
 	doer := dial.NewClient(dial.WithPrivate(true))
 
 	servers := map[string]endpoint.Server{
@@ -67,13 +69,14 @@ func newStackWith(t testing.TB, delay time.Duration, options ...endpoint.Option)
 		"pinned":   {Client: upstream.New("pinned", modern.URL, doer), Title: "Pinned", Pinned: true},
 		"pinned-l": {Client: upstream.New("pinned-l", legacy.URL, doer), Pinned: true},
 		"legacy":   {Client: upstream.New("legacy", legacy.URL, doer, upstream.WithCredential(secret("shared"), ""))},
+		"older":    {Client: upstream.New("older", older.URL, doer, upstream.WithSSE())},
 		"keyed":    {Client: upstream.New("keyed", modern.URL, doer, upstream.WithCredential(secret("k-1"), "x-api-key"))},
 		"private":  {Client: upstream.New("private", modern.URL, doer)},
 		"gone":     {Client: upstream.New("gone", "http://127.0.0.1:1", doer)},
 	}
 
 	policy := access.New(config.MCP{
-		Groups: map[string][]string{"open": {"modern", "legacy", "keyed", "gone", "pinned*"}, "inner": {"private"}},
+		Groups: map[string][]string{"open": {"modern", "legacy", "older", "keyed", "gone", "pinned*"}, "inner": {"private"}},
 		Access: config.MCPAccess{Default: []string{"open"}, Restricted: []string{"inner"}, Grants: []config.MCPGrant{{Group: "staff", Servers: []string{"open", "inner"}}}},
 	})
 
@@ -91,6 +94,8 @@ func newStackWith(t testing.TB, delay time.Duration, options ...endpoint.Option)
 
 	t.Cleanup(func() {
 		built.gateway.Close()
+		olderFake.Drop()
+		older.Close()
 		modern.Close()
 		legacy.Close()
 	})
@@ -185,6 +190,8 @@ func TestAToolCallCrossesRevisions(t *testing.T) {
 		{name: "modern client, older server", server: "legacy", modern: true},
 		{name: "older client, modern server", server: "modern"},
 		{name: "older client, older server", server: "legacy"},
+		{name: "modern client, server of the transport with a stream", server: "older", modern: true},
+		{name: "older client, server of the transport with a stream", server: "older"},
 	}
 
 	for _, tc := range cases {

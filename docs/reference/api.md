@@ -26,6 +26,14 @@ The bodies are those of the original APIs, so their SDKs work unchanged.
 | `GET /model/info`, `GET /model_group/info` | The same models in LiteLLM's two list formats |
 | `GET /health/liveliness`, `GET /health/readiness` | The same answers as `/healthz` and `/readyz`, under LiteLLM's names. Nothing about models |
 
+With MCP servers, the gateway also lists them as [an MCP registry](../guides/mcp-servers.md#clients-that-read-a-registry) does:
+
+| Address | What it is |
+|---|---|
+| `GET /v0.1/servers` | The servers the caller may use, with `limit`, `cursor`, `search` and `version`. 401 without a token, unless `mcp.registry.anonymous` opens it for the public ones |
+| `GET /v0.1/servers/{name}/versions` | The one version of a server. The name is `<host, reversed>/<key>`, with the slash encoded as `%2F` or as it is |
+| `GET /v0.1/servers/{name}/versions/{version}` | The entry itself. `latest` and `1.0.0` name the same one |
+
 With [`mcp.clients.signIn`](../guides/mcp-servers.md#programs-that-sign-in-by-themselves), the gateway is also an OAuth authorization server for its MCP addresses:
 
 | Address | What it is |

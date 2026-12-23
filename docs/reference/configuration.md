@@ -364,7 +364,7 @@ A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
 |---|---|---|---|
 | `keepCalls` | duration | `2160h` | How long the gateway keeps [the record of a tool call](../guides/mcp-servers.md#see-what-was-called), 90 days by default. A worker deletes older ones. `0` keeps them for good, and a negative duration is refused when the gateway starts |
 | `servers.<key>.url` | string | none | The server's MCP address. `https`, or `http` with `private: true` or `development` |
-| `servers.<key>.transport` | string | `http` | `http` for Streamable HTTP of any revision. Servers that only speak the older SSE transport can't be used yet |
+| `servers.<key>.transport` | string | `http` | `http` for Streamable HTTP of any revision. `sse` for [the transport before it](../guides/mcp-servers.md#servers-of-the-older-transport), where `url` is the address of the stream. There is no `stdio`: the gateway starts no programs |
 | `servers.<key>.title` | string | empty | What people see in place of the key |
 | `servers.<key>.description` | string | empty | One sentence on what the server is for |
 | `servers.<key>.auth` | string | `none` | How the gateway signs in: `none`, `service` for one credential that everyone shares, or `user` for [every person's own sign-in](../guides/mcp-servers.md#let-people-sign-in-as-themselves) |
@@ -376,6 +376,8 @@ A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
 | `servers.<key>.oauth.scopes` | list | empty | The permissions to ask for. Empty asks for what the server names |
 | `servers.<key>.oauth.metadataUrl` | string | empty | The authorization server's metadata document, for a server that doesn't say where it is. `https` |
 | `servers.<key>.oauth.resource` | string | the server's address | What the gateway names as the resource of the token. `none` leaves it out, which Entra ID needs |
+| `servers.<key>.listed` | string | empty | `public` shows the server in [the registry](../guides/mcp-servers.md#clients-that-read-a-registry) to callers who are not signed in. Needs `registry.anonymous` |
+| `registry.anonymous` | bool | `false` | Answers callers of the registry who are not signed in, with the servers that have `listed: public`. GitHub Copilot needs it |
 | `clients.signIn` | bool | `false` | Lets [programs sign in by themselves](../guides/mcp-servers.md#programs-that-sign-in-by-themselves) with OAuth, with the gateway as the authorization server of its own MCP addresses. Needs `store.postgres` and at least one server |
 | `clients.keep` | duration | `720h` with `scim`, else `12h` | How long a person's yes lasts before a program has to ask again |
 | `clients.documents` | bool | `true` | Takes a program that names itself by the `https` address of a document about itself. The gateway fetches that address with [the checks of an MCP server's address](../guides/mcp-servers.md#add-a-server) and follows no redirect |

@@ -588,6 +588,7 @@ func (config *Config) checkMCP(found *problems) {
 	}
 
 	config.checkMCPClients(found)
+	config.checkMCPRegistry(found)
 
 	for _, name := range slices.Sorted(maps.Keys(config.MCP.Groups)) {
 		checkPatterns(found, fmt.Sprintf("the group %q of `mcp.groups`", name), config.MCP.Groups[name])
@@ -608,6 +609,30 @@ func (config *Config) checkMCP(found *problems) {
 		if _, known := config.MCP.Groups[name]; !known {
 			found.addf("`mcp.access` names the group %q, which is not in `mcp.groups`.", name)
 		}
+	}
+}
+
+// checkMCPRegistry looks at who the registry is open to. A server that
+// is marked public while the registry isn't open would be a setting that
+// does nothing, and an open registry without a public server an empty one.
+func (config *Config) checkMCPRegistry(found *problems) {
+	public := 0
+
+	for _, key := range slices.Sorted(maps.Keys(config.MCP.Servers)) {
+		switch config.MCP.Servers[key].Listed {
+		case "":
+		case MCPListedPublic:
+			public++
+		default:
+			found.addf("Set `mcp.servers.%s.listed` to `public`, or leave it out.", key)
+		}
+	}
+
+	switch {
+	case public > 0 && !config.MCP.Registry.Anonymous:
+		found.addf("A server has `listed: public`, and `mcp.registry.anonymous` is off, so nobody sees it without a sign-in. Turn it on, or remove `listed`.")
+	case public == 0 && config.MCP.Registry.Anonymous:
+		found.addf("`mcp.registry.anonymous` is on, and no server has `listed: public`, so the registry is empty without a sign-in. Mark a server, or turn it off.")
 	}
 }
 
@@ -713,10 +738,8 @@ func (config *Config) checkMCPServer(found *problems, key string, server MCPServ
 		found.addf("Use https in %s.url. Plain http is only for `private: true` and for `development`.", where)
 	}
 
-	// The older transport with two addresses is not built yet. Accepting
-	// it would give a server that fails at the first call.
-	if server.Transport != "" && server.Transport != MCPTransportHTTP {
-		found.addf("Set %s.transport to `http`, or remove it. Servers that only speak the older SSE transport can't be used yet.", where)
+	if server.Transport != "" && server.Transport != MCPTransportHTTP && server.Transport != MCPTransportSSE {
+		found.addf("Set %s.transport to `http` for Streamable HTTP or to `sse` for the older transport with a stream, or remove it. The gateway starts no programs, so there is no `stdio`.", where)
 	}
 
 	config.checkMCPAuth(found, where, server)

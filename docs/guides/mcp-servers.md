@@ -35,6 +35,31 @@ The gateway refuses to call private, loopback and link-local addresses.
 A server's address is configuration today, but it will name further addresses once it has a sign-in of its own, and those must not lead into your network.
 For a server that lives there on purpose, set `private: true`.
 
+### Servers of the older transport
+
+A server from before 2025 may speak "HTTP with SSE": a client opens a stream, the server names a second address on it, and messages go there while every answer comes back on the stream.
+Its address usually ends in `/sse`.
+Set `transport: sse` for such a server:
+
+```yaml
+mcp:
+  servers:
+    legacy-wiki:
+      url: "https://wiki.example.com/sse"
+      transport: sse
+```
+
+Clients don't notice.
+They speak Streamable HTTP to the gateway, in whichever revision they have, and the gateway keeps the stream.
+
+A replica holds one stream per person at such a server, or one per session for a client that has sessions, and closes a stream after ten minutes without a call.
+A server that restarts loses its streams. The next call opens a new one and goes through.
+
+Three things differ from a server that speaks Streamable HTTP.
+The answer to a call arrives in one piece, so progress the server reports on the way doesn't reach the client.
+A server can't ask the client anything during a call.
+And the address the server names for messages has to be at the server's own host, which the transport demands: the gateway posts the person's token there.
+
 ## Approve its tools
 
 A model reads the description of a tool as an instruction.
@@ -328,6 +353,43 @@ A helper in a project's `.mcp.json` runs without the credentials of the person, 
 
 Kilo Code, Pi and Zed can send a header only if it stands in their file or their environment.
 The gateway takes nothing but the short-lived token of the sign-in, so `aigw setup` writes no entry for them and says so.
+
+### Clients that read a registry
+
+The gateway lists its servers in the format of the MCP registry, at `<gateway>/v0.1/servers`.
+A client that takes the address of a registry finds every server without an entry in a file: GitHub Copilot in VS Code, Visual Studio, JetBrains, Eclipse, Xcode and its CLI, through the **MCP Registry URL** of an organization or enterprise, and VS Code through the policy `McpGalleryServiceUrl`.
+Give them the gateway's address alone. They add `/v0.1/servers` themselves.
+
+A server appears under the gateway's host name, reversed, and its key, so `docs` at `aigw.example.com` is `com.example.aigw/docs`.
+Its one address is `<gateway>/mcp/docs`, and its one version is `1.0.0`.
+
+The list is what the caller may use.
+It takes the same token as everything else, and somebody whose groups don't include a server neither sees it in the list nor learns from its own address in the registry that it exists.
+
+GitHub Copilot reads a registry without signing in.
+For it you can open the list, server by server:
+
+```yaml
+mcp:
+  registry:
+    anonymous: true
+  servers:
+    docs:
+      url: https://docs-mcp.example.com/mcp
+      listed: public
+```
+
+Whoever can reach the gateway then reads the name, the title and the description of `docs`, and of no other server.
+Using it still takes a sign-in.
+The gateway refuses to start with one of the two settings and not the other, because either alone does nothing.
+
+A registry tells a client what exists and keeps nobody out.
+What keeps a server out is that it isn't in your access groups, and for the programs themselves an allowlist in their managed settings.
+
+Claude Code, Codex and Cursor read no registry.
+They get their entries from `aigw setup`.
+
+Two things here are untested with a real client: that Copilot accepts entries without a date in the registry's own `_meta`, which the gateway leaves out because a server at the gateway has no day it was published, and that VS Code sends a person's token to a registry.
 
 ### Programs that sign in by themselves
 

@@ -16,6 +16,7 @@ import (
 	mcpendpoint "github.com/spechtlabs/ai-gateway/pkg/mcp/endpoint"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/gate"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/journal"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/registry"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/stop"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/upstream"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
@@ -50,6 +51,8 @@ func (serving *serving) mcp(ctx context.Context, found *handlers) (*mcpendpoint.
 		known[key] = gate.Server{Title: server.Title, Pinned: server.PinsTools(), Groups: policy.GroupsOf(key), Auth: cmp.Or(server.Auth, config.MCPAuthNone)}
 	}
 
+	found.registry = serving.registry(found, policy)
+
 	book := catalog.NewBook()
 	if pinned {
 		// A replica that doesn't know what is approved yet would tell a
@@ -76,6 +79,22 @@ func (serving *serving) mcp(ctx context.Context, found *handlers) (*mcpendpoint.
 		mcpendpoint.WithVersion(serving.version), mcpendpoint.WithCalls(found.calls), mcpendpoint.WithStops(stops), serving.clientSignIn(found.people.apply), mcpendpoint.WithTools(gate.New(book, found.engine, known, options...))), nil
 }
 
+// registry lists the servers for clients that read an MCP registry.
+func (serving *serving) registry(found *handlers, policy *access.Policy) *registry.Handler {
+	settings := serving.settings.MCP
+	servers := make([]registry.Server, 0, len(settings.Servers))
+
+	for _, key := range slices.Sorted(maps.Keys(settings.Servers)) {
+		server := settings.Servers[key]
+		servers = append(servers, registry.Server{Key: key, Title: server.Title, Description: server.Description, Public: server.Listed == config.MCPListedPublic})
+	}
+
+	// Where a program can sign in by itself it finds out how from the
+	// server's own answer, and needs no header named.
+	return registry.New(serving.settings.GatewayURL(), servers, found.verifier, policy.Allows,
+		registry.WithAnonymous(settings.Registry.Anonymous), registry.WithHeader(!settings.Clients.SignIn), registry.WithBlocked(serving.watcher.Blocked))
+}
+
 // upstreams builds the clients that talk to the MCP servers, by key.
 func (connections *connections) upstreams(settings *config.Config, personal *signIns) (map[string]*upstream.Client, humane.Error) {
 	// Two clients, so that the check of the address is a property of the
@@ -95,6 +114,10 @@ func (connections *connections) upstreams(settings *config.Config, personal *sig
 			}
 
 			options = append(options, upstream.WithCredential(source, server.Header))
+		}
+
+		if server.Transport == config.MCPTransportSSE {
+			options = append(options, upstream.WithSSE())
 		}
 
 		doer := public

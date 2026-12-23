@@ -1165,6 +1165,10 @@ const (
 // MCPTransportHTTP is Streamable HTTP, of any revision.
 const MCPTransportHTTP = "http"
 
+// MCPTransportSSE is the older transport, "HTTP with SSE" of revision
+// 2024-11-05: one stream that stays open, and messages posted beside it.
+const MCPTransportSSE = "sse"
+
 // MCP puts MCP servers behind the gateway's sign-in. A client reaches the
 // server `github` at `<gateway>/mcp/github`.
 type MCP struct {
@@ -1194,6 +1198,24 @@ type MCP struct {
 	// Clients lets programs sign in with OAuth that can't get a token
 	// from `aigw`, such as Cursor, VS Code and Gemini CLI.
 	Clients MCPClients `mapstructure:"clients"`
+
+	// Registry is how the servers are listed for clients that read an
+	// MCP registry, at `<gateway>/v0.1/servers`.
+	Registry MCPRegistry `mapstructure:"registry"`
+}
+
+// MCPListedPublic is the value of `listed` that shows a server to callers
+// who are not signed in.
+const MCPListedPublic = "public"
+
+// MCPRegistry is the list of the servers in the format of the MCP
+// registry. A caller who is signed in gets the servers they may use.
+type MCPRegistry struct {
+	// Anonymous also answers callers who are not signed in, with the
+	// servers that have `listed: public`. GitHub Copilot reads a registry
+	// that way. Whoever can reach the gateway then learns the names,
+	// titles and descriptions of those servers.
+	Anonymous bool `mapstructure:"anonymous"`
 }
 
 // MCPClients makes the gateway the authorization server of its own MCP
@@ -1262,7 +1284,9 @@ type MCPServer struct {
 	// URL is the server's MCP address.
 	URL string `mapstructure:"url"`
 
-	// Transport is `http` for Streamable HTTP, the only one so far.
+	// Transport is `http` for Streamable HTTP, which is what a server
+	// speaks unless it is old, and `sse` for the transport before it,
+	// where `url` is the address of the stream.
 	Transport string `mapstructure:"transport"`
 
 	// Title is what people see instead of the key.
@@ -1293,6 +1317,11 @@ type MCPServer struct {
 	// later reaches nobody until somebody has read the change. With
 	// `open` they get whatever the server lists at the moment.
 	Tools string `mapstructure:"tools"`
+
+	// Listed is `public` to show the server in the registry to callers
+	// who are not signed in, which also needs `mcp.registry.anonymous`.
+	// Using the server needs a sign-in either way.
+	Listed string `mapstructure:"listed"`
 
 	// Private allows an address inside a private network. Without it the
 	// gateway refuses to call private, loopback and link-local addresses,
