@@ -111,20 +111,22 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 		return people.failed(ctx, scimErr)
 	}
 
-	signIn, parts, partsErr := connections.adminParts(ctx, settings, shared, manager, signals, app.build.Version)
+	pieces, partsErr := connections.adminParts(ctx, settings, shared, manager, signals, app.build.Version)
 	if partsErr != nil {
 		return people.failed(ctx, partsErr)
 	}
 
-	handler := adminapi.New(database, shared, manager, budgets, newCatalog(settings), append(parts,
+	pieces.rotate(background, shared, database)
+
+	handler := adminapi.New(database, shared, manager, budgets, newCatalog(settings), append(pieces.options,
 		adminapi.WithAdminGroups(settings.Auth.AdminGroups), adminapi.WithViewerGroups(settings.Auth.ViewerGroups),
-		adminapi.WithConfig(view), listsProvisioned(settings, database), adminapi.WithSupport(settings.Admin.Support.Name, settings.Admin.Support.URL), adminapi.WithDiscovery(discoveryOf(settings, app.build.Version)), adminapi.WithLogger(signals.Logger), adminapi.WithSignIn(signIn), adminapi.WithPrefix(settings.PathPrefix()), adminapi.WithWebUI(web.NewHandler(web.WithPrefix(settings.PathPrefix()))),
+		adminapi.WithConfig(view), listsProvisioned(settings, database), adminapi.WithSupport(settings.Admin.Support.Name, settings.Admin.Support.URL), adminapi.WithDiscovery(discoveryOf(settings, app.build.Version)), adminapi.WithLogger(signals.Logger), adminapi.WithSignIn(pieces.signIn), adminapi.WithPrefix(settings.PathPrefix()), adminapi.WithWebUI(web.NewHandler(web.WithPrefix(settings.PathPrefix()))),
 		adminapi.WithShadowCandidates(slices.Sorted(maps.Keys(settings.Shadow.Candidates))), adminapi.WithShadowNumbers(&numbers{counters: shared}),
 	)...)
 
 	people.register = func(mux *http.ServeMux) {
 		mux.Handle("/", handler)
-		mux.Handle("GET "+connect.DocumentPath, signIn)
+		mux.Handle("GET "+connect.DocumentPath, pieces.signIn)
 		provisioning(mux)
 	}
 	people.ready = watcher.Informed

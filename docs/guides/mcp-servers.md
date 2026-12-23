@@ -109,6 +109,16 @@ A replica reads the token from Redis for every call and keeps none in memory, so
 When a token is about to end, one replica asks for the next one and the others wait for it.
 Authorization servers that replace the refresh token with every use end the whole sign-in if two requests use the same one, so the gateway never does.
 
+### Change the key
+
+Add the new key to `mcp.vault.keys`, make it `active`, and keep the old one in the list.
+Roll that out to the `serve` and the `admin` role alike, since both open what the other sealed.
+
+The `admin` role then seals every stored sign-in with the active key: once at its start and every hour after that.
+A pass that changed something logs `sealed MCP sign-ins with the active key` with `entriesByKey`, the number of sign-ins each key still seals.
+Take the old key out of the list when it no longer appears there.
+A sign-in that is sealed with a key you removed too early can't be opened by anyone; the person it belongs to connects again.
+
 If Redis loses its data, the worker puts the sign-ins back from Postgres.
 A sign-in that was removed stays removed.
 Without the `worker` role and Postgres, a Redis that loses its data costs every person one new consent.

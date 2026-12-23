@@ -1,6 +1,6 @@
 # MCP gateway plan
 
-Status: a design, written on 2026-12-23. Two parts are built and described in [the guide](guides/mcp-servers.md). The first part of MM1: `/mcp/{server}` for both revisions, servers without a sign-in or with a shared credential, access groups and the address checks. Most of MM2: `auth: user` with the sealed vault, the single refresher, the Tools pages and `aigw mcp`. Of MM2, the entries `aigw setup` writes and the job that seals entries again after a key rotation are still missing. Everything else is planned. Decisions are marked MD1 to MD24 and listed under [Decisions](#decisions). Facts that no test of ours has confirmed are marked MS1 to MS12 under [Open facts](#open-facts).
+Status: a design, written on 2026-12-23. Two parts are built and described in [the guide](guides/mcp-servers.md). The first part of MM1: `/mcp/{server}` for both revisions, servers without a sign-in or with a shared credential, access groups and the address checks. Most of MM2: `auth: user` with the sealed vault, the single refresher, the Tools pages and `aigw mcp`. Of MM2, the entries `aigw setup` writes are still missing. Everything else is planned. Decisions are marked MD1 to MD24 and listed under [Decisions](#decisions). Facts that no test of ours has confirmed are marked MS1 to MS12 under [Open facts](#open-facts).
 
 The inference gateway already sits between a coding agent and its models. This plan puts it between the agent and its MCP servers as well, so that one sign-in, one set of rules and one audit trail cover both.
 

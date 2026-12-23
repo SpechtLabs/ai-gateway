@@ -78,6 +78,12 @@ type Worker interface {
 	SavePrices(ctx context.Context, prices []Price, now time.Time) humane.Error
 }
 
+// Vaults lists the vault for MCP sign-ins as the database has it.
+type Vaults interface {
+	// Vault returns every entry of the vault, the removed ones included.
+	Vault(ctx context.Context) ([]state.Vaulted, humane.Error)
+}
+
 // Documents keeps the last valid version of what workers publish.
 type Documents interface {
 	// SaveDocument replaces the document of that name.

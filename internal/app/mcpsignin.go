@@ -5,13 +5,17 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
+	"github.com/spechtlabs/go-otel-utils/otelzap"
+	"go.uber.org/zap"
 
 	"github.com/spechtlabs/ai-gateway/pkg/adminapi"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/keyring"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/session"
+	"github.com/spechtlabs/ai-gateway/pkg/lifecycle"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/access"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/connect"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/dial"
@@ -21,6 +25,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/vault"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/state/redis"
+	"github.com/spechtlabs/ai-gateway/pkg/store"
 )
 
 // signIns are the parts that keep people's sign-ins at MCP servers. The
@@ -127,39 +132,79 @@ func (connections *connections) flow(settings *config.Config, personal *signIns,
 
 // adminParts builds the parts of the dashboard that need a secret: the
 // routes that sign people in, the stored content and the MCP servers.
-func (connections *connections) adminParts(ctx context.Context, settings *config.Config, shared *redis.Store, manager *session.Manager, signals *signals, version string) (*http.ServeMux, []adminapi.Option, humane.Error) {
+func (connections *connections) adminParts(ctx context.Context, settings *config.Config, shared *redis.Store, manager *session.Manager, signals *signals, version string) (*adminPieces, humane.Error) {
 	signIn := http.NewServeMux()
 	manager.Register(signIn)
 
 	stored, storedErr := connections.contentStore(ctx, settings)
 	if storedErr != nil {
-		return nil, nil, storedErr
+		return nil, storedErr
 	}
 
-	tools, callback, toolsErr := connections.toolServers(ctx, settings, shared, manager, signals, version)
+	tools, callback, sealer, toolsErr := connections.toolServers(ctx, settings, shared, manager, signals, version)
 	if toolsErr != nil {
-		return nil, nil, toolsErr
+		return nil, toolsErr
 	}
 
 	// The consent pages of MCP servers send the browser back below /auth/.
 	callback(signIn)
 
-	return signIn, []adminapi.Option{adminapi.WithContentStore(stored), tools}, nil
+	return &adminPieces{signIn: signIn, options: []adminapi.Option{adminapi.WithContentStore(stored), tools}, sealer: sealer, logger: signals.Logger}, nil
+}
+
+// adminPieces is what adminParts builds.
+type adminPieces struct {
+	signIn  *http.ServeMux
+	options []adminapi.Option
+
+	// sealer is nil where nobody signs in to an MCP server.
+	sealer *vault.Sealer
+	logger *otelzap.Logger
+}
+
+// resealInterval is how often the vault is looked through for entries an
+// older key seals. A rotation is rare, and a pass reads every entry.
+const resealInterval = time.Hour
+
+// rotate keeps the vault sealed with the active key, so that an older key
+// can leave the configuration. Several replicas may do it at once: an
+// entry is written only if nobody changed it in between.
+func (pieces *adminPieces) rotate(ctx context.Context, entries state.Vault, stored store.Vaults) {
+	if pieces.sealer == nil {
+		return
+	}
+
+	rotator, logger := vault.NewRotator(pieces.sealer, entries, stored), pieces.logger
+
+	go lifecycle.Loop(ctx, "seal the MCP sign-ins with the active key", resealInterval, logger, func(ctx context.Context) humane.Error {
+		done, rotateErr := rotator.Rotate(ctx)
+		if rotateErr != nil {
+			return humane.Wrap(rotateErr, "The stored MCP sign-ins could not be sealed with the active key.",
+				"The next pass tries again. Keep the older keys in `mcp.vault.keys` until one succeeds.")
+		}
+
+		if done.Sealed > 0 || done.Unreadable > 0 {
+			logger.Ctx(ctx).Info("sealed MCP sign-ins with the active key",
+				zap.Int("sealed", done.Sealed), zap.Int("unreadable", done.Unreadable), zap.Any("entriesByKey", done.Keys))
+		}
+
+		return nil
+	})
 }
 
 // toolServers builds what the dashboard shows and does about MCP servers:
 // the API for the list, and the address a server's consent page sends the
 // browser back to.
-func (connections *connections) toolServers(ctx context.Context, settings *config.Config, shared *redis.Store, manager *session.Manager, signals *signals, version string) (adminapi.Option, func(mux *http.ServeMux), humane.Error) {
+func (connections *connections) toolServers(ctx context.Context, settings *config.Config, shared *redis.Store, manager *session.Manager, signals *signals, version string) (adminapi.Option, func(mux *http.ServeMux), *vault.Sealer, humane.Error) {
 	nothing := func(*http.ServeMux) {}
 
 	if len(settings.MCP.Servers) == 0 {
-		return adminapi.WithToolServers(nil), nothing, nil
+		return adminapi.WithToolServers(nil), nothing, nil, nil
 	}
 
 	personal, personalErr := connections.newSignIns(ctx, settings, shared, version)
 	if personalErr != nil {
-		return nil, nil, personalErr
+		return nil, nil, nil, personalErr
 	}
 
 	servers := make([]portal.Server, 0, len(settings.MCP.Servers))
@@ -171,12 +216,12 @@ func (connections *connections) toolServers(ctx context.Context, settings *confi
 	policy := access.New(settings.MCP)
 
 	if personal.keeper == nil {
-		return adminapi.WithToolServers(portal.New(servers, policy, settings.GatewayURL())), nothing, nil
+		return adminapi.WithToolServers(portal.New(servers, policy, settings.GatewayURL())), nothing, nil, nil
 	}
 
 	flow, flowErr := connections.flow(settings, personal, shared, shared)
 	if flowErr != nil {
-		return nil, nil, flowErr
+		return nil, nil, nil, flowErr
 	}
 
 	who := func(request *http.Request) (string, bool) {
@@ -187,5 +232,5 @@ func (connections *connections) toolServers(ctx context.Context, settings *confi
 
 	handler := connect.NewHandler(flow, who, settings.PathPrefix(), signals.Logger)
 
-	return adminapi.WithToolServers(portal.New(servers, policy, settings.GatewayURL(), portal.WithKeeper(personal.keeper), portal.WithStarter(flow))), handler.Register, nil
+	return adminapi.WithToolServers(portal.New(servers, policy, settings.GatewayURL(), portal.WithKeeper(personal.keeper), portal.WithStarter(flow))), handler.Register, personal.sealer, nil
 }

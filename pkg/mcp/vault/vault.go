@@ -18,6 +18,7 @@
 package vault
 
 import (
+	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -106,6 +107,11 @@ func (sealer *Sealer) Seal(entry state.Vaulted, secret any) (state.Vaulted, huma
 		return state.Vaulted{}, humane.Wrap(encodeErr, "A sign-in at an MCP server could not be written.", "Report this as a bug.")
 	}
 
+	return seal(entry, keyID, sealing, plain)
+}
+
+// seal puts the plain secret into the entry, under the key.
+func seal(entry state.Vaulted, keyID string, sealing cipher.AEAD, plain []byte) (state.Vaulted, humane.Error) {
 	nonce := make([]byte, sealing.NonceSize(), sealing.NonceSize()+len(plain)+sealing.Overhead())
 	if _, randErr := rand.Read(nonce); randErr != nil {
 		return state.Vaulted{}, humane.Wrap(randErr, "The system has no random numbers.", "Check the operating system.")
@@ -120,37 +126,86 @@ func (sealer *Sealer) Seal(entry state.Vaulted, secret any) (state.Vaulted, huma
 // Open reads the secret of the entry into the target, which points to
 // Tokens or to a Registration.
 func (sealer *Sealer) Open(entry state.Vaulted, target any) humane.Error {
-	damaged := humane.New(fmt.Sprintf("The stored sign-in at the MCP server %q can't be opened.", entry.Server),
+	plain, openErr := sealer.plain(entry)
+	if openErr != nil {
+		return openErr
+	}
+
+	if parseErr := json.Unmarshal(plain, target); parseErr != nil {
+		return damagedError(entry)
+	}
+
+	return nil
+}
+
+func damagedError(entry state.Vaulted) humane.Error {
+	return humane.New(fmt.Sprintf("The stored sign-in at the MCP server %q can't be opened.", entry.Server),
 		"It was changed after it was stored, or it belongs to somebody else. Disconnect and connect again, and check who can write to Redis and the database.")
+}
+
+// plain opens the secret of an entry without reading it.
+func (sealer *Sealer) plain(entry state.Vaulted) ([]byte, humane.Error) {
+	damaged := damagedError(entry)
 
 	rest, ours := strings.CutPrefix(entry.Sealed, Prefix)
 	keyID, encoded, complete := strings.Cut(rest, ".")
 
 	if !ours || !complete {
-		return damaged
+		return nil, damaged
 	}
 
 	sealing, known := sealer.keys.Get(keyID)
 	if !known {
-		return humane.New(fmt.Sprintf("The sign-in at the MCP server %q is sealed with the key %q, which this gateway doesn't have.", entry.Server, keyID),
+		return nil, humane.New(fmt.Sprintf("The sign-in at the MCP server %q is sealed with the key %q, which this gateway doesn't have.", entry.Server, keyID),
 			"Give every role the same `mcp.vault.keys`, and keep an old key until nothing is sealed with it.")
 	}
 
 	sealed, decodeErr := base64.RawURLEncoding.Strict().DecodeString(encoded)
 	if decodeErr != nil || len(sealed) < sealing.NonceSize() {
-		return damaged
+		return nil, damaged
 	}
 
 	plain, openErr := sealing.Open(nil, sealed[:sealing.NonceSize()], sealed[sealing.NonceSize():], bound(Prefix+keyID+".", entry))
 	if openErr != nil {
-		return damaged
+		return nil, damaged
 	}
 
-	if parseErr := json.Unmarshal(plain, target); parseErr != nil {
-		return damaged
+	return plain, nil
+}
+
+// Reseal returns the entry sealed with the active key, and false for one
+// that already is. The secret is not read on the way.
+func (sealer *Sealer) Reseal(entry state.Vaulted) (state.Vaulted, bool, humane.Error) {
+	if !sealer.Stale(entry) {
+		return entry, false, nil
 	}
 
-	return nil
+	plain, openErr := sealer.plain(entry)
+	if openErr != nil {
+		return state.Vaulted{}, false, openErr
+	}
+
+	keyID, sealing, keyErr := sealer.keys.Active()
+	if keyErr != nil {
+		return state.Vaulted{}, false, humane.Wrap(keyErr, "The vault for MCP sign-ins has no key to seal with.", "Check `mcp.vault`.")
+	}
+
+	sealed, sealErr := seal(entry, keyID, sealing, plain)
+
+	return sealed, sealErr == nil, sealErr
+}
+
+// KeyOf returns the ID of the key an entry is sealed with, and an empty
+// one for an entry without a secret.
+func KeyOf(entry state.Vaulted) string {
+	rest, ours := strings.CutPrefix(entry.Sealed, Prefix)
+	keyID, _, complete := strings.Cut(rest, ".")
+
+	if !ours || !complete {
+		return ""
+	}
+
+	return keyID
 }
 
 // Stale reports whether the entry is sealed with a key that is no longer
