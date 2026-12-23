@@ -67,14 +67,40 @@ func (connections *connections) newSignIns(ctx context.Context, settings *config
 		return nil, checkErr
 	}
 
-	refreshers := make(map[string]grant.Refresher, len(found.clients))
-	for key, client := range found.clients {
-		refreshers[key] = client
+	refreshers, entered := make(map[string]grant.Refresher, len(found.clients)), make(map[string]grant.Client, len(found.clients))
+
+	for _, key := range slices.Sorted(maps.Keys(found.clients)) {
+		refreshers[key] = found.clients[key]
+
+		client, clientErr := connections.enteredClient(key, settings.MCP.Servers[key].OAuth)
+		if clientErr != nil {
+			return nil, clientErr
+		}
+
+		entered[key] = client
 	}
 
-	found.keeper = grant.New(entries, found.sealer, refreshers)
+	found.keeper = grant.New(entries, found.sealer, refreshers, grant.WithClients(entered))
 
 	return found, nil
+}
+
+// enteredClient returns the client an administrator entered for a server,
+// which is empty where the gateway registers itself.
+func (connections *connections) enteredClient(key string, configured config.MCPOAuth) (grant.Client, humane.Error) {
+	client := grant.Client{ID: configured.ClientID}
+	if configured.ClientSecret == "" {
+		return client, nil
+	}
+
+	source, sourceErr := connections.secrets.Source(configured.ClientSecret)
+	if sourceErr != nil {
+		return grant.Client{}, humane.Wrap(sourceErr, "The client secret for the MCP server "+key+" can't be used.", "Check `mcp.servers."+key+".oauth.clientSecret`.")
+	}
+
+	client.Secret = source.Token
+
+	return client, nil
 }
 
 // flow returns what connects a person, for the dashboard.
@@ -83,18 +109,14 @@ func (connections *connections) flow(settings *config.Config, personal *signIns,
 
 	for _, key := range slices.Sorted(maps.Keys(personal.clients)) {
 		configured := settings.MCP.Servers[key]
-		server := connect.Server{
-			URL: configured.URL, Authority: personal.clients[key], ClientID: configured.OAuth.ClientID, Scopes: configured.OAuth.Scopes,
-			MetadataURL: configured.OAuth.MetadataURL, Resource: configured.OAuth.Resource,
+		client, clientErr := connections.enteredClient(key, configured.OAuth)
+		if clientErr != nil {
+			return nil, clientErr
 		}
 
-		if configured.OAuth.ClientSecret != "" {
-			source, sourceErr := connections.secrets.Source(configured.OAuth.ClientSecret)
-			if sourceErr != nil {
-				return nil, humane.Wrap(sourceErr, "The client secret for the MCP server "+key+" can't be used.", "Check `mcp.servers."+key+".oauth.clientSecret`.")
-			}
-
-			server.Secret = source.Token
+		server := connect.Server{
+			URL: configured.URL, Authority: personal.clients[key], ClientID: client.ID, Secret: client.Secret, Scopes: configured.OAuth.Scopes,
+			MetadataURL: configured.OAuth.MetadataURL, Resource: configured.OAuth.Resource,
 		}
 
 		servers[key] = server

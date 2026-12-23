@@ -34,18 +34,21 @@ type issuer struct {
 	count    int
 	revoked  []string
 	gone     bool
+	asked    []string
 	down     bool
 	lifetime time.Duration
 	slow     chan struct{}
 }
 
-func (server *issuer) Refresh(_ context.Context, _ vault.Registration, refresh string) (oauth.Grant, humane.Error) {
+func (server *issuer) Refresh(_ context.Context, registration vault.Registration, refresh string) (oauth.Grant, humane.Error) {
 	if server.slow != nil {
 		<-server.slow
 	}
 
 	server.mutex.Lock()
 	defer server.mutex.Unlock()
+
+	server.asked = append(server.asked, registration.ClientID+":"+registration.ClientSecret)
 
 	if server.down {
 		return oauth.Grant{}, humane.New("The authorization server is down.", "Try again.")
@@ -278,6 +281,25 @@ func TestRenewAfterTheServerRefused(t *testing.T) {
 	token, renewErr = keeper.Renew(t.Context(), eva, github, "access-0")
 	if renewErr != nil || token != "access-1" || setup.issuer.count != 1 {
 		t.Fatalf("Renew() of an old token = %q, %v after %d refreshes", token, renewErr, setup.issuer.count)
+	}
+}
+
+// TestAClientThatWasCorrected: the vault holds the client of the first
+// sign-in. One an administrator enters later is used for the sign-ins
+// people already have.
+func TestAClientThatWasCorrected(t *testing.T) {
+	setup := newFixture(t)
+
+	secret := func(context.Context) (string, humane.Error) { return "s3", nil }
+	keeper := grant.New(setup.entries, setup.sealer, map[string]grant.Refresher{github: setup.issuer},
+		grant.WithClock(setup.clock), grant.WithClients(map[string]grant.Client{github: {ID: "corrected", Secret: secret}}))
+
+	if _, renewErr := keeper.Renew(t.Context(), eva, github, "access-0"); renewErr != nil {
+		t.Fatalf("Renew() = %v", renewErr)
+	}
+
+	if len(setup.issuer.asked) != 1 || setup.issuer.asked[0] != "corrected:s3" {
+		t.Fatalf("the authorization server was asked as %v, want the corrected client", setup.issuer.asked)
 	}
 }
 

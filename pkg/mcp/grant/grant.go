@@ -60,12 +60,31 @@ type Keeper struct {
 	entries state.Vault
 	sealer  *vault.Sealer
 	servers map[string]Refresher
+	clients map[string]Client
 	clock   func() time.Time
 	sleep   func(ctx context.Context, wait time.Duration)
 }
 
 // Option changes how a keeper is built.
 type Option func(*Keeper)
+
+// Client is a client an administrator registered at a server's
+// authorization server.
+type Client struct {
+	// ID is the client ID.
+	ID string
+
+	// Secret returns its secret, and is nil for a public client.
+	Secret func(ctx context.Context) (string, humane.Error)
+}
+
+// WithClients sets the clients from the configuration, by server. One of
+// them is used in place of the client the vault holds for its server, so a
+// client ID or a secret that was corrected counts at once, also for the
+// sign-ins people already have.
+func WithClients(clients map[string]Client) Option {
+	return func(keeper *Keeper) { keeper.clients = clients }
+}
 
 // WithClock sets the clock, for tests.
 func WithClock(clock func() time.Time) Option {
@@ -380,6 +399,23 @@ func (keeper *Keeper) registration(ctx context.Context, server string) (Refreshe
 	var registration vault.Registration
 	if openErr := keeper.sealer.Open(entry, &registration); openErr != nil {
 		return nil, vault.Registration{}, openErr
+	}
+
+	configured, entered := keeper.clients[server]
+	if !entered || configured.ID == "" {
+		return refresher, registration, nil
+	}
+
+	registration.ClientID, registration.ClientSecret, registration.Registered = configured.ID, "", false
+
+	if configured.Secret != nil {
+		secret, secretErr := configured.Secret(ctx)
+		if secretErr != nil {
+			return nil, vault.Registration{}, humane.Wrap(secretErr, "The secret of the gateway's client at the MCP server "+server+" can't be read.",
+				"Check `mcp.servers."+server+".oauth.clientSecret`.")
+		}
+
+		registration.ClientSecret = secret
 	}
 
 	return refresher, registration, nil
