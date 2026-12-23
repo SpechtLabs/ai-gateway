@@ -47,6 +47,7 @@ func TestMCPSettings(t *testing.T) {
 		{name: "a credential nothing sends", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Credential: "env://TOKEN"}}}, want: "or remove its `credential`"},
 		{name: "service without a credential", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Auth: "service"}}}, want: "Set `mcp.servers.docs`.credential"},
 		{name: "a way to sign in nobody knows", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Auth: "passthrough"}}}, want: "Set `mcp.servers.docs`.auth"},
+		{name: "a negative time to keep calls", mcp: config.MCP{KeepCalls: -time.Hour}, want: "Set `mcp.keepCalls`"},
 		{name: "a negative timeout", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Timeout: -time.Second}}}, want: "Set `mcp.servers.docs`.timeout"},
 		{name: "a grant for nobody", mcp: config.MCP{Access: config.MCPAccess{Grants: []config.MCPGrant{{}}}}, want: "Give every entry in `mcp.access.grants`"},
 		{name: "a group that doesn't exist", mcp: config.MCP{Access: config.MCPAccess{Default: []string{"common"}}}, want: "`mcp.access` names the group \"common\""},

@@ -1,0 +1,39 @@
+List the calls of MCP tools that went through the gateway, the newest first:
+who called which tool of which server, what the gateway decided, and how long
+the call took. A call the gateway refused is listed too, with the reason.
+
+The gateway decides one of four things. `allowed` went to the server as it
+came. `flagged` went on, and a rule wanted it noted. `redacted` went on without
+a secret that was in its arguments. `denied` never reached the server.
+
+It covers the last day and shows 50 unless `--since` and `--limit` say otherwise.
+Name a server to see only its calls.
+
+You see your own. Viewers and admins see everybody's, or those of one person
+with `--user`.
+
+No line has the arguments or the result of a call: the gateway doesn't keep
+them.
+
+Usage:
+  aigw mcp calls [server] [flags]
+
+Examples:
+  aigw mcp calls
+  aigw mcp calls github --decision denied --since 7d
+  aigw mcp calls --user entra:0f6c2a --output json
+
+Flags:
+      --decision string   only calls that were allowed, flagged, redacted
+                          or denied
+  -h, --help              help for calls
+      --limit int         how many to show at most (default 50)
+      --since duration    how far to look back, such as 36h, 7d or 2w
+                          (default 1d)
+      --tool string       the exact name of one tool
+      --user string       the ID of one person, for viewers and admins
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

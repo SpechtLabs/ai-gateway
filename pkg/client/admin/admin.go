@@ -280,6 +280,69 @@ func (client *Client) Refusals(ctx context.Context, query RefusalQuery) (list v1
 		"Look at less time with `--since`, or at fewer with `--limit`.")
 }
 
+// ToolCallQuery says which calls of MCP tools to list.
+type ToolCallQuery struct {
+	// From bounds the time. The zero time means no bound.
+	From time.Time
+
+	// User is the ID of one person, for viewers and admins. Empty means
+	// the caller's own, or everybody's for viewers and admins.
+	User string
+
+	// Server, Tool and Decision narrow the list. Empty means any.
+	Server   string
+	Tool     string
+	Decision string
+
+	// Limit is how many to return at most. 0 means all of them.
+	Limit int
+}
+
+// ToolCalls returns calls of MCP tools, the newest first, in one list
+// without a next page. It follows the pages up to the limit, and more says
+// that there are others beyond it.
+func (client *Client) ToolCalls(ctx context.Context, query ToolCallQuery) (list v1alpha1.ToolCallList, more bool, problem humane.Error) {
+	list.Items = []v1alpha1.ToolCall{}
+	parameters := url.Values{}
+
+	if !query.From.IsZero() {
+		parameters.Set("from", query.From.UTC().Format(time.RFC3339))
+	}
+
+	named := []struct{ name, value string }{{"user", query.User}, {"server", query.Server}, {"tool", query.Tool}, {"decision", query.Decision}}
+	for _, parameter := range named {
+		if parameter.value != "" {
+			parameters.Set(parameter.name, parameter.value)
+		}
+	}
+
+	for range maxPages {
+		var page v1alpha1.ToolCallList
+
+		if pageErr := client.call(ctx, http.MethodGet, "/api/v1/mcp/calls?"+parameters.Encode(), nil, &page); pageErr != nil {
+			return v1alpha1.ToolCallList{}, false, pageErr
+		}
+
+		list.Items = append(list.Items, page.Items...)
+
+		if query.Limit > 0 && len(list.Items) >= query.Limit {
+			more = len(list.Items) > query.Limit || page.NextPage != ""
+			list.Items = list.Items[:query.Limit]
+
+			return list, more, nil
+		}
+
+		if page.NextPage == "" {
+			return list, false, nil
+		}
+
+		parameters.Set("page", page.NextPage)
+	}
+
+	return v1alpha1.ToolCallList{}, false, humane.New(fmt.Sprintf("The gateway has more than %d pages of tool calls.", maxPages),
+		"Look at less time with `--since`, or at fewer with `--limit`.")
+}
+
 // Users returns everyone the gateway knows whose name, ID, user name,
 // external ID or email has the text in it, page by page until the end.
 func (client *Client) Users(ctx context.Context, text string) ([]v1alpha1.User, humane.Error) {

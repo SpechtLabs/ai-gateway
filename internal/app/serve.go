@@ -35,6 +35,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/identity/jwt"
 	"github.com/spechtlabs/ai-gateway/pkg/lifecycle"
 	mcpendpoint "github.com/spechtlabs/ai-gateway/pkg/mcp/endpoint"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/journal"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/budget"
 	"github.com/spechtlabs/ai-gateway/pkg/provider"
 	"github.com/spechtlabs/ai-gateway/pkg/shadow"
@@ -114,7 +115,7 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 	gate := retention.NewGate(residencies(settings))
 	watcher := snapshot.New(store, gate, signals.Logger)
 	shared := grace.New(stateotel.New(store, signals.Tracer), watcher.Blocked, signals.Logger)
-	serving := &serving{settings: settings, connections: connections, gate: gate, watcher: watcher, shared: shared, metrics: metrics, signals: signals, counters: store, contents: store, denials: store, vault: store, replica: processID(), version: app.build.Version}
+	serving := &serving{settings: settings, connections: connections, gate: gate, watcher: watcher, shared: shared, metrics: metrics, signals: signals, counters: store, contents: store, denials: store, calls: store, vault: store, replica: processID(), version: app.build.Version}
 	serving.refusals = refused.New(store, serving.replica)
 
 	handlers, handlersErr := serving.handlers(ctx)
@@ -185,6 +186,7 @@ func (serving *serving) finish(ctx context.Context, handlers *handlers) {
 	// Content of the last requests is still on its way to Redis.
 	handlers.kept.Wait(flushCtx)
 	handlers.denied.Wait(flushCtx)
+	handlers.calls.Wait(flushCtx)
 
 	if countErr := handlers.denied.Finish(flushCtx); countErr != nil {
 		logger.Ctx(flushCtx).Warn("the last unlisted refusals were not counted", zap.Error(countErr))
@@ -208,6 +210,7 @@ type serving struct {
 	counters    state.Counters
 	contents    state.Contents
 	denials     state.Denials
+	calls       state.Calls
 	vault       state.Vault
 	refusals    *refused.Tally
 	replica     string
@@ -223,6 +226,7 @@ type handlers struct {
 	scanner   *secret.Scanner
 	kept      *keep.Keeper
 	denied    *refused.Recorder
+	calls     *journal.Recorder
 	mirror    *shadow.Mirror
 	replay    *shadow.Replay
 }

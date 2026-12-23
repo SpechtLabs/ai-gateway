@@ -23,6 +23,7 @@ import type {
   ShadowReportList,
   StoredContent,
   ToolApproval,
+  ToolCallList,
   ToolConnectionEnd,
   ToolConnectionStart,
   ToolReview,
@@ -42,6 +43,7 @@ import { FilterError, matchesEvent, matchesSession, parseFilter, properties } fr
 import { healthReport } from "./health.ts";
 import { uuid7 } from "./ids.ts";
 import { refusalsOf, refusedDecision } from "./refusals.ts";
+import { stageCalls } from "./tool-calls.ts";
 import { approveTools, checkTools, endConnection, revokeTool, startConnection } from "./tools.ts";
 
 export interface MockRequest {
@@ -420,8 +422,27 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
       return user;
     }
 
-    case "GET mcp/*":
-      return { items: empty ? [] : data.tools } satisfies ToolServerList;
+    case "GET mcp/*": {
+      if (path[1] !== "calls") return { items: empty ? [] : data.tools } satisfies ToolServerList;
+      // A user gets their own. Viewers and admins get everybody's, or one person's.
+      const whose = params.get("user");
+      if (role === "user" && whose && whose !== me) {
+        throw new Failure(403, "You can only see your own tool calls.", ["Leave out the user."]);
+      }
+      const of = role === "user" ? me : whose;
+      const wanted = (name: string, value: string) => !params.get(name) || params.get(name) === value;
+      return {
+        items: stageCalls(now, data.users).filter(
+          (call) =>
+            !empty &&
+            inRange(call.at) &&
+            (!of || call.user === of) &&
+            wanted("server", call.server) &&
+            wanted("tool", call.tool) &&
+            wanted("decision", call.decision),
+        ),
+      } satisfies ToolCallList;
+    }
     case "GET mcp/*/*":
     case "POST mcp/*/*":
     case "DELETE mcp/*/*": {

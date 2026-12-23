@@ -3,6 +3,7 @@ package adminapi
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -25,23 +26,12 @@ func (handler *Handler) refusals(ctx context.Context, request call) (reply, huma
 		asked.User = request.principal.ID
 	}
 
-	for name, target := range map[string]*time.Time{"from": &asked.From, "to": &asked.To} {
-		text := parameters.Get(name)
-		if text == "" {
-			continue
-		}
-
-		at, parseErr := time.Parse(time.RFC3339, text)
-		if parseErr != nil {
-			return nil, badRequest("The time in `"+name+"` isn't valid.", "Write it such as 2026-12-01T00:00:00Z.")
-		}
-
-		*target = at
+	from, to, timeErr := between(parameters)
+	if timeErr != nil {
+		return nil, timeErr
 	}
 
-	if !asked.From.IsZero() && !asked.To.IsZero() && !asked.From.Before(asked.To) {
-		return nil, badRequest("The time ends before it starts.", "Choose `to` after `from`.")
-	}
+	asked.From, asked.To = from, to
 
 	page, readErr := handler.store.Denials(ctx, asked)
 	if readErr != nil {
@@ -64,4 +54,29 @@ func (handler *Handler) refusals(ctx context.Context, request call) (reply, huma
 	}
 
 	return list, nil
+}
+
+// between reads `from` and `to` of a list. A time that is left out is zero.
+func between(parameters url.Values) (time.Time, time.Time, humane.Error) {
+	var from, to time.Time
+
+	for name, target := range map[string]*time.Time{"from": &from, "to": &to} {
+		text := parameters.Get(name)
+		if text == "" {
+			continue
+		}
+
+		at, parseErr := time.Parse(time.RFC3339, text)
+		if parseErr != nil {
+			return from, to, badRequest("The time in `"+name+"` isn't valid.", "Write it such as 2026-12-01T00:00:00Z.")
+		}
+
+		*target = at
+	}
+
+	if !from.IsZero() && !to.IsZero() && !from.Before(to) {
+		return from, to, badRequest("The time ends before it starts.", "Choose `to` after `from`.")
+	}
+
+	return from, to, nil
 }

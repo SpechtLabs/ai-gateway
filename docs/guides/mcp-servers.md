@@ -369,6 +369,42 @@ curl localhost:8080/mcp/legacy -H "Authorization: Bearer $TOKEN" \
 
 That is a request of the new generation to a server of the old one.
 
+## See what was called
+
+Every call of a tool leaves one record: who called, with which program, which tool of which server, what the gateway decided, the status and how long it took.
+A call the gateway refused leaves one too, so the record answers both "what did my agent do" and "why didn't that work".
+
+The gateway decides one of four things about a call.
+
+| Decision | What happened |
+|---|---|
+| `allowed` | The call went to the server as it came |
+| `flagged` | The call went on, and a rule wanted it noted, or its arguments held a secret while `secrets.mode` is `observe` |
+| `redacted` | The call went on without a secret that was in its arguments |
+| `denied` | The call never reached the server: the tool isn't approved, a rule denies it, or its arguments held a secret |
+
+The Tools page of the web UI lists them under **Calls**, and so does the command line.
+
+```console
+$ aigw mcp calls github --since 7d
+AT                   SERVER  TOOL                DECISION  TOOK   WHY
+2026-12-01 09:41:03  github  delete_repository   denied    -      No administrator approved this tool.
+2026-12-01 09:40:12  github  create_issue        redacted  412ms  The arguments held something that looks like a secret (github-token). The gateway took it out, and the call went on without it.
+2026-12-01 09:12:00  github  merge_pull_request  flagged   1.84s  The rule at tool/main.sigil:6 noted it, with the reason "write_access".
+```
+
+People see their own calls.
+The viewer and admin roles see everybody's, and one person's with `--user`.
+`--decision denied` and `--tool` narrow the list.
+
+No record has the arguments or the result of a call, only the size of the arguments and the kinds of secrets found in them.
+That is on purpose: arguments carry file contents, queries and customer data, and a log of them would be a second copy of everything an agent touched.
+
+A record reaches the list a few seconds after its call ended.
+The replicas hand records to Redis, a worker stores them in Postgres, and a worker deletes them after `mcp.keepCalls`, 90 days by default.
+Redis holds the last hundred thousand while no worker runs.
+Handing a record over never holds a call up: when Redis is slow, the record is dropped and `aigw_mcp_call_records_dropped_total` counts it.
+
 ## What the log says
 
 Every message is one log line named `mcp` with the user, the server, the method, the tool or resource, the revision, the status and the duration.

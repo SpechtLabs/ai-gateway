@@ -281,6 +281,44 @@ func (change MemberChange) Empty() bool {
 	return !change.Replace && len(change.Add) == 0 && len(change.Remove) == 0
 }
 
+// CallFilter says which tool calls are asked for. An empty field is no
+// condition.
+type CallFilter struct {
+	// User is the ID of the person.
+	User string
+
+	// Server is the key of an MCP server, and Tool the name of a tool.
+	Server string
+	Tool   string
+
+	// Decision is one of the decisions of state.ToolCall.
+	Decision string
+
+	// From and To bound the time a call arrived at. A zero time is no
+	// bound.
+	From, To time.Time
+
+	// Page is NextPage of the page before, or empty.
+	Page string
+}
+
+// ListedCall is a tool call in a list.
+type ListedCall struct {
+	state.ToolCall
+
+	// UserName is the name of the person, where the gateway knows one.
+	UserName string
+}
+
+// CallPage is a page of tool calls, the newest first.
+type CallPage struct {
+	// Items are the calls.
+	Items []ListedCall
+
+	// NextPage is empty at the end.
+	NextPage string
+}
+
 // DenialFilter says which refused requests are asked for.
 type DenialFilter struct {
 	// User is the ID of the person, or empty for everybody.

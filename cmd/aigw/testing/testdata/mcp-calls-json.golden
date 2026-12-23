@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "id": "019b76da-a800-7a1a-8000-0000000000d4",
+      "at": "2026-12-01T09:41:03Z",
+      "user": "entra:0f6c2a",
+      "userName": "Ada Example",
+      "client": "claude-code",
+      "server": "github",
+      "tool": "delete_repository\u001b[2J",
+      "decision": "denied",
+      "reason": "not_approved",
+      "why": "No administrator approved this tool.",
+      "status": 200,
+      "durationMillis": 0,
+      "argumentBytes": 31
+    }
+  ]
+}

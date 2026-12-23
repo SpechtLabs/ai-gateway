@@ -1168,6 +1168,11 @@ const MCPTransportHTTP = "http"
 // MCP puts MCP servers behind the gateway's sign-in. A client reaches the
 // server `github` at `<gateway>/mcp/github`.
 type MCP struct {
+	// KeepCalls is how long the gateway keeps the record of a call of a
+	// tool: who called what, and what the gateway decided. It holds no
+	// arguments and no results. 90 days by default.
+	KeepCalls time.Duration `mapstructure:"keepCalls"`
+
 	// Servers are the MCP servers on offer, by their key. A key has at
 	// most 16 characters of `a-z`, `0-9` and `-`: clients put it in front
 	// of every tool name, and some allow 60 characters for both.

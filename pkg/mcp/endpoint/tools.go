@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
+	"github.com/spechtlabs/ai-gateway/pkg/id"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/rpc"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
 // toolsLifetime is how long a client of the modern revision may keep a
@@ -52,6 +55,57 @@ type Verdict struct {
 	// Arguments are the arguments the server gets in place of the
 	// client's, if something was taken out of them. Nil leaves them.
 	Arguments json.RawMessage
+
+	// Decision is what the record of the call says: one of the decisions
+	// of state.ToolCall. Empty counts as allowed.
+	Decision string
+
+	// Reason is the code of what decided, and Rule the file and line of
+	// the rule that did.
+	Reason string
+	Rule   string
+
+	// Secrets are the kinds of secrets found in the arguments.
+	Secrets []string
+}
+
+// Calls keeps a record of every call of a tool. journal.Recorder is one.
+type Calls interface {
+	// Record takes a record and returns at once.
+	Record(ctx context.Context, call state.ToolCall)
+}
+
+// WithCalls keeps a record of every call of a tool.
+func WithCalls(calls Calls) Option {
+	return func(handler *Handler) { handler.calls = calls }
+}
+
+// trail is what a call leaves for its record on its way through.
+type trail struct {
+	tool      string
+	arguments int
+	verdict   Verdict
+}
+
+// record hands the record of a tool call over, once it is answered.
+func (handler *Handler) record(request *http.Request, passing exchange, status int, started time.Time) {
+	if handler.calls == nil || passing.message.Method != rpc.MethodToolsCall {
+		return
+	}
+
+	left, asked := passing.trail, client.Detect(request.Header)
+
+	decision := left.verdict.Decision
+	if decision == "" {
+		decision = state.CallAllowed
+	}
+
+	handler.calls.Record(request.Context(), state.ToolCall{
+		ID: id.New(), At: started.UTC(), User: passing.principal.ID, Client: asked.Name, ClientVersion: asked.Version,
+		Session: passing.era.session, Revision: passing.era.version, Server: passing.key, Tool: left.tool,
+		Decision: decision, Reason: left.verdict.Reason, Rule: left.verdict.Rule, Secrets: left.verdict.Secrets,
+		Status: status, DurationMillis: handler.clock().Sub(started).Milliseconds(), ArgumentBytes: left.arguments,
+	})
 }
 
 // WithTools sets what decides about tools. Without it every server passes
@@ -98,6 +152,7 @@ func (handler *Handler) callTool(writer http.ResponseWriter, request *http.Reque
 	_ = json.Unmarshal(passing.message.Params, &params)
 
 	verdict := handler.tools.Call(request.Context(), asking(request, passing), params.Name, params.Arguments)
+	passing.trail.verdict = verdict
 
 	switch {
 	case verdict.Refused:
@@ -145,4 +200,22 @@ func toolResult(passing exchange, text string, isError bool) map[string]any {
 	}
 
 	return result
+}
+
+// nameOf starts the trail of a message: the tool it names, and how large
+// its arguments are.
+func nameOf(message rpc.Message) *trail {
+	if message.Method != rpc.MethodToolsCall {
+		return &trail{}
+	}
+
+	var params struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+
+	// Params that are no object name no tool.
+	_ = json.Unmarshal(message.Params, &params)
+
+	return &trail{tool: params.Name, arguments: len(params.Arguments)}
 }

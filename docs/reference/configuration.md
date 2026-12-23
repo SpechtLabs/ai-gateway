@@ -362,6 +362,7 @@ A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `keepCalls` | duration | `2160h` | How long the gateway keeps [the record of a tool call](../guides/mcp-servers.md#see-what-was-called), 90 days by default. A worker deletes older ones. `0` keeps them for good, and a negative duration is refused when the gateway starts |
 | `servers.<key>.url` | string | none | The server's MCP address. `https`, or `http` with `private: true` or `development` |
 | `servers.<key>.transport` | string | `http` | `http` for Streamable HTTP of any revision. Servers that only speak the older SSE transport can't be used yet |
 | `servers.<key>.title` | string | empty | What people see in place of the key |

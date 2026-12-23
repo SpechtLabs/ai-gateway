@@ -114,6 +114,12 @@ func (worker *Worker) maintain(ctx context.Context) humane.Error {
 		}
 	}
 
+	if keep := worker.settings.MCP.KeepCalls; keep > 0 {
+		if expireErr := worker.database.ExpireCalls(ctx, worker.clock().Add(-keep)); expireErr != nil {
+			return expireErr
+		}
+	}
+
 	return worker.database.Maintain(ctx, worker.clock(), worker.settings.Store.KeepEvents)
 }
 
@@ -166,6 +172,38 @@ func (worker *Worker) saveContent(ctx context.Context, waiting []state.Kept) hum
 	}
 
 	return worker.contents.Forget(ctx, identifiers)
+}
+
+// StoreCalls copies the records of tool calls from Redis to Postgres. Two
+// workers may copy the same ones, which changes nothing.
+func (worker *Worker) StoreCalls(ctx context.Context) humane.Error {
+	for ctx.Err() == nil {
+		waiting, readErr := worker.calls.WaitingCalls(ctx, denialBatch)
+		if readErr != nil || len(waiting) == 0 {
+			return readErr
+		}
+
+		identifiers, calls := make([]string, 0, len(waiting)), make([]state.ToolCall, 0, len(waiting))
+
+		for _, kept := range waiting {
+			identifiers = append(identifiers, kept.ID)
+
+			// An entry nobody could read names no call.
+			if kept.Call.ID != "" {
+				calls = append(calls, kept.Call)
+			}
+		}
+
+		if saveErr := worker.database.SaveCalls(ctx, calls); saveErr != nil {
+			return humane.Wrap(saveErr, "The records of tool calls can't be stored.", "They wait in Redis, which keeps the last hundred thousand. Check the connection to Postgres.")
+		}
+
+		if forgetErr := worker.calls.ForgetCalls(ctx, identifiers); forgetErr != nil {
+			return forgetErr
+		}
+	}
+
+	return nil
 }
 
 // denialBatch is how many refusals one step copies.

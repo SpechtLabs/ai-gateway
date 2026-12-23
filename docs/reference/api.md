@@ -143,6 +143,7 @@ Without a role you see your own usage, a viewer sees everyone's, and only an adm
 | `POST /api/v1/mcp/servers/{server}/tools/check` | admin | Asks the server for its tools now and returns the same review. A server that doesn't answer is in `problem`, not an error |
 | `POST /api/v1/mcp/servers/{server}/tools/approvals` | admin | Approves `tools`, each with its `name` and the `hash` of the offered definition. What changed in the meantime comes back in `changed`, untouched |
 | `DELETE /api/v1/mcp/servers/{server}/tools/{tool}/approval` | admin | Takes the approval of one tool back |
+| `GET /api/v1/mcp/calls` | user | [The calls of MCP tools](../guides/mcp-servers.md#see-what-was-called), the newest first, with the `decision` of each and `why`. `server`, `tool`, `decision`, `from` and `to` narrow the list. Users get their own; viewers and admins get everybody's, or one person's with `user` |
 | `DELETE /api/v1/mcp/servers/{server}/connection` | user | Deletes your sign-in at a server. `revoked` says whether the server took its tokens back as well |
 | `GET /api/v1/users`, `/users/{id}`, `/users/{id}/budgets` | viewer | People and their budgets. With SCIM, the list also has [the people the identity provider sent](#people-and-groups) |
 | `GET /api/v1/groups`, `/groups/{id}` | viewer | [The groups rules can name](#people-and-groups), and the people in one of them |

@@ -162,6 +162,38 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/calls:
+    get:
+      operationId: listToolCalls
+      summary: "Calls of tools of MCP servers"
+      description: "The newest first, each with what the gateway decided and why. Users get their own; the viewer and admin roles get everybody's, or one person's with `user`. A call is listed whether it reached its server or was refused. No entry has the arguments or the result of a call. Records are kept for `mcp.keepCalls`, and reach the list a few seconds after the call."
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/User'
+        - name: server
+          in: query
+          description: "The key of one MCP server"
+          schema: { type: string }
+        - name: tool
+          in: query
+          description: "The exact name of one tool"
+          schema: { type: string }
+        - name: decision
+          in: query
+          description: "What the gateway decided"
+          schema: { type: string, enum: [allowed, flagged, redacted, denied] }
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: "Tool calls"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ToolCallList' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /api/v1/usage/summary:
     get:
       operationId: getUsageSummary
@@ -1884,6 +1916,83 @@ components:
           description: "NotListed counts the refusals in the whole time asked for that are not in the list, on any page: the sum of every `more`."
           type: integer
           format: int64
+    ToolCall:
+      description: "ToolCall is the record of one call of a tool of an MCP server. It has no arguments and no result."
+      type: object
+      required: [id, at, user, server, tool, decision, status, durationMillis, argumentBytes]
+      properties:
+        id:
+          description: "ID names the call."
+          type: string
+        at:
+          description: "At is when the call arrived."
+          type: string
+          format: date-time
+        user:
+          description: "User is the ID of who called."
+          type: string
+        userName:
+          description: "UserName is their name, where the gateway knows one."
+          type: string
+        client:
+          description: "Client is the program that called, as far as its headers say."
+          type: string
+        clientVersion:
+          description: "ClientVersion is the version of that program."
+          type: string
+        session:
+          description: "Session is the session of a client of an older revision of the protocol. The current revision has none."
+          type: string
+        revision:
+          description: "Revision is the revision of the protocol the client spoke."
+          type: string
+        server:
+          description: "Server is the key of the MCP server."
+          type: string
+        tool:
+          description: "Tool is the name of the tool."
+          type: string
+        decision:
+          description: "Decision is what the gateway decided. A `flagged` and a `redacted` call reached the server."
+          type: string
+          enum: [allowed, flagged, redacted, denied]
+        reason:
+          description: "Reason is the code of the rule or check that decided: `not_approved`, `secret_found`, or the reason a policy gave."
+          type: string
+        rule:
+          description: "Rule is the file and line of the rule that decided, such as `tool/main.sigil:6`."
+          type: string
+        why:
+          description: "Why says the same in a sentence. A call nothing objected to has none."
+          type: string
+        secrets:
+          description: "Secrets are the kinds of secrets found in the arguments, never the secrets themselves."
+          type: array
+          items:
+            type: string
+        status:
+          description: "Status is the HTTP status the client got. A call the gateway refuses has 200, because the refusal is a tool result."
+          type: integer
+        durationMillis:
+          description: "DurationMillis is how long the call took."
+          type: integer
+          format: int64
+        argumentBytes:
+          description: "ArgumentBytes is the size of the arguments."
+          type: integer
+    ToolCallList:
+      description: "ToolCallList is a page of tool calls, the newest first."
+      type: object
+      required: [items]
+      properties:
+        items:
+          description: "Items are the calls."
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolCall'
+        nextPage:
+          description: "NextPage is the `page` of the next request, or empty at the end."
+          type: string
     StoredBody:
       description: "StoredBody is one body of a request as it was on the wire."
       type: object

@@ -58,6 +58,13 @@ type Worker interface {
 	// Vault returns every entry of the vault, the removed ones included.
 	Vault(ctx context.Context) ([]state.Vaulted, humane.Error)
 
+	// SaveCalls stores the records of calls of MCP tools.
+	SaveCalls(ctx context.Context, calls []state.ToolCall) humane.Error
+
+	// ExpireCalls deletes the records of tool calls from before the given
+	// moment.
+	ExpireCalls(ctx context.Context, before time.Time) humane.Error
+
 	// ExpireDenials deletes the refusals from before the given moment.
 	ExpireDenials(ctx context.Context, before time.Time) humane.Error
 
@@ -241,6 +248,9 @@ type Reader interface {
 	// Denial returns why a request was refused before it started, or
 	// NotFoundError.
 	Denial(ctx context.Context, requestID string) (state.Denial, humane.Error)
+
+	// Calls lists calls of MCP tools, the newest first.
+	Calls(ctx context.Context, filter CallFilter) (CallPage, humane.Error)
 
 	// Denials lists refused requests, the newest first.
 	Denials(ctx context.Context, filter DenialFilter) (DenialPage, humane.Error)

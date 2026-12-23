@@ -29,6 +29,9 @@ type exchange struct {
 	era     era
 	message rpc.Message
 	body    []byte
+
+	// trail collects what the record of a tool call says.
+	trail *trail
 }
 
 // eraOf finds out which revision the request is in and checks what that

@@ -578,6 +578,10 @@ func (config *Config) checkAccess(found *problems) {
 var serverKey = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,15}$`)
 
 func (config *Config) checkMCP(found *problems) {
+	if config.MCP.KeepCalls < 0 {
+		found.addf("Set `mcp.keepCalls` to a duration such as `2160h`, or to 0 to keep the records of tool calls for good.")
+	}
+
 	for _, key := range slices.Sorted(maps.Keys(config.MCP.Servers)) {
 		config.checkMCPServer(found, key, config.MCP.Servers[key])
 	}

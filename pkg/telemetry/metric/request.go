@@ -30,6 +30,10 @@ type Request struct {
 	unlisted  otelmetric.Int64Counter
 	policy    otelmetric.Int64Counter
 	rejected  otelmetric.Int64Counter
+
+	toolCalls    otelmetric.Int64Counter
+	toolDuration otelmetric.Float64Histogram
+	toolUnlisted otelmetric.Int64Counter
 }
 
 // NewRequest creates the metrics of the request path.
@@ -77,6 +81,9 @@ func newRequest(meter otelmetric.Meter) (*Request, humane.Error) {
 	count(&request.unlisted, "aigw_refusal_records_dropped", "Records of refused requests that were lost on the way to Redis.")
 	count(&request.policy, "aigw_policy_errors", "Policies that could not be evaluated. Those requests are refused.")
 	count(&request.rejected, "aigw_encrypted_content_rejected", "Encrypted content an upstream refused although the gateway had checked it.")
+	count(&request.toolCalls, "aigw_mcp_tool_calls", "Calls of tools of MCP servers, by server and by what the gateway decided.")
+	count(&request.toolUnlisted, "aigw_mcp_call_records_dropped", "Records of tool calls that were lost on the way to Redis.")
+	measure(&request.toolDuration, "aigw_mcp_tool_call_duration", "Time until the last byte of the answer to a tool call.", 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120, 300)
 	measure(&request.overhead, "aigw_request_overhead", "Time the gateway adds before it calls the upstream.", 0.001, 0.0025, 0.005, 0.01, 0.015, 0.025, 0.05, 0.1, 0.25, 1)
 	measure(&request.firstByte, "aigw_first_byte", "Time until the upstream answers.", 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120, 300)
 	measure(&request.duration, "aigw_request_duration", "Time until the last byte of an answer.", 0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1800)
@@ -158,6 +165,19 @@ func (request *Request) Degraded(ctx context.Context) { request.degraded.Add(ctx
 // RefusalDropped counts the record of a refused request that was lost on
 // its way to Redis. The refusal itself is still counted.
 func (request *Request) RefusalDropped(ctx context.Context) { request.unlisted.Add(ctx, 1) }
+
+// ToolCall counts a call of a tool of an MCP server. The name of the tool
+// is no label: a client chooses it, so nothing bounds how many there are.
+func (request *Request) ToolCall(ctx context.Context, call state.ToolCall) {
+	labels := otelmetric.WithAttributes(attribute.String("server", call.Server), attribute.String("decision", call.Decision))
+
+	request.toolCalls.Add(ctx, 1, labels)
+	request.toolDuration.Record(ctx, (time.Duration(call.DurationMillis) * time.Millisecond).Seconds(), labels)
+}
+
+// CallDropped counts the record of a tool call that was lost on its way
+// to Redis. The call itself is still counted.
+func (request *Request) CallDropped(ctx context.Context) { request.toolUnlisted.Add(ctx, 1) }
 
 // PolicyError counts a policy that failed.
 func (request *Request) PolicyError(ctx context.Context) { request.policy.Add(ctx, 1) }

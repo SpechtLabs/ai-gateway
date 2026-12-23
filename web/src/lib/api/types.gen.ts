@@ -895,6 +895,50 @@ export interface ToolRevocation {
   revoked: boolean;
 }
 
+/** ToolCall is the record of one call of a tool of an MCP server. It has no arguments and no result. */
+export interface ToolCall {
+  /** ID names the call. */
+  id: string;
+  /** At is when the call arrived. */
+  at: string;
+  /** User is the ID of who called, and UserName their name, where the gateway knows one. */
+  user: string;
+  userName?: string;
+  /** Client and ClientVersion are the program that called, as far as its headers say. */
+  client?: string;
+  clientVersion?: string;
+  /** Session is the session of a client of an older revision of the protocol. The current revision has none. */
+  session?: string;
+  /** Revision is the revision of the protocol the client spoke. */
+  revision?: string;
+  /** Server is the key of the MCP server, and Tool the name of the tool. */
+  server: string;
+  tool: string;
+  /** Decision is `allowed`, `flagged`, `redacted` or `denied`. */
+  decision: string;
+  /** Reason is the code of the rule or check that decided: `not_approved`, `secret_found`, or the reason a rule gave. Rule is the file and line of that rule, such as `tool/main.sigil:6`. */
+  reason?: string;
+  rule?: string;
+  /** Why says the same in a sentence. A call nothing objected to has none. */
+  why?: string;
+  /** Secrets are the kinds of secrets found in the arguments, never the secrets themselves. */
+  secrets?: string[];
+  /** Status is the HTTP status the client got. A call the gateway refuses has 200, because the refusal is a tool result. */
+  status: number;
+  /** DurationMillis is how long the call took. */
+  durationMillis: number;
+  /** ArgumentBytes is the size of the arguments. */
+  argumentBytes: number;
+}
+
+/** ToolCallList is a page of tool calls, the newest first. */
+export interface ToolCallList {
+  /** Items are the calls. */
+  items: ToolCall[];
+  /** NextPage is the `page` of the next request, or empty at the end. */
+  nextPage?: string;
+}
+
 /** Usage counts tokens. The fields don't overlap. */
 export interface Usage {
   /** Input is new input. */
@@ -1116,6 +1160,7 @@ export const arrayFields: ReadonlySet<string> = new Set([
   "route",
   "rules",
   "scopes",
+  "secrets",
   "skipped",
   "tags",
   "tiers",

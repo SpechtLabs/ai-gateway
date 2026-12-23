@@ -1,0 +1,5 @@
+AT                   USER          SERVER  TOOL                   DECISION  TOOK   WHY
+2026-12-01 09:41:03  Ada Example   github  delete_repository?[2J  denied    -      No administrator approved this tool.
+2026-12-01 09:40:12  entra:77b1d0  github  create_issue           redacted  412ms  The arguments held something that looks like a secret (github-token). The gateway took it out, and the call went on without it.
+
+There are more than these 2. `--limit` shows more of them.

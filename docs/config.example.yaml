@@ -184,6 +184,7 @@ webSearch:                               # Claude's web search where the upstrea
   retention: any                         # off for requests that need `none`, until S12 is answered
 
 mcp:                                     # MCP servers behind the gateway's sign-in, at <gateway>/mcp/<key>
+  keepCalls: 2160h                       # how long the record of a tool call stays; it never has arguments or results
   servers:
     docs:
       url: "https://mcp.docs.example.com/mcp"

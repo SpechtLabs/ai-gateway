@@ -194,25 +194,36 @@ func (handler *Handler) approveTools(ctx context.Context, request call) (reply, 
 		return nil, reviewProblem(approveErr)
 	}
 
-	result := v1alpha1.ToolApprovalResult{Approved: approved, Changed: []string{}}
-	if result.Approved == nil {
-		result.Approved = []string{}
-	}
-
-	for _, name := range names {
-		if !slices.Contains(approved, name) {
-			result.Changed = append(result.Changed, name)
-		}
-	}
-
 	review, readErr := reviewer.Review(ctx, server)
 	if readErr != nil {
 		return nil, reviewProblem(readErr)
 	}
 
-	result.Review = reviewOf(review)
+	result := v1alpha1.ToolApprovalResult{Approved: []string{}, Changed: []string{}, Review: reviewOf(review)}
+
+	for _, name := range names {
+		// A tool that was approved in this very form before is approved,
+		// which is what the caller asked for. Nothing was written for it.
+		if slices.Contains(approved, name) || standsApproved(review, name, hashes[name]) {
+			result.Approved = append(result.Approved, name)
+		} else {
+			result.Changed = append(result.Changed, name)
+		}
+	}
 
 	return result, nil
+}
+
+// standsApproved reports whether people get the tool in the form with the
+// hash.
+func standsApproved(review catalog.Review, name, hash string) bool {
+	for _, entry := range review.Entries {
+		if entry.Name == name {
+			return hash != "" && entry.Approved != nil && entry.Approved.Hash == hash
+		}
+	}
+
+	return false
 }
 
 // revokeTool takes the approval of one tool back.

@@ -49,6 +49,11 @@ type Reader struct {
 	Refused      map[string]state.Denial
 	AskedDenials store.DenialFilter
 
+	// ToolCalls are the calls of MCP tools, the newest first, and
+	// AskedCalls is the filter of the last call of Calls.
+	ToolCalls  []state.ToolCall
+	AskedCalls store.CallFilter
+
 	// Stored names the requests whose content is stored.
 	Stored map[string]bool
 
@@ -170,6 +175,28 @@ func (reader *Reader) Denial(_ context.Context, requestID string) (state.Denial,
 	}
 
 	return found, nil
+}
+
+// Calls implements store.Reader: the calls the filter's user, server, tool
+// and decision match, in the order they were given.
+func (reader *Reader) Calls(_ context.Context, filter store.CallFilter) (store.CallPage, humane.Error) {
+	if reader.Problem != nil {
+		return store.CallPage{}, reader.Problem
+	}
+
+	reader.AskedCalls = filter
+
+	page := store.CallPage{}
+
+	for _, call := range reader.ToolCalls {
+		matches := (filter.User == "" || call.User == filter.User) && (filter.Server == "" || call.Server == filter.Server) &&
+			(filter.Tool == "" || call.Tool == filter.Tool) && (filter.Decision == "" || call.Decision == filter.Decision)
+		if matches {
+			page.Items = append(page.Items, store.ListedCall{ToolCall: call})
+		}
+	}
+
+	return page, nil
 }
 
 // Denials implements store.Reader: the refused requests of the filter's

@@ -53,6 +53,7 @@ type Worker struct {
 	quotas    []Quota
 	contents  state.Contents
 	denials   state.Denials
+	calls     state.Calls
 	vault     state.VaultJobs
 	logger    *otelzap.Logger
 	clock     func() time.Time
@@ -107,6 +108,12 @@ func WithQuotas(health Health, quotas ...Quota) Option {
 // where `store.content` is on.
 func WithContents(contents state.Contents) Option {
 	return func(worker *Worker) { worker.contents = contents }
+}
+
+// WithCalls stores the records of calls of MCP tools, which the replicas
+// hand over.
+func WithCalls(calls state.Calls) Option {
+	return func(worker *Worker) { worker.calls = calls }
 }
 
 // WithDenials stores why requests were refused, which the replicas hand
@@ -165,6 +172,10 @@ func (worker *Worker) Run(ctx context.Context) {
 
 		if worker.denials != nil {
 			loop("store the refused requests' reasons", contentInterval, worker.StoreDenials)
+		}
+
+		if worker.calls != nil {
+			loop("store the calls of MCP tools", contentInterval, worker.StoreCalls)
 		}
 
 		if worker.contents != nil {

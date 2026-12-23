@@ -5,17 +5,25 @@ import Link from "next/link";
 import { useState } from "react";
 import { ActionDialog } from "@/components/action-dialog";
 import { CopyButton } from "@/components/copy";
+import { Segmented } from "@/components/segmented";
 import { useMe } from "@/components/session-context";
 import { Empty, ErrorNote, PageHeader, Result } from "@/components/states";
 import { ToolStatus } from "@/components/tool-status";
 import { Button } from "@/components/ui/button";
 import { Moment } from "@/components/values";
 import { ApiError, mutate } from "@/lib/api/client";
-import { useApi } from "@/lib/api/hooks";
+import { type Loaded, useApi } from "@/lib/api/hooks";
 import type { ToolConnectionEnd, ToolConnectionStart, ToolServer, ToolServerList } from "@/lib/api/types.gen";
 import { reviewHref } from "@/lib/tool-review";
 import { connectionPath, lead, sorted, statusOf } from "@/lib/tools";
+import { useUrlState } from "@/lib/url-state";
 import { useNow } from "@/lib/use-now";
+import { ToolCalls } from "@/views/tool-calls";
+
+const views = [
+  { value: "servers", label: "Servers" },
+  { value: "calls", label: "Calls" },
+] as const;
 
 /** What a disconnect did, for the notice above the list. */
 interface Ended {
@@ -29,40 +37,67 @@ export function ToolsView() {
   const servers = useApi<ToolServerList>("/api/v1/mcp/servers");
   const [ended, setEnded] = useState<Ended>();
   const items = servers.data?.items;
+  const [show, setShow] = useUrlState("show", "servers");
+  const calls = show === "calls";
 
   return (
     <>
       <PageHeader
         title="Tools"
-        lead={items?.length ? lead(items) : undefined}
-        description="MCP servers your coding agent reaches through the gateway. Some want to know who you are: you sign in to them once, here, and the gateway keeps that sign-in for your requests alone."
-      />
-      {ended && <EndedNote ended={ended} />}
-      <Result from={servers} rows={6}>
-        {({ items }) =>
-          items.length ? (
-            <ul className="border-t-2 border-foreground">
-              {sorted(items).map((server) => (
-                <ServerRow
-                  key={server.key}
-                  server={server}
-                  now={now}
-                  canView={canView}
-                  onEnded={(end) => {
-                    setEnded({ title: server.title, end });
-                    servers.reload();
-                  }}
-                />
-              ))}
-            </ul>
-          ) : (
-            <Empty title="No server is set up for you yet">
-              An admin adds MCP servers to the gateway and says which groups may use them. Ask one if you miss a server.
-            </Empty>
-          )
+        lead={!calls && items?.length ? lead(items) : undefined}
+        description={
+          calls
+            ? "Every call of a tool that went through the gateway, and every call it refused. The gateway keeps who called what and what it decided. It never keeps what a call said or what came back."
+            : "MCP servers your coding agent reaches through the gateway. Some want to know who you are: you sign in to them once, here, and the gateway keeps that sign-in for your requests alone."
         }
-      </Result>
+      />
+      {/* The page stacks its parts at full width, and the choice is only as wide as its words. */}
+      <div>
+        <Segmented label="What to show" value={calls ? "calls" : "servers"} options={views} onChange={setShow} />
+      </div>
+      {calls && <ToolCalls servers={items ?? []} now={now} />}
+      {!calls && ended && <EndedNote ended={ended} />}
+      {!calls && <Servers servers={servers} now={now} canView={canView} onEnded={setEnded} />}
     </>
+  );
+}
+
+function Servers({
+  servers,
+  now,
+  canView,
+  onEnded,
+}: {
+  servers: Loaded<ToolServerList>;
+  now: number;
+  canView: boolean;
+  onEnded: (ended: Ended) => void;
+}) {
+  return (
+    <Result from={servers} rows={6}>
+      {({ items }) =>
+        items.length ? (
+          <ul className="border-t-2 border-foreground">
+            {sorted(items).map((server) => (
+              <ServerRow
+                key={server.key}
+                server={server}
+                now={now}
+                canView={canView}
+                onEnded={(end) => {
+                  onEnded({ title: server.title, end });
+                  servers.reload();
+                }}
+              />
+            ))}
+          </ul>
+        ) : (
+          <Empty title="No server is set up for you yet">
+            An admin adds MCP servers to the gateway and says which groups may use them. Ask one if you miss a server.
+          </Empty>
+        )
+      }
+    </Result>
   );
 }
 

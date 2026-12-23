@@ -231,3 +231,70 @@ type ToolRevocation struct {
 	// Revoked is true if the tool had an approval.
 	Revoked bool `json:"revoked"`
 }
+
+// ToolCall is the record of one call of a tool of an MCP server. It has
+// no arguments and no result.
+type ToolCall struct {
+	// ID names the call.
+	ID string `json:"id"`
+
+	// At is when the call arrived.
+	At time.Time `json:"at"`
+
+	// User is the ID of who called, and UserName their name, where the
+	// gateway knows one.
+	User     string `json:"user"`
+	UserName string `json:"userName,omitempty"`
+
+	// Client and ClientVersion are the program that called, as far as its
+	// headers say.
+	Client        string `json:"client,omitempty"`
+	ClientVersion string `json:"clientVersion,omitempty"`
+
+	// Session is the session of a client of an older revision of the
+	// protocol. The current revision has none.
+	Session string `json:"session,omitempty"`
+
+	// Revision is the revision of the protocol the client spoke.
+	Revision string `json:"revision,omitempty"`
+
+	// Server is the key of the MCP server, and Tool the name of the tool.
+	Server string `json:"server"`
+	Tool   string `json:"tool"`
+
+	// Decision is `allowed`, `flagged`, `redacted` or `denied`.
+	Decision string `json:"decision"`
+
+	// Reason is the code of the rule or check that decided: `not_approved`,
+	// `secret_found`, or the reason a rule gave. Rule is the file and line
+	// of that rule, such as `tool/main.sigil:6`.
+	Reason string `json:"reason,omitempty"`
+	Rule   string `json:"rule,omitempty"`
+
+	// Why says the same in a sentence. A call nothing objected to has
+	// none.
+	Why string `json:"why,omitempty"`
+
+	// Secrets are the kinds of secrets found in the arguments, never the
+	// secrets themselves.
+	Secrets []string `json:"secrets,omitempty"`
+
+	// Status is the HTTP status the client got. A call the gateway refuses
+	// has 200, because the refusal is a tool result.
+	Status int `json:"status"`
+
+	// DurationMillis is how long the call took.
+	DurationMillis int64 `json:"durationMillis"`
+
+	// ArgumentBytes is the size of the arguments.
+	ArgumentBytes int `json:"argumentBytes"`
+}
+
+// ToolCallList is a page of tool calls, the newest first.
+type ToolCallList struct {
+	// Items are the calls.
+	Items []ToolCall `json:"items"`
+
+	// NextPage is the `page` of the next request, or empty at the end.
+	NextPage string `json:"nextPage,omitempty"`
+}

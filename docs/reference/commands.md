@@ -320,6 +320,7 @@ Everyone may use it: it only shows and changes the caller's own sign-ins.
 | `aigw mcp review <server> [tool]` | Shows [the tools a server offers](../guides/mcp-servers.md#approve-its-tools) and which are approved. With a tool, the whole definition, and both forms of a changed one. `--check` asks the server now. Needs the viewer role, `--check` the admin role |
 | `aigw mcp approve <server> [tool...]` | Lets people use tools in the form the server offers now. `name@hash` approves exactly the definition with that hash, and `--all` everything that waits. Needs the admin role |
 | `aigw mcp revoke <server> <tool>` | Takes a tool away from everyone within seconds. Needs the admin role |
+| `aigw mcp calls [server]` | Lists [the calls of MCP tools](../guides/mcp-servers.md#see-what-was-called), the newest first, with what the gateway decided about each. `--decision`, `--tool`, `--user`, `--since` and `--limit` narrow it. You see your own; viewers and admins see everybody's |
 | `aigw mcp headers` | Prints the header that signs a coding agent in to the gateway's MCP servers, as a JSON object. It is a secret |
 
 The address of `aigw mcp connect` works once and for ten minutes.

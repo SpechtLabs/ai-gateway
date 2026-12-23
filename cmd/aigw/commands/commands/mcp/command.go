@@ -10,6 +10,7 @@
 //	review.go      `aigw mcp review`
 //	approve.go     `aigw mcp approve`
 //	revoke.go      `aigw mcp revoke`
+//	calls.go       `aigw mcp calls`
 package mcp
 
 import (
@@ -31,11 +32,12 @@ func NewCommand(optionFunctions ...Option) *cobra.Command {
 			"back, encrypted, for your requests alone.\n\n" +
 			"Administrators decide which tools of a server people get: `aigw mcp review`\n" +
 			"shows what a server offers, and `aigw mcp approve` lets it through.\n\n" +
+			"`aigw mcp calls` lists what was called, and what the gateway refused.\n\n" +
 			"Sign in to the gateway with `aigw login` first.",
 	})
 	support.AddAddressFlag(cmd)
 	cmd.AddCommand(support.Everyday(newGetCommand(opts), newConnectCommand(opts), newDisconnectCommand(opts), newHeadersCommand(opts),
-		newReviewCommand(opts), newApproveCommand(opts), newRevokeCommand(opts))...)
+		newReviewCommand(opts), newApproveCommand(opts), newRevokeCommand(opts), newCallsCommand(opts))...)
 
 	return cmd
 }

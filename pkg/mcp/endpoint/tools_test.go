@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/endpoint"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/rpc"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
 // fakeTools approves `echo`, refuses `whoami`, and takes the word `secret`
@@ -37,9 +39,12 @@ func (tools *fakeTools) Call(_ context.Context, asking endpoint.Asking, name str
 
 	switch {
 	case name != "echo":
-		return endpoint.Verdict{Refused: true, Refusal: "The tool " + name + " isn't approved."}
+		return endpoint.Verdict{Refused: true, Refusal: "The tool " + name + " isn't approved.", Decision: state.CallDenied, Reason: "not_approved"}
 	case strings.Contains(string(arguments), "secret"):
-		return endpoint.Verdict{Arguments: json.RawMessage(strings.ReplaceAll(string(arguments), "secret", "[REDACTED]"))}
+		return endpoint.Verdict{
+			Arguments: json.RawMessage(strings.ReplaceAll(string(arguments), "secret", "[REDACTED]")),
+			Decision:  state.CallRedacted, Reason: "secret_found", Secrets: []string{"word"},
+		}
 	}
 
 	return endpoint.Verdict{}
@@ -132,6 +137,106 @@ func TestToolsOfAPinnedServer(t *testing.T) {
 				if asking.Principal.ID != "mock:eva" || asking.Server != tc.server || asking.Client.Name == "" {
 					t.Errorf("the gate was asked as %+v", asking)
 				}
+			}
+		})
+	}
+}
+
+// fakeCalls keeps the records it is given.
+type fakeCalls struct {
+	lock  sync.Mutex
+	calls []state.ToolCall
+}
+
+func (kept *fakeCalls) Record(_ context.Context, call state.ToolCall) {
+	kept.lock.Lock()
+	defer kept.lock.Unlock()
+
+	kept.calls = append(kept.calls, call)
+}
+
+// TestToolCallsLeaveARecord checks that every call of a tool leaves one
+// record with what the gateway decided, that nothing else leaves one, and
+// that no record has anything of the arguments.
+func TestToolCallsLeaveARecord(t *testing.T) {
+	t.Parallel()
+
+	const marker = "MARKER-7f3a"
+
+	cases := []struct {
+		name   string
+		server string
+		older  bool
+		method string
+		params string
+		want   *state.ToolCall
+	}{
+		{
+			name: "a call that goes through", server: "pinned", method: rpc.MethodToolsCall, params: `"name":"echo","arguments":{"text":"` + marker + `"}`,
+			want: &state.ToolCall{Server: "pinned", Tool: "echo", Decision: state.CallAllowed, Status: 200, Revision: rpc.Stateless, ArgumentBytes: 22},
+		},
+		{
+			name: "a refused call", server: "pinned", method: rpc.MethodToolsCall, params: `"name":"whoami","arguments":{}`,
+			want: &state.ToolCall{Server: "pinned", Tool: "whoami", Decision: state.CallDenied, Reason: "not_approved", Status: 200, Revision: rpc.Stateless, ArgumentBytes: 2},
+		},
+		{
+			name: "a call with something taken out", server: "pinned", method: rpc.MethodToolsCall, params: `"name":"echo","arguments":{"text":"secret ` + marker + `"}`,
+			want: &state.ToolCall{Server: "pinned", Tool: "echo", Decision: state.CallRedacted, Reason: "secret_found", Secrets: []string{"word"}, Status: 200, Revision: rpc.Stateless, ArgumentBytes: 29},
+		},
+		{
+			name: "a call in a session of an older client", server: "pinned-l", older: true, method: rpc.MethodToolsCall, params: `"name":"echo","arguments":{}`,
+			want: &state.ToolCall{Server: "pinned-l", Tool: "echo", Decision: state.CallAllowed, Status: 200, Revision: "2025-06-18", ArgumentBytes: 2},
+		},
+		{name: "a list is no call", server: "pinned", method: rpc.MethodToolsList},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			kept := &fakeCalls{}
+			built := newStack(t, endpoint.WithTools(&fakeTools{}), endpoint.WithCalls(kept))
+			header, body := modernHeader(tc.method), modernBody(tc.method, tc.params)
+
+			session := ""
+			if tc.older {
+				session = built.initialize(t, tc.server)
+				header = map[string]string{rpc.HeaderSession: session, rpc.HeaderVersion: "2025-06-18"}
+				body = `{"jsonrpc":"2.0","id":7,"method":"` + tc.method + `","params":{` + tc.params + `}}`
+			}
+
+			header["User-Agent"] = "claude-cli/2.1.0 (external, cli)"
+
+			if status, _, answer := built.send(t, tc.server, evaToken, header, body); status != http.StatusOK {
+				t.Fatalf("status %d, body %s", status, answer)
+			}
+
+			if tc.want == nil {
+				if len(kept.calls) != 0 {
+					t.Fatalf("it left the record %+v", kept.calls)
+				}
+
+				return
+			}
+
+			if len(kept.calls) != 1 {
+				t.Fatalf("%d records, want one", len(kept.calls))
+			}
+
+			got := kept.calls[0]
+			if encoded, _ := json.Marshal(got); strings.Contains(string(encoded), marker) {
+				t.Errorf("the record has the argument: %s", encoded)
+			}
+
+			if got.ID == "" || got.At.IsZero() || got.User != "mock:eva" || got.Client == "" || got.Session != session {
+				t.Errorf("the record = %+v", got)
+			}
+
+			want := *tc.want
+			want.ID, want.At, want.User, want.Client, want.ClientVersion, want.Session, want.DurationMillis = got.ID, got.At, got.User, got.Client, got.ClientVersion, got.Session, got.DurationMillis
+
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("the record = %+v, want %+v", got, want)
 			}
 		})
 	}

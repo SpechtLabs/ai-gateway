@@ -261,6 +261,7 @@ func Defaults() map[string]any {
 		"store.postgres.owner":           "",
 		"store.keepEvents":               400 * 24 * time.Hour,
 		"store.keepRefusals":             30 * 24 * time.Hour,
+		"mcp.keepCalls":                  90 * 24 * time.Hour,
 		"store.content":                  config.ContentNone,
 		"store.keepContent":              72 * time.Hour,
 		"store.maxContentBytes":          256 << 10,

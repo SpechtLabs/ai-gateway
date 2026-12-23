@@ -9,6 +9,8 @@ back, encrypted, for your requests alone.
 Administrators decide which tools of a server people get: `aigw mcp review`
 shows what a server offers, and `aigw mcp approve` lets it through.
 
+`aigw mcp calls` lists what was called, and what the gateway refused.
+
 Sign in to the gateway with `aigw login` first.
 
 Usage:
@@ -17,6 +19,7 @@ Usage:
 
 Available Commands:
   approve     Let people use tools of an MCP server
+  calls       List the calls of MCP tools
   connect     Connect your own account at an MCP server
   disconnect  Remove your sign-in at an MCP server
   get         List the MCP servers you can use, and whether you are connected

@@ -65,6 +65,7 @@ type Handler struct {
 	servers   map[string]Server
 	access    *access.Policy
 	tools     Tools
+	calls     Calls
 	logger    *otelzap.Logger
 	blocked   func() map[string]string
 	clock     func() time.Time
@@ -248,7 +249,10 @@ func (handler *Handler) post(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 
-	status := handler.dispatch(writer, request, exchange{caller: from, era: speaking, message: message, body: body})
+	passing := exchange{caller: from, era: speaking, message: message, body: body, trail: nameOf(message)}
+	status := handler.dispatch(writer, request, passing)
+
+	handler.record(request, passing, status, started)
 
 	handler.logger.Ctx(request.Context()).Info("mcp", zap.String("user", from.principal.ID), zap.String("server", from.key),
 		zap.String("method", message.Method), zap.String("name", rpc.Name(message)), zap.String("revision", speaking.version),

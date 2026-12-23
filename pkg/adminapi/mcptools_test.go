@@ -127,6 +127,14 @@ func TestToolReview(t *testing.T) {
 		t.Fatalf("the audit log has %+v", recorded)
 	}
 
+	// Approving the same form twice is no change, and no failure either.
+	again := `{"tools":[{"name":"slow","hash":"` + review.Tools[1].Offered.Hash + `"}]}`
+
+	status, body = send(t, test.handler, "admin-1", "POST", "/api/v1/mcp/servers/docs/tools/approvals", again, csrf)
+	if status != 200 || !strings.Contains(body, `"approved":["slow"],"changed":[]`) || len(test.stored.Recorded()) != 1 {
+		t.Fatalf("a second approval = %d: %s", status, body)
+	}
+
 	// The list tells everyone how many tools they get, and only those who
 	// can look how many wait.
 	_, asAdmin := send(t, test.handler, "admin-1", "GET", "/api/v1/mcp/servers", "", nil)

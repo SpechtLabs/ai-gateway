@@ -1,0 +1,4 @@
+Error: `aigw mcp calls` takes the name of one server at most and nothing else, and got "linear" too.
+  - Usage: aigw mcp calls [server] [flags]
+  - For example: `aigw mcp calls`
+  - Run `aigw mcp calls --help` for more.

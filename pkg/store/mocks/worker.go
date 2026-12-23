@@ -34,6 +34,8 @@ type Worker struct {
 	expiredAt time.Time
 
 	denials      []state.Denial
+	calls        []state.ToolCall
+	callsBefore  time.Time
 	deniedBefore time.Time
 
 	vault map[string]state.Vaulted
@@ -141,6 +143,39 @@ func (worker *Worker) Ingest(_ context.Context, events []state.Charged) humane.E
 	worker.events = append(worker.events, events...)
 
 	return nil
+}
+
+// SaveCalls implements store.Worker.
+func (worker *Worker) SaveCalls(_ context.Context, calls []state.ToolCall) humane.Error {
+	if worker.Problem != nil {
+		return worker.Problem
+	}
+
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	worker.calls = append(worker.calls, calls...)
+
+	return nil
+}
+
+// Calls returns what SaveCalls got, and the moment the last call of
+// ExpireCalls was given.
+func (worker *Worker) Calls() ([]state.ToolCall, time.Time) {
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	return slices.Clone(worker.calls), worker.callsBefore
+}
+
+// ExpireCalls implements store.Worker.
+func (worker *Worker) ExpireCalls(_ context.Context, before time.Time) humane.Error {
+	worker.mutex.Lock()
+	defer worker.mutex.Unlock()
+
+	worker.callsBefore = before
+
+	return worker.Problem
 }
 
 // SaveDenials implements store.Worker.

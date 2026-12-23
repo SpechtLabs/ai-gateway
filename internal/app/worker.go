@@ -89,7 +89,7 @@ func (app *App) openWorker(ctx context.Context, settings *config.Config, path st
 		// Content is taken from Redis also while `store.content` is off,
 		// so that what a replica with older settings hands over is thrown
 		// away instead of waiting there.
-		options = append(options, worker.WithDatabase(database), worker.WithContents(shared), worker.WithDenials(shared), worker.WithVault(shared))
+		options = append(options, worker.WithDatabase(database), worker.WithContents(shared), worker.WithDenials(shared), worker.WithCalls(shared), worker.WithVault(shared))
 
 		documents := connections.documents(settings)
 		if settings.SCIM.Enabled() {

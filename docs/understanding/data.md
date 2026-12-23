@@ -49,6 +49,7 @@ The value appears nowhere, and a policy never sees it either.
 
 Usage events stay for `store.keepEvents`, 400 days by default.
 The record of a refused request, which has codes, names and numbers and nothing of the prompt, stays for `store.keepRefusals`, 30 days by default.
+The record of a call of an MCP tool says who called which tool and what the gateway decided, never what the call carried or returned, and stays for `mcp.keepCalls`, 90 days by default.
 
 ## Content in traces is a setting
 

@@ -16,6 +16,9 @@ The same metrics leave through OTLP if an endpoint is set.
 | `aigw_requests_total` | `upstream`, `model`, `status`, `client` | Requests that passed sign-in, policy, model access and the data rules, by the HTTP status the client got. A request refused after that, by a budget, a limit, a block or a secret, counts here and in the next row |
 | `aigw_requests_refused_total` | `status`, `reason` | Requests refused before any upstream was called. `reason` follows from the status, see below |
 | `aigw_requests_degraded_total` | | Requests decided without Redis |
+| `aigw_mcp_tool_calls_total` | `server`, `decision` | Calls of tools of MCP servers. `decision` is `allowed`, `flagged`, `redacted` or `denied`. The tool is no label, because a client chooses its name; the [log of tool calls](../guides/mcp-servers.md#see-what-was-called) has it |
+| `aigw_mcp_tool_call_duration_seconds` | `server`, `decision` | Time until the last byte of the answer to a tool call, streamed answers included |
+| `aigw_mcp_call_records_dropped_total` | | Records of tool calls that were lost on the way to Redis. The calls are still counted in `aigw_mcp_tool_calls_total`; only their line in the log is missing |
 | `aigw_refusal_records_dropped_total` | | Records of refused requests that were lost on the way to Redis, because it was slow or away. The refusals are still counted in `aigw_requests_refused_total`; only their entry in the list of refusals is missing |
 | `aigw_open_requests` | | Requests in flight on this replica |
 | `aigw_request_overhead_seconds` | | Histogram of the time the gateway adds before it calls the upstream |

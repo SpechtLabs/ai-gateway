@@ -11,6 +11,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/spechtlabs/go-otel-utils/otelzap"
@@ -20,6 +22,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/guard/secret"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/catalog"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/endpoint"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
 // Rules are the policies. policy.Engine is one.
@@ -53,6 +56,14 @@ type Server struct {
 	Groups []string
 	Auth   string
 }
+
+// ReasonNotApproved is the reason of a call of a tool no administrator
+// approved.
+const ReasonNotApproved = "not_approved"
+
+// ReasonSecret is the reason of a call whose arguments held a secret that
+// the rules let through or took out.
+const ReasonSecret = "secret_found" //nolint:hardcodedcreds // The name of a reason, not a credential.
 
 // Gate decides about tools. It is safe for concurrent use.
 type Gate struct {
@@ -126,7 +137,7 @@ func (gate *Gate) Call(ctx context.Context, asking endpoint.Asking, name string,
 	if server.Pinned {
 		tool, approved := gate.book.Tool(asking.Server, name)
 		if !approved {
-			return refuse(fmt.Sprintf("The tool %q of %s isn't approved for use through the gateway. "+
+			return refuse(ReasonNotApproved, "", fmt.Sprintf("The tool %q of %s isn't approved for use through the gateway. "+
 				"An administrator approves the tools of a server one by one, and a tool that changed waits until somebody has read the change. "+
 				"Ask an administrator of the gateway if you need it.", shown(name), gate.title(asking.Server)))
 		}
@@ -140,16 +151,21 @@ func (gate *Gate) Call(ctx context.Context, asking endpoint.Asking, name string,
 	case evaluateErr != nil:
 		gate.logger.Ctx(ctx).Error("the policy about tools failed", zap.String("server", asking.Server), zap.String("tool", name), zap.Error(evaluateErr))
 
-		return refuse("The gateway could not check its rules for this tool, so the call was not made. Try again in a moment.")
+		return refuse(policy.ReasonFailed, "", "The gateway could not check its rules for this tool, so the call was not made. Try again in a moment.")
 	case verdict.Refuses():
 		gate.note(ctx, asking, name, verdict)
 
-		return refuse(messageOf(verdict, fmt.Sprintf("The gateway's rules don't allow you to call the tool %q of %s.", shown(name), gate.title(asking.Server))))
-	case verdict.Decision == policy.DecisionFlag:
-		gate.note(ctx, asking, name, verdict)
+		return refuse(verdict.Reason, verdict.Rule, messageOf(verdict, fmt.Sprintf("The gateway's rules don't allow you to call the tool %q of %s.", shown(name), gate.title(asking.Server))))
 	}
 
-	return gate.secrets(ctx, asking, name, arguments)
+	checked := gate.secrets(ctx, asking, name, arguments)
+
+	// A flag of a rule is on the record unless the secrets decided more.
+	if verdict.Decision == policy.DecisionFlag && checked.Decision == "" {
+		checked.Decision, checked.Reason, checked.Rule = state.CallFlagged, verdict.Reason, verdict.Rule
+	}
+
+	return checked
 }
 
 // note logs a decision that an administrator wants to find again.
@@ -166,11 +182,14 @@ func (gate *Gate) secrets(ctx context.Context, asking endpoint.Asking, name stri
 	}
 
 	var (
-		redact  []secret.Finding
-		decided = map[string]policy.Verdict{}
+		redact    []secret.Finding
+		decided   = map[string]policy.Verdict{}
+		detectors = map[string]bool{}
 	)
 
 	for _, found := range gate.scanner.Scan(arguments).Findings {
+		detectors[found.Detector] = true
+
 		verdict, known := decided[found.Fingerprint]
 		if !known {
 			verdict = gate.decide(ctx, asking, found)
@@ -187,8 +206,11 @@ func (gate *Gate) secrets(ctx context.Context, asking endpoint.Asking, name stri
 		}
 
 		if verdict.Refuses() {
-			return refuse(messageOf(verdict, fmt.Sprintf("The arguments for the tool %q contain something that looks like a secret (%s), so the call was not made. "+
+			refused := refuse(verdict.Reason, verdict.Rule, messageOf(verdict, fmt.Sprintf("The arguments for the tool %q contain something that looks like a secret (%s), so the call was not made. "+
 				"Take it out of the arguments, and never pass a credential to a tool that doesn't need it.", shown(name), found.Detector)))
+			refused.Secrets = []string{found.Detector}
+
+			return refused
 		}
 
 		if verdict.Decision == policy.DecisionRedact {
@@ -196,11 +218,17 @@ func (gate *Gate) secrets(ctx context.Context, asking endpoint.Asking, name stri
 		}
 	}
 
-	if len(redact) == 0 {
-		return endpoint.Verdict{}
+	kinds := slices.Sorted(maps.Keys(detectors))
+
+	switch {
+	case len(redact) > 0:
+		return endpoint.Verdict{Arguments: gate.scanner.Redact(arguments, redact), Decision: state.CallRedacted, Reason: ReasonSecret, Secrets: kinds}
+	case len(kinds) > 0:
+		// Found and let through: the rules say so, or nothing is enforced.
+		return endpoint.Verdict{Decision: state.CallFlagged, Reason: ReasonSecret, Secrets: kinds}
 	}
 
-	return endpoint.Verdict{Arguments: gate.scanner.Redact(arguments, redact)}
+	return endpoint.Verdict{}
 }
 
 // decide asks the rules about one secret. Without an answer the secret
@@ -259,8 +287,8 @@ func toolOf(tool catalog.Tool) policy.Tool {
 	return policy.Tool{Name: tool.Name, ReadOnly: tool.ReadOnly, Destructive: tool.Destructive, Idempotent: tool.Idempotent, OpenWorld: tool.OpenWorld}
 }
 
-func refuse(text string) endpoint.Verdict {
-	return endpoint.Verdict{Refused: true, Refusal: text}
+func refuse(reason, rule, text string) endpoint.Verdict {
+	return endpoint.Verdict{Refused: true, Refusal: text, Decision: state.CallDenied, Reason: reason, Rule: rule}
 }
 
 // messageOf is the rule's own message, or the gateway's if it has none.

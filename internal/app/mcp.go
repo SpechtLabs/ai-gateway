@@ -14,6 +14,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/dial"
 	mcpendpoint "github.com/spechtlabs/ai-gateway/pkg/mcp/endpoint"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/gate"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/journal"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/upstream"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
@@ -55,6 +56,9 @@ func (serving *serving) mcp(ctx context.Context, found *handlers) (*mcpendpoint.
 		serving.watcher.Require(state.DocumentTools, book.Load)
 	}
 
+	found.calls = journal.New(serving.calls, journal.WithLogger(serving.signals.Logger),
+		journal.WithDropped(serving.metrics.CallDropped), journal.WithCounted(serving.metrics.ToolCall))
+
 	options := []gate.Option{gate.WithLogger(serving.signals.Logger)}
 	if settings.Secrets.Mode != config.SecretsOff {
 		options = append(options, gate.WithScanner(found.scanner, settings.Secrets.Mode == config.SecretsEnforce))
@@ -62,7 +66,7 @@ func (serving *serving) mcp(ctx context.Context, found *handlers) (*mcpendpoint.
 
 	return mcpendpoint.New(found.verifier, servers, policy, serving.signals.Logger,
 		mcpendpoint.WithBlocked(serving.watcher.Blocked), mcpendpoint.WithPublicURL(settings.Server.PublicURL), mcpendpoint.WithDashboard(settings.DashboardURL()),
-		mcpendpoint.WithVersion(serving.version), mcpendpoint.WithTools(gate.New(book, found.engine, known, options...))), nil
+		mcpendpoint.WithVersion(serving.version), mcpendpoint.WithCalls(found.calls), mcpendpoint.WithTools(gate.New(book, found.engine, known, options...))), nil
 }
 
 // upstreams builds the clients that talk to the MCP servers, by key.
