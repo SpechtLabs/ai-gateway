@@ -68,6 +68,10 @@ It then acts as the first of these that works:
 What it found is pinned with the first sign-in.
 A server that later names another authorization server is not followed there.
 
+Some authorization servers delete a client that registered itself after a while.
+The gateway notices that when it renews a token: it drops its registration, marks the sign-in as ended, and registers again with the next consent.
+A client you entered yourself is never dropped; correct `oauth.clientId` or the secret, and the gateway uses the corrected client from the next sign-in on.
+
 Set `oauth.resource: none` for an authorization server that refuses the `resource` parameter, as Entra ID does, and `oauth.metadataUrl` for a server that doesn't say where its authorization server is.
 
 ### What people see

@@ -68,7 +68,7 @@ mcp:
     personal:
       {
         url: "http://mock:9000/mcp/personal",
-        title: "Mock, with your own sign-in",
+        title: "Personal mock",
         description: "The same tools, called with your own account at the mock.",
         auth: user,
       }

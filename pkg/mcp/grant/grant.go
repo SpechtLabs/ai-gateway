@@ -244,10 +244,14 @@ func (keeper *Keeper) refresh(ctx context.Context, current held) (string, humane
 
 	refresher, registration, setupErr := keeper.registration(ctx, server)
 	if setupErr != nil {
-		return keeper.fallback(current, setupErr)
+		return keeper.unregistered(ctx, current, setupErr)
 	}
 
 	granted, refreshErr := refresher.Refresh(ctx, registration, current.tokens.Refresh)
+
+	if _, unknown := errors.AsType[*oauth.InvalidClientError](refreshErr); unknown && registration.Registered {
+		return keeper.forgotten(ctx, current)
+	}
 
 	if _, gone := errors.AsType[*oauth.InvalidGrantError](refreshErr); gone {
 		// A refresh token that was used is refused. That is also what a
@@ -303,6 +307,30 @@ func (keeper *Keeper) refresh(ctx context.Context, current held) (string, humane
 	return granted.Access, nil
 }
 
+// unregistered answers a refresh for a server the gateway's registration
+// can't be read for. Without a client there is no next token: once the
+// one at hand has ended, only a new consent helps, and that registers the
+// gateway again.
+func (keeper *Keeper) unregistered(ctx context.Context, current held, problem humane.Error) (string, humane.Error) {
+	if _, gone := errors.AsType[*unregisteredError](problem); gone && !keeper.alive(current) {
+		return "", keeper.lose(ctx, current)
+	}
+
+	return keeper.fallback(current, problem)
+}
+
+// forgotten handles an authorization server that no longer knows a client
+// the gateway registered itself. Every sign-in made with it is worthless,
+// and the next consent registers a new one. A client an administrator
+// entered is theirs to correct, and the sign-ins stay.
+func (keeper *Keeper) forgotten(ctx context.Context, current held) (string, humane.Error) {
+	if dropErr := keeper.entries.Drop(context.WithoutCancel(ctx), state.KindClient, "", current.entry.Server, keeper.clock()); dropErr != nil {
+		return keeper.fallback(current, dropErr)
+	}
+
+	return "", keeper.lose(ctx, current)
+}
+
 // fallback keeps a call going with the token it has if the refresh failed
 // for a reason that may pass.
 func (keeper *Keeper) fallback(current held, problem humane.Error) (string, humane.Error) {
@@ -346,7 +374,7 @@ func (keeper *Keeper) registration(ctx context.Context, server string) (Refreshe
 	}
 
 	if !found {
-		return nil, vault.Registration{}, humane.New("The gateway's registration at the MCP server "+server+" is gone.", "Connect to the server again.")
+		return nil, vault.Registration{}, &unregisteredError{server: server}
 	}
 
 	var registration vault.Registration

@@ -3,6 +3,7 @@ package mock
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -25,6 +26,8 @@ type Issuer struct {
 	browser  string
 
 	mutex    sync.Mutex
+	named    string
+	strict   bool
 	next     int
 	clients  map[string]string
 	codes    map[string]pending
@@ -123,6 +126,33 @@ func (issuer *Issuer) End() {
 	}
 }
 
+// Forget makes the issuer forget every client, as an authorization server
+// does that deletes registrations nobody used for a while. A client has to
+// register again.
+func (issuer *Issuer) Forget() {
+	issuer.mutex.Lock()
+	defer issuer.mutex.Unlock()
+
+	issuer.strict, issuer.clients = true, map[string]string{}
+}
+
+func (issuer *Issuer) forgetful() bool {
+	issuer.mutex.Lock()
+	defer issuer.mutex.Unlock()
+
+	return issuer.strict
+}
+
+// knows reports whether a client may ask for tokens.
+func (issuer *Issuer) knows(client string) bool {
+	issuer.mutex.Lock()
+	defer issuer.mutex.Unlock()
+
+	_, registered := issuer.clients[client]
+
+	return registered || !issuer.strict
+}
+
 // Requests returns the grant types the token endpoint was asked for, in
 // order, and Revoked how many sign-ins were revoked.
 func (issuer *Issuer) Requests() []string {
@@ -152,6 +182,12 @@ func origin(request *http.Request) string {
 func (issuer *Issuer) metadata(writer http.ResponseWriter, request *http.Request) {
 	base := origin(request)
 
+	issuer.mutex.Lock()
+	if issuer.named == "" {
+		issuer.named = base
+	}
+	issuer.mutex.Unlock()
+
 	writeJSON(writer, http.StatusOK, map[string]any{
 		"issuer": base, "authorization_endpoint": firstOf(issuer.browser, base) + "/oauth/authorize",
 		"token_endpoint": base + "/oauth/token", "registration_endpoint": base + "/oauth/register",
@@ -161,12 +197,32 @@ func (issuer *Issuer) metadata(writer http.ResponseWriter, request *http.Request
 	})
 }
 
+// name returns what the issuer calls itself in an answer to the browser.
+// A real one has one name. This one is reached under several, so it keeps
+// the one its metadata was first read under, which is the gateway's.
+func (issuer *Issuer) name(fallback string) string {
+	issuer.mutex.Lock()
+	defer issuer.mutex.Unlock()
+
+	return firstOf(issuer.named, fallback)
+}
+
 func firstOf(preferred, fallback string) string {
 	if preferred != "" {
 		return preferred
 	}
 
 	return fallback
+}
+
+// clientOf names the client of a redirect address. The name follows from
+// the address, so a gateway that registered before this process started
+// is still known, as it would be at an authorization server with a
+// database.
+func clientOf(redirect string) string {
+	sum := sha256.Sum256([]byte(redirect))
+
+	return "client-" + hex.EncodeToString(sum[:6])
 }
 
 func (issuer *Issuer) register(writer http.ResponseWriter, request *http.Request) {
@@ -180,9 +236,9 @@ func (issuer *Issuer) register(writer http.ResponseWriter, request *http.Request
 		return
 	}
 
+	client := clientOf(asked.Redirects[0])
+
 	issuer.mutex.Lock()
-	issuer.next++
-	client := fmt.Sprintf("client-%d", issuer.next)
 	issuer.clients[client] = asked.Redirects[0]
 	issuer.mutex.Unlock()
 
@@ -200,6 +256,10 @@ func (issuer *Issuer) authorize(writer http.ResponseWriter, request *http.Reques
 	registered, known := issuer.clients[client]
 	issuer.mutex.Unlock()
 
+	if !known && !issuer.forgetful() && client == clientOf(redirect) {
+		registered, known = redirect, true
+	}
+
 	// A wrong redirect address is never redirected to.
 	if !known || registered != redirect || query.Get("code_challenge_method") != "S256" || query.Get("code_challenge") == "" {
 		http.Error(writer, "This client, its redirect address or its PKCE challenge is not usable.", http.StatusBadRequest)
@@ -208,7 +268,7 @@ func (issuer *Issuer) authorize(writer http.ResponseWriter, request *http.Reques
 	}
 
 	target, _ := url.Parse(redirect)
-	answer := url.Values{"state": {query.Get("state")}, "iss": {origin(request)}}
+	answer := url.Values{"state": {query.Get("state")}, "iss": {issuer.name(origin(request))}}
 
 	switch query.Get("decision") {
 	case "allow":
@@ -260,7 +320,7 @@ func (issuer *Issuer) token(writer http.ResponseWriter, request *http.Request) {
 	}
 
 	client, secret, basic := request.BasicAuth()
-	if !basic || secret != "secret-of-"+client {
+	if !basic || secret != "secret-of-"+client || !issuer.knows(client) {
 		writeJSON(writer, http.StatusUnauthorized, map[string]string{problemField: "invalid_client"})
 
 		return

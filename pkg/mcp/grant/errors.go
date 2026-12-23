@@ -34,3 +34,25 @@ func (needed *NeededError) Cause() error { return nil } //nolint:golint-sl,nolin
 func (needed *NeededError) Display() string {
 	return needed.Error() + "\n\n" + needed.Advice()[0]
 }
+
+// unregisteredError is a server the gateway has no registration for any
+// more.
+type unregisteredError struct {
+	server string
+}
+
+// Error implements error.
+func (gone *unregisteredError) Error() string {
+	return "The gateway's registration at the MCP server " + gone.server + " is gone."
+}
+
+// Advice implements humane.Error.
+func (gone *unregisteredError) Advice() []string { return []string{"Connect to the server again."} }
+
+// Cause implements humane.Error.
+func (gone *unregisteredError) Cause() error { return nil } //nolint:golint-sl,nolintlint // the signature humane.Error asks for
+
+// Display implements humane.Error.
+func (gone *unregisteredError) Display() string {
+	return gone.Error() + "\n\nAdvice:\n - " + gone.Advice()[0]
+}

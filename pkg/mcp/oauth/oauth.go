@@ -237,6 +237,8 @@ func (client *Client) token(ctx context.Context, registration vault.Registration
 	switch {
 	case answer.Error == "invalid_grant":
 		return Grant{}, &InvalidGrantError{Description: clean(answer.Description)}
+	case answer.Error == "invalid_client":
+		return Grant{}, &InvalidClientError{Description: clean(answer.Description)}
 	case answer.Error != "":
 		return Grant{}, humane.New(fmt.Sprintf("The authorization server refused with %q: %s", clean(answer.Error), clean(answer.Description)),
 			"Check the client and the scopes in the server's `oauth` settings.")

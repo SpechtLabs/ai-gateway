@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -257,6 +258,34 @@ func TestASignInTheServerTookAway(t *testing.T) {
 
 	if status, answer = built.whoami(t, "modern", evaToken); status != http.StatusOK || !strings.Contains(answer, "Bearer mcp-access-eva") {
 		t.Fatalf("after connecting again: %d %s", status, answer)
+	}
+}
+
+// TestAnAuthorizationServerThatForgotTheGateway: some authorization
+// servers delete clients that registered themselves. The sign-ins made
+// with such a client can't be renewed, so the person gets the link again,
+// and the next consent registers the gateway anew.
+func TestAnAuthorizationServerThatForgotTheGateway(t *testing.T) {
+	built := newPersonal(t)
+	built.connect(t, "mock:eva", "modern", "eva")
+
+	built.issuer.Forget()
+	built.issuer.Expire()
+
+	status, answer := built.whoami(t, "modern", evaToken)
+	if status != http.StatusOK || !strings.Contains(answer, "sign-in at Tracker has ended") {
+		t.Fatalf("after the authorization server forgot the client: %d %s", status, answer)
+	}
+
+	built.connect(t, "mock:eva", "modern", "eva")
+
+	if status, answer = built.whoami(t, "modern", evaToken); status != http.StatusOK || !strings.Contains(answer, "Bearer mcp-access-eva") {
+		t.Fatalf("after connecting again: %d %s", status, answer)
+	}
+
+	// The refresh in between was refused before the issuer looked at it.
+	if requests := built.issuer.Requests(); !slices.Equal(requests, []string{"authorization_code", "authorization_code"}) {
+		t.Fatalf("the authorization server was asked for %v", requests)
 	}
 }
 

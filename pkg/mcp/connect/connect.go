@@ -16,6 +16,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -321,6 +322,15 @@ func (flow *Flow) Finish(ctx context.Context, user string, answer url.Values) (s
 	}
 
 	granted, exchangeErr := settings.Authority.Exchange(ctx, registration, flow.Redirect(), answer.Get("code"), begun.Verifier)
+
+	// A client the gateway registered itself and the authorization server
+	// has forgotten is registered again with the next try.
+	if _, unknown := errors.AsType[*oauth.InvalidClientError](exchangeErr); unknown && registration.Registered {
+		if dropErr := flow.entries.Drop(context.WithoutCancel(ctx), state.KindClient, "", begun.Server, flow.clock()); dropErr != nil {
+			return "", dropErr
+		}
+	}
+
 	if exchangeErr != nil {
 		return "", &StoppedError{
 			Outcome: Refused, Server: begun.Server, Detail: exchangeErr.Error(),
@@ -342,8 +352,9 @@ func (flow *Flow) refused(begun started, answer url.Values) *StoppedError {
 	// server apart (RFC 9207). One that is named has to be the right one.
 	if named := answer.Get("iss"); named != "" && strings.TrimRight(named, "/") != strings.TrimRight(begun.Issuer, "/") {
 		return &StoppedError{
-			Outcome: Refused, Server: begun.Server, problem: "The answer came from another authorization server than the one the gateway asked.",
-			advice: "Nothing was connected. Tell an administrator: this should not happen.",
+			Outcome: Refused, Server: begun.Server, Detail: short("The answer names the issuer " + named + ", and the gateway asked " + begun.Issuer + "."),
+			problem: "The answer came from another authorization server than the one the gateway asked.",
+			advice:  "Nothing was connected. Tell an administrator: this should not happen.",
 		}
 	}
 

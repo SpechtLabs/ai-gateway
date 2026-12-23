@@ -149,7 +149,7 @@ func (connections *connections) toolServers(ctx context.Context, settings *confi
 	policy := access.New(settings.MCP)
 
 	if personal.keeper == nil {
-		return adminapi.WithToolServers(portal.New(servers, policy, settings.Server.PublicURL)), nothing, nil
+		return adminapi.WithToolServers(portal.New(servers, policy, settings.GatewayURL())), nothing, nil
 	}
 
 	flow, flowErr := connections.flow(settings, personal, shared, shared)
@@ -165,5 +165,5 @@ func (connections *connections) toolServers(ctx context.Context, settings *confi
 
 	handler := connect.NewHandler(flow, who, settings.PathPrefix(), signals.Logger)
 
-	return adminapi.WithToolServers(portal.New(servers, policy, settings.Server.PublicURL, portal.WithKeeper(personal.keeper), portal.WithStarter(flow))), handler.Register, nil
+	return adminapi.WithToolServers(portal.New(servers, policy, settings.GatewayURL(), portal.WithKeeper(personal.keeper), portal.WithStarter(flow))), handler.Register, nil
 }
