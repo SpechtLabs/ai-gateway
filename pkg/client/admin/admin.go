@@ -517,6 +517,26 @@ func (client *Client) EndToolSession(ctx context.Context, order v1alpha1.ToolSes
 	return ended, client.call(ctx, http.MethodPost, "/api/v1/mcp/sessions/endings", order, &ended)
 }
 
+// ClientGrants lists the programs that signed in with OAuth and may use
+// an MCP server in the caller's name, or in somebody else's.
+func (client *Client) ClientGrants(ctx context.Context, user string) (v1alpha1.ClientGrantList, humane.Error) {
+	var list v1alpha1.ClientGrantList
+
+	path := "/api/v1/mcp/clients"
+	if user != "" {
+		path += "?" + url.Values{"user": {user}}.Encode()
+	}
+
+	return list, client.call(ctx, http.MethodGet, path, nil, &list)
+}
+
+// EndClientGrant takes a program's access to an MCP server away.
+func (client *Client) EndClientGrant(ctx context.Context, id string) (v1alpha1.ClientGrant, humane.Error) {
+	var gone v1alpha1.ClientGrant
+
+	return gone, client.call(ctx, http.MethodDelete, "/api/v1/mcp/clients/"+url.PathEscape(id), nil, &gone)
+}
+
 // AwaitToolServer waits until the caller's sign-in at an MCP server is
 // newer than `since`, asking every `pause`. It returns the server as soon
 // as it is connected, and what it is otherwise when ctx ends.

@@ -68,6 +68,10 @@ type Worker interface {
 	// ExpireStops deletes the MCP switches that ended by the given moment.
 	ExpireStops(ctx context.Context, now time.Time) humane.Error
 
+	// ExpireClientGrants deletes the grants of MCP clients that ended by
+	// the given moment, and the registered clients nobody uses.
+	ExpireClientGrants(ctx context.Context, now time.Time) humane.Error
+
 	// ExpireDenials deletes the refusals from before the given moment.
 	ExpireDenials(ctx context.Context, before time.Time) humane.Error
 

@@ -833,6 +833,83 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/authorizations/{id}:
+    get:
+      operationId: getClientAuthorization
+      summary: "What a program asks a person to allow"
+      description: "A program that signs in with OAuth sends the browser to the gateway, which keeps what it asked for ten minutes. This is what the consent page shows: the program, where the browser goes afterwards, and the MCP server. Looking at it answers nothing."
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: "What a program asks a person to allow"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientAuthorization' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: decideClientAuthorization
+      summary: "Answer a program"
+      description: "A yes gives the program a code for tokens that work at the one MCP server, in the caller's name. A no tells it so. Either way the answer is the address the browser has to go to, and the request is closed. A yes for a server the caller may not use gets 403."
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/CSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClientDecision' }
+      responses:
+        '200':
+          description: "Answer a program"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientRedirect' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/clients:
+    get:
+      operationId: listClientGrants
+      summary: "Programs a person allowed"
+      description: "The programs that signed in with OAuth and may use an MCP server in the caller's name, the most recently used first. Viewers and admins see somebody else's with `user`."
+      parameters:
+        - name: user
+          in: query
+          description: "Another person's ID. Needs the viewer or admin role."
+          schema: { type: string }
+      responses:
+        '200':
+          description: "Programs a person allowed"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientGrantList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/v1/mcp/clients/{id}:
+    delete:
+      operationId: endClientGrant
+      summary: "Take a program's access away"
+      description: "Its tokens stop working within seconds, and it has to ask again. People remove their own, admins anybody's."
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/CSRF'
+      responses:
+        '200':
+          description: "Take a program's access away"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientGrant' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /api/v1/shadow/reports:
     get:
       operationId: listShadowReports
@@ -2373,6 +2450,111 @@ components:
         reason:
           description: "Reason is why, for the audit log."
           type: string
+    ClientAuthorization:
+      description: "ClientAuthorization is what a program asks a person to allow: its access to one MCP server in their name. The consent page shows it."
+      type: object
+      required: [id, allowed]
+      properties:
+        id:
+          description: "ID identifies the request."
+          type: string
+        problem:
+          description: "Problem says why the request can't be answered at all, such as a program the gateway doesn't know. Everything else is empty then."
+          type: string
+        client:
+          description: "Client is the program's name."
+          type: string
+        clientId:
+          description: "ClientID is what the program calls itself."
+          type: string
+        known:
+          description: "Known says how the gateway knows the program: `entered` by an administrator, `document` for one that describes itself at the address that is its ID, or `registered` for one that registered itself, whose name is only what it said."
+          type: string
+          enum: [entered, document, registered]
+        redirectTo:
+          description: "RedirectTo is where the browser goes afterwards: a host name, `this computer`, or the app that registered a scheme."
+          type: string
+        server:
+          description: "Server is the key of the MCP server."
+          type: string
+        serverTitle:
+          description: "ServerTitle is its name."
+          type: string
+        allowed:
+          description: "Allowed is false if the caller may not use the server, so that a yes would be refused."
+          type: boolean
+        days:
+          description: "Days is how long a yes lasts before the program asks again, in days."
+          type: integer
+        hours:
+          description: "Hours is the same for less than two days."
+          type: integer
+    ClientDecision:
+      description: "ClientDecision is a person's answer to a ClientAuthorization."
+      type: object
+      required: [allow]
+      properties:
+        allow:
+          description: "Allow is the yes or the no."
+          type: boolean
+    ClientRedirect:
+      description: "ClientRedirect is where the browser goes with the answer."
+      type: object
+      required: [redirect]
+      properties:
+        redirect:
+          description: "Redirect is the address of the program, with the answer."
+          type: string
+    ClientGrant:
+      description: "ClientGrant is a program a person allowed to use one MCP server."
+      type: object
+      required: [id, user, client, clientId, server, createdAt, usedAt, expiresAt]
+      properties:
+        id:
+          description: "ID identifies it."
+          type: string
+        user:
+          description: "User is the person."
+          type: string
+        userName:
+          description: "UserName is their name."
+          type: string
+        client:
+          description: "Client is the program's name."
+          type: string
+        clientId:
+          description: "ClientID is what the program calls itself."
+          type: string
+        server:
+          description: "Server is the key of the MCP server."
+          type: string
+        serverTitle:
+          description: "ServerTitle is its name."
+          type: string
+        createdAt:
+          description: "CreatedAt is when the person said yes."
+          type: string
+          format: date-time
+        usedAt:
+          description: "UsedAt is when the program last renewed its token."
+          type: string
+          format: date-time
+        expiresAt:
+          description: "ExpiresAt is when it has to ask again."
+          type: string
+          format: date-time
+    ClientGrantList:
+      description: "ClientGrantList is the programs a person allowed."
+      type: object
+      required: [items, enabled]
+      properties:
+        items:
+          description: "Items are the most recently used first."
+          type: array
+          items: { $ref: '#/components/schemas/ClientGrant' }
+        enabled:
+          description: "Enabled is false on a gateway where programs can't sign in this way, so that a page can leave the list out."
+          type: boolean
     StoredBody:
       description: "StoredBody is one body of a request as it was on the wire."
       type: object

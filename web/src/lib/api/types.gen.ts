@@ -1064,6 +1064,68 @@ export interface ToolSessionEndOrder {
   reason?: string;
 }
 
+/** ClientAuthorization is what a program asks a person to allow: its access to one MCP server in their name. The consent page shows it. */
+export interface ClientAuthorization {
+  /** ID identifies the request. */
+  id: string;
+  /** Problem says why the request can't be answered at all, such as a program the gateway doesn't know. Everything else is empty then. */
+  problem?: string;
+  /** Client is the program's name, and ClientID what it calls itself. */
+  client?: string;
+  clientId?: string;
+  /** Known says how the gateway knows the program: `entered` by an administrator, `document` for one that describes itself at the address that is its ID, or `registered` for one that registered itself, whose name is only what it said. */
+  known?: "entered" | "document" | "registered";
+  /** RedirectTo is where the browser goes afterwards: a host name, `this computer`, or the app that registered a scheme. */
+  redirectTo?: string;
+  /** Server is the key of the MCP server and ServerTitle its name. */
+  server?: string;
+  serverTitle?: string;
+  /** Allowed is false if the caller may not use the server, so that a yes would be refused. */
+  allowed: boolean;
+  /** Days is how long a yes lasts before the program asks again, in days, and Hours the same for less than two days. */
+  days?: number;
+  hours?: number;
+}
+
+/** ClientDecision is a person's answer to a ClientAuthorization. */
+export interface ClientDecision {
+  /** Allow is the yes or the no. */
+  allow: boolean;
+}
+
+/** ClientRedirect is where the browser goes with the answer. */
+export interface ClientRedirect {
+  /** Redirect is the address of the program, with the answer. */
+  redirect: string;
+}
+
+/** ClientGrant is a program a person allowed to use one MCP server. */
+export interface ClientGrant {
+  /** ID identifies it. */
+  id: string;
+  /** User is the person and UserName their name. */
+  user: string;
+  userName?: string;
+  /** Client is the program's name, and ClientID what it calls itself. */
+  client: string;
+  clientId: string;
+  /** Server is the key of the MCP server and ServerTitle its name. */
+  server: string;
+  serverTitle?: string;
+  /** CreatedAt is when the person said yes, UsedAt when the program last renewed its token, and ExpiresAt when it has to ask again. */
+  createdAt: string;
+  usedAt: string;
+  expiresAt: string;
+}
+
+/** ClientGrantList is the programs a person allowed. */
+export interface ClientGrantList {
+  /** Items are the most recently used first. */
+  items: ClientGrant[];
+  /** Enabled is false on a gateway where programs can't sign in this way, so that a page can leave the list out. */
+  enabled: boolean;
+}
+
 /** Usage counts tokens. The fields don't overlap. */
 export interface Usage {
   /** Input is new input. */

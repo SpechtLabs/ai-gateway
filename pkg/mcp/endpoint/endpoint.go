@@ -26,6 +26,7 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/access"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/issuer"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/rpc"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/upstream"
 )
@@ -61,6 +62,9 @@ type Server struct {
 
 // Handler serves the MCP endpoints.
 type Handler struct {
+	// signIn is nil where no client signs in with OAuth.
+	signIn *signIn
+
 	verifier  identity.Verifier
 	servers   map[string]Server
 	access    *access.Policy
@@ -139,6 +143,8 @@ func (handler *Handler) Register(mux *http.ServeMux) {
 	// belong to no request. The gateway has none to send, and the
 	// protocol's answer to that is 405.
 	mux.HandleFunc("GET /mcp/{"+serverValue+"}", handler.noStream)
+
+	handler.registerSignIn(mux)
 }
 
 // caller is who sent a request and what for.
@@ -154,9 +160,7 @@ func (handler *Handler) admit(writer http.ResponseWriter, request *http.Request)
 	principal, status, problem := handler.authenticate(request)
 	if problem != nil {
 		if status == http.StatusUnauthorized {
-			// Without this header some clients take the answer for a
-			// server that doesn't speak the protocol.
-			writer.Header().Set("WWW-Authenticate", "Bearer")
+			handler.challenge(writer, request, problem)
 		}
 
 		refuse(writer, status, nil, rpc.CodeInvalidRequest, problem)
@@ -189,10 +193,29 @@ func (handler *Handler) authenticate(request *http.Request) (identity.Principal,
 		return identity.Principal{}, http.StatusMisdirectedRequest, humane.New("This address doesn't take requests.", "Use https://"+handler.host+".")
 	}
 
+	principal, status, verifyErr := handler.identify(request)
+	if verifyErr != nil {
+		return identity.Principal{}, status, verifyErr
+	}
+
+	if _, blocked := handler.blocked()[principal.ID]; blocked {
+		return identity.Principal{}, http.StatusForbidden, humane.New("Your account is blocked.", "Contact an administrator.")
+	}
+
+	return principal, http.StatusOK, nil
+}
+
+// identify finds out who a token stands for: one the gateway issued to a
+// client that signed in with OAuth, or one of the identity provider.
+func (handler *Handler) identify(request *http.Request) (identity.Principal, int, humane.Error) {
 	token, hasBearer := strings.CutPrefix(request.Header.Get("Authorization"), "Bearer ")
 	if !hasBearer || token == "" {
 		return identity.Principal{}, http.StatusUnauthorized, humane.New("You are not signed in.",
 			"Send the token from `aigw token` as `Authorization: Bearer <token>`.")
+	}
+
+	if issuer.Issued(token) {
+		return handler.issued(request, token)
 	}
 
 	principal, verifyErr := handler.verifier.Verify(request.Context(), token)
@@ -208,10 +231,6 @@ func (handler *Handler) authenticate(request *http.Request) (identity.Principal,
 		handler.logger.Ctx(request.Context()).Warn("token refused", zap.String("problem", verifyErr.Error()), zap.NamedError("cause", errors.Unwrap(verifyErr)))
 
 		return identity.Principal{}, http.StatusUnauthorized, verifyErr
-	}
-
-	if _, blocked := handler.blocked()[principal.ID]; blocked {
-		return identity.Principal{}, http.StatusForbidden, humane.New("Your account is blocked.", "Contact an administrator.")
 	}
 
 	return principal, http.StatusOK, nil

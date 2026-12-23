@@ -116,8 +116,8 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 		return people.failed(ctx, partsErr)
 	}
 
-	pieces.rotate(background, shared, database)
-	pieces.watchTools(background)
+	pieces.letClientsSignIn(connections.clientIssuer(settings, shared, database, known, watcher.Blocked, signals, database))
+	pieces.start(background, shared, database)
 
 	handler := adminapi.New(database, shared, manager, budgets, newCatalog(settings), append(pieces.options,
 		adminapi.WithAdminGroups(settings.Auth.AdminGroups), adminapi.WithViewerGroups(settings.Auth.ViewerGroups),

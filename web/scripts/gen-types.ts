@@ -23,6 +23,7 @@ const unions: Record<string, string> = {
   "DecisionAttempt.error": '"rate_limit" | "server_error" | "timeout" | "auth" | "stream"',
   "StoredBody.format": '"messages" | "responses" | "chat"',
   "Error.code": '"account_deactivated" | "account_not_provisioned"',
+  "ClientAuthorization.known": '"entered" | "document" | "registered"',
   "ToolServer.tools": '"pinned" | "open"',
   "ReviewedTool.state": '"approved" | "new" | "changed" | "gone" | "revoked"',
 };

@@ -74,6 +74,15 @@ mcp:
         description: "The same tools, called with your own account at the mock.",
         auth: user,
       }
+  # Programs that sign in by themselves, with OAuth: the gateway asks the
+  # person on a page of its own, and hands the program a token for one server.
+  clients:
+    signIn: true
+    known:
+      - { id: local-editor, name: "Local editor", redirects: ["http://127.0.0.1/callback"] }
+    # Lets a program register itself, which Gemini CLI and others need. Such a
+    # program picks its own name, and the consent page says so.
+    registration: { enabled: true }
   # What people's sign-ins are sealed with. A real key comes from a secret
   # store, and is another one than `sealing`: openssl rand -base64 32
   vault:

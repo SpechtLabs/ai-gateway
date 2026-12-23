@@ -26,6 +26,17 @@ The bodies are those of the original APIs, so their SDKs work unchanged.
 | `GET /model/info`, `GET /model_group/info` | The same models in LiteLLM's two list formats |
 | `GET /health/liveliness`, `GET /health/readiness` | The same answers as `/healthz` and `/readyz`, under LiteLLM's names. Nothing about models |
 
+With [`mcp.clients.signIn`](../guides/mcp-servers.md#programs-that-sign-in-by-themselves), the gateway is also an OAuth authorization server for its MCP addresses:
+
+| Address | What it is |
+|---|---|
+| `GET /.well-known/oauth-protected-resource/mcp/{server}` | Names the gateway as the place to sign in for that address, as RFC 9728 describes. It answers the same for a name that is no server |
+| `GET /.well-known/oauth-authorization-server` | The gateway's own metadata, as RFC 8414 describes: the four addresses below, `S256` as the only challenge method, and no client secrets |
+| `GET /auth/oauth/authorize` | Where a program sends the browser. Needs `client_id`, `redirect_uri`, `code_challenge` with `S256` and `resource`, the address of one MCP server |
+| `POST /auth/oauth/token` | Trades a code or a refresh token for tokens. `503` with `temporarily_unavailable` means try again, never sign in again |
+| `POST /auth/oauth/revoke` | Signs a program out, as RFC 7009 describes |
+| `POST /auth/oauth/register` | Registers a program, as RFC 7591 describes. Only with `mcp.clients.registration.enabled` |
+
 Every address also answers without `/v1`, as LiteLLM does.
 [Move over from LiteLLM](../guides/migrate-from-litellm.md) lists what else a client of LiteLLM keeps.
 
@@ -151,6 +162,10 @@ Without a role you see your own usage, a viewer sees everyone's, and only an adm
 | `POST /api/v1/mcp/disconnections` | admin | Cuts a `user` off from one `server`, or from all of them without one. The answer says for each server whether it confirmed |
 | `GET /api/v1/mcp/sessions` | viewer | The sessions of MCP clients that called a tool in the last 24 hours |
 | `POST /api/v1/mcp/sessions/endings` | admin | Ends one `session` |
+| `GET /api/v1/mcp/authorizations/{id}` | user | What [a program that signs in by itself](../guides/mcp-servers.md#programs-that-sign-in-by-themselves) asks the caller to allow. The consent page reads it |
+| `POST /api/v1/mcp/authorizations/{id}` | user | The caller's answer, `allow: true` or `false`. Answers with the address the browser goes to. A request is answered once |
+| `GET /api/v1/mcp/clients` | user | The programs the caller allowed. Viewers and admins see somebody else's with `user` |
+| `DELETE /api/v1/mcp/clients/{id}` | user | Takes a program's access away. People remove their own, admins anybody's |
 | `DELETE /api/v1/mcp/servers/{server}/connection` | user | Deletes your sign-in at a server. `revoked` says whether the server took its tokens back as well |
 | `GET /api/v1/users`, `/users/{id}`, `/users/{id}/budgets` | viewer | People and their budgets. With SCIM, the list also has [the people the identity provider sent](#people-and-groups) |
 | `GET /api/v1/groups`, `/groups/{id}` | viewer | [The groups rules can name](#people-and-groups), and the people in one of them |

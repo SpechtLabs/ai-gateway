@@ -1,0 +1,4 @@
+Error: `aigw mcp forget` needs one ID, from `aigw mcp programs`.
+  - Usage: aigw mcp forget <id> [flags]
+  - For example: `aigw mcp forget 0196f3a2-7c10-7d4e-9b3a-5e6f7a8b9c00`
+  - Run `aigw mcp forget --help` for more.

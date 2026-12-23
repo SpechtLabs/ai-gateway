@@ -1,0 +1,23 @@
+List the programs that signed in to an MCP server by themselves and may use
+it in your name: coding agents and editors that opened a page of the gateway,
+where you said yes. Each line is one program at one server, with when it was
+last used and when it has to ask again.
+
+`--user` shows somebody else's, which needs the viewer role. `aigw mcp forget`
+takes one away.
+
+Usage:
+  aigw mcp programs [flags]
+
+Examples:
+  aigw mcp programs
+  aigw mcp programs --user entra:0f6c2a
+
+Flags:
+  -h, --help                   help for programs
+      --user aigw users list   the ID of another person, from aigw users list
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

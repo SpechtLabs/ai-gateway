@@ -1,0 +1,5 @@
+ID                                    PROGRAM        SERVER  ALLOWED     LAST USED         ASKS AGAIN
+0196f3a2-7c10-7d4e-9b3a-5e6f7a8b9c00  Cursor         github  2026-12-23  2026-12-23 10:20  2027-01-22
+0196f3a2-7c11-7d4e-9b3a-5e6f7a8b9c01  Evil?[2J tool  linear  2026-12-23  2026-12-23 09:30  2026-12-23
+
+`aigw mcp forget <id>` takes one away.

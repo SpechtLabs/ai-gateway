@@ -85,6 +85,11 @@ type Caller struct {
 	// Cookie is set when a browser sent the request by itself. Another site
 	// could have caused it, so changes need more proof.
 	Cookie bool
+
+	// SignedIn is the caller as their sign-in described them, before the
+	// directory was asked. Whatever outlives this request keeps this one,
+	// and asks the directory again when it is used.
+	SignedIn identity.Principal
 }
 
 // Manager signs people in and recognizes them.
@@ -184,9 +189,9 @@ func (manager *Manager) Authenticate(request *http.Request) (Caller, humane.Erro
 			return Caller{}, verifyErr
 		}
 
-		principal, applyErr := manager.apply(principal)
+		applied, applyErr := manager.apply(principal)
 
-		return Caller{Principal: principal}, applyErr
+		return Caller{Principal: applied, SignedIn: principal}, applyErr
 	}
 
 	cookie, cookieErr := request.Cookie(manager.cookieName(sessionCookie))
@@ -229,12 +234,14 @@ func (manager *Manager) resume(ctx context.Context, key string) (Caller, humane.
 
 	// The session holds what the token said. What the directory says is
 	// asked now, so that it is never older than a few seconds.
-	principal, applyErr := manager.apply(identity.Principal{ID: found.User, Name: found.Name, Issuer: found.Issuer, Groups: found.Groups})
+	signedIn := identity.Principal{ID: found.User, Name: found.Name, Issuer: found.Issuer, Groups: found.Groups}
+
+	principal, applyErr := manager.apply(signedIn)
 	if applyErr != nil {
 		return Caller{}, applyErr
 	}
 
-	return Caller{Principal: principal, Cookie: true}, nil
+	return Caller{Principal: principal, Cookie: true, SignedIn: signedIn}, nil
 }
 
 func (manager *Manager) use(ctx context.Context, key string, now time.Time) humane.Error {

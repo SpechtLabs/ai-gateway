@@ -1190,6 +1190,71 @@ type MCP struct {
 	// Access decides who may use which groups of servers. Without any
 	// group, everyone who can sign in may use every server.
 	Access MCPAccess `mapstructure:"access"`
+
+	// Clients lets programs sign in with OAuth that can't get a token
+	// from `aigw`, such as Cursor, VS Code and Gemini CLI.
+	Clients MCPClients `mapstructure:"clients"`
+}
+
+// MCPClients makes the gateway the authorization server of its own MCP
+// endpoints. A program sends the person to the web UI, where they sign
+// in as for everything else and say yes to that program for one MCP
+// server. The program gets a token of the gateway for that server alone.
+type MCPClients struct {
+	// SignIn turns it on. Without it, MCP takes the tokens of the
+	// identity provider only, which `aigw` hands to a program.
+	SignIn bool `mapstructure:"signIn"`
+
+	// Keep is how long a person's yes lasts before a program has to ask
+	// again. Empty means 30 days where an identity provider sends its
+	// users by SCIM, and 12 hours where it doesn't: without SCIM the
+	// gateway only learns at a sign-in that somebody left or changed
+	// groups.
+	Keep time.Duration `mapstructure:"keep"`
+
+	// Documents lets a program name itself by the address of a document
+	// that describes it, which the gateway fetches. On unless set to
+	// false.
+	Documents *bool `mapstructure:"documents"`
+
+	// Known are the programs an administrator entered, for those that
+	// neither publish such a document nor register themselves.
+	Known []MCPClient `mapstructure:"known"`
+
+	// Registration lets programs register themselves.
+	Registration MCPRegistration `mapstructure:"registration"`
+}
+
+// UsesDocuments reports whether a program may name itself by the address
+// of a metadata document.
+func (clients MCPClients) UsesDocuments() bool {
+	return clients.Documents == nil || *clients.Documents
+}
+
+// MCPClient is a program an administrator entered.
+type MCPClient struct {
+	// ID is what the program sends as `client_id`.
+	ID string `mapstructure:"id"`
+
+	// Name is what people read on the consent page.
+	Name string `mapstructure:"name"`
+
+	// Redirects are the addresses a browser may be sent back to, as the
+	// program sends them. The port of an address on the person's own
+	// computer doesn't count.
+	Redirects []string `mapstructure:"redirects"`
+}
+
+// MCPRegistration lets programs register themselves, which Gemini CLI
+// and older clients need. A program that registers itself can only be
+// sent back to the person's own computer, or to one of Redirects.
+type MCPRegistration struct {
+	// Enabled turns it on.
+	Enabled bool `mapstructure:"enabled"`
+
+	// Redirects are addresses besides the person's own computer that a
+	// program may register, such as the scheme of a desktop app.
+	Redirects []string `mapstructure:"redirects"`
 }
 
 // MCPServer is one MCP server behind the gateway.

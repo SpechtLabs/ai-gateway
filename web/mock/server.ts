@@ -25,6 +25,19 @@ export function startMock(port: number): Server {
       return;
     }
 
+    if (url.pathname === "/auth/mock-program") {
+      // Stands for the page a real program shows on this computer once it has its answer.
+      const allowed = url.searchParams.get("result") === "allowed";
+      const program = (url.searchParams.get("program") ?? "The program").replace(/[<>&"]/g, "");
+      outgoing.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      outgoing.end(
+        `<!doctype html><title>${program}</title><body style="font:16px system-ui;margin:4rem auto;max-width:32rem">` +
+          `<h1>${program}</h1><p>${allowed ? "Signed in. You can close this tab." : "The sign-in was turned down."}</p>` +
+          `<p><small>This page stands for the program in the mock. <a href="/ui/tools">Back to the gateway</a></small></p>`,
+      );
+      return;
+    }
+
     const cookies = Object.fromEntries(
       (incoming.headers.cookie ?? "").split("; ").map((pair) => pair.split("=").map(decodeURIComponent)),
     );

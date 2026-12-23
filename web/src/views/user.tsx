@@ -28,6 +28,7 @@ import { groupHref, searchHref, sessionsHref } from "@/lib/navigation";
 import { rangeOf, useUrlState } from "@/lib/url-state";
 import { sumBy } from "@/lib/usage";
 import { useNow } from "@/lib/use-now";
+import { Programs, usePrograms } from "@/views/tool-programs";
 
 export function UserView() {
   const id = useSearchParams().get("id");
@@ -44,6 +45,7 @@ export function UserView() {
 function Detail({ id }: { id: string }) {
   const now = useNow();
   const { isAdmin } = useMe();
+  const programs = usePrograms(id);
   const [rangeValue, setRange] = useUrlState("range", "30");
   const range = rangeOf(rangeValue, now);
   const userPath = `/api/v1/users/${encodeURIComponent(id)}`;
@@ -143,6 +145,15 @@ function Detail({ id }: { id: string }) {
                   budgets.reload();
                 }}
               />
+            </Section>
+          )}
+
+          {programs.data?.enabled && programs.data.items.length > 0 && (
+            <Section
+              title="Programs"
+              description="Coding agents and editors this person allowed to use an MCP server in their name."
+            >
+              <Programs programs={programs} now={now} whose={user?.name || "this person"} canRemove={isAdmin} />
             </Section>
           )}
 

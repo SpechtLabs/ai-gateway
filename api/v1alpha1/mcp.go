@@ -459,3 +459,87 @@ type ToolSessionEndOrder struct {
 	// Reason is why, for the audit log.
 	Reason string `json:"reason,omitempty"`
 }
+
+// ClientAuthorization is what a program asks a person to allow: its
+// access to one MCP server in their name. The consent page shows it.
+type ClientAuthorization struct {
+	// ID identifies the request.
+	ID string `json:"id"`
+
+	// Problem says why the request can't be answered at all, such as a
+	// program the gateway doesn't know. Everything else is empty then.
+	Problem string `json:"problem,omitempty"`
+
+	// Client is the program's name, and ClientID what it calls itself.
+	Client   string `json:"client,omitempty"`
+	ClientID string `json:"clientId,omitempty"`
+
+	// Known says how the gateway knows the program: `entered` by an
+	// administrator, `document` for one that describes itself at the
+	// address that is its ID, or `registered` for one that registered
+	// itself, whose name is only what it said.
+	Known string `json:"known,omitempty"`
+
+	// RedirectTo is where the browser goes afterwards: a host name,
+	// `this computer`, or the app that registered a scheme.
+	RedirectTo string `json:"redirectTo,omitempty"`
+
+	// Server is the key of the MCP server and ServerTitle its name.
+	Server      string `json:"server,omitempty"`
+	ServerTitle string `json:"serverTitle,omitempty"`
+
+	// Allowed is false if the caller may not use the server, so that a
+	// yes would be refused.
+	Allowed bool `json:"allowed"`
+
+	// Days is how long a yes lasts before the program asks again, in
+	// days, and Hours the same for less than two days.
+	Days  int `json:"days,omitempty"`
+	Hours int `json:"hours,omitempty"`
+}
+
+// ClientDecision is a person's answer to a ClientAuthorization.
+type ClientDecision struct {
+	// Allow is the yes or the no.
+	Allow bool `json:"allow"`
+}
+
+// ClientRedirect is where the browser goes with the answer.
+type ClientRedirect struct {
+	// Redirect is the address of the program, with the answer.
+	Redirect string `json:"redirect"`
+}
+
+// ClientGrant is a program a person allowed to use one MCP server.
+type ClientGrant struct {
+	// ID identifies it.
+	ID string `json:"id"`
+
+	// User is the person and UserName their name.
+	User     string `json:"user"`
+	UserName string `json:"userName,omitempty"`
+
+	// Client is the program's name, and ClientID what it calls itself.
+	Client   string `json:"client"`
+	ClientID string `json:"clientId"`
+
+	// Server is the key of the MCP server and ServerTitle its name.
+	Server      string `json:"server"`
+	ServerTitle string `json:"serverTitle,omitempty"`
+
+	// CreatedAt is when the person said yes, UsedAt when the program
+	// last renewed its token, and ExpiresAt when it has to ask again.
+	CreatedAt time.Time `json:"createdAt"`
+	UsedAt    time.Time `json:"usedAt"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// ClientGrantList is the programs a person allowed.
+type ClientGrantList struct {
+	// Items are the most recently used first.
+	Items []ClientGrant `json:"items"`
+
+	// Enabled is false on a gateway where programs can't sign in this
+	// way, so that a page can leave the list out.
+	Enabled bool `json:"enabled"`
+}

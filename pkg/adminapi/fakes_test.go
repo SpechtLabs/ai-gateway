@@ -164,7 +164,9 @@ func (fakeCallers) Authenticate(request *http.Request) (session.Caller, humane.E
 
 	group, _, _ := strings.Cut(user, "-")
 
-	return session.Caller{ID: "entra:" + user, Name: user, Groups: []string{group}, Cookie: request.Header.Get("X-Test-Cookie") != ""}, nil
+	principal := identity.Principal{ID: "entra:" + user, Name: user, Groups: []string{group}}
+
+	return session.Caller{Principal: principal, SignedIn: principal, Cookie: request.Header.Get("X-Test-Cookie") != ""}, nil
 }
 
 type fakeCatalog struct{}

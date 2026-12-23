@@ -4,6 +4,7 @@
 import type {
   AuditEntry,
   Break,
+  ClientGrant,
   Grant,
   Model,
   ModelPrice,
@@ -19,6 +20,7 @@ import type {
 import { emptyUsage } from "../src/lib/usage.ts";
 import { type MockRefusal, stageFailures, stageRefusals } from "./health.ts";
 import { uuid7 } from "./ids.ts";
+import { stageClientGrants } from "./tool-clients.ts";
 import { type MockControl, stageControl } from "./tool-control.ts";
 import { stageReviews, stageTools } from "./tools.ts";
 
@@ -228,6 +230,10 @@ export interface MockData {
   tools: ToolServer[];
   reviews: Record<string, ToolReview>;
   control: MockControl;
+  /** Programs people allowed to use a server in their name. */
+  clientGrants: ClientGrant[];
+  /** Requests of programs somebody answered. */
+  answered: Set<string>;
 }
 
 function hashText(text: string): number {
@@ -781,6 +787,8 @@ export function generateData(now: number): MockData {
     tools,
     reviews: stageReviews(now),
     control: stageControl(now, users, tools),
+    clientGrants: stageClientGrants(now, me, users, tools),
+    answered: new Set(),
   };
 }
 

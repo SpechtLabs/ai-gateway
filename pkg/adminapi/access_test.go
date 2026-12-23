@@ -26,6 +26,10 @@ func expected(pattern string) (forUser, forViewer bool) {
 		"GET /api/v1/usage/events/{id}/decision", "GET /api/v1/refusals", "GET /api/v1/mcp/calls",
 		// A person's own sign-ins at MCP servers are theirs to change.
 		"GET /api/v1/mcp/servers", "POST /api/v1/mcp/servers/{server}/connection", "DELETE /api/v1/mcp/servers/{server}/connection",
+		// A program asks a person, and the person answers and sees what
+		// they allowed. Removing somebody else's is for admins, which
+		// TestTheProgramsAPersonAllowed checks.
+		"GET /api/v1/mcp/authorizations/{id}", "POST /api/v1/mcp/authorizations/{id}", "GET /api/v1/mcp/clients", "DELETE /api/v1/mcp/clients/{id}",
 		// Its handler refuses everybody who is no reader of content, which
 		// TestStoredContent checks.
 		"GET /api/v1/usage/events/{id}/content",

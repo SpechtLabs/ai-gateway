@@ -329,6 +329,95 @@ A helper in a project's `.mcp.json` runs without the credentials of the person, 
 Kilo Code, Pi and Zed can send a header only if it stands in their file or their environment.
 The gateway takes nothing but the short-lived token of the sign-in, so `aigw setup` writes no entry for them and says so.
 
+### Programs that sign in by themselves
+
+Some programs can't run a helper, and some people don't have `aigw`.
+For them the gateway can do what an MCP server of the open internet does: answer the program's first request with where to sign in, ask the person in the browser, and hand the program a token.
+The program needs nothing but the server's address, `<gateway>/mcp/<server>`.
+This is off until you turn it on, and it needs `store.postgres`:
+
+```yaml
+mcp:
+  clients:
+    signIn: true
+```
+
+A program then goes through these steps, all of them part of the MCP specification:
+
+1. It sends a request without a token, and the gateway answers `401` with the address of a document that names the gateway as the place to sign in.
+2. It opens the browser at the gateway. A person who is not signed in to the web UI signs in at the identity provider first.
+3. The gateway's own page says which program asks, which server it wants, where the answer goes and how long a yes lasts. The person allows it or doesn't.
+4. The program gets a token that works at this one server, as this one person, for an hour, and a second one to renew it with.
+
+Everything else stays as it is for a program with the helper.
+Access groups, approved tools, policies, the person's own sign-in at the server, the record of calls and the four switches under [Stop something now](#stop-something-now) apply to the person, whichever way their program signed in.
+The token is of no use for models, for the web UI or at another server.
+
+#### Which programs may ask
+
+A program has to be one the gateway can tell apart, because the page that asks the person names it.
+There are three ways, and the page says which one applies:
+
+| How the gateway knows it | What it takes | What the page says |
+|---|---|---|
+| You entered it under `mcp.clients.known` | Its `id`, a `name` and the addresses it may be answered at | "An administrator of this gateway added it." |
+| It publishes a document about itself and uses the document's `https` address as its ID | Nothing. On unless `mcp.clients.documents` is `false` | "It describes itself at `<host>`, and the gateway read that page." |
+| It registered itself | `mcp.clients.registration.enabled: true` | A warning that nobody checked its name |
+
+Newer programs publish such a document, VS Code among them.
+Gemini CLI and older programs register themselves, which is why registration exists and why it is off by default: a program that registers itself picks its own name.
+The gateway therefore only lets it be answered on the person's own computer, at `localhost` or `127.0.0.1`, or at an address you listed under `mcp.clients.registration.redirects`.
+
+The gateway never sends a browser to an address a program didn't register.
+A request from a program it doesn't know, or with such an address, ends on a page of the gateway that says so, and the program hears nothing.
+
+```yaml
+mcp:
+  clients:
+    signIn: true
+    keep: 168h
+    known:
+      - id: acme-editor
+        name: Acme Editor
+        redirects: ["http://127.0.0.1/callback", "acme-editor://oauth"]
+    registration:
+      enabled: true
+```
+
+The port of an address on the person's own computer doesn't count, because such programs listen on another one at every start.
+Every other address has to match what the program sends letter for letter.
+
+#### How long a yes lasts
+
+`mcp.clients.keep` says when a program has to ask again.
+Without it that is 30 days where the identity provider sends its users by SCIM, and 12 hours where it doesn't.
+The difference is what the gateway can know: with SCIM it hears that somebody left or changed groups, and without it only a new sign-in tells.
+
+Whatever the time, the gateway checks at every renewal, once an hour, that the person is neither blocked nor deactivated and may still use the server, and it checks a block on every single request.
+
+People see what they allowed under **Tools**, **Programs**, and with `aigw mcp programs`, and remove one there or with `aigw mcp forget <id>`.
+What the program holds stops working within seconds.
+Admins do the same on a person's page, and the audit log has both the yes and the removal.
+
+#### What the gateway keeps
+
+The gateway signs nothing and holds no key for this.
+A token is a random string, and the gateway keeps only its SHA-256 digest: the hourly token in Redis, the one for renewals in Postgres.
+Somebody who reads either store can't use what they find.
+
+A token for renewals works once.
+The gateway gives a new one with every renewal, and takes the old one for 60 seconds more, so that two windows of one program that renew at the same moment both go on.
+After that an old one means it was copied, and the gateway ends everything the person allowed with that answer.
+
+If Redis is away, a replica goes on taking the tokens it has seen in the last 5 minutes, and answers `503` to the others.
+If Postgres is away, renewals answer `503`, and no program is told to sign in again.
+
+#### What is not confirmed
+
+The flow is tested from the gateway's side, against the specification and with a script that plays the program through the load balancer.
+No run with VS Code, Cursor, Claude Code or Gemini CLI as the program has confirmed it yet.
+Claude Code is the reason sign-in is off by default: whether it prefers this sign-in over its helper once a `401` offers one is not known, and an entry from `aigw setup` must keep working.
+
 ## What the gateway does with a request
 
 It speaks two generations of the protocol to clients and to servers, and translates between them.

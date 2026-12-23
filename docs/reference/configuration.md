@@ -376,6 +376,12 @@ A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
 | `servers.<key>.oauth.scopes` | list | empty | The permissions to ask for. Empty asks for what the server names |
 | `servers.<key>.oauth.metadataUrl` | string | empty | The authorization server's metadata document, for a server that doesn't say where it is. `https` |
 | `servers.<key>.oauth.resource` | string | the server's address | What the gateway names as the resource of the token. `none` leaves it out, which Entra ID needs |
+| `clients.signIn` | bool | `false` | Lets [programs sign in by themselves](../guides/mcp-servers.md#programs-that-sign-in-by-themselves) with OAuth, with the gateway as the authorization server of its own MCP addresses. Needs `store.postgres` and at least one server |
+| `clients.keep` | duration | `720h` with `scim`, else `12h` | How long a person's yes lasts before a program has to ask again |
+| `clients.documents` | bool | `true` | Takes a program that names itself by the `https` address of a document about itself. The gateway fetches that address with [the checks of an MCP server's address](../guides/mcp-servers.md#add-a-server) and follows no redirect |
+| `clients.known[]` | list | empty | Programs you entered: `id`, `name` and `redirects`, the addresses a browser may be sent back to. The port of an address on the person's own computer doesn't count |
+| `clients.registration.enabled` | bool | `false` | Lets a program register itself, which Gemini CLI needs. Such a program picks its own name, and the page that asks the person says so |
+| `clients.registration.redirects` | list | empty | Addresses besides `localhost` and `127.0.0.1` that such a program may register, each matched letter for letter |
 | `vault.active` | string | empty | ID of the key that seals new sign-ins. Needed as soon as one server has `auth: user` |
 | `vault.keys[]` | list | empty | Keys as in [`sealing`](#sealing): `id`, `secret` and `kmsKey`. The `serve` and the `admin` role read them. Use other keys than `sealing` has |
 | `servers.<key>.private` | boolean | `false` | Allows an address inside a private network. Without it the gateway refuses private, loopback and link-local addresses |

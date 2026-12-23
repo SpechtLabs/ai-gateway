@@ -50,6 +50,7 @@ The value appears nowhere, and a policy never sees it either.
 Usage events stay for `store.keepEvents`, 400 days by default.
 The record of a refused request, which has codes, names and numbers and nothing of the prompt, stays for `store.keepRefusals`, 30 days by default.
 The record of a call of an MCP tool says who called which tool and what the gateway decided, never what the call carried or returned, and stays for `mcp.keepCalls`, 90 days by default.
+A program a person allowed to use an MCP server is kept with its name, the person's name and groups at that moment, and the digests of its tokens, until the person removes it or its time is over; a program that registered itself is deleted 30 days after nobody uses it any more.
 A switch an administrator pulled on MCP is kept with who pulled it and why until it is lifted; an ended session is kept for a day.
 
 ## Content in traces is a setting

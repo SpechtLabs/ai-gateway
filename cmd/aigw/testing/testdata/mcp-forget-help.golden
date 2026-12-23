@@ -1,0 +1,20 @@
+Take away what you allowed a program: it can no longer use the server in your
+name. What it holds stops working within seconds, on every copy of it that
+signed in with that answer, and it has to ask again.
+
+Your own sign-in at the server stays: `aigw mcp disconnect` removes that.
+Admins take away anybody's, and the audit log names them.
+
+Usage:
+  aigw mcp forget <id> [flags]
+
+Examples:
+  aigw mcp forget 0196f3a2-7c10-7d4e-9b3a-5e6f7a8b9c00
+
+Flags:
+  -h, --help   help for forget
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")

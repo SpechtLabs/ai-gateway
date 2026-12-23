@@ -1,0 +1,25 @@
+{
+  "items": [
+    {
+      "id": "0196f3a2-7c10-7d4e-9b3a-5e6f7a8b9c00",
+      "user": "entra:object-ada",
+      "client": "Cursor",
+      "clientId": "cursor",
+      "server": "github",
+      "createdAt": "2026-12-23T09:30:00Z",
+      "usedAt": "2026-12-23T10:20:00Z",
+      "expiresAt": "2027-01-22T09:30:00Z"
+    },
+    {
+      "id": "0196f3a2-7c11-7d4e-9b3a-5e6f7a8b9c01",
+      "user": "entra:object-ada",
+      "client": "Evil\u001b[2J tool",
+      "clientId": "dyn_41c0",
+      "server": "linear",
+      "createdAt": "2026-12-23T09:30:00Z",
+      "usedAt": "2026-12-23T09:30:00Z",
+      "expiresAt": "2026-12-23T21:30:00Z"
+    }
+  ],
+  "enabled": true
+}

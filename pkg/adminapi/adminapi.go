@@ -124,6 +124,9 @@ type Handler struct {
 	numbers      ShadowNumbers
 	review       ToolReview
 	control      ToolControl
+	clients      ClientSignIn
+	serverTitles map[string]string
+	keepClients  time.Duration
 	tools        ToolServers
 	candidates   []string
 	signIn       http.Handler

@@ -136,6 +136,36 @@ table mcp_calls
   CREATE INDEX mcp_calls_user ON mcp_calls USING btree (user_id, at DESC)
   CREATE INDEX mcp_calls_with_session ON mcp_calls USING btree (at) WHERE ((record ->> 'session'::text) <> ''::text)
   CREATE UNIQUE INDEX mcp_calls_pkey ON mcp_calls USING btree (id)
+table mcp_client_grants
+  id uuid not null
+  created_at timestamp with time zone not null
+  used_at timestamp with time zone not null
+  expires_at timestamp with time zone not null
+  user_id text not null
+  client_id text not null
+  client_name text not null
+  server text not null
+  person jsonb not null
+  CREATE INDEX mcp_client_grants_expiry ON mcp_client_grants USING btree (expires_at)
+  CREATE INDEX mcp_client_grants_user ON mcp_client_grants USING btree (user_id)
+  CREATE UNIQUE INDEX mcp_client_grants_pkey ON mcp_client_grants USING btree (id)
+table mcp_client_tokens
+  grant_id uuid not null
+  created_at timestamp with time zone not null
+  superseded_at timestamp with time zone
+  refresh text not null
+  access text not null
+  CREATE INDEX mcp_client_tokens_access ON mcp_client_tokens USING btree (access)
+  CREATE INDEX mcp_client_tokens_grant ON mcp_client_tokens USING btree (grant_id)
+  CREATE UNIQUE INDEX mcp_client_tokens_pkey ON mcp_client_tokens USING btree (refresh)
+  mcp_client_tokens_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES mcp_client_grants(id) ON DELETE CASCADE
+table mcp_clients
+  created_at timestamp with time zone not null
+  used_at timestamp with time zone not null
+  id text not null
+  name text not null
+  redirects jsonb not null
+  CREATE UNIQUE INDEX mcp_clients_pkey ON mcp_clients USING btree (id)
 table mcp_stops
   at timestamp with time zone not null
   until timestamp with time zone

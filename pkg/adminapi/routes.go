@@ -43,6 +43,9 @@ type call struct {
 
 	principal identity.Principal
 	role      role
+
+	// signedIn is the caller before the directory was asked.
+	signedIn identity.Principal
 }
 
 // seesAll reports whether the caller may look at other people's usage.
@@ -96,6 +99,8 @@ func (handler *Handler) routes() []route {
 		{pattern: "GET /api/v1/mcp/control", need: roleViewer, handle: handler.toolControl},
 		{pattern: "GET /api/v1/mcp/connections", need: roleViewer, handle: handler.toolConnections},
 		{pattern: "GET /api/v1/mcp/sessions", need: roleViewer, handle: handler.toolSessions},
+		{pattern: "GET /api/v1/mcp/authorizations/{id}", need: roleUser, handle: handler.clientAuthorization},
+		{pattern: "GET /api/v1/mcp/clients", need: roleUser, handle: handler.clientGrants},
 		{pattern: "GET /api/v1/users", need: roleViewer, handle: handler.users},
 		{pattern: "GET /api/v1/users/{id}", need: roleViewer, handle: handler.user},
 		{pattern: "GET /api/v1/users/{id}/budgets", need: roleViewer, handle: handler.userBudgets},
@@ -117,6 +122,8 @@ func (handler *Handler) routes() []route {
 		{pattern: "DELETE /api/v1/mcp/servers/{server}/disabled", need: roleAdmin, changes: true, handle: handler.enableServer},
 		{pattern: "POST /api/v1/mcp/disconnections", need: roleAdmin, changes: true, handle: handler.disconnectPerson},
 		{pattern: "POST /api/v1/mcp/sessions/endings", need: roleAdmin, changes: true, handle: handler.endSession},
+		{pattern: "POST /api/v1/mcp/authorizations/{id}", need: roleUser, changes: true, handle: handler.decideClient},
+		{pattern: "DELETE /api/v1/mcp/clients/{id}", need: roleUser, changes: true, handle: handler.endClientGrant},
 		{pattern: "POST /api/v1/users/{id}/block", need: roleAdmin, changes: true, handle: handler.block},
 		{pattern: "DELETE /api/v1/users/{id}/block", need: roleAdmin, changes: true, handle: handler.unblock},
 		{pattern: "POST /api/v1/grants", need: roleAdmin, changes: true, handle: handler.addGrant},
@@ -195,7 +202,7 @@ func (handler *Handler) admit(route route, request *http.Request) (call, humane.
 		return call{}, refusal(http.StatusForbidden, humane.New("This needs the viewer or admin role.", "Ask an admin for the role."))
 	}
 
-	return call{Request: request, principal: caller.Principal, role: granted}, nil
+	return call{Request: request, principal: caller.Principal, role: granted, signedIn: caller.SignedIn}, nil
 }
 
 // roleOf returns the caller's role. A blocked admin is an ordinary user.

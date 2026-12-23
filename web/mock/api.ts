@@ -7,6 +7,10 @@ import type {
   AuditList,
   Budget,
   BudgetList,
+  ClientAuthorization,
+  ClientGrant,
+  ClientGrantList,
+  ClientRedirect,
   Config,
   Decision,
   Discovery,
@@ -49,6 +53,7 @@ import { healthReport } from "./health.ts";
 import { uuid7 } from "./ids.ts";
 import { refusalsOf, refusedDecision } from "./refusals.ts";
 import { stageCalls } from "./tool-calls.ts";
+import { authorizationOf } from "./tool-clients.ts";
 import { controlState, disconnect, stopFor } from "./tool-control.ts";
 import { approveTools, checkTools, endConnection, revokeTool, startConnection } from "./tools.ts";
 
@@ -205,6 +210,50 @@ function reviewTools(data: MockData, request: MockRequest, path: string[], now: 
   return result;
 }
 
+/** Shows what a program asks for, or takes the person's answer to it. */
+function answerProgram(
+  data: MockData,
+  request: MockRequest,
+  id: string,
+  now: number,
+): ClientAuthorization | ClientRedirect {
+  const asked = authorizationOf(id, data.tools, data.answered);
+  if (!asked) {
+    throw new Failure(404, "This request ran out, or was answered already.", [
+      "Go back to the program and start the sign-in again.",
+    ]);
+  }
+  if (request.method === "GET") return asked;
+
+  const allow = request.body.allow === true;
+  if (allow && !asked.allowed) {
+    throw new Failure(403, `You may not use ${asked.serverTitle}.`, ["Ask an administrator for access."]);
+  }
+  data.answered.add(id);
+  if (allow) {
+    data.clientGrants.unshift({
+      id: uuid7(now, Math.random),
+      user: me,
+      userName: "Eva Example",
+      client: asked.client ?? "",
+      clientId: asked.clientId ?? "",
+      server: asked.server ?? "",
+      serverTitle: asked.serverTitle,
+      createdAt: new Date(now).toISOString(),
+      usedAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + (asked.hours ? asked.hours * 3_600_000 : (asked.days ?? 30) * day)).toISOString(),
+    });
+    record(data, now, "mcp.client.allow", me, {
+      program: asked.client ?? "",
+      client: asked.clientId ?? "",
+      server: asked.server ?? "",
+    });
+  }
+  // A real program listens on this computer. The mock has a page that stands for it.
+  const answer = new URLSearchParams({ program: asked.client ?? "", result: allow ? "allowed" : "denied" });
+  return { redirect: `/auth/mock-program?${answer}` };
+}
+
 function route(data: MockData, request: MockRequest, now: number): unknown {
   const { method, url, cookies } = request;
   const params = url.searchParams;
@@ -238,8 +287,8 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
   if (cookies.mock_without && url.pathname.startsWith(cookies.mock_without)) {
     throw new Failure(404, "There is no such endpoint.", ["Check the path."]);
   }
-  // A person's own sign-ins at MCP servers are theirs to change.
-  const own = url.pathname.startsWith("/api/v1/mcp/servers/");
+  // A person's own sign-ins at MCP servers, and the programs they allowed, are theirs to change.
+  const own = ["servers", "authorizations", "clients"].some((part) => url.pathname.startsWith(`/api/v1/mcp/${part}/`));
   if (method !== "GET") {
     if (role !== "admin" && !own) throw new Failure(403, "Only admins can change this.", ["Ask an admin."]);
     if (!request.csrf) throw new Failure(403, "The X-Aigw-Csrf header is missing.", ["Send X-Aigw-Csrf: 1."]);
@@ -467,6 +516,17 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
       return controlState(data.control, data.tools, removed) satisfies ToolControl;
     }
     case "GET mcp/*": {
+      if (path[1] === "clients") {
+        const whose = params.get("user");
+        if (role === "user" && whose && whose !== me) {
+          throw new Failure(403, "You can only see the programs you allowed yourself.", ["Leave out the user."]);
+        }
+        const enabled = cookies.mock_without !== "client-sign-in";
+        return {
+          enabled,
+          items: data.clientGrants.filter((grant) => enabled && !empty && grant.user === (whose ?? me)),
+        } satisfies ClientGrantList;
+      }
       if (path[1] === "control" || path[1] === "connections" || path[1] === "sessions") {
         readAll();
         if (path[1] === "control") return controlState(data.control, empty ? [] : data.tools) satisfies ToolControl;
@@ -505,6 +565,18 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
     case "GET mcp/*/*":
     case "POST mcp/*/*":
     case "DELETE mcp/*/*": {
+      if (path[1] === "authorizations") return answerProgram(data, request, path[2], now);
+      if (path[1] === "clients") {
+        const grant = data.clientGrants.find(({ id, user }) => id === path[2] && (role === "admin" || user === me));
+        if (!grant) throw new Failure(404, "There is no such program.", ["It may have been removed already."]);
+        data.clientGrants = data.clientGrants.filter((held) => held !== grant);
+        record(data, now, "mcp.client.revoke", grant.user, {
+          program: grant.client,
+          client: grant.clientId,
+          server: grant.server,
+        });
+        return grant satisfies ClientGrant;
+      }
       if (path[1] === "sessions") {
         const { session, reason } = request.body as { session?: string; reason?: string };
         const held = data.control.sessions.find((item) => item.session === session);

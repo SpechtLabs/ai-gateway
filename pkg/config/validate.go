@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"maps"
+	"net"
 	"net/url"
 	"reflect"
 	"regexp"
@@ -586,6 +587,8 @@ func (config *Config) checkMCP(found *problems) {
 		config.checkMCPServer(found, key, config.MCP.Servers[key])
 	}
 
+	config.checkMCPClients(found)
+
 	for _, name := range slices.Sorted(maps.Keys(config.MCP.Groups)) {
 		checkPatterns(found, fmt.Sprintf("the group %q of `mcp.groups`", name), config.MCP.Groups[name])
 	}
@@ -604,6 +607,92 @@ func (config *Config) checkMCP(found *problems) {
 	for _, name := range slices.Compact(named) {
 		if _, known := config.MCP.Groups[name]; !known {
 			found.addf("`mcp.access` names the group %q, which is not in `mcp.groups`.", name)
+		}
+	}
+}
+
+// redirectAddress reports whether a browser can be sent to an address
+// after a sign-in: HTTPS, HTTP on the person's own computer, or the
+// scheme of an app.
+func redirectAddress(address string) bool {
+	parsed, parseErr := url.Parse(address)
+	if parseErr != nil || !parsed.IsAbs() || parsed.Fragment != "" || parsed.User != nil {
+		return false
+	}
+
+	switch parsed.Scheme {
+	case "https":
+		return parsed.Host != ""
+	case "http":
+		host := parsed.Hostname()
+		ip := net.ParseIP(host)
+
+		return host == "localhost" || (ip != nil && ip.IsLoopback())
+	case "javascript", "data", "file":
+		return false
+	default:
+		return true
+	}
+}
+
+func (config *Config) checkMCPClients(found *problems) {
+	clients := config.MCP.Clients
+
+	if !clients.SignIn {
+		if len(clients.Known) > 0 || clients.Registration.Enabled {
+			found.addf("`mcp.clients` names programs or lets them register, and `mcp.clients.signIn` is off. Set it to true, or remove the rest.")
+		}
+
+		return
+	}
+
+	if len(config.MCP.Servers) == 0 {
+		found.addf("`mcp.clients.signIn` is on, and `mcp.servers` is empty. Add a server, or turn it off.")
+	}
+
+	if config.Store.Postgres.Address == "" {
+		found.addf("`mcp.clients.signIn` needs `store.postgres`: what people allowed is kept in the database. Set `store.postgres.address`, or turn it off.")
+	}
+
+	if clients.Keep != 0 && clients.Keep < time.Hour {
+		found.addf("Set `mcp.clients.keep` to at least `1h`: a program renews its token every hour.")
+	}
+
+	config.checkKnownClients(found)
+
+	for _, redirect := range clients.Registration.Redirects {
+		if !redirectAddress(redirect) {
+			found.addf("`mcp.clients.registration.redirects` has %q. It has to be HTTPS or the scheme of an app, and have no fragment.", redirect)
+		}
+	}
+}
+
+// checkKnownClients looks at the programs an administrator entered.
+func (config *Config) checkKnownClients(found *problems) {
+	seen := map[string]bool{}
+
+	for position, client := range config.MCP.Clients.Known {
+		where := fmt.Sprintf("`mcp.clients.known[%d]`", position)
+
+		switch {
+		case client.ID == "" || client.Name == "":
+			found.addf("Give %s an `id` and a `name`.", where)
+		case seen[client.ID]:
+			found.addf("%s has the `id` %q, which another entry has too.", where, client.ID)
+		case strings.HasPrefix(client.ID, "aigw_") || strings.Contains(client.ID, "://"):
+			found.addf("%s has the `id` %q. An address names a program that describes itself, and `aigw_` starts the IDs the gateway hands out. Pick another.", where, client.ID)
+		}
+
+		seen[client.ID] = true
+
+		if len(client.Redirects) == 0 {
+			found.addf("Give %s at least one address under `redirects`.", where)
+		}
+
+		for _, redirect := range client.Redirects {
+			if !redirectAddress(redirect) {
+				found.addf("%s has the redirect address %q. It has to be HTTPS, HTTP on `localhost` or `127.0.0.1`, or the scheme of an app, and have no fragment.", where, redirect)
+			}
 		}
 	}
 }

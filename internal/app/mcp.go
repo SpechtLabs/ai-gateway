@@ -73,7 +73,7 @@ func (serving *serving) mcp(ctx context.Context, found *handlers) (*mcpendpoint.
 
 	return mcpendpoint.New(found.verifier, servers, policy, serving.signals.Logger,
 		mcpendpoint.WithBlocked(serving.watcher.Blocked), mcpendpoint.WithPublicURL(settings.Server.PublicURL), mcpendpoint.WithDashboard(settings.DashboardURL()),
-		mcpendpoint.WithVersion(serving.version), mcpendpoint.WithCalls(found.calls), mcpendpoint.WithStops(stops), mcpendpoint.WithTools(gate.New(book, found.engine, known, options...))), nil
+		mcpendpoint.WithVersion(serving.version), mcpendpoint.WithCalls(found.calls), mcpendpoint.WithStops(stops), serving.clientSignIn(found.people.apply), mcpendpoint.WithTools(gate.New(book, found.engine, known, options...))), nil
 }
 
 // upstreams builds the clients that talk to the MCP servers, by key.

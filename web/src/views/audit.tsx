@@ -27,6 +27,8 @@ const actions: Record<string, string> = {
   "mcp.server.disable": "Switched an MCP server off",
   "mcp.server.enable": "Switched an MCP server on again",
   "mcp.session.end": "Ended an MCP session",
+  "mcp.client.allow": "Allowed a program to use an MCP server",
+  "mcp.client.revoke": "Took a program's access to an MCP server away",
   "mcp.user.disconnect": "Disconnected a person from MCP servers",
 };
 
@@ -63,6 +65,9 @@ const details: Record<string, (value: string, now: number) => Detail> = {
   removed: (value) => ({ name: "sign-ins removed at", value: value || "none" }),
   disconnect: (value) => ({ name: "sign-ins removed", value }),
   session: (value) => ({ name: "session", value, id: true }),
+  program: (value) => ({ name: "program", value }),
+  client: (value) => ({ name: "calls itself", value }),
+  redirect: (value) => ({ name: "answered at", value }),
 };
 
 /** What an entry says beyond who did what to whom: the reason first, IDs last. */

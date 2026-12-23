@@ -20,20 +20,29 @@ import { useUrlState } from "@/lib/url-state";
 import { useNow } from "@/lib/use-now";
 import { ToolCalls } from "@/views/tool-calls";
 import { ToolControlView } from "@/views/tool-control";
+import { Programs, usePrograms } from "@/views/tool-programs";
 
-type View = "servers" | "calls" | "admin";
+type View = "servers" | "programs" | "calls" | "admin";
 
-const views: readonly { value: View; label: string }[] = [
-  { value: "servers", label: "Servers" },
-  { value: "calls", label: "Calls" },
-];
-
-// Viewers and admins also get the switches that end access.
-const withAdmin: readonly { value: View; label: string }[] = [...views, { value: "admin", label: "Stop access" }];
+/**
+ * Programs are listed only where they can sign in by themselves, and
+ * viewers and admins also get the switches that end access.
+ */
+function viewsFor(programs: boolean, canView: boolean): { value: View; label: string }[] {
+  const all: { value: View; label: string; shown: boolean }[] = [
+    { value: "servers", label: "Servers", shown: true },
+    { value: "programs", label: "Programs", shown: programs },
+    { value: "calls", label: "Calls", shown: true },
+    { value: "admin", label: "Stop access", shown: canView },
+  ];
+  return all.filter(({ shown }) => shown).map(({ value, label }) => ({ value, label }));
+}
 
 const descriptions: Record<View, string> = {
   servers:
     "MCP servers your coding agent reaches through the gateway. Some want to know who you are: you sign in to them once, here, and the gateway keeps that sign-in for your requests alone.",
+  programs:
+    "Coding agents and editors that signed in to a server by themselves. Each one asked you first, on a page of the gateway, and can use one server in your name until you remove it here or its time is over.",
   calls:
     "Every call of a tool that went through the gateway, and every call it refused. The gateway keeps who called what and what it decided. It never keeps what a call said or what came back.",
   admin:
@@ -53,7 +62,9 @@ export function ToolsView() {
   const [ended, setEnded] = useState<Ended>();
   const items = servers.data?.items;
   const [show, setShow] = useUrlState("show", "servers");
-  const view: View = show === "calls" ? "calls" : show === "admin" && canView ? "admin" : "servers";
+  const programs = usePrograms();
+  const options = viewsFor(Boolean(programs.data?.enabled), canView);
+  const view: View = options.find(({ value }) => value === show)?.value ?? "servers";
   const off = view === "servers" ? items?.find((server) => server.off)?.off : undefined;
   const everything = Boolean(off) && Boolean(items?.every((server) => server.off));
 
@@ -66,8 +77,9 @@ export function ToolsView() {
       />
       {/* The page stacks its parts at full width, and the choice is only as wide as its words. */}
       <div>
-        <Segmented label="What to show" value={view} options={canView ? withAdmin : views} onChange={setShow} />
+        <Segmented label="What to show" value={view} options={options} onChange={setShow} />
       </div>
+      {view === "programs" && <Programs programs={programs} now={now} />}
       {view === "calls" && <ToolCalls servers={items ?? []} now={now} />}
       {view === "admin" && <ToolControlView now={now} />}
       {view === "servers" && everything && off && <OffNote stop={off} now={now} />}

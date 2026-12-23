@@ -44,6 +44,7 @@ func NewCommand(optionFunctions ...Option) *cobra.Command {
 	})
 	support.AddAddressFlag(cmd)
 	cmd.AddCommand(support.Everyday(newGetCommand(opts), newConnectCommand(opts), newDisconnectCommand(opts), newHeadersCommand(opts),
+		newProgramsCommand(opts), newForgetCommand(opts),
 		newReviewCommand(opts), newApproveCommand(opts), newRevokeCommand(opts), newCallsCommand(opts),
 		newSwitchesCommand(opts), newSessionsCommand(opts), newConnectionsCommand(opts), newEndCommand(opts), newDisableCommand(opts), newEnableCommand(opts),
 		newOffCommand(opts), newOnCommand(opts))...)

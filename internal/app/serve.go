@@ -35,6 +35,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/identity/jwt"
 	"github.com/spechtlabs/ai-gateway/pkg/lifecycle"
 	mcpendpoint "github.com/spechtlabs/ai-gateway/pkg/mcp/endpoint"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/issuer"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/journal"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/budget"
 	"github.com/spechtlabs/ai-gateway/pkg/provider"
@@ -115,7 +116,7 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 	gate := retention.NewGate(residencies(settings))
 	watcher := snapshot.New(store, gate, signals.Logger)
 	shared := grace.New(stateotel.New(store, signals.Tracer), watcher.Blocked, signals.Logger)
-	serving := &serving{settings: settings, connections: connections, gate: gate, watcher: watcher, shared: shared, metrics: metrics, signals: signals, counters: store, contents: store, denials: store, calls: store, vault: store, replica: processID(), version: app.build.Version}
+	serving := &serving{settings: settings, connections: connections, gate: gate, watcher: watcher, shared: shared, metrics: metrics, signals: signals, counters: store, contents: store, denials: store, calls: store, vault: store, values: store, replica: processID(), version: app.build.Version}
 	serving.refusals = refused.New(store, serving.replica)
 
 	handlers, handlersErr := serving.handlers(ctx)
@@ -205,6 +206,7 @@ type serving struct {
 	denials     state.Denials
 	calls       state.Calls
 	vault       state.Vault
+	values      issuer.Reader
 	refusals    *refused.Tally
 	replica     string
 	version     string
@@ -241,6 +243,7 @@ type handlers struct {
 	inference *endpoint.Handler
 	tools     *mcpendpoint.Handler
 	verifier  identity.Verifier
+	people    provisioned
 	engine    *policy.Engine
 	scanner   *secret.Scanner
 	kept      *keep.Keeper
@@ -312,9 +315,9 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 		return nil, catalogErr
 	}
 
-	verifier := serving.verifier()
+	verifier, people := serving.verifier()
 	limits := endpoint.WithBodyLimits(settings.Server.MaxBodyMiB<<20, settings.Server.MaxBufferedMiB<<20)
-	found := &handlers{verifier: verifier, engine: engine, scanner: scanner, mirror: mirror, kept: serving.keeper(keys, logger), denied: refused.NewRecorder(serving.denials, refused.WithRecorderLogger(logger), refused.WithDropped(serving.metrics.RefusalDropped))}
+	found := &handlers{verifier: verifier, people: people, engine: engine, scanner: scanner, mirror: mirror, kept: serving.keeper(keys, logger), denied: refused.NewRecorder(serving.denials, refused.WithRecorderLogger(logger), refused.WithDropped(serving.metrics.RefusalDropped))}
 
 	found.inference = endpoint.New(verifier, decider, execute.New(serving.shared, providers, serving.replica, append(slices.Clone(executing), execute.WithMirror(mirror))...),
 		logger, serving.signals.Tracer, limits, endpoint.WithRules(screening), endpoint.WithAutoModels(serving.shared),
@@ -369,11 +372,11 @@ func (replaying *replaying) handler(store state.Store, caller provider.Provider,
 
 // verifier accepts the tokens of the configured issuers and applies what
 // the identity provider sent by SCIM.
-func (serving *serving) verifier() identity.Verifier {
+func (serving *serving) verifier() (identity.Verifier, provisioned) {
 	verifier, people := newProvisioned(serving.settings, jwt.New(serving.settings.Auth.Issuers))
 	people.watch(serving.watcher)
 
-	return verifier
+	return verifier, people
 }
 
 func (serving *serving) newMirror() (*shadow.Mirror, humane.Error) {
