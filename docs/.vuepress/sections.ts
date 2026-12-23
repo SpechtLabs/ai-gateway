@@ -37,7 +37,10 @@ const sections: Section[] = [
     text: "Understanding",
     icon: "mdi:lightbulb",
     directory: "understanding",
-    extra: [{ text: "The plan and its reasons", link: "/plan.html", icon: "mdi:map", order: 100 }],
+    extra: [
+      { text: "The plan and its reasons", link: "/plan.html", icon: "mdi:map", order: 100 },
+      { text: "The MCP gateway plan", link: "/mcp-plan.html", icon: "mdi:connection", order: 101 },
+    ],
   },
 ];
 
