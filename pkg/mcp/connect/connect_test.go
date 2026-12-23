@@ -15,6 +15,7 @@ import (
 	"github.com/spechtlabs/go-otel-utils/otelzap"
 	"go.uber.org/zap"
 
+	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/keyring"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/connect"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/grant"
@@ -56,6 +57,11 @@ type fixture struct {
 	keeper   *grant.Keeper
 	flow     *connect.Flow
 	values   *values
+	recorded []string
+}
+
+func (setup *fixture) record(_ context.Context, entry v1alpha1.AuditEntry) {
+	setup.recorded = append(setup.recorded, entry.Actor+" "+entry.Target+" "+entry.Details["result"])
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -280,7 +286,8 @@ func TestCallback(t *testing.T) {
 	logger := otelzap.New(zap.NewNop())
 
 	mux := http.NewServeMux()
-	connect.NewHandler(setup.flow, func(*http.Request) (string, bool) { return who, who != "" }, "/aigw", logger).Register(mux)
+	connect.NewHandler(setup.flow, func(*http.Request) (string, bool) { return who, who != "" },
+		connect.WithPrefix("/aigw"), connect.WithLogger(logger), connect.WithRecord(setup.record)).Register(mux)
 
 	address, _ := setup.flow.Begin(t.Context(), eva, "private")
 	answer := setup.decide(t, address, "allow")
@@ -318,6 +325,11 @@ func TestCallback(t *testing.T) {
 
 	if target.Query().Get("result") != "expired" {
 		t.Fatalf("a second use went to %q", target)
+	}
+
+	// The sign-in is in the audit log once. The link that ran out isn't.
+	if len(setup.recorded) != 1 || setup.recorded[0] != eva+" private connected" {
+		t.Fatalf("the audit log got %v", setup.recorded)
 	}
 
 	document := httptest.NewRecorder()

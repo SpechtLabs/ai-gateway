@@ -1,6 +1,7 @@
 package connect
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -8,7 +9,14 @@ import (
 
 	"github.com/spechtlabs/go-otel-utils/otelzap"
 	"go.uber.org/zap"
+
+	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 )
+
+// ActionConnect is the audit log's action for a sign-in at an MCP server
+// that came back from its authorization server. Its target is the server,
+// and the result is among its details.
+const ActionConnect = "mcp.connect"
 
 // Handler takes the browser back from an authorization server.
 type Handler struct {
@@ -16,13 +24,39 @@ type Handler struct {
 	who    func(request *http.Request) (string, bool)
 	prefix string
 	logger *otelzap.Logger
+	record func(ctx context.Context, entry v1alpha1.AuditEntry)
+}
+
+// HandlerOption changes how a handler is built.
+type HandlerOption func(*Handler)
+
+// WithPrefix sets the path of the dashboard's address, which a proxy
+// takes away before a request gets here.
+func WithPrefix(prefix string) HandlerOption {
+	return func(handler *Handler) { handler.prefix = prefix }
+}
+
+// WithLogger sets where the handler logs.
+func WithLogger(logger *otelzap.Logger) HandlerOption {
+	return func(handler *Handler) { handler.logger = logger }
+}
+
+// WithRecord sets what writes a sign-in to the audit log: one that
+// worked, and one the gateway or the server refused.
+func WithRecord(record func(ctx context.Context, entry v1alpha1.AuditEntry)) HandlerOption {
+	return func(handler *Handler) { handler.record = record }
 }
 
 // NewHandler returns the handler. `who` names the person whose browser
-// session a request belongs to. The prefix is the path of the dashboard's
-// address, which a proxy takes away before a request gets here.
-func NewHandler(flow *Flow, who func(request *http.Request) (string, bool), prefix string, logger *otelzap.Logger) *Handler {
-	return &Handler{flow: flow, who: who, prefix: prefix, logger: logger}
+// session a request belongs to.
+func NewHandler(flow *Flow, who func(request *http.Request) (string, bool), options ...HandlerOption) *Handler {
+	handler := &Handler{flow: flow, who: who, logger: otelzap.New(zap.NewNop()), record: func(context.Context, v1alpha1.AuditEntry) {}}
+
+	for _, option := range options {
+		option(handler)
+	}
+
+	return handler
 }
 
 // Register mounts the callback and the gateway's client metadata.
@@ -74,6 +108,13 @@ func (handler *Handler) callback(writer http.ResponseWriter, request *http.Reque
 	// The answer of a server never holds a token. The user is the
 	// gateway's own.
 	handler.logger.Ctx(request.Context()).Info("mcp connect", zap.String("user", user), zap.String("server", server), zap.String("result", result.Get("result")))
+
+	// A link that ran out says nothing about anyone. Everything else does.
+	if outcome := Outcome(result.Get("result")); server != "" && outcome != Expired {
+		handler.record(request.Context(), v1alpha1.AuditEntry{
+			At: handler.flow.clock().UTC(), Actor: user, Action: ActionConnect, Target: server, Details: map[string]string{"result": string(outcome)},
+		})
+	}
 
 	http.Redirect(writer, request, handler.prefix+"/ui/tools/connected?"+result.Encode(), http.StatusSeeOther)
 }

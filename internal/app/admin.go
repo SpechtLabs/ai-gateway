@@ -111,7 +111,7 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 		return people.failed(ctx, scimErr)
 	}
 
-	pieces, partsErr := connections.adminParts(ctx, settings, shared, manager, signals, app.build.Version)
+	pieces, partsErr := connections.adminParts(ctx, settings, shared, manager, signals, database)
 	if partsErr != nil {
 		return people.failed(ctx, partsErr)
 	}

@@ -64,6 +64,11 @@ func (writer *Writer) Unblock(_ context.Context, _ string, entry v1alpha1.AuditE
 	return writer.record(entry)
 }
 
+// Record implements store.Writer.
+func (writer *Writer) Record(_ context.Context, entry v1alpha1.AuditEntry) humane.Error {
+	return writer.record(entry)
+}
+
 // AddGrant implements store.Writer.
 func (writer *Writer) AddGrant(_ context.Context, grant store.Grant, entry v1alpha1.AuditEntry) humane.Error {
 	if recordErr := writer.record(entry); recordErr != nil {

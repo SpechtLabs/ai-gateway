@@ -11,6 +11,7 @@ import (
 	"github.com/spechtlabs/go-otel-utils/otelzap"
 	"go.uber.org/zap"
 
+	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/adminapi"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/keyring"
@@ -132,7 +133,7 @@ func (connections *connections) flow(settings *config.Config, personal *signIns,
 
 // adminParts builds the parts of the dashboard that need a secret: the
 // routes that sign people in, the stored content and the MCP servers.
-func (connections *connections) adminParts(ctx context.Context, settings *config.Config, shared *redis.Store, manager *session.Manager, signals *signals, version string) (*adminPieces, humane.Error) {
+func (connections *connections) adminParts(ctx context.Context, settings *config.Config, shared *redis.Store, manager *session.Manager, signals *signals, audit store.Writer) (*adminPieces, humane.Error) {
 	signIn := http.NewServeMux()
 	manager.Register(signIn)
 
@@ -141,7 +142,7 @@ func (connections *connections) adminParts(ctx context.Context, settings *config
 		return nil, storedErr
 	}
 
-	tools, callback, sealer, toolsErr := connections.toolServers(ctx, settings, shared, manager, signals, version)
+	tools, callback, sealer, toolsErr := connections.toolServers(ctx, settings, shared, manager, signals, audit)
 	if toolsErr != nil {
 		return nil, toolsErr
 	}
@@ -150,6 +151,18 @@ func (connections *connections) adminParts(ctx context.Context, settings *config
 	callback(signIn)
 
 	return &adminPieces{signIn: signIn, options: []adminapi.Option{adminapi.WithContentStore(stored), tools}, sealer: sealer, logger: signals.Logger}, nil
+}
+
+// recordConnect writes a sign-in at an MCP server to the audit log. The
+// person is the actor: nobody connects for somebody else.
+func recordConnect(audit store.Writer, logger *otelzap.Logger) func(ctx context.Context, entry v1alpha1.AuditEntry) {
+	return func(ctx context.Context, entry v1alpha1.AuditEntry) {
+		// The browser is on its way back and the sign-in is stored. A log
+		// that can't be written is said where an operator reads.
+		if recordErr := audit.Record(context.WithoutCancel(ctx), entry); recordErr != nil {
+			logger.Ctx(ctx).Error("the audit log has no entry for a sign-in at an MCP server", zap.String("server", entry.Target), zap.Error(recordErr))
+		}
+	}
 }
 
 // adminPieces is what adminParts builds.
@@ -195,14 +208,14 @@ func (pieces *adminPieces) rotate(ctx context.Context, entries state.Vault, stor
 // toolServers builds what the dashboard shows and does about MCP servers:
 // the API for the list, and the address a server's consent page sends the
 // browser back to.
-func (connections *connections) toolServers(ctx context.Context, settings *config.Config, shared *redis.Store, manager *session.Manager, signals *signals, version string) (adminapi.Option, func(mux *http.ServeMux), *vault.Sealer, humane.Error) {
+func (connections *connections) toolServers(ctx context.Context, settings *config.Config, shared *redis.Store, manager *session.Manager, signals *signals, audit store.Writer) (adminapi.Option, func(mux *http.ServeMux), *vault.Sealer, humane.Error) {
 	nothing := func(*http.ServeMux) {}
 
 	if len(settings.MCP.Servers) == 0 {
 		return adminapi.WithToolServers(nil), nothing, nil, nil
 	}
 
-	personal, personalErr := connections.newSignIns(ctx, settings, shared, version)
+	personal, personalErr := connections.newSignIns(ctx, settings, shared, connections.version)
 	if personalErr != nil {
 		return nil, nil, nil, personalErr
 	}
@@ -230,7 +243,8 @@ func (connections *connections) toolServers(ctx context.Context, settings *confi
 		return caller.ID, callerErr == nil
 	}
 
-	handler := connect.NewHandler(flow, who, settings.PathPrefix(), signals.Logger)
+	handler := connect.NewHandler(flow, who, connect.WithPrefix(settings.PathPrefix()), connect.WithLogger(signals.Logger),
+		connect.WithRecord(recordConnect(audit, signals.Logger)))
 
 	return adminapi.WithToolServers(portal.New(servers, policy, settings.GatewayURL(), portal.WithKeeper(personal.keeper), portal.WithStarter(flow))), handler.Register, personal.sealer, nil
 }

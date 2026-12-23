@@ -4,15 +4,21 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
+	"go.uber.org/zap"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/connect"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/portal"
 )
+
+// ActionToolDisconnect is the audit log's action for a person who removed
+// their sign-in at an MCP server. Its target is the server.
+const ActionToolDisconnect = "mcp.disconnect"
 
 // ToolServers is what a person sees and does with the MCP servers.
 // portal.Portal is one.
@@ -126,6 +132,15 @@ func (handler *Handler) disconnectToolServer(ctx context.Context, request call) 
 	revoked, endErr := handler.tools.Disconnect(ctx, request.principal, key)
 	if endErr != nil {
 		return nil, toolProblem(endErr)
+	}
+
+	if removed {
+		// The sign-in is gone either way, so a log that can't be written
+		// doesn't fail the request. It is said where an operator reads.
+		details := map[string]string{"revoked": strconv.FormatBool(revoked)}
+		if recordErr := handler.store.Record(ctx, handler.entry(request, ActionToolDisconnect, key, details)); recordErr != nil {
+			handler.logger.Ctx(ctx).Error("the audit log has no entry for a disconnect", zap.String("server", key), zap.Error(recordErr))
+		}
 	}
 
 	return v1alpha1.ToolConnectionEnd{Removed: removed, Revoked: revoked}, nil

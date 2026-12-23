@@ -90,9 +90,17 @@ func TestToolServers(t *testing.T) {
 				options = nil
 			}
 
-			status, body := send(t, newWorld(options...).handler, "user-1", tc.method, tc.path, "", csrf)
+			test := newWorld(options...)
+
+			status, body := send(t, test.handler, "user-1", tc.method, tc.path, "", csrf)
 			if status != tc.wantStatus {
 				t.Fatalf("status = %d, want %d: %s", status, tc.wantStatus, body)
+			}
+
+			// A sign-in that was removed is in the audit log, and nothing else is.
+			recorded, removed := test.stored.Recorded(), strings.Contains(body, `"removed":true`)
+			if removed != (len(recorded) == 1) || removed && (recorded[0].Action != ActionToolDisconnect || recorded[0].Target != "github" || recorded[0].Actor != "entra:user-1") {
+				t.Errorf("the audit log has %+v", recorded)
 			}
 
 			for _, part := range tc.want {

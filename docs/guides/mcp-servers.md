@@ -109,6 +109,13 @@ A replica reads the token from Redis for every call and keeps none in memory, so
 When a token is about to end, one replica asks for the next one and the others wait for it.
 Authorization servers that replace the refresh token with every use end the whole sign-in if two requests use the same one, so the gateway never does.
 
+### What is written down
+
+Every sign-in that comes back from a server goes to the audit log as `mcp.connect`, with the person, the server and how it ended.
+That includes the ones that didn't work: a person who said no, a server that refused, and a link somebody else tried to use.
+A removed sign-in is `mcp.disconnect`, with whether the server was told.
+The entries are on the Audit log page and under `GET /api/v1/audit`.
+
 ### Change the key
 
 Add the new key to `mcp.vault.keys`, make it `active`, and keep the old one in the list.

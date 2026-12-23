@@ -18,6 +18,17 @@ const actions: Record<string, string> = {
   "shadow.start": "Started a shadow run",
   "shadow.stop": "Stopped a shadow run",
   "content.read": "Read what a request carried",
+  "mcp.connect": "Signed in at an MCP server",
+  "mcp.disconnect": "Removed their sign-in at an MCP server",
+};
+
+/** How a sign-in at an MCP server ended, in words. */
+const results: Record<string, string> = {
+  connected: "connected",
+  canceled: "the person said no",
+  refused: "the server refused",
+  "other-user": "the link was made for somebody else",
+  failed: "the gateway could not finish it",
 };
 
 interface Detail {
@@ -37,6 +48,8 @@ const details: Record<string, (value: string, now: number) => Detail> = {
   endsAt: (value, now) => ({ name: "until", value: moment(value, now) }),
   grant: (value) => ({ name: "grant", value, id: true }),
   run: (value) => ({ name: "run", value, id: true }),
+  result: (value) => ({ name: "result", value: results[value] ?? value }),
+  revoked: (value) => ({ name: "server told", value: value === "true" ? "yes" : "no" }),
 };
 
 /** What an entry says beyond who did what to whom: the reason first, IDs last. */
@@ -67,7 +80,7 @@ export function AuditView() {
   const pages = usePages<AuditList>("/api/v1/audit", ({ nextPage }) => (nextPage ? { page: nextPage } : undefined));
   return (
     <>
-      <PageHeader title="Audit log" description="Every change an admin made: blocks, grants and shadow runs." />
+      <PageHeader title="Audit log" description="Every change an admin made, and every sign-in at an MCP server." />
       <Result from={{ ...pages, data: pages.items, error: pages.items ? undefined : pages.error }} rows={12}>
         {(entries) =>
           entries.length ? (
@@ -119,8 +132,8 @@ export function AuditView() {
               <More pages={pages} />
             </div>
           ) : (
-            <Empty title="No admin has changed anything yet">
-              Blocks, grants and shadow runs are written down here as they happen.
+            <Empty title="Nothing has been written down yet">
+              Blocks, grants, shadow runs and sign-ins at MCP servers are written down here as they happen.
             </Empty>
           )
         }

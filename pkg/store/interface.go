@@ -172,6 +172,11 @@ type Writer interface {
 	// its record.
 	ReadContent(ctx context.Context, requestID string, now time.Time, entry v1alpha1.AuditEntry) (state.Content, humane.Error)
 
+	// Record stores an entry of the audit log for something that changed
+	// nothing in the database, such as a person's sign-in at an MCP
+	// server, which Redis keeps.
+	Record(ctx context.Context, entry v1alpha1.AuditEntry) humane.Error
+
 	// Unblock records that a user isn't blocked anymore.
 	Unblock(ctx context.Context, user string, entry v1alpha1.AuditEntry) humane.Error
 

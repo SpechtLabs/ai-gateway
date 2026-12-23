@@ -189,6 +189,11 @@ func (database *Database) UnusedGroups(ctx context.Context, names []string) ([]s
 	return unused, nil
 }
 
+// Record implements store.Writer.
+func (database *Database) Record(ctx context.Context, entry v1alpha1.AuditEntry) humane.Error {
+	return database.RecordDirectoryAccess(ctx, entry)
+}
+
 // RecordDirectoryAccess implements store.Directory.
 func (database *Database) RecordDirectoryAccess(ctx context.Context, entry v1alpha1.AuditEntry) humane.Error {
 	recordErr := database.transact(ctx, func(transaction pgx.Tx) error { return audit(ctx, transaction, entry) })
