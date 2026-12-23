@@ -15,9 +15,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
+	"github.com/tidwall/gjson"
 
 	"github.com/spechtlabs/ai-gateway/pkg/credential"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/catalog/known"
@@ -161,9 +164,13 @@ func (client *Client) request(call provider.Call) (transport.Request, humane.Err
 	request.Header = header
 
 	if call.Operation == protocol.OperationCountTokens {
-		body, bodyErr := withBareModel(call.Body)
+		body, betas, bodyErr := forMantle(call.Body)
 		if bodyErr != nil {
 			return request, bodyErr
+		}
+
+		if len(betas) > 0 {
+			request.Header.Set("Anthropic-Beta", strings.Join(betas, ","))
 		}
 
 		request.URL, request.Login, request.Body = client.mantleURL+path, client.mantle, body
@@ -187,7 +194,12 @@ func route(call provider.Call) (string, http.Header, humane.Error) {
 	if call.Format == protocol.FormatMessages || call.Format == "" {
 		path, pathErr := anthropic.Path(call)
 
-		return anthropicPrefix + path, anthropic.Header(call.Header), pathErr
+		header := anthropic.Header(call.Header)
+		if beforeNewVersion(call.ModelID) {
+			header.Set("Anthropic-Version", oldVersion)
+		}
+
+		return anthropicPrefix + path, header, pathErr
 	}
 
 	// AWS documents no operation that only compacts.
@@ -210,12 +222,18 @@ func route(call provider.Call) (string, http.Header, humane.Error) {
 	}
 }
 
-// withBareModel removes the scope of an inference profile from the body,
-// because mantle has no profiles.
-func withBareModel(body []byte) ([]byte, humane.Error) {
+// forMantle makes the body of a request that was prepared for the runtime
+// endpoint fit mantle, where tokens are counted. Mantle has no inference
+// profiles, names the models without their date, and reads the betas from
+// the header: "anthropic.claude-haiku-4-5" there is
+// "anthropic.claude-haiku-4-5-20251001-v1:0" on runtime. The betas are
+// returned for the header.
+// https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock
+// https://platform.claude.com/docs/en/api/beta-headers
+func forMantle(body []byte) ([]byte, []string, humane.Error) {
 	object, parseErr := scan.Parse(body)
 	if parseErr != nil {
-		return nil, parseErr
+		return nil, nil, parseErr
 	}
 
 	model := object.Get("model").String()
@@ -223,5 +241,59 @@ func withBareModel(body []byte) ([]byte, humane.Error) {
 		model = model[slash+1:]
 	}
 
-	return object.Edit(scan.Text("model", known.BareID(model))), nil
+	changes := []scan.Change{scan.Text("model", dated.ReplaceAllString(known.BareID(model), ""))}
+
+	var betas []string
+
+	if inBody := object.Get(betaField); inBody.Exists() {
+		for _, name := range inBody.Array() {
+			if name.Type == gjson.String && plainName.MatchString(name.Str) {
+				betas = append(betas, name.Str)
+			}
+		}
+
+		changes = append(changes, scan.Change{Name: betaField})
+	}
+
+	return object.Edit(changes...), betas, nil
+}
+
+const (
+	// betaField is where the runtime endpoint reads Anthropic's betas.
+	betaField = "anthropic_beta"
+
+	// oldVersion is the version of Anthropic's API that every Claude
+	// model on Bedrock takes. AWS's own examples use it.
+	oldVersion = "2023-06-01"
+)
+
+var (
+	// dated is the end of a model ID on the runtime endpoint: the date of
+	// the snapshot and the version of the endpoint's model.
+	dated = regexp.MustCompile(`(-\d{8})?-v\d+(:\d+)?$`)
+
+	// plainName is a beta. Anything else doesn't go into a header.
+	plainName = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,64}$`)
+
+	// numbered reads the number out of the name of a Claude model, in the
+	// old order (`claude-3-5-sonnet`) and the new (`claude-sonnet-4-6`). A
+	// date behind the first number is no second one.
+	numbered = regexp.MustCompile(`claude-(?:[a-z]+-)?(\d)(?:-(\d{1,2})(?:-|$))?`)
+)
+
+// beforeNewVersion reports whether a Claude model refuses the version of
+// the API that the current SDKs send by default. "Models numbered 4.6 or
+// lower don't support `2026-10-21` on Bedrock, and requests to them that
+// send it can return a 400 error", read on 2026-12-23.
+// https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock
+func beforeNewVersion(modelID string) bool {
+	found := numbered.FindStringSubmatch(modelID)
+	if found == nil {
+		return false
+	}
+
+	major, _ := strconv.Atoi(found[1])
+	minor, _ := strconv.Atoi(found[2])
+
+	return major < 4 || (major == 4 && minor <= 6) //nolint:mnd // Claude 4.6, see above.
 }

@@ -179,7 +179,7 @@ func (passing *passing) stream() error {
 		_, complete := passing.meter.Usage()
 		passing.send(finish(passing.stages))
 
-		if errors.Is(readErr, io.EOF) && complete {
+		if errors.Is(readErr, io.EOF) && (complete || ended(passing.meter)) {
 			return nil
 		}
 
@@ -190,6 +190,20 @@ func (passing *passing) stream() error {
 
 		return humane.Wrap(readErr, "The upstream's stream broke off.", "Check the provider's status page.")
 	}
+}
+
+// ender is a meter of a format whose streams say when they are complete,
+// apart from reporting the usage.
+type ender interface {
+	Ended() bool
+}
+
+// ended reports whether a stream without usage said that it is complete.
+// Such an answer is whole, and nothing broke off.
+func ended(meter protocol.Meter) bool {
+	knows, isEnder := meter.(ender)
+
+	return isEnder && knows.Ended() && meter.Failed() == ""
 }
 
 // breakOff ends the client's stream with an error, so that it tries again

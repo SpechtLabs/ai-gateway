@@ -36,10 +36,12 @@ const (
 func kinds() map[string]state.FailureKind {
 	return map[string]state.FailureKind{
 		// Amazon Bedrock.
-		"throttlingexception":                 state.FailureRateLimit,
-		"toomanyrequestsexception":            state.FailureRateLimit,
-		"servicequotaexceededexception":       state.FailureRateLimit,
-		"modelnotreadyexception":              state.FailureRateLimit,
+		"throttlingexception":           state.FailureRateLimit,
+		"toomanyrequestsexception":      state.FailureRateLimit,
+		"servicequotaexceededexception": state.FailureRateLimit,
+		// The model is being loaded. No quota is used up, so it doesn't
+		// count as a rate limit, which would lower the upstream's quota.
+		"modelnotreadyexception":              state.FailureServer,
 		"modeltimeoutexception":               state.FailureTimeout,
 		"modelerrorexception":                 state.FailureServer,
 		"modelstreamerrorexception":           state.FailureServer,
@@ -52,6 +54,9 @@ func kinds() map[string]state.FailureKind {
 		"expiredtokenexception":               state.FailureAuth,
 		"invalidsignatureexception":           state.FailureAuth,
 		"missingauthenticationtokenexception": state.FailureAuth,
+		"requestexpired":                      state.FailureAuth,
+		"incompletesignature":                 state.FailureAuth,
+		"notauthorized":                       state.FailureAuth,
 
 		// Anthropic's API, also inside a stream.
 		"rate_limit_error":     state.FailureRateLimit,
@@ -63,10 +68,15 @@ func kinds() map[string]state.FailureKind {
 		"billing_error":        state.FailureAuth,
 
 		// OpenAI's API and Microsoft Foundry.
-		"rate_limit_exceeded":   state.FailureRateLimit,
-		"ratelimitreached":      state.FailureRateLimit,
-		"toomanyrequests":       state.FailureRateLimit,
-		"insufficient_quota":    state.FailureRateLimit,
+		"rate_limit_exceeded": state.FailureRateLimit,
+		"ratelimitreached":    state.FailureRateLimit,
+		"toomanyrequests":     state.FailureRateLimit,
+		"insufficient_quota":  state.FailureRateLimit,
+		// Foundry's names inside a stream.
+		// https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses
+		"too_many_requests":     state.FailureRateLimit,
+		"no_capacity":           state.FailureRateLimit,
+		"forbidden":             state.FailureAuth,
 		"server_error":          state.FailureServer,
 		"server_is_overloaded":  state.FailureServer,
 		"service_unavailable":   state.FailureServer,
@@ -89,6 +99,9 @@ func misconfigured() [][]string {
 		// Bedrock, for an ID that needs an inference profile.
 		{"on-demand throughput", "supported"},
 		{"model identifier is invalid"},
+		// Bedrock, for a model behind the other prefix of the path.
+		// https://docs.aws.amazon.com/bedrock/latest/userguide/inference-responses-api.html
+		{"supported on this route"},
 		{"inference profile", "not found"},
 		// Foundry, for a deployment behind the wrong API.
 		{"operation does not work with the specified model"},
@@ -102,6 +115,12 @@ func misconfigured() [][]string {
 // kindOf classifies an answer with an error status. Without a kind the
 // request itself is at fault, and other upstreams would refuse it too.
 func kindOf(status int, header http.Header, body []byte) state.FailureKind {
+	// AWS's name says more than its status: a model that is still being
+	// loaded answers 429 like a used-up quota.
+	if kind, found := kinds()[awsName(header)]; found {
+		return kind
+	}
+
 	switch {
 	case status == http.StatusTooManyRequests:
 		return state.FailureRateLimit
@@ -115,10 +134,6 @@ func kindOf(status int, header http.Header, body []byte) state.FailureKind {
 	// same request again. The vendors' own SDKs retry a 409.
 	case status == http.StatusFailedDependency, status == http.StatusConflict, status == http.StatusTooEarly:
 		return state.FailureServer
-	}
-
-	if kind, found := kinds()[awsName(header)]; found {
-		return kind
 	}
 
 	hint := body[:min(len(body), maxHint)]
@@ -140,14 +155,27 @@ func kindOf(status int, header http.Header, body []byte) state.FailureKind {
 	return ""
 }
 
-// kindInStream classifies an error that a provider reports inside a stream,
-// by the name the meter read.
+// kindInStream classifies an error that a provider reports at the start
+// of a stream, by the name the meter read. Without a kind the request is
+// at fault, and the stream goes to the client as it is: another upstream
+// would say the same.
 func kindInStream(name string) state.FailureKind {
-	if kind, found := kinds()[strings.ToLower(name)]; found && kind != state.FailureAuth {
+	name = strings.ToLower(name)
+	if slices.Contains(requestFaults(), name) {
+		return ""
+	}
+
+	if kind, found := kinds()[name]; found {
 		return kind
 	}
 
 	return state.FailureServer
+}
+
+// requestFaults are the names of errors inside a stream that blame the
+// request.
+func requestFaults() []string {
+	return []string{"user_error", "invalid_request_error", "invalid_prompt", "content_filter", "context_length_exceeded", "request_too_large"}
 }
 
 func awsName(header http.Header) string {

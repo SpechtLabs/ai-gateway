@@ -70,6 +70,8 @@ func (executor *Executor) prepare(run *run, candidate decide.Candidate) (prepare
 		run.event.Converted = report.Converted()
 	}
 
+	run.recall(executor.paramLessons.of(candidate, executor.clock()))
+
 	run.unsure = run.unproven(candidate, result.body)
 	if run.unsure != "" && executor.lessons.knows(lesson(candidate, run.unsure), executor.clock()) {
 		run.plain = true
@@ -174,6 +176,7 @@ func edit(run *run, candidate decide.Candidate, result *prepared) ([]byte, human
 	changes := []scan.Change{scan.Text("model", candidate.Target.ModelID)}
 
 	changes = append(changes, drop(run, candidate, object)...)
+	changes = run.withoutRefused(object, changes)
 
 	run.dropsBound = false
 
@@ -188,7 +191,13 @@ func edit(run *run, candidate decide.Candidate, result *prepared) ([]byte, human
 
 	generate := run.job.Operation == protocol.OperationGenerate || run.job.Operation == ""
 
-	if generate && candidate.Target.CachePoints && !result.translated && candidate.Format == protocol.FormatMessages {
+	automatic := candidate.Target.NoAutoCache && candidate.Format == protocol.FormatMessages && object.Get(cacheField).IsObject()
+
+	switch {
+	case automatic:
+		changes = append(changes, run.cached(explicitPoints(object))...)
+		run.drop(cacheField)
+	case generate && candidate.Target.CachePoints && !result.translated && candidate.Format == protocol.FormatMessages:
 		changes = append(changes, run.cached(cachePoints(object))...)
 	}
 

@@ -53,11 +53,7 @@ dropped: metadata, context_management, system[].cache_control, tools[].eager_inp
   "messages": [
     {
       "role": "system",
-      "content": "You are a coding agent."
-    },
-    {
-      "role": "system",
-      "content": "Work in /repo."
+      "content": "You are a coding agent.\n\nWork in /repo."
     },
     {
       "role": "user",

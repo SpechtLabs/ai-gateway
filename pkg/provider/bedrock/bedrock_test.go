@@ -300,3 +300,77 @@ func TestExpiredSession(t *testing.T) {
 		t.Errorf("status %d after %d calls", response.Status, calls)
 	}
 }
+
+// The current SDKs send a version of Anthropic's API that the older Claude
+// models on Bedrock refuse.
+func TestOlderClaudeGetsTheOldVersion(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		model string
+		want  string
+	}{
+		{model: "global.anthropic.claude-opus-5-5", want: "2026-10-21"},
+		{model: "global.anthropic.claude-fable-5-2", want: "2026-10-21"},
+		{model: "us.anthropic.claude-opus-4-8", want: "2026-10-21"},
+		{model: "us.anthropic.claude-opus-4-7", want: "2026-10-21"},
+		{model: "us.anthropic.claude-sonnet-4-6", want: "2023-06-01"},
+		{model: "us.anthropic.claude-haiku-4-5-20251001-v1:0", want: "2023-06-01"},
+		{model: "anthropic.claude-sonnet-4-20250514-v1:0", want: "2023-06-01"},
+		{model: "anthropic.claude-3-5-sonnet-20241022-v2:0", want: "2023-06-01"},
+		{model: "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/abc", want: "2026-10-21"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.model, func(t *testing.T) {
+			t.Parallel()
+
+			var version string
+
+			client := newClient(t, func(_ http.ResponseWriter, request *http.Request) { version = request.Header.Get("Anthropic-Version") })
+
+			response, callErr := client.Call(t.Context(), provider.Call{
+				Format: protocol.FormatMessages, ModelID: tc.model, Body: []byte(`{}`), Header: http.Header{"Anthropic-Version": {"2026-10-21"}},
+			})
+			if callErr != nil {
+				t.Fatal(callErr.Display())
+			}
+
+			_ = response.Body.Close()
+
+			if version != tc.want {
+				t.Errorf("version = %q, want %q", version, tc.want)
+			}
+		})
+	}
+}
+
+// Tokens are counted at mantle, which names the models without their date
+// and reads the betas from the header.
+func TestCountingFitsMantle(t *testing.T) {
+	t.Parallel()
+
+	var (
+		betas string
+		body  []byte
+	)
+
+	client := newClient(t, func(_ http.ResponseWriter, request *http.Request) {
+		betas = request.Header.Get("Anthropic-Beta")
+		body, _ = io.ReadAll(request.Body)
+	})
+
+	response, callErr := client.Call(t.Context(), provider.Call{
+		Format: protocol.FormatMessages, Operation: protocol.OperationCountTokens, ModelID: "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+		Body: []byte(`{"model":"us.anthropic.claude-haiku-4-5-20251001-v1:0","messages":[],"anthropic_beta":["context-1m-2025-08-07","bad name"]}`),
+	})
+	if callErr != nil {
+		t.Fatal(callErr.Display())
+	}
+
+	_ = response.Body.Close()
+
+	if want := `{"model":"anthropic.claude-haiku-4-5","messages":[]}`; string(body) != want || betas != "context-1m-2025-08-07" {
+		t.Errorf("mantle got %s with the betas %q, want %s with one beta", body, betas, want)
+	}
+}

@@ -12,8 +12,11 @@ func (encode *encoder) conversation() humane.Error {
 	encode.Key("messages")
 	encode.Array()
 
-	for _, text := range encode.request.System {
-		encode.text("system", text)
+	// Claude Code sends its system prompt in several blocks. The chat
+	// templates of many open models take one system message, at the start,
+	// and refuse a second.
+	if len(encode.request.System) > 0 {
+		encode.text("system", strings.Join(encode.request.System, "\n\n"))
 	}
 
 	messages := encode.request.Messages

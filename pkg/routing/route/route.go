@@ -68,6 +68,18 @@ type Target struct {
 	// tool.
 	NoAdvisor bool
 
+	// NoAutoCache is set when the upstream refuses the field that asks it
+	// to place the cache markers itself.
+	NoAutoCache bool
+
+	// MissingTools start the types of Anthropic's server tools that the
+	// upstream doesn't run, besides the advisor and the web search.
+	MissingTools []string
+
+	// BasicSearch is set when the upstream runs only the first version of
+	// Anthropic's web search.
+	BasicSearch bool
+
 	// GPT is set for OpenAI's closed models. They have rules of their own at
 	// every provider: they know Codex's collaboration tools and refuse any
 	// other definition of them, and the newer ones do less in Chat
@@ -170,6 +182,20 @@ func New(routes []config.Route, upstreams map[string]config.Upstream) *Table {
 	return table
 }
 
+// missingTools lists what Anthropic's page about Bedrock names as not
+// available there, read on 2026-12-23: "Server-side tools (code execution,
+// web search, web fetch, advisor)". The web search and the advisor have
+// rules of their own, and the gateway refuses code execution everywhere,
+// because it has no price for it.
+// https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock
+func missingTools(kind config.UpstreamType) []string {
+	if kind == config.UpstreamBedrock {
+		return []string{"web_fetch_"}
+	}
+
+	return nil
+}
+
 func newTarget(name string, upstream config.Upstream, entry config.UpstreamModel) Target {
 	target := Target{
 		Upstream: name, ModelID: entry.ID, Endpoint: entry.Endpoint, Price: cost.NewPrice(entry.Price), MaxOutput: entry.Limits.MaxOutput,
@@ -184,6 +210,16 @@ func newTarget(name string, upstream config.Upstream, entry config.UpstreamModel
 		// https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool
 		NoAdvisor: upstream.Type == config.UpstreamBedrock || upstream.Type == config.UpstreamFoundry,
 		GPT:       known.IsGPT(entry.Model),
+		// "Web search and web fetch versions later than
+		// `web_search_20250305` and `web_fetch_20250910`" are missing on
+		// deployments hosted on Azure, read on 2026-12-23.
+		// https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry
+		BasicSearch: upstream.Type == config.UpstreamFoundry,
+		// "Automatic caching is available on every platform except Amazon
+		// Bedrock (`bedrock-runtime`)", read on 2026-12-23.
+		// https://platform.claude.com/docs/en/build-with-claude/prompt-caching
+		NoAutoCache:  upstream.Type == config.UpstreamBedrock && entry.Endpoint != known.EndpointMantle,
+		MissingTools: missingTools(upstream.Type),
 	}
 	if target.ModelID == "" {
 		target.ModelID = entry.Model

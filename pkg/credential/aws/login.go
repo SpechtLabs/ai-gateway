@@ -47,10 +47,14 @@ func (login *Login) Apply(ctx context.Context, request *http.Request, body []byt
 }
 
 // Renew implements credential.Login. AWS answers an expired session with 403
-// and names the reason in a header.
+// and names the reason in a header. The routes that answer in a vendor's
+// format aren't documented to send that header, so a 403 without a reason
+// is taken for an expired session too: the one more call that costs is
+// cheaper than a model that pauses because its session ran out.
 func (login *Login) Renew(request *http.Request, status int, header http.Header) bool {
 	reason := header.Get("X-Amzn-Errortype")
-	expired := strings.HasPrefix(reason, "ExpiredToken") || strings.HasPrefix(reason, "UnrecognizedClient")
+	expired := reason == "" || strings.HasPrefix(reason, "ExpiredToken") || strings.HasPrefix(reason, "UnrecognizedClient") ||
+		strings.HasPrefix(reason, "RequestExpired") || strings.HasPrefix(reason, "InvalidSignature")
 
 	if status != http.StatusUnauthorized && (status != http.StatusForbidden || !expired) {
 		return false

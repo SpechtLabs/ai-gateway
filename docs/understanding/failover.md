@@ -136,6 +136,11 @@ A model that neither describes keeps its effort, and the provider answers. Its 4
 The one model family the gateway names itself is GPT-4.1, whose own page calls it non-reasoning.
 A model the gateway is wrong about answers with the provider's own 400, which names the parameter, and `capabilities.reasoning: false` or a `dropParams` rule settles it.
 
+OpenAI's models go one step further, because they name the parameter they refuse in the error itself, as `unsupported_parameter` or `unsupported_value` with `param`.
+After such an answer from a Responses or Chat Completions upstream, the gateway calls the same upstream once more without that parameter, for at most three parameters per request, and leaves it out for that model for the next hour.
+`max_tokens` isn't lost that way: it moves to `max_completion_tokens`.
+A path into the conversation, and anything the request can't do without, such as `input` or `tools`, is never left out.
+
 ## When the provider answers with another model
 
 Anthropic can fall back to another model by itself when the request lists one in `fallbacks`.
@@ -152,9 +157,23 @@ Providers that resell a model have rules of their own, though.
 Bedrock, for one, refuses the ID that Claude Code sends in `metadata`, and it has no advisor tool.
 The gateway handles these in three steps:
 
-1. **It leaves out what an upstream is known not to take**: that metadata, the advisor, and betas of features the provider doesn't have. Web search is not among them: [the gateway runs it](web-search.md). Only where no search service is configured does the tool go, and a request for nothing but a search is refused, because its answer would be made up.
+1. **It leaves out what an upstream is known not to take**: that metadata, the advisor, web fetch on Bedrock, and betas of features the provider doesn't have. Web search is not among them: [the gateway runs it](web-search.md). Only where no search service is configured does the tool go, and a request for nothing but a search is refused, because its answer would be made up.
 2. **It tries once more without the parts nobody has seen the provider accept**, if the provider still complains about a beta, a field, a tool type or the metadata. The gateway remembers for an hour what was refused, so later requests go out right the first time.
 3. **It moves the request to the next upstream** if that didn't help. The refusal doesn't count as a failure of the first one.
+
+A request that is too large for one provider moves the same way, since Bedrock takes about 20 MB and Anthropic's own API 128 MB.
+
+Some differences can be translated, and then nothing is lost:
+
+| The client sends | The upstream | What goes out |
+|---|---|---|
+| `cache_control` at the top of the request, which asks Anthropic to place the cache markers | Bedrock's runtime endpoint, which answers that field with a 400 | The markers themselves, with the lifetime the client chose: on the last tool, the end of the system prompt and the last two turns of the user. A request that also sets markers of its own keeps exactly those. |
+| A web search newer than `web_search_20250305` | Claude on Foundry, which runs only that version | The first version, if the tool sets nothing that only a later one has |
+| `Anthropic-Version: 2026-10-21`, the default of the current SDKs | Claude 4.6 or older on Bedrock | `2023-06-01` |
+| Several system blocks | A model behind Chat Completions | One system message. Many open models refuse a second. |
+
+Counting tokens for a model on Bedrock goes to the mantle endpoint, which names the models without their date and reads the betas from the header, so the gateway rewrites both.
+A count that fails is recorded and never pauses the model, because it says nothing about whether the model answers.
 
 The decision of a request names what was left out and what was refused, but never repeats the provider's message, since that can contain parts of the prompt.
 

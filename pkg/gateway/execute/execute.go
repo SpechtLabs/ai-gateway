@@ -183,6 +183,7 @@ type Executor struct {
 	linger        time.Duration
 	maxOutputs    map[string]int64
 	lessons       lessons
+	paramLessons  paramLessons
 }
 
 // Option configures an Executor.
@@ -308,6 +309,11 @@ type run struct {
 	// is left out, because it was refused.
 	unsure string
 	plain  bool
+
+	// refused are the parameters this upstream doesn't take for the model,
+	// and tested the ones this request found out about itself.
+	refused []string
+	tested  []string
 
 	// rewritten is set when the conversation lost some blocks on its way.
 	rewritten bool

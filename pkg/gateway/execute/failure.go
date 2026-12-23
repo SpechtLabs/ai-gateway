@@ -142,13 +142,13 @@ func (executor *Executor) checkStart(run *run, prepared prepared, response *prov
 		reported = startsFailed(prepared.direction.Upstream, first)
 	}
 
-	if reported != "" || (readErr != nil && count == 0) {
-		_ = response.Body.Close()
+	kind := state.FailureServer
+	if reported != "" {
+		kind = kindInStream(reported)
+	}
 
-		kind := state.FailureServer
-		if reported != "" {
-			kind = kindInStream(reported)
-		}
+	if (reported != "" && kind != "") || (readErr != nil && count == 0) {
+		_ = response.Body.Close()
 
 		return outcome{kind: kind, status: response.Status, requestID: upstreamRequestID(response.Header), err: humane.New("The answer began with an error or was empty.", "Try again later.")}
 	}

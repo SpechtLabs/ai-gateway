@@ -47,7 +47,19 @@ func complaints() []struct {
 // complaint returns what a provider that resells the model refused, or
 // nothing if the error is one that others would give as well.
 func complaint(candidate decide.Candidate, status int, body []byte) string {
-	if !candidate.Target.Resold || (status != http.StatusBadRequest && status != http.StatusUnprocessableEntity) {
+	if !candidate.Target.Resold {
+		return ""
+	}
+
+	// The providers allow requests of different sizes: Bedrock about 20 MB,
+	// Anthropic's own API 128 MB.
+	// https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html
+	// https://platform.claude.com/docs/en/api/errors
+	if status == http.StatusRequestEntityTooLarge {
+		return "a request of this size"
+	}
+
+	if status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
 		return ""
 	}
 

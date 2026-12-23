@@ -71,6 +71,31 @@ func TestWhatAnUpstreamDoesNotHaveIsLeftOut(t *testing.T) {
 			name: "a search nobody can run", kind: config.UpstreamBedrock, path: "tools",
 			more: `,"tools":[{"type":"web_search_20250305","name":"web_search"},` + readTool + `]`, want: `[` + readTool + `]`, dropped: []string{"tools.web_search_20250305"},
 		},
+		{
+			name: "web fetch on Bedrock", kind: config.UpstreamBedrock, path: "tools",
+			more: `,"tools":[{"type":"web_fetch_20250910","name":"web_fetch"},` + readTool + `]`, want: `[` + readTool + `]`, dropped: []string{"tools.web_fetch_20250910"},
+		},
+		{
+			name: "web fetch on Foundry", kind: config.UpstreamFoundry, path: "tools",
+			more: `,"tools":[{"type":"web_fetch_20250910","name":"web_fetch"}]`, want: `[{"type":"web_fetch_20250910","name":"web_fetch"}]`,
+		},
+		{
+			name: "automatic caching on Bedrock", kind: config.UpstreamBedrock, path: "@this",
+			body: `{"model":"opus","cache_control":{"type":"ephemeral","ttl":"1h"},"system":"be brief","messages":[{"role":"user","content":"a"}]}`,
+			want: `{"model":"a-opus","system":[{"type":"text","text":"be brief","cache_control":{"type":"ephemeral","ttl":"1h"}}],` +
+				`"messages":[{"role":"user","content":[{"type":"text","text":"a","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`,
+			dropped: []string{"cache_control"},
+		},
+		{
+			name: "automatic caching beside markers of its own on Bedrock", kind: config.UpstreamBedrock, path: "@this",
+			body:    `{"model":"opus","cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":[{"type":"text","text":"a","cache_control":{"type":"ephemeral"}}]}]}`,
+			want:    `{"model":"a-opus","messages":[{"role":"user","content":[{"type":"text","text":"a","cache_control":{"type":"ephemeral"}}]}]}`,
+			dropped: []string{"cache_control"},
+		},
+		{
+			name: "automatic caching at Anthropic", kind: config.UpstreamAnthropic, path: "cache_control",
+			body: `{"model":"opus","cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":"a"}]}`, want: `{"type":"ephemeral"}`,
+		},
 		{name: "a request for nothing but a search", kind: config.UpstreamBedrock, more: `,"tools":[{"type":"web_search_20250305","name":"web_search"}]`, status: 400},
 	}
 
@@ -411,6 +436,200 @@ func TestErrorsComeInTheClientsShape(t *testing.T) {
 
 			if strings.HasPrefix(tc.path, "/v1/messages") && gjson.GetBytes(got.Body.Bytes(), "type").String() != "error" {
 				t.Errorf("body = %s, want Anthropic's `type` of an error", got.Body)
+			}
+		})
+	}
+}
+
+// Foundry's deployments on Azure run only the first version of the web
+// search. A later one asks for the same search, so it goes out as the first.
+func TestALaterWebSearchBecomesTheFirstOnFoundry(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		tool string
+		want string
+	}{
+		{name: "a later version", tool: `{"type":"web_search_20260318","name":"web_search","max_uses":3}`, want: `{"type":"web_search_20250305","name":"web_search","max_uses":3}`},
+		{name: "the first version", tool: `{"type":"web_search_20250305","name":"web_search"}`, want: `{"type":"web_search_20250305","name":"web_search"}`},
+		{
+			name: "a later version with what only it has", tool: `{"type":"web_search_20260318","name":"web_search","dynamic_filtering":{"enabled":true}}`,
+			want: `{"type":"web_search_20260318","name":"web_search","dynamic_filtering":{"enabled":true}}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			fleet := newFleet(respond(200, "application/json", answered), nil, func(settings *config.Config) {
+				searches := true
+
+				entry := priced("opus", "a-opus")
+				entry.Capabilities.WebSearch = &searches
+				settings.Upstreams["a"] = config.Upstream{Type: config.UpstreamFoundry, Models: []config.UpstreamModel{entry}}
+			})
+
+			if got := fleet.post(t.Context(), "/v1/messages", prompt("opus", `,"tools":[`+readTool+`,`+tc.tool+`]`)); got.Code != 200 {
+				t.Fatalf("answer = %d %s", got.Code, got.Body)
+			}
+
+			if sent := gjson.GetBytes(fleet.a.Calls()[0].Body, "tools.1").Raw; sent != tc.want {
+				t.Errorf("the search went out as %s, want %s", sent, tc.want)
+			}
+		})
+	}
+}
+
+// A model that refuses a parameter names it. The same upstream is asked
+// again without it, and the next request doesn't have to find out.
+func TestARefusedParameterIsLeftOut(t *testing.T) {
+	t.Parallel()
+
+	refusing := func(param, code string) answerFunc {
+		return func(_ context.Context, call provider.Call) (*provider.Response, humane.Error) {
+			header := http.Header{"Content-Type": {"application/json"}}
+
+			if gjson.GetBytes(call.Body, param).Exists() {
+				body := `{"error":{"message":"Unsupported value.","type":"invalid_request_error","param":"` + param + `","code":"` + code + `"}}`
+
+				return &provider.Response{Status: 400, Header: header, Body: io.NopCloser(strings.NewReader(body))}, nil
+			}
+
+			return &provider.Response{Status: 200, Header: header, Body: io.NopCloser(strings.NewReader(responded))}, nil
+		}
+	}
+
+	cases := []struct {
+		name      string
+		param     string
+		code      string
+		more      string
+		wantCalls int
+		wantCode  int
+	}{
+		{name: "an effort the model doesn't have", param: "reasoning.effort", code: "unsupported_value", more: `,"reasoning":{"effort":"max","summary":"auto"}`, wantCalls: 2, wantCode: 200},
+		{name: "a temperature", param: "temperature", code: "unsupported_parameter", more: `,"temperature":0.2`, wantCalls: 2, wantCode: 200},
+		{name: "another kind of error", param: "temperature", code: "invalid_value", more: `,"temperature":9`, wantCalls: 1, wantCode: 400},
+		{name: "what the request can't do without", param: "input", code: "unsupported_value", wantCalls: 1, wantCode: 400},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			fleet := newFleet(refusing(tc.param, tc.code), nil, func(settings *config.Config) {
+				settings.Routes = []config.Route{{Models: []string{"*"}, Upstreams: []string{"a"}}}
+			})
+
+			got := fleet.post(t.Context(), "/v1/responses", ask("gpt", tc.more))
+			if calls := len(fleet.a.Calls()); got.Code != tc.wantCode || calls != tc.wantCalls {
+				t.Fatalf("answer = %d %s after %d calls, want %d after %d", got.Code, got.Body, calls, tc.wantCode, tc.wantCalls)
+			}
+
+			if tc.wantCode != 200 {
+				return
+			}
+
+			last := fleet.a.Calls()[tc.wantCalls-1].Body
+			if gjson.GetBytes(last, tc.param).Exists() || !gjson.ValidBytes(last) {
+				t.Errorf("the second call still has %q: %s", tc.param, last)
+			}
+
+			if tc.param == "reasoning.effort" && gjson.GetBytes(last, "reasoning.summary").String() != "auto" {
+				t.Errorf("the second call lost the rest of `reasoning`: %s", last)
+			}
+
+			if dropped := fleet.store.Settlements()[0].Event.Dropped; !slices.Contains(dropped, tc.param) {
+				t.Errorf("dropped = %q, want %q in it", dropped, tc.param)
+			}
+
+			// The next request knows.
+			if again := fleet.post(t.Context(), "/v1/responses", ask("gpt", tc.more)); again.Code != 200 || len(fleet.a.Calls()) != tc.wantCalls+1 {
+				t.Errorf("the next request: %d after %d calls in all, want 200 after %d", again.Code, len(fleet.a.Calls()), tc.wantCalls+1)
+			}
+		})
+	}
+}
+
+// Providers allow requests of different sizes, so one that is too large
+// for the first may fit the second.
+func TestARequestTooLargeForOneProviderMoves(t *testing.T) {
+	t.Parallel()
+
+	fleet := newFleet(respond(413, "application/json", `{"message":"Request body too large"}`), respond(200, "application/json", answered), onBedrock)
+
+	if got := fleet.post(t.Context(), "/v1/messages", prompt("opus", "")); got.Code != 200 || len(fleet.b.Calls()) != 1 {
+		t.Errorf("answer = %d %s after %d calls of the second upstream, want 200 after 1", got.Code, got.Body, len(fleet.b.Calls()))
+	}
+}
+
+// Counting tokens is another API than generating. Its failure is recorded,
+// and never takes the model out for the requests that generate.
+func TestAFailedCountPausesNothing(t *testing.T) {
+	t.Parallel()
+
+	for path, want := range map[string]bool{"/v1/messages/count_tokens": false, "/v1/messages": true} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+
+			fleet := newFleet(respond(404, "application/json", `{}`), respond(200, "application/json", `{"input_tokens":3}`), func(settings *config.Config) {
+				settings.Failover.OpenAfter = config.FailureCounts{Auth: 1}
+			})
+
+			_ = fleet.post(t.Context(), path, prompt("opus", ""))
+
+			failures := fleet.store.Failures()
+			if len(failures) != 1 || (failures[0].OpenAfter > 0) != want {
+				t.Errorf("failures = %+v, want one that can pause the model: %t", failures, want)
+			}
+		})
+	}
+}
+
+// An error at the start of a stream that blames the request goes to the
+// client: another upstream would say the same. A stream that ends properly
+// without the usage is whole.
+func TestStreamsThatStartOrEndUnusually(t *testing.T) {
+	t.Parallel()
+
+	const chat = `{"model":"gpt","stream":true,"messages":[{"role":"user","content":"hello"}]}`
+
+	cases := []struct {
+		name       string
+		stream     string
+		wantB      int
+		wantError  string
+		wantInBody string
+	}{
+		{name: "the request is at fault", stream: `data: {"error":{"type":"user_error","message":"No."}}` + "\n\n", wantError: "upstream_stream_user_error", wantInBody: "user_error"},
+		{name: "the provider has no capacity", stream: `data: {"error":{"type":"too_many_requests","code":"no_capacity"}}` + "\n\n", wantB: 1},
+		{
+			name:   "no usage, but an end",
+			stream: `data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":"stop"}]}` + "\n\n" + "data: [DONE]\n\n", wantInBody: "[DONE]",
+		},
+		{
+			name:   "no usage and no end",
+			stream: `data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"hi"}}]}` + "\n\n", wantError: "upstream_stream_broke_off", wantInBody: "hi",
+		},
+	}
+
+	good := `data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1}}` + "\n\n" + "data: [DONE]\n\n"
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			fleet := newFleet(respond(200, "text/event-stream", tc.stream), respond(200, "text/event-stream", good), nil)
+
+			got := fleet.post(t.Context(), "/v1/chat/completions", chat)
+			if len(fleet.b.Calls()) != tc.wantB || !strings.Contains(got.Body.String(), tc.wantInBody) {
+				t.Fatalf("answer = %s after %d calls of the second upstream, want %q in it after %d", got.Body, len(fleet.b.Calls()), tc.wantInBody, tc.wantB)
+			}
+
+			if event := fleet.store.Settlements()[0].Event; event.Error != tc.wantError {
+				t.Errorf("error = %q, want %q", event.Error, tc.wantError)
 			}
 		})
 	}

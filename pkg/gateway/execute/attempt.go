@@ -9,6 +9,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
+	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/provider"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
@@ -135,6 +136,7 @@ func (*Executor) enter(run *run, candidate decide.Candidate) {
 	run.event.Retention, run.event.Proof = candidate.Clearance.Level(), candidate.Clearance.Source()
 	run.healthy, run.quotaTokens = false, 0
 	run.plain = false
+	run.refused, run.tested = nil, nil
 	run.prices = newPrices(run.job, candidate)
 }
 
@@ -172,6 +174,14 @@ func (executor *Executor) report(ctx context.Context, run *run, candidate decide
 	// into the gateway's. Its failures are recorded and never counted.
 	openAfter := pick(executor.failover.OpenAfter, failed.kind)
 	if target.NoFailover {
+		openAfter = 0
+	}
+
+	// Counting tokens is another API than generating, on Bedrock even at
+	// another endpoint with its own model IDs and permissions. A count that
+	// fails says nothing about whether the model answers, and must not
+	// take it out for the requests that matter.
+	if run.job.Operation == protocol.OperationCountTokens {
 		openAfter = 0
 	}
 
@@ -251,6 +261,11 @@ func (executor *Executor) ask(ctx context.Context, run *run, candidate decide.Ca
 			executor.lessons.learn(lesson(candidate, run.unsure), executor.clock())
 		}
 
+		// Only an answer proves that the parameter was all that was wrong.
+		for _, name := range run.tested {
+			executor.paramLessons.learn(candidate, name, executor.clock())
+		}
+
 		return executor.checkStart(run, prepared, response)
 	}
 
@@ -266,6 +281,12 @@ func (executor *Executor) ask(ctx context.Context, run *run, candidate decide.Ca
 	}
 
 	failure.prepared = prepared
+
+	if name := refusedParam(candidate, failure.status, failure.body); failure.final && name != "" && len(run.tested) < maxRefusedParams && !slices.Contains(run.refused, name) {
+		run.refused, run.tested = append(run.refused, name), append(run.tested, name)
+
+		return outcome{again: true, why: state.ReasonSimplified, complaint: "the parameter `" + name + "`", status: failure.status, requestID: failure.requestID}
+	}
 
 	if refused := complaint(candidate, failure.status, failure.body); failure.final && refused != "" {
 		if run.unsure != "" && !run.plain {

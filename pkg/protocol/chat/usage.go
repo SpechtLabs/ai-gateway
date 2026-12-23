@@ -23,6 +23,7 @@ type Meter struct {
 	usage      cost.Usage
 	reported   bool
 	failed     string
+	ended      bool
 	deltaBytes int64
 	tap        *sse.Tap
 }
@@ -62,13 +63,21 @@ func (*Meter) Shares() []protocol.Share { return nil }
 // Failed implements protocol.Meter.
 func (meter *Meter) Failed() string { return meter.failed }
 
+// Ended reports whether the stream said that it is complete. Some providers
+// behind Chat Completions end a stream properly and report no usage, even
+// when asked for it: the answer is whole then, and only its tokens have to
+// be estimated.
+func (meter *Meter) Ended() bool { return meter.ended }
+
 // Model implements protocol.Meter. OpenAI answers with the model that was
 // asked.
 func (*Meter) Model() string { return "" }
 
 func (meter *Meter) event(data []byte) {
 	if !scan.Valid(data) {
-		return // `[DONE]`
+		meter.ended = meter.ended || bytes.Equal(bytes.TrimSpace(data), []byte("[DONE]"))
+
+		return
 	}
 
 	event := gjson.ParseBytes(data)

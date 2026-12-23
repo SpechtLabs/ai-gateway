@@ -39,19 +39,50 @@ func cachePoints(object scan.Object) []scan.Change {
 		return nil
 	}
 
+	return markAll(object, cacheMarker)
+}
+
+// cacheField is the field of a marker, and at the top of a request the one
+// that asks Anthropic's API to place the markers itself.
+const cacheField = "cache_control"
+
+// explicitPoints does for a request what automatic caching does at
+// Anthropic, where the provider doesn't have it: Bedrock's runtime endpoint
+// answers "a 400 error for a top-level `cache_control` field". The field
+// goes, and its value, with the lifetime the client chose, becomes the
+// markers. A request that also sets markers of its own keeps exactly those.
+// https://platform.claude.com/docs/en/build-with-claude/prompt-caching
+// https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
+func explicitPoints(object scan.Object) []scan.Change {
+	automatic := object.Get(cacheField)
+	if !automatic.IsObject() {
+		return nil
+	}
+
+	removal := scan.Change{Name: cacheField}
+	if bytes.Count(object.Source(), []byte(`"`+cacheField+`"`)) > 1 {
+		return []scan.Change{removal}
+	}
+
+	return append(markAll(object, `,"`+cacheField+`":`+automatic.Raw), removal)
+}
+
+// markAll places the marker on the last tool, on the end of the system
+// prompt and on the last two turns of the user.
+func markAll(object scan.Object, marker string) []scan.Change {
 	var changes []scan.Change
 
 	if tools := object.Get("tools"); tools.IsArray() {
-		if marked, placed := markLast(tools.Raw); placed {
+		if marked, placed := markLast(tools.Raw, marker); placed {
 			changes = append(changes, scan.Change{Name: toolsField, Raw: marked})
 		}
 	}
 
-	if marked, placed := markContent(object.Get("system")); placed {
+	if marked, placed := markContent(object.Get("system"), marker); placed {
 		changes = append(changes, scan.Change{Name: "system", Raw: marked})
 	}
 
-	if marked, placed := markTurns(object.Get("messages").Raw); placed {
+	if marked, placed := markTurns(object.Get("messages").Raw, marker); placed {
 		changes = append(changes, scan.Change{Name: "messages", Raw: marked})
 	}
 
@@ -59,13 +90,13 @@ func cachePoints(object scan.Object) []scan.Change {
 }
 
 // markLast puts the marker into the last object of a list.
-func markLast(list string) (string, bool) {
+func markLast(list, marker string) (string, bool) {
 	inside, rest, found := lastObject(list)
 	if !found {
 		return "", false
 	}
 
-	return inside + cacheMarker + rest, true
+	return inside + marker + rest, true
 }
 
 // lastObject cuts a list in front of the closing brace of its last object,
@@ -93,12 +124,12 @@ func lastObject(list string) (inside, rest string, found bool) {
 
 // markContent puts the marker at the end of a system prompt: into the last
 // block of a list, or into the text block that a plain string stands for.
-func markContent(content gjson.Result) (string, bool) {
+func markContent(content gjson.Result, marker string) (string, bool) {
 	switch {
 	case content.Type == gjson.String && content.Str != "":
-		return blockStart + content.Raw + cacheMarker + blockEnd, true
+		return blockStart + content.Raw + marker + blockEnd, true
 	case content.IsArray():
-		return markLast(content.Raw)
+		return markLast(content.Raw, marker)
 	default:
 		return "", false
 	}
@@ -137,15 +168,15 @@ type turns struct {
 
 // markTurns marks the last two user turns of the messages, and writes the
 // earlier ones that are plain strings as blocks.
-func markTurns(messages string) (string, bool) {
+func markTurns(messages, marker string) (string, bool) {
 	writer := turns{messages: messages}
 	// Each of the user's turns can grow by the block around its string.
-	writer.out.Grow(len(messages) + markedTurns*len(cacheMarker) + strings.Count(messages, `"user"`)*len(blockStart+blockEnd))
+	writer.out.Grow(len(messages) + markedTurns*len(marker) + strings.Count(messages, `"user"`)*len(blockStart+blockEnd))
 
 	gjson.Parse(messages).ForEach(writer.message)
 
 	for index := range min(writer.count, markedTurns) {
-		writer.write(writer.held[index], cacheMarker)
+		writer.write(writer.held[index], marker)
 	}
 
 	if !writer.changed {

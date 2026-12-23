@@ -40,8 +40,17 @@ func (run *run) fit(candidate decide.Candidate, result *prepared) humane.Error {
 
 	noAdvisor := target.NoAdvisor && native && bytes.Contains(result.body, []byte("advisor"))
 	loose := run.plain && native && bytes.Contains(result.body, []byte(`"strict"`))
+	basic := target.BasicSearch && target.WebSearch && native && bytes.Contains(result.body, []byte(`"`+searchTool+`_`))
 
-	if !noAdvisor && !loose {
+	var missing []string
+
+	for _, prefix := range target.MissingTools {
+		if native && bytes.Contains(result.body, []byte(`"`+prefix)) {
+			missing = append(missing, prefix)
+		}
+	}
+
+	if !noAdvisor && !loose && !basic && len(missing) == 0 {
 		return nil
 	}
 
@@ -50,7 +59,7 @@ func (run *run) fit(candidate decide.Candidate, result *prepared) humane.Error {
 		return parseErr
 	}
 
-	changes, fitErr := run.trim(object, trimming{advisor: noAdvisor, strict: loose})
+	changes, fitErr := run.trim(object, trimming{advisor: noAdvisor, strict: loose, missing: missing, basic: basic})
 	if fitErr != nil {
 		return fitErr
 	}
@@ -97,13 +106,20 @@ type trimming struct {
 
 	// strict removes the field of that name from the tools that stay.
 	strict bool
+
+	// missing start the types of other tools that go.
+	missing []string
+
+	// basic gives a web search its first version.
+	basic bool
 }
 
 // dropped reports whether a tool goes.
 func (trimming trimming) dropped(tool gjson.Result) bool {
 	kind := tool.Get("type").String()
 
-	return (trimming.search && strings.HasPrefix(kind, searchTool)) || (trimming.advisor && strings.HasPrefix(kind, advisorTool))
+	return (trimming.search && strings.HasPrefix(kind, searchTool)) || (trimming.advisor && strings.HasPrefix(kind, advisorTool)) ||
+		slices.ContainsFunc(trimming.missing, func(prefix string) bool { return strings.HasPrefix(kind, prefix) })
 }
 
 // trim returns the changes to the tools. A request that is only about a web
@@ -165,6 +181,14 @@ func (run *run) trim(object scan.Object, trimming trimming) ([]scan.Change, huma
 
 // loosened returns a tool that stays, and whether its schema was strict.
 func (run *run) loosened(tool gjson.Result, trimming trimming) (string, bool) {
+	if kind := tool.Get("type").String(); trimming.basic && strings.HasPrefix(kind, searchTool+"_") && kind != basicSearch {
+		if raw, basic := downgraded(tool); basic {
+			run.drop("tools." + kind)
+
+			return raw, true
+		}
+	}
+
 	if !trimming.strict {
 		return tool.Raw, false
 	}
@@ -175,6 +199,41 @@ func (run *run) loosened(tool gjson.Result, trimming trimming) (string, bool) {
 	}
 
 	return raw, loosened
+}
+
+// basicSearch is the first version of Anthropic's web search, and the only
+// one that Foundry's deployments on Azure run.
+const basicSearch = "web_search_20250305"
+
+// basicFields are what the first version of the web search takes.
+// https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool
+func basicFields() []string {
+	return []string{"type", "name", "max_uses", "allowed_domains", "blocked_domains", "user_location", "cache_control"}
+}
+
+// downgraded returns a web search as its first version, which asks for the
+// same search without the filtering of the results that came later. A
+// search that sets anything the first version doesn't know stays as it is,
+// and the provider answers.
+func downgraded(tool gjson.Result) (string, bool) {
+	known := true
+
+	tool.ForEach(func(key, _ gjson.Result) bool {
+		known = slices.Contains(basicFields(), key.String())
+
+		return known
+	})
+
+	if !known {
+		return tool.Raw, false
+	}
+
+	fields, parseErr := scan.Parse([]byte(tool.Raw))
+	if parseErr != nil {
+		return tool.Raw, false
+	}
+
+	return string(fields.Edit(scan.Text("type", basicSearch))), true
 }
 
 // withPoint puts a cache point on a tool that has none of its own.
