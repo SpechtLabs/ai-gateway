@@ -17,7 +17,7 @@ flowchart LR
 
 ## What the research found
 
-Nine research reports stand behind this plan: the MCP specification and its registry, eleven dedicated gateways, the identity vendors, Microsoft and GitHub, published attacks and operational failures, and eleven clients read from their documentation and source. Each claim in them is marked as read or as a search result only. The points that decide the design:
+Ten research reports stand behind this plan: the MCP specification and its registry, eleven dedicated gateways, the MCP features of LiteLLM and six other LLM gateways and platforms, the identity vendors, Microsoft and GitHub, published attacks and operational failures, and eleven clients read from their documentation and source. Each claim in them is marked as read or as a search result only. The points that decide the design:
 
 **There is no MCP v2. The current revision is `2026-07-28`, and it is stateless.** It removes `initialize`, `Mcp-Session-Id`, the GET stream, resumability and requests from the server to the client. A client asks `server/discover`, sends its version and capabilities with every request, and gets server input requests back as a result (`InputRequiredResult`) that it answers with a new request. That is what makes the protocol proxyable, and it is what "v2 between client and gateway" means in practice. See the [changelog of 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog.md).
 
@@ -41,6 +41,11 @@ Nine research reports stand behind this plan: the MCP specification and its regi
 
 ### What others do well
 
+- **LiteLLM** pins tool definitions: it serves the approved names, descriptions and input schemas, refuses tools added later, and alerts with what changed. It also has the widest access model, down to which parameters of a tool a key may send, and a workflow for proposing and approving servers.
+- **Cloudflare's portals** are the best-engineered product read. They accept clients of both generations and choose the upstream's revision independently, sync tool lists with an admin credential so that listing never depends on a person's token, and give people tools inside the client to list and switch servers, with a link to a page for the rest.
+- **AWS AgentCore** binds a consent to the person who started it and gives the link 10 minutes. It also turns the URL error of `2025-11-25` into an input request for newer clients.
+- **agentgateway** answers a denied tool call with HTTP 200 and `isError`, so that a client shows the reason and doesn't take the session for broken.
+- **Langfuse**, whose MCP gateway launched two days before this plan, lists the tools of the servers a person has connected and answers a call to an unconnected one with a link.
 - **Obot** serves the official registry API filtered per user, documents managed settings for Claude Code, and separates an Auditor role that may read payloads from admins who may not.
 - **Arcade** asks for upstream consent through URL elicitation, which it co-wrote, and filters the tool list per user.
 - **Mintive** has the best revocation screen: filter by server or owner, preview the matches, type to confirm.
@@ -58,12 +63,20 @@ Nine research reports stand behind this plan: the MCP specification and its regi
 | Revoking doesn't end anything | TrueFoundry doesn't revoke at the provider. ContextForge answers `DELETE` with 200 and keeps the session (#7344). No identity vendor documents ending tokens it already issued |
 | Requests to addresses the upstream chose | LiteLLM (GHSA-p8hg-wgxh-3m7x, 2026-12-18), ContextForge three times, Spring AI |
 | A fallback that lets anyone in | LiteLLM CVE-2026-59822: a made-up bearer token reached MCP tools, and it is reported as exploited |
-| Tool definitions trusted as sent | No product documents pinning a definition by its hash. Docker's gateway let the last server win a name (CVE-2026-76097) |
+| Tool definitions trusted as sent | Only LiteLLM pins them, and it still serves annotations and output schemas live, which is where a tool says whether it is destructive. Docker's gateway let the last server win a name (CVE-2026-76097) |
+| Audit without content, or with all of it | Cloudflare logs no arguments and no results. Langfuse and Portkey record both for everyone who can read traces. Runlayer's export is unredacted |
+| Tokens handed out | LiteLLM's documented sign-in returns the upstream's access and refresh token to the client. Arcade's header mode gives clients a key that can act as any user |
 | Policy only at call time | Pomerium filters `tools/call` but not `tools/list`, so people see tools they can't call |
 | One key guards everything | Composio's breach in May 2026 exposed about 5,000 connections through a credential cache |
 | Hosted consent brokers | Runlayer's installs need to reach its broker. Vercel and Square refuse redirect addresses of gateways they haven't approved |
 
-LiteLLM's MCP gateway is in this table twice, and a user reported on 2026-12-15 that its registration endpoint accepts any redirect address without a sign-in ([#58775](https://github.com/BerriAI/litellm/issues/58775)). How it handles sessions, per-user tokens and tool names was not read for this plan (MS12).
+LiteLLM is the product this gateway replaces, so its record matters most.
+It has more MCP features than anything else read: an aggregated endpoint and one per server, tool search, per-user OAuth with tokens encrypted in its database, token exchange, pinning, approval.
+What its users report is that these don't hold up on several workers.
+Open issues, read as titles, say that a disconnect leaves the credential usable on other replicas (#37498), that a token exchange fails with `invalid_grant` on several workers (#49640), that a lost answer to a refresh is not survived (#49643), that it never opens a new session after an upstream's 404 (#56014), and that OAuth sessions on `/mcp` ignore budgets, blocked keys and tool permissions (#48168).
+A closed one had `tools/call` fail when another replica had served `tools/list` (#42655).
+A user reported on 2026-12-15 that its registration endpoint accepts any redirect address without a sign-in ([#58775](https://github.com/BerriAI/litellm/issues/58775)).
+Its registry is at a path of its own, which Copilot doesn't read.
 
 ### What this gateway can do that a separate MCP gateway can't
 
@@ -168,7 +181,7 @@ The person connects in one of four ways, whichever comes first:
 3. Through URL elicitation at the first tool call, in Claude Code, Codex, OpenCode and VS Code. The client asks whether to open the link, and repeats the call afterwards.
 4. Through a tool result with the link in plain text, for clients that have no elicitation.
 
-Every link leads to the gateway's own page, never straight to the upstream. The page requires the web sign-in, shows which server will get which permissions, and only then redirects. The callback is accepted only from the browser session of the person the link was made for. That is the control whose absence made the account takeovers above possible: an attacker who sends their link to someone else gets a page that says the link belongs to another person.
+Every link leads to the gateway's own page, never straight to the upstream, and is good for 10 minutes. The page requires the web sign-in, shows which server will get which permissions, and only then redirects. The callback is accepted only from the browser session of the person the link was made for. That is the control whose absence made the account takeovers above possible: an attacker who sends their link to someone else gets a page that says the link belongs to another person.
 
 ### Keeping the tokens
 
@@ -241,6 +254,7 @@ when server.name == "jira" and not tool.read_only {
 ```
 
 Its inputs are `user`, `client`, `server` (name, groups, auth), `tool` (name, `read_only`, `destructive`, `open_world`, from the pinned annotations) and `call` (the top-level string, number and boolean arguments, and `listing`, which is true while a list is filtered). Decisions are `deny`, `flag` and `allow`, with `allow` as the default, shadowed through candidate policies like the request rules.
+A denied call is answered as a tool result with `isError` and the rule's message, with HTTP 200, so the model and the person read the reason and the client keeps its session.
 
 **Unapproved servers are a rule on inference requests (MD13).** `GatewayRequest` gets a new input, `mcp`, with the server names found in the tool names of the request and the subset that isn't in `mcp.servers`:
 
@@ -335,7 +349,7 @@ For the clients with no registry setting, `aigw setup` writes the entries and `a
 | MS9 | Cursor falls back to SSE on a 400, so the gateway must answer 401, not 400, to a request without a token | Cursor against the local stack |
 | MS10 | VS Code doesn't send `MCP-Protocol-Version` after `initialize` | VS Code against the local stack |
 | MS11 | Every client sends a session ID of 60 characters back unchanged | Checked per client in e2e |
-| MS12 | How LiteLLM stores per-user MCP tokens and shares sessions between workers | Its documentation and source, before the comparison is published |
+| MS12 | LiteLLM's open issues say what their titles say, and are still open | Read each one before the comparison with LiteLLM is published anywhere |
 
 ## Milestones
 
