@@ -1,0 +1,2 @@
+Error: There are no managed settings for "cursor".
+  - Use `--client claude-code`, `--client copilot` or `--client codex`.

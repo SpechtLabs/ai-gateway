@@ -1,0 +1,11 @@
+# The MCP servers of the gateway at https://aigw.example.com.
+# Codex loads no other server. Written by `aigw mcp managed-settings --client codex`.
+
+[mcp_servers.github]
+identity = { url = "https://aigw.example.com/mcp/github" }
+
+[mcp_servers.handbook]
+identity = { url = "https://aigw.example.com/mcp/handbook" }
+
+[mcp_servers.linear]
+identity = { url = "https://aigw.example.com/mcp/linear" }

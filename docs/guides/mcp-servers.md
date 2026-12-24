@@ -364,6 +364,47 @@ A client that loads tools only when the model searches for them sends a server's
 The rule finds what people set up without a second thought.
 What keeps a server out for good is an allowlist in the client's managed settings.
 
+### Keep them out for good
+
+Claude Code, GitHub Copilot and Codex read settings from a place only an administrator can write, and each has a list of the MCP servers that may load.
+`aigw mcp managed-settings` prints that list for the gateway, for your device management to hand out:
+
+```bash
+aigw mcp managed-settings --client claude-code
+```
+
+```json
+{
+  "allowedMcpServers": [
+    {
+      "serverUrl": "https://aigw.example.com/mcp/*"
+    }
+  ],
+  "allowManagedMcpServersOnly": true
+}
+```
+
+| `--client` | What it prints | Where it goes |
+|---|---|---|
+| `claude-code` | An allowlist with the gateway's address, and `allowManagedMcpServersOnly`, without which people can widen the list in their own settings | `managed-settings.json`, or the managed settings of your Claude organization |
+| `copilot` | The same allowlist | The `managed-settings.json` of your GitHub enterprise |
+| `codex` | An `mcp_servers` table with one entry per server, because Codex wants name and address to match | `requirements.toml` |
+
+The output is the content for the file and nothing else, so merge it into what you hand out already.
+
+With such a list, a server that starts a program on the person's computer doesn't load either, because nothing in the list matches a command.
+That is the point for most organizations, and a surprise for somebody who runs a local server today.
+Add `serverCommand` entries for the ones you want to keep.
+
+Codex's table names every server, so print it again after you add one.
+The other two hold one pattern and stay as they are.
+
+`--provide` adds the servers themselves for Claude Code, under `managedMcpServers`, so that everybody has them without running `aigw setup`.
+Claude Code runs no command for the sign-in of such a server, which leaves the sign-in in the browser: it needs [`mcp.clients.signIn`](#programs-that-sign-in-by-themselves) and an https address, and the command says so when one is missing.
+
+The formats are written from each program's documentation.
+None of the three files was loaded into its program as a test.
+
 ## Connect a client
 
 `aigw login` and `aigw setup` are all a person runs.

@@ -1,0 +1,3 @@
+Error: Claude Code takes only https addresses from its managed settings, and the gateway's is http://localhost:8080.
+  - Pass the address people use with `--gateway`.
+  - Leave `--provide` out and let people run `aigw setup`.

@@ -1,0 +1,2 @@
+Error: Only Claude Code takes servers from its managed settings.
+  - Leave `--provide` out, or use `--client claude-code`.

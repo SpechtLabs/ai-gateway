@@ -329,6 +329,7 @@ Everyone may use it: it only shows and changes the caller's own sign-ins.
 | `aigw mcp sessions` | Lists the sessions of MCP clients that called a tool in the last 24 hours. Needs the viewer role |
 | `aigw mcp end <session>` | Ends one session: closes what it has open and stops accepting its ID. `--reason` goes into the audit log. Needs the admin role |
 | `aigw mcp programs` | Lists [the programs you allowed](../guides/mcp-servers.md#programs-that-sign-in-by-themselves) to use an MCP server in your name. `--user` shows somebody else's and needs the viewer role |
+| `aigw mcp managed-settings` | Prints the settings that keep a coding agent to the gateway's MCP servers, for device management: `--client claude-code`, `copilot` or `codex`. `--provide` adds the servers themselves for Claude Code. `--gateway` is the address the programs use, if not the one you signed in for |
 | `aigw mcp forget <id>` | Takes one of them away: what the program holds stops working within seconds. Admins take away anybody's |
 | `aigw mcp connections [server]` | Lists who has a sign-in at MCP servers, without any token. Needs the viewer role |
 | `aigw mcp headers` | Prints the header that signs a coding agent in to the gateway's MCP servers, as a JSON object. It is a secret |

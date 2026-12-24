@@ -24,24 +24,25 @@ Usage:
   aigw mcp [command]
 
 Available Commands:
-  approve     Let people use tools of an MCP server
-  calls       List the calls of MCP tools
-  connect     Connect your own account at an MCP server
-  connections List who has a sign-in at MCP servers
-  disable     Switch one MCP server off for everyone
-  disconnect  Remove a sign-in at an MCP server
-  enable      Switch one MCP server on again
-  end         End one session of an MCP client
-  forget      Take a program's access to an MCP server away
-  get         List the MCP servers you can use, and whether you are connected
-  headers     Print the headers that sign a coding agent in to the gateway's MCP servers
-  off         Switch MCP off for everyone
-  on          Switch MCP on again
-  programs    List the programs you allowed to use MCP servers
-  review      Show the tools an MCP server offers, and which are approved
-  revoke      Take a tool of an MCP server away from people
-  sessions    List the sessions of MCP clients
-  switches    Show what is switched off about MCP
+  approve          Let people use tools of an MCP server
+  calls            List the calls of MCP tools
+  connect          Connect your own account at an MCP server
+  connections      List who has a sign-in at MCP servers
+  disable          Switch one MCP server off for everyone
+  disconnect       Remove a sign-in at an MCP server
+  enable           Switch one MCP server on again
+  end              End one session of an MCP client
+  forget           Take a program's access to an MCP server away
+  get              List the MCP servers you can use, and whether you are connected
+  headers          Print the headers that sign a coding agent in to the gateway's MCP servers
+  managed-settings Print the settings that keep a coding agent to the gateway's MCP servers
+  off              Switch MCP off for everyone
+  on               Switch MCP on again
+  programs         List the programs you allowed to use MCP servers
+  review           Show the tools an MCP server offers, and which are approved
+  revoke           Take a tool of an MCP server away from people
+  sessions         List the sessions of MCP clients
+  switches         Show what is switched off about MCP
 
 Flags:
       --address string   address of the gateway's web UI and admin API, if

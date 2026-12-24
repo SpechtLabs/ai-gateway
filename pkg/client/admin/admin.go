@@ -47,6 +47,12 @@ func WithHTTPClient(client *http.Client) Option {
 	return func(settings *Client) { settings.http = client }
 }
 
+// Address is where the client sends its requests, without a slash at the
+// end.
+func (client *Client) Address() string {
+	return client.address
+}
+
 // New returns a client for the admin role's public address.
 func New(address string, token Token, options ...Option) *Client {
 	client := &Client{address: strings.TrimSuffix(address, "/"), token: token, http: &http.Client{Timeout: requestTimeout}}

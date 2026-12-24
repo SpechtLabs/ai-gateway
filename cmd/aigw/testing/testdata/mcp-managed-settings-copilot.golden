@@ -1,0 +1,7 @@
+{
+  "allowedMcpServers": [
+    {
+      "serverUrl": "https://aigw.example.com:8443/mcp/*"
+    }
+  ]
+}

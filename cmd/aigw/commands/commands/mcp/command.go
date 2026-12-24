@@ -47,7 +47,7 @@ func NewCommand(optionFunctions ...Option) *cobra.Command {
 		newProgramsCommand(opts), newForgetCommand(opts),
 		newReviewCommand(opts), newApproveCommand(opts), newRevokeCommand(opts), newCallsCommand(opts),
 		newSwitchesCommand(opts), newSessionsCommand(opts), newConnectionsCommand(opts), newEndCommand(opts), newDisableCommand(opts), newEnableCommand(opts),
-		newOffCommand(opts), newOnCommand(opts))...)
+		newOffCommand(opts), newOnCommand(opts), newManagedSettingsCommand(opts))...)
 
 	return cmd
 }

@@ -1,0 +1,38 @@
+Print the settings that keep a coding agent to the gateway's MCP servers, for
+your device management to hand out. With them a person can't add an MCP
+server that goes around the gateway.
+
+  claude-code   keys for `managed-settings.json`: an allowlist with the
+                gateway's address, which nobody can widen
+  copilot       the allowlist for GitHub Copilot's `managed-settings.json`
+  codex         an `mcp_servers` table for `requirements.toml`, with one
+                entry per server, because Codex matches name and address
+
+`--provide` adds the servers themselves for Claude Code, so that everybody
+has them without `aigw setup`. Claude Code takes no command for the sign-in
+there, so it needs `mcp.clients.signIn` and an https address.
+
+The output is the file's content and nothing else. Merge it into the
+settings you already hand out. Codex's list comes from the servers of the
+gateway, so print it again after you add one.
+
+Usage:
+  aigw mcp managed-settings [flags]
+
+Examples:
+  aigw mcp managed-settings --client claude-code
+  aigw mcp managed-settings --client claude-code --provide
+  aigw mcp managed-settings --client codex --gateway https://aigw.example.com
+
+Flags:
+      --client string    the program: claude-code, copilot or codex
+                         (default "claude-code")
+      --gateway string   the gateway's address as the programs reach it,
+                         if not the one you signed in for
+  -h, --help             help for managed-settings
+      --provide          also give everybody the servers (claude-code)
+
+Global Flags:
+      --address string   address of the gateway's web UI and admin API, if
+                         not the one you signed in for (AIGW_ADMIN_URL)
+  -o, --output string    output format: text or json (default "text")
