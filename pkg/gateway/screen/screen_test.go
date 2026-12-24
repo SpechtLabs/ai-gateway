@@ -104,6 +104,9 @@ func TestMCPServersOutsideTheGateway(t *testing.T) {
 	}{
 		{name: "no servers"},
 		{name: "servers of the gateway", servers: []scan.MCPServer{{Name: "docs"}, {Name: "wiki"}}},
+		{name: "as `aigw setup` names them", servers: []scan.MCPServer{{Name: "aigw-docs"}, {Name: "aigw-wiki"}, {Name: "aigw"}}},
+		{name: "a name that only starts like setup's", servers: []scan.MCPServer{{Name: "aigw-github"}}, denied: true},
+		{name: "the provider connects to all of them at once", servers: []scan.MCPServer{{Name: "all", URL: "https://aigw.example.com/mcp"}}},
 		{name: "one the gateway doesn't have", servers: []scan.MCPServer{{Name: "docs"}, {Name: "github"}}, denied: true},
 		{name: "the provider connects through the gateway", servers: []scan.MCPServer{{Name: "anything", URL: "https://aigw.example.com/mcp/docs"}}},
 		{name: "the provider connects elsewhere, under an approved name", servers: []scan.MCPServer{{Name: "docs", URL: "https://mcp.example.net/mcp"}}, denied: true},

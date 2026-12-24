@@ -65,6 +65,16 @@ func (handler *Handler) describe(request *http.Request, passing exchange, owned 
 	return facts, discoveryLifetime, factsErr
 }
 
+// connectDefinition is the one tool of a server the person hasn't
+// connected: its description says how to, and so does calling it.
+func connectDefinition(text string) map[string]any {
+	return map[string]any{
+		"name": connectTool, "title": "Connect your account", "description": text,
+		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+		"annotations": map[string]any{"readOnlyHint": true, "openWorldHint": false},
+	}
+}
+
 // unconnected answers a request for a server the person hasn't connected.
 // Every answer is one a client takes for a working server, with HTTP 200:
 // an error status would make it give up on the server, and the person
@@ -76,11 +86,7 @@ func (handler *Handler) unconnected(writer http.ResponseWriter, passing exchange
 
 	switch passing.message.Method {
 	case rpc.MethodToolsList:
-		result = map[string]any{"tools": []any{map[string]any{
-			"name": connectTool, "title": "Connect your account", "description": text,
-			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
-			"annotations": map[string]any{"readOnlyHint": true, "openWorldHint": false},
-		}}}
+		result = map[string]any{fieldTools: []any{connectDefinition(text)}}
 	case rpc.MethodToolsCall:
 		// Asking how to connect is no failure. Calling anything else is.
 		result = toolResult(passing, text, rpc.Name(passing.message) != connectTool)
@@ -100,7 +106,7 @@ func (handler *Handler) unconnected(writer http.ResponseWriter, passing exchange
 		result["resultType"] = resultComplete
 
 		if passing.message.Method != rpc.MethodToolsCall {
-			result["ttlMs"], result["cacheScope"] = unconnectedLifetime, "private"
+			result["ttlMs"], result["cacheScope"] = unconnectedLifetime, scopePrivate
 		}
 	}
 

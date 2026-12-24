@@ -338,7 +338,9 @@ The gateway reads those names and hands them to the request policy as `mcp`:
 | Input | What it holds |
 |---|---|
 | `mcp.servers` | The names of the MCP servers behind the request's tools, sorted |
-| `mcp.unapproved` | Those that are no key of `mcp.servers` in the configuration |
+| `mcp.unapproved` | Those that are no server of the gateway |
+
+A name counts as a server of the gateway if it is a key of `mcp.servers`, or `aigw-` and a key, which is how `aigw setup` names its entries, or `aigw`, the name for [all servers at one address](#all-servers-at-one-address).
 
 ```sigil
 policy gateway.request: GatewayRequest@1
@@ -353,11 +355,11 @@ It lets the request through and writes the finding down, so you learn how many p
 A `deny` stops every model request of a session that has such a server, and the person reads the message in their client.
 
 A request can also ask the provider to connect to a server: `mcp_servers` in the Messages API, and a tool of the type `mcp` in the Responses API.
-Such a server counts as approved if its address is `<gateway>/mcp/<key>` for a server that exists, whatever it is called.
+Such a server counts as approved if its address is `<gateway>/mcp/<key>` for a server that exists, or `<gateway>/mcp`, whatever it is called.
 At any other address it is unapproved, also under the name of an approved one.
 
 Know what this rule can't do.
-The names are the client's, so somebody who calls their own server `docs` passes as long as you have a `docs`.
+The names are the client's, so somebody who calls their own server `docs` or `aigw` passes.
 With one underscore a name ends at the next one, so a server `my_notes` shows as `my`.
 OpenCode puts no `mcp` in front of its tool names, and its servers don't show at all.
 A client that loads tools only when the model searches for them sends a server's tools from the first search on, and not before.
@@ -378,6 +380,9 @@ aigw mcp managed-settings --client claude-code
   "allowedMcpServers": [
     {
       "serverUrl": "https://aigw.example.com/mcp/*"
+    },
+    {
+      "serverUrl": "https://aigw.example.com/mcp"
     }
   ],
   "allowManagedMcpServersOnly": true
@@ -388,7 +393,7 @@ aigw mcp managed-settings --client claude-code
 |---|---|---|
 | `claude-code` | An allowlist with the gateway's address, and `allowManagedMcpServersOnly`, without which people can widen the list in their own settings | `managed-settings.json`, or the managed settings of your Claude organization |
 | `copilot` | The same allowlist | The `managed-settings.json` of your GitHub enterprise |
-| `codex` | An `mcp_servers` table with one entry per server, because Codex wants name and address to match | `requirements.toml` |
+| `codex` | An `mcp_servers` table with one entry per server, because Codex wants name and address to match. The names are those `aigw setup` writes: `aigw-<server>` | `requirements.toml` |
 
 The output is the content for the file and nothing else, so merge it into what you hand out already.
 
@@ -432,6 +437,37 @@ A helper in a project's `.mcp.json` runs without the credentials of the person, 
 
 Kilo Code, Pi and Zed can send a header only if it stands in their file or their environment.
 The gateway takes nothing but the short-lived token of the sign-in, so `aigw setup` writes no entry for them and says so.
+
+### All servers at one address
+
+`<gateway>/mcp`, without a server behind it, is every server a person may use as one.
+Its list of tools holds the tools of all of them, each named `<server>_<tool>`, in the order of the servers' keys.
+A call goes to the server in the name, and is checked, written down and stopped like a call at the server's own address.
+
+```json
+{
+  "mcpServers": {
+    "aigw": {
+      "type": "http",
+      "url": "https://aigw.example.com/mcp",
+      "headersHelper": "/path/to/aigw mcp headers"
+    }
+  }
+}
+```
+
+One entry is less to hand out, and a server you add later shows up without anybody changing a file.
+`aigw setup` still writes one entry per server, because that is what works best in a client: the client shows which server a tool belongs to, a person can switch one server off, and a server's failure takes down only its own tools.
+Use the combined address where one entry matters more than that, such as a managed image or an agent that runs without a person.
+
+It differs from a server's own address in these ways:
+
+- It has tools and nothing else. For resources and prompts, connect to the server.
+- A server that doesn't answer within ten seconds is missing from that list, and nothing says so. Servers with approved tools aren't asked and are always there.
+- A server you haven't connected shows one tool, `<server>_connect`, whose description says how to connect.
+- A notification from the client, such as a cancellation, reaches no server, because nothing in it says which one it is for. The call ends when the client closes the request.
+- It takes the token of the gateway's sign-in only. A program that [signs in by itself](#programs-that-sign-in-by-themselves) gets a token for one server, and nothing hands out one for all.
+- Some clients cut a tool's name at 64 characters together with the name of the entry. A key has 16 at most, which leaves the tool about 40.
 
 ### Clients that read a registry
 

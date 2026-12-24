@@ -18,8 +18,17 @@ import (
 // is refused when it is called, so the list may be a minute old.
 const toolsLifetime = 60_000
 
-// resultComplete says that a result of the modern revision is whole.
-const resultComplete = "complete"
+const (
+	// resultComplete says that a result of the modern revision is whole.
+	resultComplete = "complete"
+
+	// scopePrivate says that a result is for the person who asked: what
+	// somebody may use depends on who they are.
+	scopePrivate = "private"
+
+	fieldTools        = "tools"
+	fieldCapabilities = "capabilities"
+)
 
 // Asking is who wants something from a server's tools.
 type Asking struct {
@@ -124,11 +133,11 @@ func (handler *Handler) listTools(writer http.ResponseWriter, request *http.Requ
 		definitions = []json.RawMessage{}
 	}
 
-	result := map[string]any{"tools": definitions}
+	result := map[string]any{fieldTools: definitions}
 
 	if passing.era.modern {
 		// What a person may use depends on who they are.
-		result["resultType"], result["ttlMs"], result["cacheScope"] = resultComplete, toolsLifetime, "private"
+		result["resultType"], result["ttlMs"], result["cacheScope"] = resultComplete, toolsLifetime, scopePrivate
 	}
 
 	// Raw JSON that was checked when it was pinned always encodes.

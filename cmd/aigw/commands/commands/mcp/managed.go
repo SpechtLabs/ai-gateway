@@ -18,6 +18,12 @@ const (
 	managedClaudeCode = "claude-code"
 	managedCopilot    = "copilot"
 	managedCodex      = "codex"
+
+	// entryAll is the name of the entry for all servers at once, and
+	// entryPrefix is in front of the name of one server's entry. They are
+	// what `aigw setup` writes.
+	entryAll    = "aigw"
+	entryPrefix = entryAll + "-"
 )
 
 // managed is what the command was asked for.
@@ -58,7 +64,8 @@ func newManagedSettingsCommand(opts *options) *cobra.Command {
 			"                gateway's address, which nobody can widen\n" +
 			"  copilot       the allowlist for GitHub Copilot's `managed-settings.json`\n" +
 			"  codex         an `mcp_servers` table for `requirements.toml`, with one\n" +
-			"                entry per server, because Codex matches name and address\n\n" +
+			"                entry per server, because Codex matches name and address.\n" +
+			"                The names are those `aigw setup` writes\n\n" +
 			"`--provide` adds the servers themselves for Claude Code, so that everybody\n" +
 			"has them without `aigw setup`. Claude Code takes no command for the sign-in\n" +
 			"there, so it needs `mcp.clients.signIn` and an https address.\n\n" +
@@ -164,12 +171,13 @@ func managedText(asked managed, servers []v1alpha1.ControlledServer) (string, hu
 		return codexRequirements(asked.gateway, servers), nil
 	}
 
-	settings := claudeSettings{Allowed: []allowedServer{{URL: asked.gateway + "/mcp/*"}}, Only: asked.client == managedClaudeCode}
+	// The address of one server, and the one for all of them at once.
+	settings := claudeSettings{Allowed: []allowedServer{{URL: asked.gateway + "/mcp/*"}, {URL: asked.gateway + "/mcp"}}, Only: asked.client == managedClaudeCode}
 
 	if asked.provide {
 		settings.Provided = make(map[string]managedServer, len(servers))
 		for _, server := range servers {
-			settings.Provided[server.Key] = managedServer{Type: "http", URL: asked.gateway + "/mcp/" + server.Key}
+			settings.Provided[entryPrefix+server.Key] = managedServer{Type: "http", URL: asked.gateway + "/mcp/" + server.Key}
 		}
 	}
 
@@ -192,12 +200,17 @@ func codexRequirements(gateway string, servers []v1alpha1.ControlledServer) stri
 
 	if len(servers) == 0 {
 		text.WriteString("[mcp_servers]\n")
+
+		return text.String()
 	}
+
+	// All servers at once, under the name the guide gives that entry.
+	_, _ = fmt.Fprintf(&text, "\n[mcp_servers.%s]\nidentity = { url = %q }\n", entryAll, gateway+"/mcp")
 
 	for _, server := range servers {
 		// Keys are lower-case letters, digits and hyphens, and an address
 		// is quoted by Go the way TOML reads a basic string.
-		_, _ = fmt.Fprintf(&text, "\n[mcp_servers.%s]\nidentity = { url = %q }\n", server.Key, gateway+"/mcp/"+server.Key)
+		_, _ = fmt.Fprintf(&text, "\n[mcp_servers.%s]\nidentity = { url = %q }\n", entryPrefix+server.Key, gateway+"/mcp/"+server.Key)
 	}
 
 	return text.String()

@@ -2,6 +2,9 @@
   "allowedMcpServers": [
     {
       "serverUrl": "https://aigw.example.com/mcp/*"
+    },
+    {
+      "serverUrl": "https://aigw.example.com/mcp"
     }
   ],
   "allowManagedMcpServersOnly": true

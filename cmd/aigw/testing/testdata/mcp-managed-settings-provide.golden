@@ -2,19 +2,22 @@
   "allowedMcpServers": [
     {
       "serverUrl": "https://aigw.example.com/mcp/*"
+    },
+    {
+      "serverUrl": "https://aigw.example.com/mcp"
     }
   ],
   "allowManagedMcpServersOnly": true,
   "managedMcpServers": {
-    "github": {
+    "aigw-github": {
       "type": "http",
       "url": "https://aigw.example.com/mcp/github"
     },
-    "handbook": {
+    "aigw-handbook": {
       "type": "http",
       "url": "https://aigw.example.com/mcp/handbook"
     },
-    "linear": {
+    "aigw-linear": {
       "type": "http",
       "url": "https://aigw.example.com/mcp/linear"
     }

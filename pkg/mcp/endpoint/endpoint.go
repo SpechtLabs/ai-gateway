@@ -13,7 +13,6 @@ package endpoint
 
 import (
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -144,7 +143,30 @@ func (handler *Handler) Register(mux *http.ServeMux) {
 	// protocol's answer to that is 405.
 	mux.HandleFunc("GET /mcp/{"+serverValue+"}", handler.noStream)
 
+	// All servers of a person as one.
+	mux.HandleFunc("POST /mcp", handler.postAll)
+	mux.HandleFunc("DELETE /mcp", handler.endAll)
+	mux.HandleFunc("GET /mcp", handler.noStreamAll)
+
 	handler.registerSignIn(mux)
+}
+
+// endAll closes a session at the combined address. What the gateway
+// keeps with the servers for it ends by itself.
+func (handler *Handler) endAll(writer http.ResponseWriter, request *http.Request) {
+	if _, admitted := handler.admitAll(writer, request); admitted {
+		writer.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (handler *Handler) noStreamAll(writer http.ResponseWriter, request *http.Request) {
+	if _, admitted := handler.admitAll(writer, request); !admitted {
+		return
+	}
+
+	writer.Header().Set("Allow", "POST, DELETE")
+	refuse(writer, http.StatusMethodNotAllowed, nil, rpc.CodeInvalidRequest, humane.New("This server sends nothing outside of answers.",
+		"Send requests with POST."))
 }
 
 // caller is who sent a request and what for.
@@ -253,19 +275,8 @@ func (handler *Handler) post(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 
-	body, readErr := io.ReadAll(http.MaxBytesReader(writer, request.Body, maxBody))
-	if readErr != nil {
-		refuse(writer, http.StatusRequestEntityTooLarge, nil, rpc.CodeInvalidRequest, humane.New("The message is larger than 4 MiB.",
-			"Send large content as a resource instead of as an argument."))
-
-		return
-	}
-
-	message, isMessage := rpc.Parse(body)
+	message, body, isMessage := readMessage(writer, request)
 	if !isMessage {
-		refuse(writer, http.StatusBadRequest, nil, rpc.CodeParse, humane.New("The body is not one JSON-RPC 2.0 message.",
-			"Send one request, notification or response per POST. The protocol has no batches."))
-
 		return
 	}
 

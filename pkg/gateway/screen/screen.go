@@ -228,6 +228,13 @@ func blocked(found secret.Finding, verdict policy.Verdict) humane.Error {
 	return humane.New(message, fmt.Sprintf("The gateway found something that looks like %q in `%s`. Your prompt was not sent.", found.Detector, found.Location.Field))
 }
 
+const (
+	// setupName is the entry for all servers of the gateway at once, and
+	// setupPrefix is in front of the entry for one of them.
+	setupName   = "aigw"
+	setupPrefix = setupName + "-"
+)
+
 // mcpOf sorts the MCP servers of a request into those that go through
 // the gateway and those that don't.
 func (screen *Screen) mcpOf(found []scan.MCPServer) policy.MCP {
@@ -261,7 +268,16 @@ func (screen *Screen) mcpOf(found []scan.MCPServer) policy.MCP {
 // calls go.
 func (screen *Screen) approved(server scan.MCPServer) bool {
 	if server.URL == "" {
-		return slices.Contains(screen.servers, server.Name)
+		// `aigw setup` names a server's entry `aigw-<key>`, and the
+		// entry for all servers at once is `aigw`.
+		key := strings.TrimPrefix(server.Name, setupPrefix)
+
+		return server.Name == setupName || slices.Contains(screen.servers, key)
+	}
+
+	// All servers at once, at the combined address.
+	if screen.address != "" && strings.TrimSuffix(server.URL, "/")+"/" == screen.address {
+		return true
 	}
 
 	key, atGateway := strings.CutPrefix(strings.TrimSuffix(server.URL, "/"), screen.address)

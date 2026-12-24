@@ -107,7 +107,8 @@ func newStackWith(t testing.TB, delay time.Duration, options ...endpoint.Option)
 func (built *stack) send(t *testing.T, server, token string, header map[string]string, body string) (int, http.Header, []byte) {
 	t.Helper()
 
-	request, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, built.gateway.URL+"/mcp/"+server, strings.NewReader(body))
+	// No server is the combined address.
+	request, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, strings.TrimSuffix(built.gateway.URL+"/mcp/"+server, "/"), strings.NewReader(body))
 	if token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)
 	}

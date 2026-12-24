@@ -67,7 +67,7 @@ func (handler *Handler) initialize(writer http.ResponseWriter, request *http.Req
 
 	result := map[string]any{
 		"protocolVersion": opened.Version,
-		"capabilities":    offered(facts.Capabilities),
+		fieldCapabilities: offered(facts.Capabilities),
 		"serverInfo":      handler.serverInfo(passing, facts),
 	}
 
@@ -103,11 +103,11 @@ func (handler *Handler) discover(writer http.ResponseWriter, request *http.Reque
 	result := map[string]any{
 		"resultType":        resultComplete,
 		"supportedVersions": []string{rpc.Stateless},
-		"capabilities":      offered(facts.Capabilities),
+		fieldCapabilities:   offered(facts.Capabilities),
 		"_meta":             map[string]any{rpc.MetaServerInfo: handler.serverInfo(passing, facts)},
 		"ttlMs":             lifetime,
 		// What a person may use depends on who they are.
-		"cacheScope": "private",
+		"cacheScope": scopePrivate,
 	}
 
 	if text := instructions(facts); text != "" {
@@ -131,7 +131,7 @@ func offered(capabilities json.RawMessage) map[string]any {
 
 	passed := map[string]any{}
 
-	for _, name := range []string{"tools", "resources", "prompts", "completions"} {
+	for _, name := range []string{fieldTools, "resources", "prompts", "completions"} {
 		if _, has := declared[name]; has {
 			passed[name] = map[string]any{}
 		}

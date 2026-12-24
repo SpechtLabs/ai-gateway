@@ -6,7 +6,8 @@ server that goes around the gateway.
                 gateway's address, which nobody can widen
   copilot       the allowlist for GitHub Copilot's `managed-settings.json`
   codex         an `mcp_servers` table for `requirements.toml`, with one
-                entry per server, because Codex matches name and address
+                entry per server, because Codex matches name and address.
+                The names are those `aigw setup` writes
 
 `--provide` adds the servers themselves for Claude Code, so that everybody
 has them without `aigw setup`. Claude Code takes no command for the sign-in
