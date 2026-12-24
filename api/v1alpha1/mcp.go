@@ -35,6 +35,10 @@ type ToolServer struct {
 	// URL is the address a client connects to.
 	URL string `json:"url"`
 
+	// CallsPerMinute is how many of the server's tools the person may
+	// call within a minute. A server without a limit has none.
+	CallsPerMinute int `json:"callsPerMinute,omitempty"`
+
 	// SignIn is `personal` if every person signs in to the server
 	// themselves, and `none` if there is nothing for them to do.
 	SignIn string `json:"signIn"`
@@ -74,6 +78,10 @@ type ToolServer struct {
 type ToolServerList struct {
 	// Items are the servers the person may use.
 	Items []ToolServer `json:"items"`
+
+	// Address is the one address at which a client finds the tools of
+	// all of them. It is empty without servers.
+	Address string `json:"address,omitempty"`
 }
 
 // ToolConnectionStart is where a person gives their consent.

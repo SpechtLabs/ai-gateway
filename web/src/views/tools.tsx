@@ -106,23 +106,26 @@ function Servers({
 }) {
   return (
     <Result from={servers} rows={6}>
-      {({ items }) =>
+      {({ items, address }) =>
         items.length ? (
-          <ul className="border-t-2 border-foreground">
-            {sorted(items).map((server) => (
-              <ServerRow
-                key={server.key}
-                server={server}
-                now={now}
-                canView={canView}
-                quiet={quiet}
-                onEnded={(end) => {
-                  onEnded({ title: server.title, end });
-                  servers.reload();
-                }}
-              />
-            ))}
-          </ul>
+          <>
+            <ul className="border-t-2 border-foreground">
+              {sorted(items).map((server) => (
+                <ServerRow
+                  key={server.key}
+                  server={server}
+                  now={now}
+                  canView={canView}
+                  quiet={quiet}
+                  onEnded={(end) => {
+                    onEnded({ title: server.title, end });
+                    servers.reload();
+                  }}
+                />
+              ))}
+            </ul>
+            {address && <InYourAgent address={address} several={items.length > 1} />}
+          </>
         ) : (
           <Empty title="No server is set up for you yet">
             An admin adds MCP servers to the gateway and says which groups may use them. Ask one if you miss a server.
@@ -130,6 +133,37 @@ function Servers({
         )
       }
     </Result>
+  );
+}
+
+/**
+ * How the servers get into a coding agent. It comes after the list: the
+ * command does it for most people, and the address is for the few who
+ * set an agent up by hand.
+ */
+function InYourAgent({ address, several }: { address: string; several: boolean }) {
+  return (
+    <section aria-labelledby="in-your-agent" className="max-w-prose">
+      <h2 id="in-your-agent" className="text-xl leading-tight font-bold">
+        Get them into your coding agent
+      </h2>
+      <p className="mt-1 text-pretty">
+        Run <code className="font-mono text-sm">aigw setup</code>. It adds {several ? "each server" : "the server"}{" "}
+        above to Claude Code, Codex and OpenCode, and takes away one you no longer have. The{" "}
+        <Link href="/connect" className="link">
+          Connect page
+        </Link>{" "}
+        has the rest.
+      </p>
+      <p className="mt-3 text-pretty text-muted-foreground">
+        For an agent you set up by hand, this one address has the tools of all your servers. Each tool carries the name
+        of its server in front, such as <span className="font-mono text-sm">docs_search</span>.
+      </p>
+      <p className="mt-2 flex min-w-0 items-center gap-1">
+        <span className="truncate font-mono text-sm">{address}</span>
+        <CopyButton text={address} what="the address of all your servers" />
+      </p>
+    </section>
   );
 }
 
@@ -265,6 +299,17 @@ function ServerRow({
 
 /** One line on which of the server's tools people get, and for those who decide, what waits. */
 function Offer({ server, canView }: { server: ToolServer; canView: boolean }) {
+  return (
+    <>
+      <Tools server={server} canView={canView} />
+      {server.callsPerMinute ? (
+        <> You can call them {server.callsPerMinute.toLocaleString("en-US")} times a minute.</>
+      ) : null}
+    </>
+  );
+}
+
+function Tools({ server, canView }: { server: ToolServer; canView: boolean }) {
   if (server.tools !== "pinned") {
     return <>You get whatever tools {server.title} lists at the moment.</>;
   }

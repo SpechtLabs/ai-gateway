@@ -232,10 +232,12 @@ func (connections *connections) toolServers(settings *config.Config, personal *s
 		return adminapi.WithToolServers(nil), nothing, nil
 	}
 
-	servers := make([]portal.Server, 0, len(settings.MCP.Servers))
+	servers, limits := make([]portal.Server, 0, len(settings.MCP.Servers)), settings.MCP.CallLimits()
 	for _, key := range slices.Sorted(maps.Keys(settings.MCP.Servers)) {
 		server := settings.MCP.Servers[key]
-		servers = append(servers, portal.Server{Key: key, Title: server.Title, Description: server.Description, Personal: server.Auth == config.MCPAuthUser})
+		servers = append(servers, portal.Server{
+			Key: key, Title: server.Title, Description: server.Description, Personal: server.Auth == config.MCPAuthUser, CallsPerMinute: limits[key],
+		})
 	}
 
 	policy := access.New(settings.MCP)

@@ -62,7 +62,7 @@ func TestToolServers(t *testing.T) {
 	}{
 		{name: "lists what the person may use", method: "GET", path: "/api/v1/mcp/servers", wantStatus: 200, want: []string{
 			`"key":"docs","title":"docs","url":"https://gw.example/mcp/docs","signIn":"none","status":"ready","tools":"open"`,
-			`"title":"GitHub"`, `"signIn":"personal","status":"connected","scopes":["repo"],"connectedAt":"`,
+			`"title":"GitHub"`, `"signIn":"personal","status":"connected","scopes":["repo"],"connectedAt":"`, `"address":"https://gw.example/mcp"`,
 		}},
 		{name: "an empty list without MCP servers", without: true, method: "GET", path: "/api/v1/mcp/servers", wantStatus: 200, want: []string{`{"items":[]}`}},
 		{name: "starts a sign-in", method: "POST", path: "/api/v1/mcp/servers/github/connection", wantStatus: 200, want: []string{

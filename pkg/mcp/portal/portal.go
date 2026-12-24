@@ -46,6 +46,10 @@ type Server struct {
 
 	// Personal is true if every person signs in themselves.
 	Personal bool
+
+	// CallsPerMinute is how many of its tools one person may call within
+	// a minute. 0 is no limit.
+	CallsPerMinute int
 }
 
 // Entry is one server as one person sees it.

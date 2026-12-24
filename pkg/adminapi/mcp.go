@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -90,8 +91,11 @@ func (handler *Handler) toolServers(ctx context.Context, request call) (reply, h
 			Off:   stops(entry.Key),
 			Tools: toolsOpen,
 			Key:   entry.Key, Title: entry.Title, Description: entry.Description, URL: entry.URL, SignIn: "none", Status: string(entry.Status),
-			Scopes: entry.Scopes, ConnectedAt: moment(entry.ConnectedAt), RenewedAt: moment(entry.RenewedAt),
+			Scopes: entry.Scopes, ConnectedAt: moment(entry.ConnectedAt), RenewedAt: moment(entry.RenewedAt), CallsPerMinute: entry.CallsPerMinute,
 		}
+
+		// Every server's address is the combined one and its key.
+		list.Address = strings.TrimSuffix(entry.URL, "/"+entry.Key)
 
 		if entry.Personal {
 			server.SignIn = "personal"

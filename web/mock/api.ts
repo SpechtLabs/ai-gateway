@@ -541,6 +541,7 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
           items: empty
             ? []
             : data.tools.map((tool) => ({ ...tool, off: stopFor(data.control, tool.key, role !== "user") })),
+          address: empty ? undefined : data.tools[0]?.url.replace(/\/[^/]+$/, ""),
         } satisfies ToolServerList;
       }
       // A user gets their own. Viewers and admins get everybody's, or one person's.

@@ -765,6 +765,8 @@ export interface ToolServer {
   description?: string;
   /** URL is the address a client connects to. */
   url: string;
+  /** CallsPerMinute is how many of the server's tools the person may call within a minute. A server without a limit has none. */
+  callsPerMinute?: number;
   /** SignIn is `personal` if every person signs in to the server themselves, and `none` if there is nothing for them to do. */
   signIn: string;
   /** Status is `ready`, `connected`, `not_connected` or `expired`. */
@@ -789,6 +791,8 @@ export interface ToolServer {
 export interface ToolServerList {
   /** Items are the servers the person may use. */
   items: ToolServer[];
+  /** Address is the one address at which a client finds the tools of all of them. It is empty without servers. */
+  address?: string;
 }
 
 /** ToolConnectionStart is where a person gives their consent. */

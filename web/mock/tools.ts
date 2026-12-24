@@ -55,6 +55,7 @@ export function stageTools(now: number): ToolServer[] {
     },
     {
       key: "handbook",
+      callsPerMinute: 120,
       tools: "pinned",
       toolCount: 2,
       waiting: 0,

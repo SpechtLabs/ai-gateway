@@ -133,6 +133,12 @@ func (handler *Handler) hold(parent context.Context, held parked) {
 
 		next := handler.drain(ctx, held)
 
+		if next.Kind != stepAsked {
+			// The call is over before anybody hears how it ended, so
+			// that nothing can be handed to it anymore.
+			_, _ = handler.kept.Take(parent, parkedKey(held.user, held.nonce), true)
+		}
+
 		// A kind and a message always encode.
 		encoded, _ := json.Marshal(next)
 		_ = handler.mail.Post(ctx, nextKey(held.user, held.nonce), encoded, handler.patience)
@@ -280,6 +286,9 @@ type watch struct {
 	nonce string
 	looks int
 	next  step
+
+	// gone counts the looks since the call was found to be held nowhere.
+	gone int
 }
 
 // look reports whether the next step has come, or never will.
@@ -291,19 +300,23 @@ func (watched *watch) look() bool {
 		return json.Unmarshal(mail, &watched.next) == nil
 	}
 
+	// A call that is held nowhere says how it ended right after it stops
+	// being held. If that doesn't come, its replica is gone.
+	if watched.gone > 0 {
+		watched.gone++
+		watched.next = step{Kind: stepLost}
+
+		return watched.gone > aliveEvery
+	}
+
 	// Every so often: is the call still held somewhere?
 	if watched.looks++; watched.looks%aliveEvery != 0 {
 		return false
 	}
 
-	if held, takeErr := handler.kept.Take(ctx, parkedKey(user, watched.nonce), false); takeErr != nil || held != nil {
-		return false
+	if held, takeErr := handler.kept.Take(ctx, parkedKey(user, watched.nonce), false); takeErr == nil && held == nil {
+		watched.gone = 1
 	}
 
-	// It ended. What it did last may have come in the meantime.
-	if mail, _ = handler.mail.Pick(ctx, nextKey(user, watched.nonce)); mail == nil || json.Unmarshal(mail, &watched.next) != nil {
-		watched.next = step{Kind: stepLost}
-	}
-
-	return true
+	return false
 }
