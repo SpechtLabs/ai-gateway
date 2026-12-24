@@ -97,7 +97,7 @@ type Store struct {
 
 	start, takeBack, next, fail, settle, budgets, grant, health, forget, lock *redis.Script
 
-	keep, drop, restoreVaulted, release *redis.Script
+	keep, drop, restoreVaulted, release, forgetValue *redis.Script
 }
 
 var (
@@ -142,7 +142,7 @@ func New(settings Settings, options ...Option) *Store {
 		clock: time.Now,
 		start: newStartScript(), takeBack: newTakeBackScript(), next: newNextScript(), fail: newFailScript(), settle: newSettleScript(),
 		budgets: newBudgetsScript(), grant: newGrantScript(), health: newHealthScript(), forget: newForgetScript(), lock: newLockScript(),
-		keep: newKeepScript(), drop: newDropScript(), restoreVaulted: newRestoreVaultedScript(), release: newReleaseScript(),
+		keep: newKeepScript(), drop: newDropScript(), restoreVaulted: newRestoreVaultedScript(), release: newReleaseScript(), forgetValue: newForgetValueScript(),
 	}
 
 	for _, option := range options {

@@ -43,7 +43,7 @@ func TestThePolicySeesTheMCPServersOfARequest(t *testing.T) {
 		t.Fatalf("status = %d: %s", got.Code, got.Body.String())
 	}
 
-	want := []scan.MCPServer{{Name: "crm", URL: "https://crm.example.com/mcp"}, {Name: "docs"}, {Name: "github"}}
+	want := []scan.MCPServer{{Name: "crm", URL: "https://crm.example.com/mcp", Remote: true}, {Name: "docs"}, {Name: "github"}}
 
 	rules.mutex.Lock()
 	defer rules.mutex.Unlock()

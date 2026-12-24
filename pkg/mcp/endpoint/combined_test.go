@@ -172,6 +172,11 @@ func TestACallAtTheCombinedAddress(t *testing.T) {
 				t.Errorf("isError is not %t: %s", tc.wantError, answer)
 			}
 
+			// A call that reached no server is written down as refused.
+			if nowhere := tc.record[0] == ""; len(kept.calls) == 1 && nowhere != (kept.calls[0].Decision == state.CallDenied && kept.calls[0].Reason != "") {
+				t.Errorf("the record says %q with the reason %q", kept.calls[0].Decision, kept.calls[0].Reason)
+			}
+
 			if len(kept.calls) != 1 || kept.calls[0].Server != tc.record[0] || kept.calls[0].Tool != tc.record[1] || kept.calls[0].User == "" {
 				t.Errorf("the record is %+v, want the server %q and the tool %q", kept.calls, tc.record[0], tc.record[1])
 			}

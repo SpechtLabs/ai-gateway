@@ -92,7 +92,7 @@ func (client *Client) open(ctx context.Context, owner, user string, input rpc.In
 
 		if stale {
 			// A session in use stays where the other replicas find it.
-			_ = client.shared.Extend(ctx, client.sharedKey(owner), sessionLifetime)
+			_ = client.shared.Extend(ctx, client.sharedKey(owner), sharedLifetime)
 		}
 
 		return opened, nil

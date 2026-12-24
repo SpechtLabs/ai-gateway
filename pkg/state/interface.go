@@ -189,6 +189,10 @@ type Shared interface {
 	// Extend keeps the value of a key for this long from now. A key
 	// without a value stays without one.
 	Extend(ctx context.Context, key string, keep time.Duration) humane.Error
+
+	// Unset removes the value of a key if it is the given one. A value
+	// another replica put there in the meantime stays.
+	Unset(ctx context.Context, key string, value []byte) humane.Error
 }
 
 // Mailbox passes small messages from one replica to another, such as a

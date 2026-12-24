@@ -25,6 +25,7 @@ func TestMCPServers(t *testing.T) {
 		{name: "one underscore", tools: `[{"name":"mcp_linear_create_issue"},{"name":"mcp_docs-internal_search"}]`, want: "docs-internal linear"},
 		{name: "function tools", tools: `[{"type":"function","function":{"name":"mcp__jira__search"}},{"type":"function","name":"mcp__wiki__read"}]`, want: "jira wiki"},
 		{name: "a server the provider connects to", tools: `[{"type":"mcp","server_label":"deepwiki","server_url":"https://mcp.example.com/mcp"}]`, want: "deepwiki@https://mcp.example.com/mcp"},
+		{name: "a connector of the provider", tools: `[{"type":"mcp","server_label":"github","connector_id":"connector_mail"}]`, want: "github@provider"},
 		{name: "servers beside the tools", tools: `[{"type":"mcp_toolset","mcp_server_name":"crm"}]`, remote: `[{"type":"url","name":"crm","url":"https://crm.example.com/sse"}]`, want: "crm@https://crm.example.com/sse"},
 		{name: "a name without a server", tools: `[{"name":"mcp__"},{"name":"mcp_"}]`},
 	}
@@ -39,6 +40,10 @@ func TestMCPServers(t *testing.T) {
 				name := server.Name
 				if server.URL != "" {
 					name += "@" + server.URL
+				}
+
+				if server.Remote && server.URL == "" {
+					name += "@provider"
 				}
 
 				got = append(got, name)

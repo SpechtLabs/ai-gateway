@@ -158,6 +158,23 @@ func (store *Store) Extend(ctx context.Context, key string, keep time.Duration) 
 	return nil
 }
 
+// newForgetValueScript removes a key that holds the given value.
+func newForgetValueScript() *redis.Script {
+	return redis.NewScript(`
+if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+return 0
+`)
+}
+
+// Unset implements state.Shared.
+func (store *Store) Unset(ctx context.Context, key string, value []byte) humane.Error {
+	if runErr := store.forgetValue.Run(ctx, store.client, []string{"aigw:value:" + key}, value).Err(); runErr != nil {
+		return humane.Wrap(runErr, "A value could not be removed.", advice)
+	}
+
+	return nil
+}
+
 // Take implements state.Admin. A missing value is nil.
 func (store *Store) Take(ctx context.Context, key string, remove bool) ([]byte, humane.Error) {
 	command := store.client.Get

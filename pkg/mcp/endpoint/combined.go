@@ -20,6 +20,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/rpc"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/session"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/upstream"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
 // The combined address, `/mcp`, is every server a person may use as one:
@@ -185,16 +186,30 @@ func (handler *Handler) route(from caller, message rpc.Message, body []byte) (ca
 	return caller{principal: from.principal, key: key, server: server}, message, body, true
 }
 
+// The reasons of a call at the combined address that reached no server.
+const (
+	// ReasonNoSuchTool is the reason of a call of a tool that no server
+	// of the person has.
+	ReasonNoSuchTool = "no_such_tool"
+
+	// ReasonServerOff is the reason of a call of a tool whose server an
+	// administrator switched off.
+	ReasonServerOff = "server_off"
+)
+
 // noSuchTool answers a call the combined address can't route, as a tool
 // result with an error: the model reads why, and the client keeps the
 // connection.
 func (handler *Handler) noSuchTool(writer http.ResponseWriter, passing exchange) int {
 	key, _, _ := strings.Cut(passing.trail.tool, nameSeparator)
 
-	text := "There is no tool of that name. The tools of this gateway are named `<server>_<tool>`, and the list of tools has every one you can use."
+	text, reason := "There is no tool of that name. The tools of this gateway are named `<server>_<tool>`, and the list of tools has every one you can use.", ReasonNoSuchTool
 	if _, why, _ := handler.available(passing.caller, key); why != "" {
-		text = why
+		text, reason = why, ReasonServerOff
 	}
+
+	// The record says that the call went nowhere.
+	passing.trail.verdict = Verdict{Refused: true, Refusal: text, Decision: state.CallDenied, Reason: reason}
 
 	encoded, _ := json.Marshal(toolResult(passing, text, true))
 	write(writer, http.StatusOK, rpc.Result(passing.message.ID, encoded))

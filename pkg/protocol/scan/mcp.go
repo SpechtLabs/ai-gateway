@@ -15,6 +15,11 @@ type MCPServer struct {
 	// URL is set when the request asks the provider to connect to the
 	// server itself, and is where.
 	URL string
+
+	// Remote is true for a server the provider connects to, also when
+	// the request names no address for it: the provider then reaches
+	// one of its own connectors.
+	Remote bool
 }
 
 const (
@@ -49,7 +54,7 @@ func MCPServers(tools []gjson.Result, remote ...gjson.Result) []MCPServer {
 
 	for _, server := range remote {
 		if len(found) < maxMCPServers {
-			found = add(found, MCPServer{Name: server.Get("name").String(), URL: server.Get("url").String()})
+			found = add(found, MCPServer{Name: server.Get("name").String(), URL: server.Get("url").String(), Remote: true})
 		}
 	}
 
@@ -97,12 +102,14 @@ func serverOf(tool gjson.Result) MCPServer {
 		return MCPServer{}
 	}
 
+	server.Remote = remote
+
 	return server
 }
 
 // add notes a server once.
 func add(found []MCPServer, server MCPServer) []MCPServer {
-	if (server.Name == "" && server.URL == "") || slices.Contains(found, server) {
+	if (server.Name == "" && server.URL == "" && !server.Remote) || slices.Contains(found, server) {
 		return found
 	}
 

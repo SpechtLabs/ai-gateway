@@ -67,6 +67,12 @@ func (handler *Handler) toolCalls(ctx context.Context, request call) (reply, hum
 
 // whyOf says in a sentence what decided about a call. A call nothing
 // objected to gets none.
+// The reasons of the combined address, as pkg/mcp/endpoint writes them.
+const (
+	reasonNoSuchTool = "no_such_tool"
+	reasonServerOff  = "server_off"
+)
+
 func whyOf(made state.ToolCall) string {
 	found := ""
 	if len(made.Secrets) > 0 {
@@ -80,6 +86,10 @@ func whyOf(made state.ToolCall) string {
 		return "No administrator approved this tool."
 	case made.Reason == limit.Reason:
 		return "The person had used up the calls of this server that one person has in a minute."
+	case made.Reason == reasonNoSuchTool:
+		return "No server the person can use has a tool of that name."
+	case made.Reason == reasonServerOff:
+		return "An administrator had switched the tool's server off."
 	case made.Reason == policy.ReasonFailed:
 		return "The gateway could not evaluate its rules, so it refused."
 	case found != "" && made.Decision == state.CallRedacted:

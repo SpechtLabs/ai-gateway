@@ -41,6 +41,12 @@ const (
 	// remembered.
 	sessionLifetime = time.Hour
 
+	// sharedLifetime is how long the other replicas find a session. A
+	// replica extends it only every quarter of the lifetime, so it is
+	// longer by that much: no replica may still use a session that the
+	// others can no longer find.
+	sharedLifetime = sessionLifetime + sessionLifetime/4
+
 	// maxSessions bounds the sessions one replica remembers per server.
 	maxSessions = 10000
 

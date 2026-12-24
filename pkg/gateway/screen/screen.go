@@ -267,6 +267,12 @@ func (screen *Screen) mcpOf(found []scan.MCPServer) policy.MCP {
 // that exists. Its name doesn't count then: the address is where the
 // calls go.
 func (screen *Screen) approved(server scan.MCPServer) bool {
+	if server.Remote && server.URL == "" {
+		// A connector of the provider's own: the calls don't go
+		// through the gateway, whatever the request calls it.
+		return false
+	}
+
 	if server.URL == "" {
 		// `aigw setup` names a server's entry `aigw-<key>`, and the
 		// entry for all servers at once is `aigw`.

@@ -53,7 +53,9 @@ Clients don't notice.
 They speak Streamable HTTP to the gateway, in whichever revision they have, and the gateway keeps the stream.
 
 A replica holds one stream per person at such a server, or one per session for a client that has sessions, and closes a stream after ten minutes without a call.
+One person has at most 16 streams at a server on one replica, and the one used longest ago closes for a new one.
 A server that restarts loses its streams. The next call opens a new one and goes through.
+A call the server had already taken when its stream ended is not sent again, because the tool may have run: the client gets an error that says to look before it calls again.
 
 Three things differ from a server that speaks Streamable HTTP.
 The answer to a call arrives in one piece, so progress the server reports on the way doesn't reach the client.
@@ -372,6 +374,7 @@ The gateway reads those names and hands them to the request policy as `mcp`:
 | `mcp.unapproved` | Those that are no server of the gateway |
 
 A name counts as a server of the gateway if it is a key of `mcp.servers`, or `aigw-` and a key, which is how `aigw setup` names its entries, or `aigw`, the name for [all servers at one address](#all-servers-at-one-address).
+A server the provider connects to counts by its address alone, so a provider's own connector is unapproved under any name.
 
 ```sigil
 policy gateway.request: GatewayRequest@1
@@ -474,6 +477,7 @@ The gateway takes nothing but the short-lived token of the sign-in, so `aigw set
 `<gateway>/mcp`, without a server behind it, is every server a person may use as one.
 Its list of tools holds the tools of all of them, each named `<server>_<tool>`, in the order of the servers' keys.
 A call goes to the server in the name, and is checked, written down and stopped like a call at the server's own address.
+A call of a tool that no server of the person has is in [the log](#see-what-was-called) as denied, with the reason `no_such_tool`, or `server_off` if an administrator switched the tool's server off.
 
 ```json
 {

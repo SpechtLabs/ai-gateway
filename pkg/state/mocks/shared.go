@@ -1,6 +1,7 @@
 package mocks
 
 import (
+	"bytes"
 	"context"
 	"sync"
 	"time"
@@ -75,6 +76,22 @@ func (shared *Shared) Extend(_ context.Context, key string, _ time.Duration) hum
 	}
 
 	shared.extended[key]++
+
+	return nil
+}
+
+// Unset implements state.Shared.
+func (shared *Shared) Unset(_ context.Context, key string, value []byte) humane.Error {
+	shared.mutex.Lock()
+	defer shared.mutex.Unlock()
+
+	if shared.Failure != nil {
+		return shared.Failure
+	}
+
+	if bytes.Equal(shared.values[key], value) {
+		delete(shared.values, key)
+	}
 
 	return nil
 }

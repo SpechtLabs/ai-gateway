@@ -42,6 +42,14 @@ const (
 
 	// chunk is what the reader of a stream starts with.
 	chunk = 32 << 10
+
+	// maxStreamsEach is how many streams one person has at a server on
+	// one replica. Every session of an older client opens one.
+	maxStreamsEach = 16
+
+	// maxAnswering is how many requests of a server the gateway answers
+	// at the same time on one stream. More are left without an answer.
+	maxAnswering = 4
 )
 
 // stream is one open stream to a server of the older transport.
@@ -51,6 +59,13 @@ type stream struct {
 
 	// done closes when the stream has ended, for whatever reason.
 	done chan struct{}
+
+	// answering bounds the answers to the server's own requests.
+	answering chan struct{}
+
+	// owner and user say whose stream it is, once it is among the
+	// client's streams.
+	owner, user string
 
 	mutex    sync.Mutex
 	endpoint string
@@ -66,11 +81,12 @@ func (opened *stream) touch(now time.Time) {
 	opened.mutex.Unlock()
 }
 
-func (opened *stream) lastUsed() time.Time {
+// lastUsed returns when the stream had its last call, and whose it is.
+func (opened *stream) lastUsed() (time.Time, string) {
 	opened.mutex.Lock()
 	defer opened.mutex.Unlock()
 
-	return opened.used
+	return opened.used, opened.user
 }
 
 func (opened *stream) idle(now time.Time) bool {
@@ -130,43 +146,53 @@ func (client *Client) sendSSE(ctx context.Context, call Call) (*http.Response, h
 		return nil, openErr
 	}
 
-	answer, sendErr := client.over(ctx, opened, call)
-	if sendErr == nil || fresh || !opened.ended() || ctx.Err() != nil {
+	answer, refused, sendErr := client.over(ctx, opened, call)
+	if sendErr == nil || fresh || !refused || ctx.Err() != nil {
 		return answer, sendErr
 	}
 
 	// The server closed or forgot a stream that was open before this
-	// call, as a restart does. The call gets a new one, once.
+	// call, as a restart does, and didn't take the call. It gets a new
+	// stream, once. A call the server took is never sent again: it may
+	// have done what it does.
+	// The old one goes at once: its reader may not have seen the end yet.
+	opened.cancel()
+	client.forgetStream(opened)
+
 	if opened, _, openErr = client.stream(ctx, call.Owner, call.User); openErr != nil {
 		return nil, openErr
 	}
 
-	return client.over(ctx, opened, call)
+	answer, _, sendErr = client.over(ctx, opened, call)
+
+	return answer, sendErr
 }
 
-// over sends one call over an open stream.
-func (client *Client) over(ctx context.Context, opened *stream, call Call) (*http.Response, humane.Error) {
+// over sends one call over an open stream. With a failure it reports
+// whether the server refused the message, which then never reached a
+// tool.
+func (client *Client) over(ctx context.Context, opened *stream, call Call) (*http.Response, bool, humane.Error) {
 	// An answer of the client to a question of the server: the gateway
 	// declared no capabilities, so the server had nothing to ask.
 	if !call.Message.IsRequest() {
 		if call.Message.IsNotification() {
-			if postErr := client.say(ctx, opened, call.Body, call.User); postErr != nil {
-				return nil, postErr
+			if refused, postErr := client.say(ctx, opened, call.Body, call.User, true); postErr != nil {
+				return nil, refused, postErr
 			}
 		}
 
-		return synthetic(http.StatusAccepted, nil), nil
+		return synthetic(http.StatusAccepted, nil), false, nil
 	}
 
-	answer, askErr := client.ask(ctx, opened, call.Message, call.User)
+	answer, refused, askErr := client.ask(ctx, opened, call.Message, call.User)
 	if askErr != nil {
-		return nil, askErr
+		return nil, refused, askErr
 	}
 
 	answer.ID = call.Message.ID
 	encoded, _ := json.Marshal(answer)
 
-	return synthetic(http.StatusOK, encoded), nil
+	return synthetic(http.StatusOK, encoded), false, nil
 }
 
 // synthetic is an answer in the shape of the newer transport.
@@ -179,17 +205,22 @@ func synthetic(status int, body []byte) *http.Response {
 	return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(bytes.NewReader(body))}
 }
 
-// ask posts a request and waits for its answer on the stream.
-func (client *Client) ask(ctx context.Context, opened *stream, message rpc.Message, user string) (rpc.Message, humane.Error) {
+// ask posts a request and waits for its answer on the stream. With a
+// failure it reports whether the server refused the request.
+func (client *Client) ask(ctx context.Context, opened *stream, message rpc.Message, user string) (rpc.Message, bool, humane.Error) {
+	if opened.ended() {
+		return rpc.Message{}, true, humane.New("The MCP server "+client.name+" closed its stream.", "Try again.")
+	}
+
 	id, answer := opened.expect()
 	message.ID, message.Version = id, "2.0"
 
 	encoded, _ := json.Marshal(message)
 
-	if postErr := client.say(ctx, opened, encoded, user); postErr != nil {
+	if refused, postErr := client.say(ctx, opened, encoded, user, true); postErr != nil {
 		opened.release(id)
 
-		return rpc.Message{}, postErr
+		return rpc.Message{}, refused, postErr
 	}
 
 	timeout := time.NewTimer(client.timeout) //nolint:golint-sl,nolintlint // The longest wait for one answer. Nothing else depends on when it ends.
@@ -199,20 +230,28 @@ func (client *Client) ask(ctx context.Context, opened *stream, message rpc.Messa
 	case got := <-answer:
 		opened.touch(client.clock())
 
-		return got, nil
+		return got, false, nil
 	case <-opened.done:
-		return rpc.Message{}, humane.New("The MCP server "+client.name+" closed its stream before it answered.", "Try again.")
+		// The answer may have come right before the stream ended.
+		select {
+		case got := <-answer:
+			return got, false, nil
+		default:
+		}
+
+		return rpc.Message{}, false, humane.New("The MCP server "+client.name+" closed its stream before it answered.",
+			"Look whether the tool did what you asked before you call it again.")
 	case <-timeout.C:
 		opened.release(id)
 		client.giveUp(ctx, opened, id, user)
 
-		return rpc.Message{}, humane.New("The MCP server "+client.name+" took longer than "+client.timeout.String()+" to answer.",
+		return rpc.Message{}, false, humane.New("The MCP server "+client.name+" took longer than "+client.timeout.String()+" to answer.",
 			"Try again.", "Ask an administrator to raise `mcp.servers."+client.name+".timeout` if the tool needs longer.")
 	case <-ctx.Done():
 		opened.release(id)
 		client.giveUp(ctx, opened, id, user)
 
-		return rpc.Message{}, humane.Wrap(ctx.Err(), "The call to the MCP server "+client.name+" was given up.", "Try again.")
+		return rpc.Message{}, false, humane.Wrap(ctx.Err(), "The call to the MCP server "+client.name+" was given up.", "Try again.")
 	}
 }
 
@@ -224,12 +263,16 @@ func (client *Client) giveUp(ctx context.Context, opened *stream, id json.RawMes
 	told, cancel := context.WithTimeout(context.WithoutCancel(ctx), setupTimeout)
 	defer cancel()
 
-	_ = client.say(told, opened, encoded, user)
+	_, _ = client.say(told, opened, encoded, user, false)
 }
 
 // say posts one message to the address the server named. The server
-// answers on the stream, so only the status of the POST counts.
-func (client *Client) say(ctx context.Context, opened *stream, body []byte, user string) humane.Error {
+// answers on the stream, so only the status of the POST counts. It
+// reports whether the server refused the message with a status. A
+// refused call means the server forgot the stream, which is closed then
+// if closes says so: a refused cancellation or answer to the server's
+// own request is no reason to end everybody else's calls.
+func (client *Client) say(ctx context.Context, opened *stream, body []byte, user string, closes bool) (bool, humane.Error) {
 	opened.mutex.Lock()
 	endpoint := opened.endpoint
 	opened.mutex.Unlock()
@@ -239,7 +282,7 @@ func (client *Client) say(ctx context.Context, opened *stream, body []byte, user
 
 	answer, sendErr := client.doAt(ctx, setupTimeout, http.MethodPost, endpoint, body, header, user)
 	if sendErr != nil {
-		return sendErr
+		return false, sendErr
 	}
 
 	// The answer comes on the stream. What the server writes here is
@@ -248,12 +291,14 @@ func (client *Client) say(ctx context.Context, opened *stream, body []byte, user
 
 	if answer.StatusCode >= http.StatusBadRequest {
 		// A server that forgot the stream says so here.
-		opened.cancel()
+		if closes {
+			opened.cancel()
+		}
 
-		return client.unusable(answer.StatusCode)
+		return true, client.unusable(answer.StatusCode)
 	}
 
-	return nil
+	return false, nil
 }
 
 // stream returns the owner's open stream, and opens one if there is none,
@@ -280,7 +325,11 @@ func (client *Client) stream(ctx context.Context, owner, user string) (*stream, 
 
 	// Another request of the same owner may have opened one meanwhile.
 	// Two would both work, and the one nobody uses closes by itself.
-	client.makeRoom()
+	client.makeRoom(user)
+
+	opened.mutex.Lock()
+	opened.owner, opened.user = owner, user
+	opened.mutex.Unlock()
 
 	client.streams[owner] = opened
 	client.mutex.Unlock()
@@ -288,18 +337,31 @@ func (client *Client) stream(ctx context.Context, owner, user string) (*stream, 
 	return opened, true, nil
 }
 
-// makeRoom keeps the streams below their limit: the ones that ended go,
-// and if that isn't enough, the one that was used longest ago. A call
-// under way on that one fails, and every other goes on. The caller holds
-// the mutex.
-func (client *Client) makeRoom() {
-	if len(client.streams) < maxSessions {
-		return
-	}
+// forgetStream takes a stream that ended out of the client's streams, unless
+// the owner has a new one already.
+func (client *Client) forgetStream(ended *stream) {
+	ended.mutex.Lock()
+	owner := ended.owner
+	ended.mutex.Unlock()
 
+	client.mutex.Lock()
+	defer client.mutex.Unlock()
+
+	if client.streams[owner] == ended {
+		delete(client.streams, owner)
+	}
+}
+
+// makeRoom keeps the streams below their limits, for all and for the
+// person who opens one: the ones that ended go, and if that isn't enough,
+// the one that was used longest ago, of that person first. A call under
+// way on that one fails, and every other goes on. The caller holds the
+// mutex.
+func (client *Client) makeRoom(user string) {
 	var (
-		oldest string
-		since  time.Time
+		oldest, own string
+		since, mine time.Time
+		each        int
 	)
 
 	for owner, held := range client.streams {
@@ -309,12 +371,31 @@ func (client *Client) makeRoom() {
 			continue
 		}
 
-		if used := held.lastUsed(); oldest == "" || used.Before(since) {
+		used, whose := held.lastUsed()
+
+		if oldest == "" || used.Before(since) {
 			oldest, since = owner, used
+		}
+
+		if whose != user {
+			continue
+		}
+
+		each++
+
+		if own == "" || used.Before(mine) {
+			own, mine = owner, used
 		}
 	}
 
-	if held := client.streams[oldest]; held != nil && len(client.streams) >= maxSessions {
+	switch {
+	case each >= maxStreamsEach:
+		oldest = own
+	case len(client.streams) < maxSessions:
+		return
+	}
+
+	if held := client.streams[oldest]; held != nil {
 		held.cancel()
 		delete(client.streams, oldest)
 	}
@@ -322,8 +403,17 @@ func (client *Client) makeRoom() {
 
 // connect opens a stream, learns where to post, and runs the handshake.
 func (client *Client) connect(ctx context.Context, user string) (*stream, humane.Error) {
-	// The stream outlives the request that opened it.
+	// The stream outlives the request that opened it. Until the server
+	// has named its address, the request and a timer still end it: a
+	// server that takes the connection and says nothing would hold the
+	// request for good otherwise.
 	lasting, cancel := context.WithCancel(context.WithoutCancel(ctx))
+
+	unhook := context.AfterFunc(ctx, cancel)
+	defer unhook()
+
+	guard := time.AfterFunc(setupTimeout, cancel) //nolint:golint-sl,nolintlint // The longest wait for the server's first event.
+	defer guard.Stop()
 
 	header := http.Header{}
 	header.Set("Accept", eventStream)
@@ -344,7 +434,7 @@ func (client *Client) connect(ctx context.Context, user string) (*stream, humane
 		return nil, client.unusable(answer.StatusCode)
 	}
 
-	opened := &stream{cancel: cancel, done: make(chan struct{}), waiting: map[string]chan rpc.Message{}, used: client.clock()}
+	opened := &stream{cancel: cancel, done: make(chan struct{}), waiting: map[string]chan rpc.Message{}, used: client.clock(), answering: make(chan struct{}, maxAnswering)}
 	named := make(chan string, 1)
 
 	go client.listen(lasting, opened, answer.Body, named, user)
@@ -386,7 +476,7 @@ func (client *Client) shake(ctx context.Context, opened *stream, user string) hu
 	bounded, cancel := context.WithTimeout(ctx, setupTimeout)
 	defer cancel()
 
-	answer, askErr := client.ask(bounded, opened, asked, user)
+	answer, _, askErr := client.ask(bounded, opened, asked, user)
 	if askErr != nil {
 		return askErr
 	}
@@ -404,7 +494,9 @@ func (client *Client) shake(ctx context.Context, opened *stream, user string) hu
 
 	opened.facts = Facts{Version: result.Version, Capabilities: result.Capabilities, ServerInfo: result.ServerInfo, Instructions: result.Instructions}
 
-	return client.say(bounded, opened, []byte(`{"jsonrpc":"2.0","method":"`+rpc.MethodInitialized+`"}`), user)
+	_, sayErr := client.say(bounded, opened, []byte(`{"jsonrpc":"2.0","method":"`+rpc.MethodInitialized+`"}`), user, true)
+
+	return sayErr
 }
 
 // watch closes a stream nobody used for a while.
@@ -429,6 +521,7 @@ func (client *Client) watch(ctx context.Context, opened *stream) {
 // listen reads the stream until it ends. The first event names the
 // address to post to. After it every event is a message.
 func (client *Client) listen(ctx context.Context, opened *stream, body io.ReadCloser, named chan<- string, user string) {
+	defer client.forgetStream(opened)
 	defer close(opened.done)
 	defer opened.cancel()
 	defer func() { _ = body.Close() }()
@@ -457,6 +550,11 @@ func (client *Client) listen(ctx context.Context, opened *stream, body io.ReadCl
 			}
 
 			data = append(data, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " ")...)
+
+			// An event is bounded, however many lines it has.
+			if len(data) > maxEvent {
+				return
+			}
 		}
 	}
 }
@@ -493,21 +591,29 @@ func (client *Client) event(ctx context.Context, opened *stream, kind string, da
 			reply = rpc.Result(message.ID, json.RawMessage(`{}`))
 		}
 
-		// Not on this goroutine: it has to go on reading the stream.
-		go client.answer(ctx, opened, reply, user)
+		// Not on this goroutine: it has to go on reading the stream. A
+		// server that asks faster than it takes the answers gets none
+		// for what is above the limit.
+		select {
+		case opened.answering <- struct{}{}:
+			go client.answer(ctx, opened, reply, user)
+		default:
+		}
 	}
 }
 
 // answer posts the gateway's answer to a request of the server. It ends
 // with the stream, whose context it is given.
 func (client *Client) answer(ctx context.Context, opened *stream, reply []byte, user string) {
+	defer func() { <-opened.answering }()
+
 	bounded, cancel := context.WithTimeout(ctx, setupTimeout)
 	defer cancel()
 
 	select {
 	case <-bounded.Done():
 	default:
-		_ = client.say(bounded, opened, reply, user)
+		_, _ = client.say(bounded, opened, reply, user, false)
 	}
 }
 

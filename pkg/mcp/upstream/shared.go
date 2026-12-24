@@ -83,7 +83,7 @@ func (client *Client) share(ctx context.Context, owner, user string, opened *ses
 		return opened
 	}
 
-	first, putErr := client.shared.PutNew(ctx, client.sharedKey(owner), keptOf(opened), sessionLifetime)
+	first, putErr := client.shared.PutNew(ctx, client.sharedKey(owner), keptOf(opened), sharedLifetime)
 	if putErr != nil {
 		return opened
 	}
@@ -114,7 +114,9 @@ func (client *Client) unshare(ctx context.Context, owner string, gone *session) 
 		return
 	}
 
+	// Only what was just read goes: another replica may put a new
+	// session there at this moment.
 	if current := sessionOf(encoded); current == nil || current.id == gone.id {
-		_, _ = client.shared.Take(ctx, key, true)
+		_ = client.shared.Unset(ctx, key, encoded)
 	}
 }

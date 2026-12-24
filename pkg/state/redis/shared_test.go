@@ -44,6 +44,27 @@ func TestSharedValues(t *testing.T) {
 		t.Errorf("Extend made the value %q", kept)
 	}
 
+	// Only the value that is named goes.
+	if forgetErr := store.Unset(t.Context(), "mcp:session:a", []byte("another")); forgetErr != nil {
+		t.Fatal(forgetErr.Display())
+	}
+
+	if kept, _ := store.Take(t.Context(), "mcp:session:a", false); string(kept) != "one" {
+		t.Errorf("Unset of another value left %q", kept)
+	}
+
+	if forgetErr := store.Unset(t.Context(), "mcp:session:a", []byte("one")); forgetErr != nil {
+		t.Fatal(forgetErr.Display())
+	}
+
+	if kept, _ := store.Take(t.Context(), "mcp:session:a", false); kept != nil {
+		t.Errorf("Unset left %q", kept)
+	}
+
+	if _, putErr = store.PutNew(t.Context(), "mcp:session:a", []byte("one"), time.Minute); putErr != nil {
+		t.Fatal(putErr.Display())
+	}
+
 	// Once it is taken away, the next one is first again.
 	if _, takeErr := store.Take(t.Context(), "mcp:session:a", true); takeErr != nil {
 		t.Fatal(takeErr.Display())
