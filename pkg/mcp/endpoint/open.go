@@ -140,6 +140,12 @@ func (handler *Handler) track(request *http.Request, from caller, speaking era) 
 	ctx, cancel := context.WithCancel(request.Context())
 	entry := &opening{user: from.principal.ID, server: from.key, session: speaking.session, at: handler.clock(), cancel: cancel}
 
+	return request.WithContext(ctx), entry, handler.enter(entry)
+}
+
+// enter puts something that is under way among what a sweep can end.
+// Call the function it returns when it is over.
+func (handler *Handler) enter(entry *opening) func() {
 	table := &handler.under
 
 	table.mutex.Lock()
@@ -154,8 +160,8 @@ func (handler *Handler) track(request *http.Request, from caller, speaking era) 
 
 	table.mutex.Unlock()
 
-	return request.WithContext(ctx), entry, func() {
-		cancel()
+	return func() {
+		entry.cancel()
 
 		table.mutex.Lock()
 		delete(table.open, number)

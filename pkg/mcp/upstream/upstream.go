@@ -84,6 +84,17 @@ type Call struct {
 
 	// Params are the client's `Mcp-Param-*` headers.
 	Params http.Header
+
+	// Input is which requests for input the client can show a person.
+	// The server only asks for what it is told here. An owner always
+	// comes with the same input.
+	Input rpc.Input
+
+	// Detached keeps a call to an older server going after ctx ends,
+	// until the call's timeout or until the answer's body is closed. A
+	// call that waits for a person's answer outlives the request it
+	// came in.
+	Detached bool
 }
 
 // Client talks to one server. It is safe for concurrent use.
@@ -200,8 +211,8 @@ func New(name, address string, doer *http.Client, options ...Option) *Client {
 }
 
 // Describe returns what the server says about itself. For an older server
-// that opens the owner's session.
-func (client *Client) Describe(ctx context.Context, owner, user string) (Facts, humane.Error) {
+// that opens the owner's session, for a client that can show the input.
+func (client *Client) Describe(ctx context.Context, owner, user string, input rpc.Input) (Facts, humane.Error) {
 	if client.sse {
 		opened, _, openErr := client.stream(ctx, owner, user)
 		if openErr != nil {
@@ -216,7 +227,7 @@ func (client *Client) Describe(ctx context.Context, owner, user string) (Facts, 
 		return facts, factsErr
 	}
 
-	opened, openErr := client.open(ctx, owner, user)
+	opened, openErr := client.open(ctx, owner, user, input)
 	if openErr != nil {
 		return Facts{}, openErr
 	}
@@ -246,12 +257,12 @@ func (client *Client) Send(ctx context.Context, call Call) (*http.Response, huma
 // sendLegacy sends within the owner's session. A server that has forgotten
 // the session answers 404, and gets the call again in a new one.
 func (client *Client) sendLegacy(ctx context.Context, call Call) (*http.Response, humane.Error) {
-	opened, openErr := client.open(ctx, call.Owner, call.User)
+	opened, openErr := client.open(ctx, call.Owner, call.User, call.Input)
 	if openErr != nil {
 		return nil, openErr
 	}
 
-	answer, sendErr := client.post(ctx, client.timeout, call.Body, legacyHeader(opened), call.User)
+	answer, sendErr := client.postLegacy(ctx, opened, call)
 	if sendErr != nil || answer.StatusCode != http.StatusNotFound {
 		return answer, sendErr
 	}
@@ -261,12 +272,39 @@ func (client *Client) sendLegacy(ctx context.Context, call Call) (*http.Response
 	client.forget(call.Owner, opened)
 	client.unshare(ctx, call.Owner, opened)
 
-	opened, openErr = client.open(ctx, call.Owner, call.User)
+	opened, openErr = client.open(ctx, call.Owner, call.User, call.Input)
 	if openErr != nil {
 		return nil, openErr
 	}
 
-	return client.post(ctx, client.timeout, call.Body, legacyHeader(opened), call.User)
+	return client.postLegacy(ctx, opened, call)
+}
+
+// postLegacy sends the call within the session. A detached call follows
+// ctx until the server starts to answer, and after that only its timeout
+// and the answer's body: whoever reads the answer may go on after the
+// request that started the call has ended.
+func (client *Client) postLegacy(ctx context.Context, opened *session, call Call) (*http.Response, humane.Error) {
+	if !call.Detached || client.timeout <= 0 {
+		return client.post(ctx, client.timeout, call.Body, legacyHeader(opened), call.User)
+	}
+
+	lasting, release := context.WithCancel(context.WithoutCancel(ctx))
+	unhook := context.AfterFunc(ctx, release)
+
+	answer, sendErr := client.post(lasting, client.timeout, call.Body, legacyHeader(opened), call.User)
+
+	unhook()
+
+	if sendErr != nil {
+		release()
+
+		return nil, sendErr
+	}
+
+	answer.Body = &timedBody{ReadCloser: answer.Body, cancel: release}
+
+	return answer, nil
 }
 
 // Close ends the owner's session with an older server, if there is one.

@@ -37,5 +37,5 @@ func supported() []string {
 func write(writer http.ResponseWriter, status int, body []byte) {
 	writer.Header().Set("Content-Type", "application/json")
 	writer.WriteHeader(status)
-	_, _ = writer.Write(body)
+	_, _ = writer.Write(body) //nolint:gosec // G705: JSON with its content type for an MCP client, which no browser renders
 }

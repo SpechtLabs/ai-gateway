@@ -347,7 +347,7 @@ func (client *Client) connect(ctx context.Context, user string) (*stream, humane
 
 // shake runs the handshake on a new stream.
 func (client *Client) shake(ctx context.Context, opened *stream, user string) humane.Error {
-	asked, _ := rpc.Parse(initializeRequest(client.agent))
+	asked, _ := rpc.Parse(initializeRequest(client.agent, 0))
 
 	bounded, cancel := context.WithTimeout(ctx, setupTimeout)
 	defer cancel()

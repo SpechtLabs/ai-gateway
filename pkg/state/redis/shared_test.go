@@ -73,3 +73,33 @@ func TestTally(t *testing.T) {
 		t.Errorf("the count is kept for %s, want up to a minute", left)
 	}
 }
+
+// Messages come out in the order they went in, once, and go away if
+// nobody picks them up.
+func TestMailbox(t *testing.T) {
+	store, _, client := newStore(t)
+
+	if mail, pickErr := store.Pick(t.Context(), "mcp:ask:abc"); pickErr != nil || mail != nil {
+		t.Fatalf("Pick() of nothing = %q, %v", mail, pickErr)
+	}
+
+	for _, message := range []string{"first", "second"} {
+		if postErr := store.Post(t.Context(), "mcp:ask:abc", []byte(message), time.Minute); postErr != nil {
+			t.Fatalf("Post() = %v", postErr)
+		}
+	}
+
+	if left := client.TTL(t.Context(), "aigw:mail:mcp:ask:abc").Val(); left <= 0 || left > time.Minute {
+		t.Errorf("the messages are kept for %s, want up to a minute", left)
+	}
+
+	for _, want := range []string{"first", "second", ""} {
+		if mail, pickErr := store.Pick(t.Context(), "mcp:ask:abc"); pickErr != nil || string(mail) != want {
+			t.Errorf("Pick() = %q, %v, want %q", mail, pickErr, want)
+		}
+	}
+
+	if mail, _ := store.Pick(t.Context(), "mcp:ask:other"); mail != nil {
+		t.Errorf("another key has %q", mail)
+	}
+}

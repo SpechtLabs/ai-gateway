@@ -71,7 +71,7 @@ func TestAServerOfTheOlderTransport(t *testing.T) {
 
 	client, fake := older(t, upstream.WithCredential(secret("shared"), ""))
 
-	facts, describeErr := client.Describe(t.Context(), "eva", "mock:eva")
+	facts, describeErr := client.Describe(t.Context(), "eva", "mock:eva", 0)
 	if describeErr != nil || facts.Modern || facts.Version != "2024-11-05" || facts.Instructions == "" {
 		t.Fatalf("Describe() = %+v, %v", facts, describeErr)
 	}

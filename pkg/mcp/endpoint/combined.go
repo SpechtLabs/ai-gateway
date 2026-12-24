@@ -208,15 +208,16 @@ func (handler *Handler) answerAll(writer http.ResponseWriter, request *http.Requ
 	message := passing.message
 
 	switch {
-	case message.IsResponse(), message.IsNotification():
-		// Nothing says which server a notification is for.
+	case handler.answered(request, passing), message.IsResponse(), message.IsNotification():
+		// Nothing says which server a notification is for. An answer to
+		// a question of the gateway's finds its call by its ID.
 		writer.WriteHeader(http.StatusAccepted)
 
 		return http.StatusAccepted
 	case message.Method == rpc.MethodPing:
 		write(writer, http.StatusOK, rpc.Result(message.ID, json.RawMessage(`{}`)))
 	case message.Method == rpc.MethodInitialize:
-		opened := session.New(passing.principal.ID, combinedKey, passing.era.version, handler.clock())
+		opened := session.New(passing.principal.ID, combinedKey, session.Session{Version: passing.era.version, Input: passing.era.input}, handler.clock())
 		encoded, _ := json.Marshal(map[string]any{
 			"protocolVersion": opened.Version, fieldCapabilities: combinedCapabilities(), "serverInfo": handler.combinedInfo(), "instructions": combinedInstructions,
 		})
@@ -225,7 +226,7 @@ func (handler *Handler) answerAll(writer http.ResponseWriter, request *http.Requ
 		write(writer, http.StatusOK, rpc.Result(message.ID, encoded))
 	case message.Method == rpc.MethodDiscover && passing.era.modern:
 		encoded, _ := json.Marshal(map[string]any{
-			"resultType": resultComplete, "supportedVersions": []string{rpc.Stateless}, fieldCapabilities: combinedCapabilities(),
+			fieldResultType: resultComplete, "supportedVersions": []string{rpc.Stateless}, fieldCapabilities: combinedCapabilities(),
 			"_meta": map[string]any{rpc.MetaServerInfo: handler.combinedInfo()}, "instructions": combinedInstructions,
 			"ttlMs": discoveryLifetime, "cacheScope": scopePrivate,
 		})
@@ -375,7 +376,7 @@ func (handler *Handler) page(ctx context.Context, passing exchange, server Serve
 	asked := rpc.Message{Version: "2.0", ID: json.RawMessage(`"aigw-list"`), Method: rpc.MethodToolsList, Params: encoded}
 	body, _ := json.Marshal(asked)
 
-	answer, sendErr := server.Client.Send(ctx, upstream.Call{Owner: owner(passing.caller, passing.era.session), User: passing.principal.ID, Message: asked, Body: body})
+	answer, sendErr := server.Client.Send(ctx, upstream.Call{Owner: owner(passing.caller, passing.era), User: passing.principal.ID, Message: asked, Body: body, Input: passing.era.input})
 	if sendErr != nil {
 		return nil, "", sendErr
 	}

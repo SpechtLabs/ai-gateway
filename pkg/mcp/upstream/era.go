@@ -72,8 +72,9 @@ func (client *Client) discover(ctx context.Context, user string) (Facts, humane.
 }
 
 // open returns the owner's session with an older server, and starts one if
-// there is none.
-func (client *Client) open(ctx context.Context, owner, user string) (*session, humane.Error) {
+// there is none. The input is what the owner's client can show a person,
+// which the server learns when the session starts.
+func (client *Client) open(ctx context.Context, owner, user string, input rpc.Input) (*session, humane.Error) {
 	now := client.clock()
 
 	client.mutex.Lock()
@@ -103,7 +104,7 @@ func (client *Client) open(ctx context.Context, owner, user string) (*session, h
 	opened = client.load(ctx, owner)
 
 	if opened == nil {
-		started, startErr := client.initialize(ctx, user)
+		started, startErr := client.initialize(ctx, user, input)
 		if startErr != nil {
 			return nil, startErr
 		}
@@ -152,8 +153,8 @@ func (client *Client) evict(now time.Time) {
 }
 
 // initialize runs the handshake of the older revisions.
-func (client *Client) initialize(ctx context.Context, user string) (*session, humane.Error) {
-	answer, sendErr := client.post(ctx, setupTimeout, initializeRequest(client.agent), http.Header{}, user)
+func (client *Client) initialize(ctx context.Context, user string, input rpc.Input) (*session, humane.Error) {
+	answer, sendErr := client.post(ctx, setupTimeout, initializeRequest(client.agent, input), http.Header{}, user)
 	if sendErr != nil {
 		return nil, sendErr
 	}

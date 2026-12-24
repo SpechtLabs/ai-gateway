@@ -29,12 +29,13 @@ func discoverRequest(version string) []byte {
 	return request(json.RawMessage(`"aigw-discover"`), rpc.MethodDiscover, params)
 }
 
-// initializeRequest opens a session with an older server.
-func initializeRequest(version string) []byte {
+// initializeRequest opens a session with an older server, for a client
+// that can show the given input.
+func initializeRequest(version string, input rpc.Input) []byte {
 	// The three values always encode.
 	params, _ := json.Marshal(map[string]json.RawMessage{
 		"protocolVersion": quoted(rpc.Latest),
-		"capabilities":    json.RawMessage(noCapabilities),
+		"capabilities":    input.Capabilities(),
 		"clientInfo":      clientInfo(version),
 	})
 
@@ -70,7 +71,7 @@ func modernBody(call Call) []byte {
 	message := call.Message
 	message.Params = rpc.SetMeta(message.Params, map[string]json.RawMessage{
 		rpc.MetaVersion:      quoted(rpc.Stateless),
-		rpc.MetaCapabilities: json.RawMessage(noCapabilities),
+		rpc.MetaCapabilities: call.Input.Capabilities(),
 	})
 
 	encoded, _ := json.Marshal(message)

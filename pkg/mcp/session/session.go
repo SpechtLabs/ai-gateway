@@ -1,11 +1,11 @@
 // Package session makes the session IDs that clients of the older protocol
 // revisions get, so that every replica can check one without a table.
 //
-// An ID holds when it was issued, the revision that was agreed on and a
-// random value, followed by a digest over those and the person and the
+// An ID holds when it was issued, the revision that was agreed on, which
+// requests for input the client can show and a random value, followed by a digest over those and the person and the
 // server it was made for:
 //
-//	s1.<base64url of time, revision and random value>.<base64url of the digest>
+//	s2.<base64url of time, revision, input and random value>.<base64url of the digest>
 //
 // It grants nothing. Every request carries a token, and the token decides.
 // The digest only keeps an ID with the person and server it was made for,
@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	prefix = "s1."
+	prefix = "s2."
 
 	// Lifetime is how long an ID is accepted. After it the client gets a
 	// 404, which the protocol defines as "start a new session".
@@ -35,7 +35,10 @@ const (
 
 	randomSize = 16
 	digestSize = 16
-	headSize   = 8 + 1 + randomSize
+	headSize   = 8 + 1 + 1 + randomSize
+
+	// knownInput are the kinds of input an ID can name.
+	knownInput = rpc.InputForm | rpc.InputURL
 )
 
 // Session is what an ID says.
@@ -46,25 +49,31 @@ type Session struct {
 	// Version is the revision agreed on at `initialize`.
 	Version string
 
+	// Input is which requests for input the client said it can show.
+	Input rpc.Input
+
 	// IssuedAt is when that was.
 	IssuedAt time.Time
 }
 
-// New returns an ID for the person, the server and the revision, which is
-// one of rpc.Legacy.
-func New(user, server, version string, now time.Time) Session {
+// New returns an ID for the person and the server. Of the client it takes
+// the revision, which is one of rpc.Legacy, and the input it can show.
+func New(user, server string, client Session, now time.Time) Session {
+	version, input := client.Version, client.Input
+
 	head := make([]byte, headSize)
 	binary.BigEndian.PutUint64(head, uint64(now.Unix())) //nolint:gosec // the time is after 1970
 	head[8] = index(version)
+	head[9] = byte(input & knownInput)
 
 	// crypto/rand doesn't fail on the systems Go supports.
-	_, _ = rand.Read(head[9:])
+	_, _ = rand.Read(head[10:])
 
 	encoding := base64.RawURLEncoding
 
 	return Session{
 		ID:      prefix + encoding.EncodeToString(head) + "." + encoding.EncodeToString(digest(head, user, server)),
-		Version: rpc.Legacy()[head[8]], IssuedAt: time.Unix(now.Unix(), 0),
+		Version: rpc.Legacy()[head[8]], Input: rpc.Input(head[9]), IssuedAt: time.Unix(now.Unix(), 0),
 	}
 }
 
@@ -92,7 +101,7 @@ func Check(id, user, server string, now time.Time) (Session, bool) {
 	head, headErr := base64.RawURLEncoding.DecodeString(headPart)
 	sum, sumErr := base64.RawURLEncoding.DecodeString(digestPart)
 
-	if !hasDigest || headErr != nil || sumErr != nil || len(head) != headSize || int(head[8]) >= len(rpc.Legacy()) {
+	if !hasDigest || headErr != nil || sumErr != nil || len(head) != headSize || int(head[8]) >= len(rpc.Legacy()) || rpc.Input(head[9])&^knownInput != 0 {
 		return Session{}, false
 	}
 
@@ -105,7 +114,7 @@ func Check(id, user, server string, now time.Time) (Session, bool) {
 		return Session{}, false
 	}
 
-	return Session{ID: id, Version: rpc.Legacy()[head[8]], IssuedAt: issued}, true
+	return Session{ID: id, Version: rpc.Legacy()[head[8]], Input: rpc.Input(head[9]), IssuedAt: issued}, true
 }
 
 // digest binds the head to the person and the server. The lengths go in

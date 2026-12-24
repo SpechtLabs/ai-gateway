@@ -3,6 +3,7 @@ package endpoint
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
@@ -21,6 +22,10 @@ type era struct {
 	// session is the client's session ID, for the older revisions. It is
 	// empty during `initialize`.
 	session string
+
+	// input is which requests for input the client can show a person. A
+	// gateway that can't carry the answers says none.
+	input rpc.Input
 }
 
 // exchange is one message on its way.
@@ -45,7 +50,7 @@ func (handler *Handler) eraOf(writer http.ResponseWriter, request *http.Request,
 
 	switch {
 	case message.Method == rpc.MethodInitialize:
-		return era{version: legacyVersion(message)}, true
+		return era{version: legacyVersion(message), input: handler.inputOf(declared(message))}, true
 	case header == rpc.Stateless || inBody == rpc.Stateless:
 		return handler.modernEra(writer, request, message, header, inBody)
 	case header == "" || rpc.IsLegacy(header):
@@ -76,7 +81,7 @@ func (handler *Handler) modernEra(writer http.ResponseWriter, request *http.Requ
 		return era{}, false
 	}
 
-	return era{modern: true, version: rpc.Stateless}, true
+	return era{modern: true, version: rpc.Stateless, input: handler.inputOf(rpc.Meta(message.Params, rpc.MetaCapabilities))}, true
 }
 
 // legacyEra checks the session of a client of the older revisions.
@@ -96,7 +101,7 @@ func (handler *Handler) legacyEra(writer http.ResponseWriter, request *http.Requ
 		return era{}, false
 	}
 
-	return era{version: held.Version, session: held.ID}, true
+	return era{version: held.Version, session: held.ID, input: handler.input(held.Input)}, true
 }
 
 func (handler *Handler) sessionOf(request *http.Request, from caller) (session.Session, bool) {
@@ -120,7 +125,25 @@ func legacyVersion(message rpc.Message) string {
 	return rpc.Latest
 }
 
-// owner keys what the gateway keeps with an older server for this client.
-func owner(from caller, sessionID string) string {
-	return from.principal.ID + "\x00" + sessionID
+// declared returns the capabilities in an `initialize`.
+func declared(message rpc.Message) json.RawMessage {
+	var params struct {
+		Capabilities json.RawMessage `json:"capabilities"`
+	}
+
+	_ = json.Unmarshal(message.Params, &params)
+
+	return params.Capabilities
+}
+
+// owner keys what the gateway keeps with an older server for this client:
+// the session of a client that has one, and otherwise the person. A
+// server learns at the start of a session what the client can show, so
+// a person's clients without sessions share one per kind.
+func owner(from caller, speaking era) string {
+	if speaking.modern && speaking.input != 0 {
+		return from.principal.ID + "\x00+" + strconv.Itoa(int(speaking.input))
+	}
+
+	return from.principal.ID + "\x00" + speaking.session
 }

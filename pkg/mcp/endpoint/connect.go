@@ -55,8 +55,8 @@ func (handler *Handler) unconnectedFacts(passing exchange, needed *grant.NeededE
 // describe returns what the server says about itself, or what the gateway
 // says in its place while the person isn't connected. The lifetime is how
 // long a client may keep it, in milliseconds.
-func (handler *Handler) describe(request *http.Request, passing exchange, owned string) (upstream.Facts, int, humane.Error) {
-	facts, factsErr := passing.server.Client.Describe(request.Context(), owned, passing.principal.ID)
+func (handler *Handler) describe(request *http.Request, passing exchange) (upstream.Facts, int, humane.Error) {
+	facts, factsErr := passing.server.Client.Describe(request.Context(), owner(passing.caller, passing.era), passing.principal.ID, passing.era.input)
 
 	if needed, isNeeded := errors.AsType[*grant.NeededError](factsErr); isNeeded {
 		return handler.unconnectedFacts(passing, needed), unconnectedLifetime, nil

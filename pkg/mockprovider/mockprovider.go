@@ -79,7 +79,7 @@ func New(issuerURL string, options ...Option) (*Server, error) {
 	server := &Server{
 		issuer: tokens, searches: &searches{}, clock: time.Now, providers: map[string]*provider{},
 		tools: tools{
-			modern: mcpmock.NewModern(mcpmock.WithDelay(slowTool)), legacy: mcpmock.NewLegacy(mcpmock.WithDelay(slowTool)), older: mcpmock.NewSSE(mcpmock.WithDelay(slowTool)),
+			modern: mcpmock.NewModern(mcpmock.WithDelay(slowTool), mcpmock.WithQuestions()), legacy: mcpmock.NewLegacy(mcpmock.WithDelay(slowTool), mcpmock.WithQuestions()), older: mcpmock.NewSSE(mcpmock.WithDelay(slowTool)),
 			personal: mcpmock.NewModern(mcpmock.WithDelay(slowTool)),
 			// A browser reaches the consent page where it reaches the issuer
 			// of the sign-in, whatever name the gateway knows the mock by.

@@ -88,9 +88,37 @@ func (store *Store) Put(ctx context.Context, key string, value []byte, keep time
 }
 
 var (
-	_ state.Shared = (*Store)(nil)
-	_ state.Tally  = (*Store)(nil)
+	_ state.Shared  = (*Store)(nil)
+	_ state.Tally   = (*Store)(nil)
+	_ state.Mailbox = (*Store)(nil)
 )
+
+// Post implements state.Mailbox.
+func (store *Store) Post(ctx context.Context, key string, message []byte, keep time.Duration) humane.Error {
+	pipe := store.client.Pipeline()
+	pipe.RPush(ctx, "aigw:mail:"+key, message)
+	pipe.Expire(ctx, "aigw:mail:"+key, keep)
+
+	if _, pipeErr := pipe.Exec(ctx); pipeErr != nil {
+		return humane.Wrap(pipeErr, "A message for another replica could not be left.", advice)
+	}
+
+	return nil
+}
+
+// Pick implements state.Mailbox.
+func (store *Store) Pick(ctx context.Context, key string) ([]byte, humane.Error) {
+	message, popErr := store.client.LPop(ctx, "aigw:mail:"+key).Bytes()
+
+	switch {
+	case errors.Is(popErr, redis.Nil):
+		return nil, nil
+	case popErr != nil:
+		return nil, humane.Wrap(popErr, "A message of another replica could not be read.", advice)
+	}
+
+	return message, nil
+}
 
 // Hit implements state.Tally.
 func (store *Store) Hit(ctx context.Context, key string, keep time.Duration) (int64, humane.Error) {

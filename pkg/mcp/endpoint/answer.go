@@ -31,6 +31,10 @@ func (handler *Handler) dispatch(writer http.ResponseWriter, request *http.Reque
 	}
 
 	switch {
+	case handler.answered(request, passing):
+		writer.WriteHeader(http.StatusAccepted)
+
+		return http.StatusAccepted
 	case message.IsResponse():
 		return handler.notify(writer, request, passing)
 	case message.IsNotification():
@@ -62,9 +66,10 @@ func (handler *Handler) dispatch(writer http.ResponseWriter, request *http.Reque
 // initialize answers the handshake of the older revisions with what the
 // server offers, and gives the client its session.
 func (handler *Handler) initialize(writer http.ResponseWriter, request *http.Request, passing exchange) int {
-	opened := session.New(passing.principal.ID, passing.key, passing.era.version, handler.clock())
+	opened := session.New(passing.principal.ID, passing.key, session.Session{Version: passing.era.version, Input: passing.era.input}, handler.clock())
+	passing.era.session = opened.ID
 
-	facts, _, factsErr := handler.describe(request, passing, owner(passing.caller, opened.ID))
+	facts, _, factsErr := handler.describe(request, passing)
 	if factsErr != nil {
 		return unavailable(writer, passing.message.ID, factsErr)
 	}
@@ -99,13 +104,13 @@ func (handler *Handler) discover(writer http.ResponseWriter, request *http.Reque
 		return http.StatusNotFound
 	}
 
-	facts, lifetime, factsErr := handler.describe(request, passing, owner(passing.caller, ""))
+	facts, lifetime, factsErr := handler.describe(request, passing)
 	if factsErr != nil {
 		return unavailable(writer, passing.message.ID, factsErr)
 	}
 
 	result := map[string]any{
-		"resultType":        resultComplete,
+		fieldResultType:     resultComplete,
 		"supportedVersions": []string{rpc.Stateless},
 		fieldCapabilities:   offered(facts.Capabilities),
 		"_meta":             map[string]any{rpc.MetaServerInfo: handler.serverInfo(passing, facts)},

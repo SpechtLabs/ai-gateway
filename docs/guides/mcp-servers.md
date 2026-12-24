@@ -640,6 +640,7 @@ An ID is good for 24 hours, after which the client gets a 404 and starts a new s
 
 Towards the server the gateway asks once which revision it speaks.
 For an older server it opens a session per person, or per session of a client that has sessions, and opens a new one if the server has forgotten it, without the client noticing.
+A person whose clients can show different things has a session for each kind, because a server learns at the start of a session what the client can show.
 
 That session is the one piece of state MCP leaves at the gateway, and the replicas share it.
 The replica that opens a session puts the server's session ID into Redis, and the others take it from there, so a server that remembers something within a session sees one session for a client, whichever replica a request reaches.
@@ -656,9 +657,40 @@ The streams of [the older transport](#servers-of-the-older-transport) can't be s
 | Tools, resources, prompts, completions | `server/discover`, `initialize`, `ping` | The stream for messages outside of answers (`GET`, answered with 405) |
 | Progress, on the stream of the call | Comment lines every 20 seconds while a stream is silent | Notices that a list changed |
 | A modern client's bytes to a modern server, unchanged | Errors, as JSON-RPC with the next step in the message | Sampling, roots, logging |
+| A server's questions for the person, in every pairing of revisions | A server's `ping` | |
 
-A server's request for input in the middle of a call (elicitation) passes between a modern client and a modern server.
-For every other pair the gateway declares no such capability to the server, so the server doesn't ask.
+### When a server asks the person something
+
+A server may need something in the middle of a call: a confirmation, a field it has no value for, or the person opening a link.
+The protocol calls that elicitation, and the two generations do it in opposite ways.
+The modern revision answers the call with a result that says what is needed, and the client sends the call again with the answer.
+The older revisions keep the call open, send the client a request on its stream, and get the answer in a request of the client's, which a load balancer may give to another replica.
+
+The gateway converts between them, so a server can ask whichever client calls it.
+
+| Client | Server | What the gateway does |
+|---|---|---|
+| Modern | Modern | Nothing. The server's state travels through the client |
+| Older | Modern | Puts the questions on the client's stream, waits for the answers and sends the call again itself |
+| Older | Older | Passes the question on under an ID of its own, so the answer finds the call from any replica and from the combined address |
+| Modern | Older | Parks the call: the client gets the question as a result, and the replica that got the call keeps it open. The client's next request, on any replica, hands the answer over and waits for what the server does next |
+
+A link to open, which revision `2025-11-25` reports as error `-32042`, becomes a result that asks for input for a modern client.
+
+A server only asks what the client can show.
+The gateway tells it what the client said about itself, forms or links or both, and nothing more.
+A server at [the older transport](#servers-of-the-older-transport) is told that nobody can be asked.
+
+The answers travel through Redis under a digest of the person and a random value of the call, and are gone after five minutes.
+Somebody else's request doesn't arrive at them, and an answer no call waits for isn't kept.
+A person has five minutes to answer.
+After that the call ends with an error that says so, and the server is told that nobody waits anymore.
+
+A parked call counts as a request under way: [a stop](#stop-something-now) ends it within seconds, and a replica holds 1,024 of them at most.
+If the replica that holds one goes away, the client's next request hears within half a minute that the call is lost, and the model can call the tool again.
+
+The question itself is not checked by [the rules for tools](#write-rules-for-tools), and neither it nor the answer is written down.
+The call it belongs to is in [the log](#see-what-was-called) like every call, and so is each request of a modern client that continues a parked one.
 
 ## Try it locally
 

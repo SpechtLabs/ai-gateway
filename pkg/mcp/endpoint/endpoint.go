@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -28,6 +29,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/issuer"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/rpc"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/upstream"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
 const (
@@ -64,17 +66,31 @@ type Handler struct {
 	// signIn is nil where no client signs in with OAuth.
 	signIn *signIn
 
-	verifier  identity.Verifier
-	servers   map[string]Server
-	access    *access.Policy
-	tools     Tools
-	limits    Limits
-	calls     Calls
-	logger    *otelzap.Logger
-	blocked   func() map[string]string
-	stops     Stops
-	under     openings
-	clock     func() time.Time
+	verifier identity.Verifier
+	servers  map[string]Server
+	access   *access.Policy
+	tools    Tools
+	limits   Limits
+	calls    Calls
+	logger   *otelzap.Logger
+	blocked  func() map[string]string
+	stops    Stops
+	under    openings
+	clock    func() time.Time
+
+	// mail and kept carry a person's answers to a server's questions
+	// between replicas. patience is how long a person has, and poll how
+	// often a waiting call looks.
+	mail     state.Mailbox
+	kept     state.Shared
+	patience time.Duration
+	poll     time.Duration
+
+	// lease is how long a parked call counts as held without a sign of
+	// life, and parked how many this replica holds.
+	lease  time.Duration
+	parked atomic.Int64
+
 	host      string
 	dashboard string
 	version   string
@@ -124,7 +140,7 @@ func WithKeepAlive(interval time.Duration) Option {
 func New(verifier identity.Verifier, servers map[string]Server, policy *access.Policy, logger *otelzap.Logger, options ...Option) *Handler {
 	handler := &Handler{
 		verifier: verifier, servers: servers, access: policy, logger: logger,
-		blocked: func() map[string]string { return nil }, stops: nothingStopped{}, clock: time.Now, version: "dev", beat: keepAlive,
+		blocked: func() map[string]string { return nil }, stops: nothingStopped{}, clock: time.Now, version: "dev", beat: keepAlive, patience: inputWait, poll: inputPoll, lease: parkLease,
 	}
 
 	for _, option := range options {
@@ -318,7 +334,7 @@ func (handler *Handler) end(writer http.ResponseWriter, request *http.Request) {
 	}
 
 	if held, valid := handler.sessionOf(request, from); valid {
-		from.server.Client.Close(request.Context(), owner(from, held.ID), from.principal.ID)
+		from.server.Client.Close(request.Context(), owner(from, era{session: held.ID}), from.principal.ID)
 	}
 
 	writer.WriteHeader(http.StatusNoContent)

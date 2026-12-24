@@ -191,6 +191,18 @@ type Shared interface {
 	Extend(ctx context.Context, key string, keep time.Duration) humane.Error
 }
 
+// Mailbox passes small messages from one replica to another, such as a
+// person's answer to a question that another replica's call waits for.
+type Mailbox interface {
+	// Post leaves a message at the key. Messages nobody picks up go away
+	// after the given time.
+	Post(ctx context.Context, key string, message []byte, keep time.Duration) humane.Error
+
+	// Pick takes the oldest message at the key. Without one it returns
+	// nil.
+	Pick(ctx context.Context, key string) ([]byte, humane.Error)
+}
+
 // Tally counts things that happen within a stretch of time, across all
 // replicas.
 type Tally interface {

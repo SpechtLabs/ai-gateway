@@ -40,8 +40,8 @@ func (handler *Handler) call(passing exchange, request *http.Request) upstream.C
 	}
 
 	return upstream.Call{
-		Owner: owner(passing.caller, passing.era.session), User: passing.principal.ID, Message: passing.message, Body: passing.body,
-		Modern: passing.era.modern, Params: params,
+		Owner: owner(passing.caller, passing.era), User: passing.principal.ID, Message: passing.message, Body: passing.body,
+		Modern: passing.era.modern, Params: params, Input: passing.era.input,
 	}
 }
 
@@ -69,9 +69,24 @@ func (handler *Handler) notify(writer http.ResponseWriter, request *http.Request
 
 // forward passes a request on and the answer back.
 func (handler *Handler) forward(writer http.ResponseWriter, request *http.Request, passing exchange) int {
-	answer, sendErr := passing.server.Client.Send(request.Context(), handler.call(passing, request))
+	asks := converses(passing)
+	if nonce, parked := parkedState(passing); asks && parked {
+		return handler.resume(writer, request, passing, nonce)
+	}
+
+	call := handler.call(passing, request)
+
+	// A modern client's call to an older server may have to outlive the
+	// request, if the server asks something.
+	call.Detached = asks && passing.era.modern
+
+	answer, sendErr := passing.server.Client.Send(request.Context(), call)
 	if sendErr != nil {
 		return handler.failed(writer, passing, sendErr)
+	}
+
+	if asks {
+		return handler.converse(writer, request, passing, call, answer)
 	}
 
 	// Closing the body ends the call at the server, which is how the
@@ -93,6 +108,19 @@ func (handler *Handler) forward(writer http.ResponseWriter, request *http.Reques
 // or 404 would tell the client something about its sign-in or its session
 // with the gateway, and both are fine.
 func (handler *Handler) whole(writer http.ResponseWriter, passing exchange, answer *http.Response) int {
+	content, problem := oneMessage(passing, answer)
+	if problem != nil {
+		return unavailable(writer, passing.message.ID, problem)
+	}
+
+	write(writer, answer.StatusCode, content)
+
+	return answer.StatusCode
+}
+
+// oneMessage reads an answer that is one message, and says what is wrong
+// with one that can't be passed on.
+func oneMessage(passing exchange, answer *http.Response) ([]byte, humane.Error) {
 	content, readErr := io.ReadAll(io.LimitReader(answer.Body, maxAnswer+1))
 
 	_, isMessage := rpc.Parse(bytes.TrimSpace(content))
@@ -100,24 +128,21 @@ func (handler *Handler) whole(writer http.ResponseWriter, passing exchange, answ
 
 	switch {
 	case readErr != nil:
-		return unavailable(writer, passing.message.ID, humane.New("The MCP server "+passing.key+" stopped in the middle of its answer.", "Try again."))
+		return nil, humane.New("The MCP server "+passing.key+" stopped in the middle of its answer.", "Try again.")
 	case len(content) > maxAnswer:
-		return unavailable(writer, passing.message.ID, humane.New("The answer of the MCP server "+passing.key+" is larger than 16 MiB.",
-			"Ask for less at once."))
+		return nil, humane.New("The answer of the MCP server "+passing.key+" is larger than 16 MiB.", "Ask for less at once.")
 	case refused && passing.server.Personal && answer.StatusCode == http.StatusForbidden:
-		return unavailable(writer, passing.message.ID, humane.New("The MCP server "+passing.key+" says your account there may not do this.",
-			"Ask the owner of the data for access. If you connected with the wrong account, disconnect under Connections and connect again."))
+		return nil, humane.New("The MCP server "+passing.key+" says your account there may not do this.",
+			"Ask the owner of the data for access. If you connected with the wrong account, disconnect under Connections and connect again.")
 	case refused:
-		return unavailable(writer, passing.message.ID, humane.New("The MCP server "+passing.key+" refused the gateway's sign-in.",
-			"Ask an administrator to check `mcp.servers."+passing.key+".auth` and its credential."))
+		return nil, humane.New("The MCP server "+passing.key+" refused the gateway's sign-in.",
+			"Ask an administrator to check `mcp.servers."+passing.key+".auth` and its credential.")
 	case !isMessage:
-		return unavailable(writer, passing.message.ID, humane.New("The MCP server "+passing.key+" didn't answer as an MCP server does.",
-			"Try again.", "Ask an administrator to check `mcp.servers."+passing.key+".url` if it keeps happening."))
+		return nil, humane.New("The MCP server "+passing.key+" didn't answer as an MCP server does.",
+			"Try again.", "Ask an administrator to check `mcp.servers."+passing.key+".url` if it keeps happening.")
 	}
 
-	write(writer, answer.StatusCode, content)
-
-	return answer.StatusCode
+	return content, nil
 }
 
 // stream passes on a stream of events as it arrives. While the server is

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/rpc"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/session"
 )
 
@@ -11,7 +12,7 @@ func TestCheck(t *testing.T) {
 	t.Parallel()
 
 	issued := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
-	made := session.New("mock:eva", "github", "2025-06-18", issued)
+	made := session.New("mock:eva", "github", session.Session{Version: "2025-06-18", Input: rpc.InputForm | rpc.InputURL}, issued)
 
 	cases := []struct {
 		name   string
@@ -41,7 +42,7 @@ func TestCheck(t *testing.T) {
 				t.Fatalf("valid = %v, want %v", valid, tc.valid)
 			}
 
-			if valid && (read.Version != "2025-06-18" || !read.IssuedAt.Equal(issued)) {
+			if valid && (read.Version != "2025-06-18" || read.Input != rpc.InputForm|rpc.InputURL || !read.IssuedAt.Equal(issued)) {
 				t.Errorf("read %+v", read)
 			}
 		})
@@ -52,7 +53,7 @@ func TestIDsDiffer(t *testing.T) {
 	t.Parallel()
 
 	now := time.Now()
-	first, second := session.New("u", "s", "2025-11-25", now), session.New("u", "s", "2025-11-25", now)
+	first, second := session.New("u", "s", session.Session{Version: "2025-11-25"}, now), session.New("u", "s", session.Session{Version: "2025-11-25"}, now)
 	if first.ID == second.ID {
 		t.Error("two sessions got the same ID")
 	}

@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,13 +24,21 @@ import (
 
 // Server is the fake. It is safe for concurrent use.
 type Server struct {
-	modern bool
-	delay  time.Duration
+	modern    bool
+	delay     time.Duration
+	questions bool
 
 	mutex    sync.Mutex
 	offered  string
 	sessions map[string]bool
 	received []Received
+
+	// shows is what the client of each session can show a person,
+	// linked the sessions whose person opened the link, and answers
+	// where the answers to the server's questions arrive.
+	shows   map[string]rpc.Input
+	linked  map[string]bool
+	answers map[string]chan rpc.Message
 }
 
 // Received is one message the server got.
@@ -55,6 +64,13 @@ func WithDelay(delay time.Duration) Option {
 	return func(server *Server) { server.delay = delay }
 }
 
+// WithQuestions makes the server list the tools `ask` and `link`, which
+// want something of the person in the middle of a call. It answers them
+// either way.
+func WithQuestions() Option {
+	return func(server *Server) { server.questions = true }
+}
+
 // NewModern returns a server of the revision without sessions.
 func NewModern(options ...Option) *Server {
 	return build(true, options)
@@ -66,7 +82,7 @@ func NewLegacy(options ...Option) *Server {
 }
 
 func build(modern bool, options []Option) *Server {
-	server := &Server{modern: modern, sessions: map[string]bool{}}
+	server := &Server{modern: modern, sessions: map[string]bool{}, shows: map[string]rpc.Input{}, linked: map[string]bool{}, answers: map[string]chan rpc.Message{}}
 	for _, option := range options {
 		option(server)
 	}
@@ -148,8 +164,15 @@ func (server *Server) serveLegacy(writer http.ResponseWriter, request *http.Requ
 	if message.Method == rpc.MethodInitialize {
 		id := newID()
 
+		var params struct {
+			Capabilities json.RawMessage `json:"capabilities"`
+		}
+
+		_ = json.Unmarshal(message.Params, &params)
+
 		server.mutex.Lock()
 		server.sessions[id] = true
+		server.shows[id] = rpc.InputOf(params.Capabilities)
 		server.mutex.Unlock()
 
 		writer.Header().Set(rpc.HeaderSession, id)
@@ -169,6 +192,17 @@ func (server *Server) serveLegacy(writer http.ResponseWriter, request *http.Requ
 		// session it didn't open.
 		writer.WriteHeader(http.StatusNotFound)
 	case message.IsNotification():
+		writer.WriteHeader(http.StatusAccepted)
+	case message.IsResponse():
+		server.mutex.Lock()
+		waiting := server.answers[string(message.ID)]
+		delete(server.answers, string(message.ID))
+		server.mutex.Unlock()
+
+		if waiting != nil {
+			waiting <- message
+		}
+
 		writer.WriteHeader(http.StatusAccepted)
 	default:
 		server.answer(writer, request, message)
@@ -201,6 +235,10 @@ func (server *Server) offer() string {
 	server.mutex.Lock()
 	defer server.mutex.Unlock()
 
+	if server.offered == "" && server.questions {
+		return strings.TrimSuffix(tools, "]}") + askingTools
+	}
+
 	if server.offered == "" {
 		return tools
 	}
@@ -215,6 +253,11 @@ const tools = `{"tools":[` +
 	`{"name":"echo","description":"Returns its text.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]},"annotations":{"readOnlyHint":true}},` +
 	`{"name":"whoami","description":"Returns the credential the caller sent.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},` +
 	`{"name":"slow","description":"Answers as a stream, after a while, or after the given seconds.","inputSchema":{"type":"object","properties":{"seconds":{"type":"integer","minimum":1,"maximum":120}}},"annotations":{"readOnlyHint":true}}]}`
+
+// askingTools are listed by a server built with WithQuestions.
+const askingTools = `,` +
+	`{"name":"ask","description":"Asks the person for their name, as often as told, and greets them.","inputSchema":{"type":"object","properties":{"questions":{"type":"integer","minimum":1,"maximum":4}}},"annotations":{"readOnlyHint":true}},` +
+	`{"name":"link","description":"Wants the person to open a link before it answers.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]}`
 
 func (server *Server) call(writer http.ResponseWriter, request *http.Request, message rpc.Message) {
 	var params struct {
@@ -234,6 +277,10 @@ func (server *Server) call(writer http.ResponseWriter, request *http.Request, me
 		reply(writer, http.StatusOK, rpc.Result(message.ID, text(request.Header.Get("Authorization")+request.Header.Get("X-Api-Key"))))
 	case "slow":
 		server.slow(writer, request, message, params.Arguments.Seconds)
+	case "ask":
+		server.ask(writer, request, message)
+	case "link":
+		server.link(writer, request, message)
 	default:
 		reply(writer, http.StatusOK, rpc.Failure(message.ID, rpc.Error{Code: rpc.CodeInvalidParams, Message: "Unknown tool: " + params.Name}))
 	}

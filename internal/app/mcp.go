@@ -77,7 +77,7 @@ func (serving *serving) mcp(ctx context.Context, found *handlers) (*mcpendpoint.
 
 	return mcpendpoint.New(found.verifier, servers, policy, serving.signals.Logger,
 		mcpendpoint.WithBlocked(serving.watcher.Blocked), mcpendpoint.WithPublicURL(settings.Server.PublicURL), mcpendpoint.WithDashboard(settings.DashboardURL()),
-		mcpendpoint.WithVersion(serving.version), mcpendpoint.WithCalls(found.calls), mcpendpoint.WithLimits(limit.New(serving.tally, settings.MCP.CallLimits())), mcpendpoint.WithStops(stops), serving.clientSignIn(found.people.apply), mcpendpoint.WithTools(gate.New(book, found.engine, known, options...))), nil
+		mcpendpoint.WithVersion(serving.version), mcpendpoint.WithCalls(found.calls), mcpendpoint.WithLimits(limit.New(serving.tally, settings.MCP.CallLimits())), mcpendpoint.WithInput(serving.mail, serving.sessions), mcpendpoint.WithStops(stops), serving.clientSignIn(found.people.apply), mcpendpoint.WithTools(gate.New(book, found.engine, known, options...))), nil
 }
 
 // registry lists the servers for clients that read an MCP registry.
