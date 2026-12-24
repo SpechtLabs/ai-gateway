@@ -64,7 +64,7 @@ func (connections *connections) toolReview(settings *config.Config, personal *si
 		return nil, nil //nolint:nilnil // no pinned server is a valid configuration, not a failure
 	}
 
-	clients, clientsErr := connections.upstreams(settings, personal)
+	clients, clientsErr := connections.upstreams(settings, personal, nil)
 	if clientsErr != nil {
 		return nil, clientsErr
 	}

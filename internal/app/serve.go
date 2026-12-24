@@ -117,7 +117,7 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 	gate := retention.NewGate(residencies(settings))
 	watcher := snapshot.New(store, gate, signals.Logger)
 	shared := grace.New(stateotel.New(store, signals.Tracer), watcher.Blocked, signals.Logger)
-	serving := &serving{settings: settings, connections: connections, gate: gate, watcher: watcher, shared: shared, metrics: metrics, signals: signals, counters: store, contents: store, denials: store, calls: store, vault: store, values: store, replica: processID(), version: app.build.Version}
+	serving := &serving{settings: settings, connections: connections, gate: gate, watcher: watcher, shared: shared, metrics: metrics, signals: signals, counters: store, contents: store, denials: store, calls: store, vault: store, values: store, sessions: store, replica: processID(), version: app.build.Version}
 	serving.refusals = refused.New(store, serving.replica)
 
 	handlers, handlersErr := serving.handlers(ctx)
@@ -208,10 +208,13 @@ type serving struct {
 	denials     state.Denials
 	calls       state.Calls
 	vault       state.Vault
-	values      issuer.Reader
-	refusals    *refused.Tally
-	replica     string
-	version     string
+
+	// sessions is where replicas share the sessions with MCP servers.
+	sessions state.Shared
+	values   issuer.Reader
+	refusals *refused.Tally
+	replica  string
+	version  string
 }
 
 // refresh returns what looks for news in Redis, and acts on it.

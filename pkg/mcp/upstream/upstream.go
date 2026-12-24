@@ -23,6 +23,7 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/pkg/credential"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/rpc"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
 const (
@@ -100,6 +101,11 @@ type Client struct {
 	// sse is true for a server of the older transport with one stream.
 	sse bool
 
+	// shared is where replicas keep the sessions with an older server,
+	// so that one client has one session whichever replica it reaches.
+	// Nil keeps them on this replica alone.
+	shared state.Shared
+
 	mutex    sync.Mutex
 	facts    Facts
 	known    time.Time
@@ -112,6 +118,9 @@ type session struct {
 	id    string
 	facts Facts
 	used  time.Time
+
+	// extended is when the shared copy was last kept for longer.
+	extended time.Time
 }
 
 // Option changes how a client is built.
@@ -141,6 +150,13 @@ type Grants interface {
 // WithGrants sends every person's own token, which the grants hand out.
 func WithGrants(grants Grants) Option {
 	return func(client *Client) { client.grants = grants }
+}
+
+// WithSharedSessions keeps the sessions with an older server where every
+// replica finds them. A server that remembers something within a session
+// then remembers it whichever replica a request reaches.
+func WithSharedSessions(shared state.Shared) Option {
+	return func(client *Client) { client.shared = shared }
 }
 
 // WithSSE talks the older transport, "HTTP with SSE" of 2024-11-05: one
@@ -243,6 +259,7 @@ func (client *Client) sendLegacy(ctx context.Context, call Call) (*http.Response
 	_ = answer.Body.Close()
 
 	client.forget(call.Owner, opened)
+	client.unshare(ctx, call.Owner, opened)
 
 	opened, openErr = client.open(ctx, call.Owner, call.User)
 	if openErr != nil {
@@ -265,9 +282,15 @@ func (client *Client) Close(ctx context.Context, owner, user string) {
 	delete(client.sessions, owner)
 	client.mutex.Unlock()
 
+	if opened == nil {
+		opened = client.load(ctx, owner)
+	}
+
 	if opened == nil || opened.id == "" {
 		return
 	}
+
+	client.unshare(ctx, owner, opened)
 
 	// The server may refuse or not know DELETE. Either way the session is
 	// gone for the gateway.

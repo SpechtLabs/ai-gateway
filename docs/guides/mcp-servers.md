@@ -608,7 +608,17 @@ The gateway's session ID holds the revision and the time, tied to the person and
 An ID is good for 24 hours, after which the client gets a 404 and starts a new session by itself.
 
 Towards the server the gateway asks once which revision it speaks.
-For an older server it opens a session per person, and opens a new one if the server has forgotten it, without the client noticing.
+For an older server it opens a session per person, or per session of a client that has sessions, and opens a new one if the server has forgotten it, without the client noticing.
+
+That session is the one piece of state MCP leaves at the gateway, and the replicas share it.
+The replica that opens a session puts the server's session ID into Redis, and the others take it from there, so a server that remembers something within a session sees one session for a client, whichever replica a request reaches.
+Two replicas that open one at the same moment agree on the first, and the other closes its own.
+The copy is kept for an hour after the last call.
+It holds the server's session ID and what the server said about itself, under a digest of the person, and opens nothing alone: every request still carries the credential or the person's token.
+
+If Redis is away, a replica opens a session of its own and the calls go on.
+A server with something to remember then sees one session per replica until Redis is back.
+The streams of [the older transport](#servers-of-the-older-transport) can't be shared, because a stream is a connection of one replica.
 
 | Passed on | Answered by the gateway | Not offered |
 |---|---|---|

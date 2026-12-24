@@ -175,6 +175,22 @@ type Admin interface {
 	Take(ctx context.Context, key string, remove bool) ([]byte, humane.Error)
 }
 
+// Shared keeps small values that every replica has to agree on, such as
+// the session a server opened for one client.
+type Shared interface {
+	// Take returns a value, and removes it if asked to. A missing one is
+	// nil.
+	Take(ctx context.Context, key string, remove bool) ([]byte, humane.Error)
+
+	// PutNew keeps a value unless the key has one. It returns the value
+	// that is there afterwards: the given one, or the one that was first.
+	PutNew(ctx context.Context, key string, value []byte, keep time.Duration) ([]byte, humane.Error)
+
+	// Extend keeps the value of a key for this long from now. A key
+	// without a value stays without one.
+	Extend(ctx context.Context, key string, keep time.Duration) humane.Error
+}
+
 // Counters collects the numbers of shadow runs.
 type Counters interface {
 	// Count adds to fields of a counter that is kept for a while, and

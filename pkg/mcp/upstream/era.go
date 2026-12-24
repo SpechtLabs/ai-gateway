@@ -81,19 +81,37 @@ func (client *Client) open(ctx context.Context, owner, user string) (*session, h
 
 	if opened != nil && now.Sub(opened.used) < sessionLifetime {
 		opened.used = now
+		stale := client.shared != nil && now.Sub(opened.extended) >= sessionLifetime/4
+
+		if stale {
+			opened.extended = now
+		}
+
 		client.mutex.Unlock()
+
+		if stale {
+			// A session in use stays where the other replicas find it.
+			_ = client.shared.Extend(ctx, client.sharedKey(owner), sessionLifetime)
+		}
 
 		return opened, nil
 	}
 
 	client.mutex.Unlock()
 
-	opened, startErr := client.initialize(ctx, user)
-	if startErr != nil {
-		return nil, startErr
+	// Another replica may have opened one for this client already.
+	opened = client.load(ctx, owner)
+
+	if opened == nil {
+		started, startErr := client.initialize(ctx, user)
+		if startErr != nil {
+			return nil, startErr
+		}
+
+		opened = client.share(ctx, owner, user, started)
 	}
 
-	opened.used = now
+	opened.used, opened.extended = now, now
 
 	client.mutex.Lock()
 	client.evict(now)

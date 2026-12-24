@@ -34,7 +34,7 @@ func (serving *serving) mcp(ctx context.Context, found *handlers) (*mcpendpoint.
 		return nil, personalErr
 	}
 
-	clients, clientsErr := serving.connections.upstreams(settings, personal)
+	clients, clientsErr := serving.connections.upstreams(settings, personal, serving.sessions)
 	if clientsErr != nil {
 		return nil, clientsErr
 	}
@@ -96,7 +96,9 @@ func (serving *serving) registry(found *handlers, policy *access.Policy) *regist
 }
 
 // upstreams builds the clients that talk to the MCP servers, by key.
-func (connections *connections) upstreams(settings *config.Config, personal *signIns) (map[string]*upstream.Client, humane.Error) {
+// With shared, the replicas of a role use one session per client with a
+// server that has sessions.
+func (connections *connections) upstreams(settings *config.Config, personal *signIns, shared state.Shared) (map[string]*upstream.Client, humane.Error) {
 	// Two clients, so that the check of the address is a property of the
 	// connection and not a decision per request.
 	public, private := dial.NewClient(), dial.NewClient(dial.WithPrivate(true))
@@ -106,6 +108,9 @@ func (connections *connections) upstreams(settings *config.Config, personal *sig
 	for _, key := range slices.Sorted(maps.Keys(settings.MCP.Servers)) {
 		server := settings.MCP.Servers[key]
 		options := []upstream.Option{upstream.WithTimeout(server.Timeout), upstream.WithVersion(connections.version)}
+		if shared != nil {
+			options = append(options, upstream.WithSharedSessions(shared))
+		}
 
 		if server.Auth == config.MCPAuthService {
 			source, sourceErr := connections.secrets.Source(server.Credential)

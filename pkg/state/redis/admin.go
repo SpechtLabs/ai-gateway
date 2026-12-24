@@ -87,6 +87,33 @@ func (store *Store) Put(ctx context.Context, key string, value []byte, keep time
 	return nil
 }
 
+var _ state.Shared = (*Store)(nil)
+
+// PutNew implements state.Shared.
+func (store *Store) PutNew(ctx context.Context, key string, value []byte, keep time.Duration) ([]byte, humane.Error) {
+	// With NX and GET the answer is the value that was there, and nothing
+	// if this one was stored.
+	first, setErr := store.client.SetArgs(ctx, "aigw:value:"+key, value, redis.SetArgs{Mode: "NX", Get: true, TTL: keep}).Bytes()
+	if errors.Is(setErr, redis.Nil) {
+		return value, nil
+	}
+
+	if setErr != nil {
+		return nil, humane.Wrap(setErr, "A value could not be stored.", advice)
+	}
+
+	return first, nil
+}
+
+// Extend implements state.Shared.
+func (store *Store) Extend(ctx context.Context, key string, keep time.Duration) humane.Error {
+	if expireErr := store.client.Expire(ctx, "aigw:value:"+key, keep).Err(); expireErr != nil {
+		return humane.Wrap(expireErr, "A value could not be kept for longer.", advice)
+	}
+
+	return nil
+}
+
 // Take implements state.Admin. A missing value is nil.
 func (store *Store) Take(ctx context.Context, key string, remove bool) ([]byte, humane.Error) {
 	command := store.client.Get
