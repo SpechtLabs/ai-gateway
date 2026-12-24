@@ -65,7 +65,9 @@ mcp:
     modern: { url: "http://mock:9000/mcp/modern", title: "Mock, stateless" }
     # `open` passes on whatever the server lists. The tools of the other two
     # wait for an approval, under Tools or with `aigw mcp approve modern --all`.
-    legacy: { url: "http://mock:9000/mcp/legacy", title: "Mock, with sessions", tools: open }
+    # One person calls its tools 30 times a minute at most, counted across
+    # the replicas. The other servers have no limit.
+    legacy: { url: "http://mock:9000/mcp/legacy", title: "Mock, with sessions", tools: open, callsPerMinute: 30 }
     # The transport before Streamable HTTP: one stream that stays open.
     older: { url: "http://mock:9000/mcp/older", title: "Mock, older transport", transport: sse, tools: open }
     # Everybody signs in to this one themselves, on a consent page of the mock.

@@ -12,6 +12,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/gate"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/limit"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/store"
 )
@@ -77,6 +78,8 @@ func whyOf(made state.ToolCall) string {
 		return ""
 	case made.Reason == gate.ReasonNotApproved:
 		return "No administrator approved this tool."
+	case made.Reason == limit.Reason:
+		return "The person had used up the calls of this server that one person has in a minute."
 	case made.Reason == policy.ReasonFailed:
 		return "The gateway could not evaluate its rules, so it refused."
 	case found != "" && made.Decision == state.CallRedacted:

@@ -1172,6 +1172,10 @@ const MCPTransportSSE = "sse"
 // MCP puts MCP servers behind the gateway's sign-in. A client reaches the
 // server `github` at `<gateway>/mcp/github`.
 type MCP struct {
+	// CallsPerMinute is how many tools of one server one person may call
+	// within a minute, for servers that don't say. 0 is no limit.
+	CallsPerMinute int `mapstructure:"callsPerMinute"`
+
 	// KeepCalls is how long the gateway keeps the record of a call of a
 	// tool: who called what, and what the gateway decided. It holds no
 	// arguments and no results. 90 days by default.
@@ -1330,6 +1334,11 @@ type MCPServer struct {
 
 	// Timeout bounds one call. Empty means five minutes.
 	Timeout time.Duration `mapstructure:"timeout"`
+
+	// CallsPerMinute is how many tools of this server one person may
+	// call within a minute. Nil takes `mcp.callsPerMinute`, and 0 is no
+	// limit.
+	CallsPerMinute *int `mapstructure:"callsPerMinute"`
 }
 
 // PinsTools reports whether people only get the tools of the server that
@@ -1406,4 +1415,23 @@ type Shadow struct {
 	// from. Without one, it is the identity token of the Google service
 	// account.
 	Credential string `mapstructure:"credential"`
+}
+
+// CallLimits returns how many tools of each server one person may call
+// within a minute. A server without a limit is not in it.
+func (mcp MCP) CallLimits() map[string]int {
+	limits := map[string]int{}
+
+	for key, server := range mcp.Servers {
+		limit := mcp.CallsPerMinute
+		if server.CallsPerMinute != nil {
+			limit = *server.CallsPerMinute
+		}
+
+		if limit > 0 {
+			limits[key] = limit
+		}
+	}
+
+	return limits
 }

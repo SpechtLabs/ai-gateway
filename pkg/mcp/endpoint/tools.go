@@ -3,12 +3,14 @@ package endpoint
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/spechtlabs/ai-gateway/pkg/id"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/limit"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/rpc"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
@@ -115,6 +117,49 @@ func (handler *Handler) record(request *http.Request, passing exchange, status i
 		Decision: decision, Reason: left.verdict.Reason, Rule: left.verdict.Rule, Secrets: left.verdict.Secrets,
 		Status: status, DurationMillis: handler.clock().Sub(started).Milliseconds(), ArgumentBytes: left.arguments,
 	})
+}
+
+// Limits bounds how often a person calls the tools of a server.
+// limit.Limiter is one.
+type Limits interface {
+	// Call counts one call and says whether it is within the limit.
+	Call(ctx context.Context, user, server string) limit.Verdict
+}
+
+// WithLimits bounds how often a person calls the tools of a server.
+func WithLimits(limits Limits) Option {
+	return func(handler *Handler) { handler.limits = limits }
+}
+
+// limited counts a call and answers it if the person is over the limit
+// of the server. The answer is a tool result with an error and HTTP 200,
+// as for every call the gateway refuses: the model reads how long to
+// wait, and the client keeps the server.
+func (handler *Handler) limited(writer http.ResponseWriter, request *http.Request, passing exchange) bool {
+	if handler.limits == nil {
+		return false
+	}
+
+	verdict := handler.limits.Call(request.Context(), passing.principal.ID, passing.key)
+	if !verdict.Over {
+		return false
+	}
+
+	name := passing.server.Title
+	if name == "" {
+		name = passing.key
+	}
+
+	seconds := max(1, int(verdict.Wait.Round(time.Second)/time.Second))
+	text := fmt.Sprintf("You called tools of %s more than %d times within a minute, which is the most this gateway lets one person do. "+
+		"Wait %d seconds before the next call. Nothing is wrong with the server or your sign-in.", name, verdict.Limit, seconds)
+
+	passing.trail.verdict = Verdict{Refused: true, Refusal: text, Decision: state.CallDenied, Reason: limit.Reason}
+
+	encoded, _ := json.Marshal(toolResult(passing, text, true))
+	write(writer, http.StatusOK, rpc.Result(passing.message.ID, encoded))
+
+	return true
 }
 
 // WithTools sets what decides about tools. Without it every server passes

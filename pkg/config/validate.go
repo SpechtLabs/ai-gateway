@@ -579,6 +579,16 @@ func (config *Config) checkAccess(found *problems) {
 var serverKey = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,15}$`)
 
 func (config *Config) checkMCP(found *problems) {
+	if config.MCP.CallsPerMinute < 0 {
+		found.addf("Set `mcp.callsPerMinute` to a number of calls, or to 0 for no limit.")
+	}
+
+	for _, key := range slices.Sorted(maps.Keys(config.MCP.Servers)) {
+		if limit := config.MCP.Servers[key].CallsPerMinute; limit != nil && *limit < 0 {
+			found.addf("Set `mcp.servers.%s.callsPerMinute` to a number of calls, or to 0 for no limit.", key)
+		}
+	}
+
 	if config.MCP.KeepCalls < 0 {
 		found.addf("Set `mcp.keepCalls` to a duration such as `2160h`, or to 0 to keep the records of tool calls for good.")
 	}

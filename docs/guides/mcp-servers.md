@@ -326,6 +326,37 @@ The input is a JSON object with the keys of the table, such as `{"server": {"nam
 
 The default policy in `policies/tool` allows every tool and flags the calls of tools that are marked as destructive.
 
+## Limit how often tools are called
+
+A model in a loop calls a tool as fast as the server answers.
+Behind a shared credential the server sees all of that as one caller, and its own limit then hits everybody.
+
+```yaml
+mcp:
+  callsPerMinute: 120
+  servers:
+    search:
+      url: https://search.example.com/mcp
+      callsPerMinute: 20
+    docs:
+      url: https://docs-mcp.example.com/mcp
+      callsPerMinute: 0
+```
+
+The limit is per person and server, counted in Redis across all replicas, in minutes of the clock.
+`mcp.callsPerMinute` is for every server that doesn't say, a server's own number replaces it, and 0 means no limit.
+Without either, nothing is limited.
+
+A call over the limit doesn't reach the server.
+The model gets a tool result that says so and how many seconds to wait, with HTTP 200, so the client keeps the server and the model can do something else in the meantime.
+The call is in [the log](#see-what-was-called) as denied, with the reason `rate_limited`.
+
+Lists, resources and prompts don't count, only calls of tools.
+A call a rule refuses counts, because the limit is asked first.
+
+If Redis is away, calls aren't counted and go through.
+A limit protects a server from too many calls, and losing it for a while is better than losing every tool.
+
 ## Find servers that go around the gateway
 
 Somebody who adds an MCP server to their editor by hand reaches it without the gateway, with whatever token they pasted.

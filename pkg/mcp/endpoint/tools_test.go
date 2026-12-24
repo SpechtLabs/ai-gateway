@@ -8,8 +8,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/endpoint"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/limit"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/rpc"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
@@ -48,6 +50,89 @@ func (tools *fakeTools) Call(_ context.Context, asking endpoint.Asking, name str
 	}
 
 	return endpoint.Verdict{}
+}
+
+// limitOf is a limit of calls per minute that counts in memory.
+type limitOf struct {
+	most  int
+	lock  sync.Mutex
+	calls map[string]int
+}
+
+func (limits *limitOf) Call(_ context.Context, user, server string) limit.Verdict {
+	limits.lock.Lock()
+	defer limits.lock.Unlock()
+
+	if limits.calls == nil {
+		limits.calls = map[string]int{}
+	}
+
+	limits.calls[user+" "+server]++
+
+	return limit.Verdict{Over: limits.calls[user+" "+server] > limits.most, Limit: limits.most, Wait: 12400 * time.Millisecond}
+}
+
+// A person over the limit of a server reads how long to wait, at the
+// server's own address and at the combined one, and the server isn't
+// called. Other people and other servers go on.
+func TestCallsOverTheLimit(t *testing.T) {
+	t.Parallel()
+
+	kept, tools := &fakeCalls{}, &fakeTools{}
+	built := newStack(t, endpoint.WithLimits(&limitOf{most: 2}), endpoint.WithCalls(kept), endpoint.WithTools(tools))
+
+	echo := func(server, token, name string) (int, string) {
+		status, _, answer := built.send(t, server, token, modernHeader(rpc.MethodToolsCall), modernBody(rpc.MethodToolsCall, `"name":"`+name+`","arguments":{"text":"hello"}`))
+
+		return status, string(answer)
+	}
+
+	for call := range 2 {
+		if status, answer := echo("modern", evaToken, "echo"); status != http.StatusOK || strings.Contains(answer, `"isError":true`) {
+			t.Fatalf("call %d: status %d, body %s", call, status, answer)
+		}
+	}
+
+	before := len(built.modern.Received())
+
+	for _, server := range []string{"modern", ""} {
+		name := "echo"
+		if server == "" {
+			name = "modern_echo"
+		}
+
+		status, answer := echo(server, evaToken, name)
+		if status != http.StatusOK || !strings.Contains(answer, `"isError":true`) || !strings.Contains(answer, "more than 2 times within a minute") || !strings.Contains(answer, "Wait 12 seconds") || !strings.Contains(answer, "tools of Modern") {
+			t.Errorf("over the limit at %q: status %d, body %s", server, status, answer)
+		}
+	}
+
+	if after := len(built.modern.Received()); after != before {
+		t.Errorf("the server got %d messages for calls over the limit", after-before)
+	}
+
+	// The rules are not asked about a call that doesn't go on.
+	if len(tools.asking) != 2 {
+		t.Errorf("the rules were asked %d times, want only for the two calls within the limit", len(tools.asking))
+	}
+
+	last := kept.calls[len(kept.calls)-1]
+	if len(kept.calls) != 4 || last.Decision != state.CallDenied || last.Reason != limit.Reason || last.Server != "modern" || last.Tool != "echo" {
+		t.Errorf("the records are %+v, want the last one denied for the limit", kept.calls)
+	}
+
+	if status, answer := echo("modern", benToken, "echo"); status != http.StatusOK || strings.Contains(answer, `"isError":true`) {
+		t.Errorf("another person: status %d, body %s", status, answer)
+	}
+
+	if status, answer := echo("legacy", evaToken, "echo"); status != http.StatusOK || strings.Contains(answer, `"isError":true`) {
+		t.Errorf("another server: status %d, body %s", status, answer)
+	}
+
+	// A list is no call.
+	if status, _, answer := built.send(t, "modern", evaToken, modernHeader(rpc.MethodToolsList), modernBody(rpc.MethodToolsList, "")); status != http.StatusOK || strings.Contains(string(answer), "within a minute") {
+		t.Errorf("a list over the limit: status %d, body %s", status, answer)
+	}
 }
 
 func TestToolsOfAPinnedServer(t *testing.T) {

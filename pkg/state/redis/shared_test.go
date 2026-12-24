@@ -53,3 +53,23 @@ func TestSharedValues(t *testing.T) {
 		t.Errorf("after the removal PutNew() = %q", third)
 	}
 }
+
+// Every hit counts once, whichever replica sends it, and a key that is
+// left alone goes away.
+func TestTally(t *testing.T) {
+	store, _, client := newStore(t)
+
+	for want := int64(1); want <= 3; want++ {
+		if count, hitErr := store.Hit(t.Context(), "mcp:wiki:abc:1", time.Minute); hitErr != nil || count != want {
+			t.Fatalf("Hit() = %d, %v, want %d", count, hitErr, want)
+		}
+	}
+
+	if count, _ := store.Hit(t.Context(), "mcp:wiki:abc:2", time.Minute); count != 1 {
+		t.Errorf("another key starts at %d", count)
+	}
+
+	if left := client.TTL(t.Context(), "aigw:tally:mcp:wiki:abc:1").Val(); left <= 0 || left > time.Minute {
+		t.Errorf("the count is kept for %s, want up to a minute", left)
+	}
+}

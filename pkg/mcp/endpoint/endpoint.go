@@ -68,6 +68,7 @@ type Handler struct {
 	servers   map[string]Server
 	access    *access.Policy
 	tools     Tools
+	limits    Limits
 	calls     Calls
 	logger    *otelzap.Logger
 	blocked   func() map[string]string

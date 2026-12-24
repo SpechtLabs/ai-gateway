@@ -362,6 +362,7 @@ A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `callsPerMinute` | int | `0` | How many tools of one server one person may call within a minute, for servers that don't say. 0 is no limit. See [Limit how often tools are called](../guides/mcp-servers.md#limit-how-often-tools-are-called) |
 | `keepCalls` | duration | `2160h` | How long the gateway keeps [the record of a tool call](../guides/mcp-servers.md#see-what-was-called), 90 days by default. A worker deletes older ones. `0` keeps them for good, and a negative duration is refused when the gateway starts |
 | `servers.<key>.url` | string | none | The server's MCP address. `https`, or `http` with `private: true` or `development` |
 | `servers.<key>.transport` | string | `http` | `http` for Streamable HTTP of any revision. `sse` for [the transport before it](../guides/mcp-servers.md#servers-of-the-older-transport), where `url` is the address of the stream. There is no `stdio`: the gateway starts no programs |
@@ -388,6 +389,7 @@ A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
 | `vault.keys[]` | list | empty | Keys as in [`sealing`](#sealing): `id`, `secret` and `kmsKey`. The `serve` and the `admin` role read them. Use other keys than `sealing` has |
 | `servers.<key>.private` | boolean | `false` | Allows an address inside a private network. Without it the gateway refuses private, loopback and link-local addresses |
 | `servers.<key>.timeout` | duration | `5m` | The longest one call may take |
+| `servers.<key>.callsPerMinute` | int | `mcp.callsPerMinute` | The same limit for this server. 0 takes the limit off |
 | `groups` | map | empty | Names for lists of patterns over the keys |
 | `access.restricted` | list | empty | Groups that only a grant by name opens |
 | `access.default` | list | empty | Groups of people that no grant matches |

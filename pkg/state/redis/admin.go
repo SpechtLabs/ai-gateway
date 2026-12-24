@@ -87,7 +87,23 @@ func (store *Store) Put(ctx context.Context, key string, value []byte, keep time
 	return nil
 }
 
-var _ state.Shared = (*Store)(nil)
+var (
+	_ state.Shared = (*Store)(nil)
+	_ state.Tally  = (*Store)(nil)
+)
+
+// Hit implements state.Tally.
+func (store *Store) Hit(ctx context.Context, key string, keep time.Duration) (int64, humane.Error) {
+	pipe := store.client.Pipeline()
+	count := pipe.Incr(ctx, "aigw:tally:"+key)
+	pipe.Expire(ctx, "aigw:tally:"+key, keep)
+
+	if _, pipeErr := pipe.Exec(ctx); pipeErr != nil {
+		return 0, humane.Wrap(pipeErr, "A count could not be raised.", advice)
+	}
+
+	return count.Val(), nil
+}
 
 // PutNew implements state.Shared.
 func (store *Store) PutNew(ctx context.Context, key string, value []byte, keep time.Duration) ([]byte, humane.Error) {

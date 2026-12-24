@@ -191,6 +191,14 @@ type Shared interface {
 	Extend(ctx context.Context, key string, keep time.Duration) humane.Error
 }
 
+// Tally counts things that happen within a stretch of time, across all
+// replicas.
+type Tally interface {
+	// Hit adds one to the count of the key and returns the count. A key
+	// that got no hit for the given time starts at one again.
+	Hit(ctx context.Context, key string, keep time.Duration) (int64, humane.Error)
+}
+
 // Counters collects the numbers of shadow runs.
 type Counters interface {
 	// Count adds to fields of a counter that is kept for a while, and

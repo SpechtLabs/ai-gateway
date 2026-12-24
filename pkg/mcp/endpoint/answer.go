@@ -26,6 +26,10 @@ const (
 func (handler *Handler) dispatch(writer http.ResponseWriter, request *http.Request, passing exchange) int {
 	message := passing.message
 
+	if message.Method == rpc.MethodToolsCall && message.IsRequest() && handler.limited(writer, request, passing) {
+		return http.StatusOK
+	}
+
 	switch {
 	case message.IsResponse():
 		return handler.notify(writer, request, passing)
