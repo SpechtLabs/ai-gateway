@@ -66,6 +66,13 @@ func (opened *stream) touch(now time.Time) {
 	opened.mutex.Unlock()
 }
 
+func (opened *stream) lastUsed() time.Time {
+	opened.mutex.Lock()
+	defer opened.mutex.Unlock()
+
+	return opened.used
+}
+
 func (opened *stream) idle(now time.Time) bool {
 	opened.mutex.Lock()
 	defer opened.mutex.Unlock()
@@ -273,17 +280,44 @@ func (client *Client) stream(ctx context.Context, owner, user string) (*stream, 
 
 	// Another request of the same owner may have opened one meanwhile.
 	// Two would both work, and the one nobody uses closes by itself.
-	if len(client.streams) >= maxSessions {
-		for other, old := range client.streams {
-			old.cancel()
-			delete(client.streams, other)
-		}
-	}
+	client.makeRoom()
 
 	client.streams[owner] = opened
 	client.mutex.Unlock()
 
 	return opened, true, nil
+}
+
+// makeRoom keeps the streams below their limit: the ones that ended go,
+// and if that isn't enough, the one that was used longest ago. A call
+// under way on that one fails, and every other goes on. The caller holds
+// the mutex.
+func (client *Client) makeRoom() {
+	if len(client.streams) < maxSessions {
+		return
+	}
+
+	var (
+		oldest string
+		since  time.Time
+	)
+
+	for owner, held := range client.streams {
+		if held.ended() {
+			delete(client.streams, owner)
+
+			continue
+		}
+
+		if used := held.lastUsed(); oldest == "" || used.Before(since) {
+			oldest, since = owner, used
+		}
+	}
+
+	if held := client.streams[oldest]; held != nil && len(client.streams) >= maxSessions {
+		held.cancel()
+		delete(client.streams, oldest)
+	}
 }
 
 // connect opens a stream, learns where to post, and runs the handshake.
