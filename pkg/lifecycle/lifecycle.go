@@ -101,6 +101,8 @@ func NewServer(address string, mux *http.ServeMux, logger *otelzap.Logger, optio
 		},
 	}
 
+	server.server.Handler = server.closing(mux)
+
 	for _, option := range options {
 		option(server)
 	}
@@ -126,6 +128,24 @@ func NewServer(address string, mux *http.ServeMux, logger *otelzap.Logger, optio
 	}
 
 	return server
+}
+
+// closing tells whoever sends a request to a draining server not to use the
+// connection again. Stopping closes the idle connections, and a load
+// balancer that sends a request on one in that moment loses it: the request
+// may have arrived, so a balancer doesn't send it elsewhere, and the client
+// gets a 502. A connection that was closed after an answer is never reused,
+// so during the drain delay the balancer runs out of connections to this
+// replica, and at the end it can only fail to open a new one, which is safe
+// to try elsewhere. With HTTP/2 the header becomes a GOAWAY.
+func (server *Server) closing(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if server.draining.Load() {
+			writer.Header().Set("Connection", "close")
+		}
+
+		next.ServeHTTP(writer, request)
+	})
 }
 
 // Run serves until ctx ends, then drains: it reports not ready, waits for the

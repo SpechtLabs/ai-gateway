@@ -92,6 +92,8 @@ The configuration can contain `${NAME}` and `${NAME:-default}` for any other var
 Each role listens on one port, which `server.listen`, `worker.listen` and `admin.listen` change.
 `/healthz` says that the process runs, and `/readyz` that it can take requests.
 A replica that shuts down answers `/readyz` with an error first and keeps serving for `server.drainDelay`, so that the load balancer stops sending before the listener closes.
+During that time it sends `Connection: close` with every answer, so no load balancer reuses a connection that is about to be closed.
+Without it, a request sent on such a connection in the moment the replica stops ends as a 502 at the load balancer, which can't tell whether the request arrived.
 
 | Role | Port |
 |---|---|

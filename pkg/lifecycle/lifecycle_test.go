@@ -349,3 +349,68 @@ func TestAStreamIsToldThatTheServerStops(t *testing.T) {
 		t.Errorf("draining took %s, as if nobody had told the stream", took)
 	}
 }
+
+// A load balancer that reuses a connection in the moment a replica closes
+// it loses the request. So a draining replica says with every answer that
+// the connection ends there.
+func TestADrainingServerEndsItsConnections(t *testing.T) {
+	t.Parallel()
+
+	listener, listenErr := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if listenErr != nil {
+		t.Fatal(listenErr)
+	}
+
+	address := listener.Addr().String()
+	_ = listener.Close()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /work", func(writer http.ResponseWriter, _ *http.Request) { _, _ = writer.Write([]byte("done")) })
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	finished := make(chan humane.Error, 1)
+	server := lifecycle.NewServer(address, mux, newLogger(), lifecycle.WithDrainDelay(2*time.Second), lifecycle.WithDrainTimeout(30*time.Second))
+
+	go func() { finished <- server.Run(ctx) }()
+
+	awaitStatus(t, "http://"+address+"/readyz", http.StatusOK)
+
+	closes := func() bool {
+		t.Helper()
+
+		request, requestErr := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+"/work", nil)
+		if requestErr != nil {
+			t.Fatal(requestErr)
+		}
+
+		response, sendErr := http.DefaultTransport.RoundTrip(request)
+		if sendErr != nil {
+			t.Fatal(sendErr)
+		}
+
+		defer func() { _ = response.Body.Close() }()
+
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("status %d, want 200: a draining server still works", response.StatusCode)
+		}
+
+		return response.Close
+	}
+
+	if closes() {
+		t.Error("a serving replica closed the connection after its answer")
+	}
+
+	stop()
+	awaitStatus(t, "http://"+address+"/readyz", http.StatusServiceUnavailable)
+
+	if !closes() {
+		t.Error("a draining replica left the connection open for the next request")
+	}
+
+	if runErr := <-finished; runErr != nil {
+		t.Fatal(runErr)
+	}
+}
