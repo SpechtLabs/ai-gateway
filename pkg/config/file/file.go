@@ -19,7 +19,7 @@ import (
 	"github.com/go-viper/mapstructure/v2"
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/spf13/viper"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/config/lock"
