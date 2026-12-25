@@ -982,3 +982,24 @@ Do it again once Postgres answers: until then, the next worker that reaches Post
 
 Every message is one log line named `mcp` with the user, the server, the method, the tool or resource, the revision, the status and the duration.
 Arguments and results are content, and never logged.
+
+## What a trace says
+
+Every message of a signed-in client is one span, and the log line carries its trace ID.
+The span is the root of its trace, because a trace ID a client sends is not taken over.
+It is named after the method and the tool, as in `tools/call echo`, and lasts from the arrival of the request to the last byte of the answer.
+
+| Attribute | Value |
+|---|---|
+| `mcp.method.name` | The method, such as `tools/call` |
+| `mcp.protocol.version` | The revision the client spoke |
+| `gen_ai.tool.name`, `gen_ai.operation.name` | The tool as the server names it and `execute_tool`, on a tool call only |
+| `http.response.status_code` | The status of the answer |
+| `error.type` | The status once more, from 400 on. The span then counts as failed |
+| `aigw.user` | Who asked |
+| `aigw.mcp.server` | The server that was asked. Empty for a list at the combined address |
+| `aigw.mcp.combined` | `true` for a request to `/mcp` |
+| `aigw.mcp.ended` | `true` if an administrator ended the request while it was under way |
+
+Arguments and results are in no span.
+A tool that fails inside a good answer, with `isError`, is no failed span, because the span goes by the status alone.

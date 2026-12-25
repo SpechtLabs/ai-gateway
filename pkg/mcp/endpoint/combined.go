@@ -88,6 +88,9 @@ func (handler *Handler) postAll(writer http.ResponseWriter, request *http.Reques
 		target, message, body, forServer = handler.route(from, message, body)
 	}
 
+	request, span := handler.begin(request, started)
+	defer span.End()
+
 	request, entry, done := handler.track(request, target, speaking)
 	defer done()
 
@@ -114,6 +117,8 @@ func (handler *Handler) postAll(writer http.ResponseWriter, request *http.Reques
 	if !own {
 		handler.record(request, passing, status, started)
 	}
+
+	annotate(span, passing, from.principal.ID, true, status)
 
 	handler.logger.Ctx(request.Context()).Info("mcp", zap.String("user", from.principal.ID), zap.String("server", target.key), zap.Bool("combined", true),
 		zap.String("method", message.Method), zap.String("name", rpc.Name(message)), zap.String("revision", speaking.version),

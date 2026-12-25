@@ -22,6 +22,8 @@ import (
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/spechtlabs/go-otel-utils/otelzap"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
@@ -73,6 +75,7 @@ type Handler struct {
 	limits   Limits
 	calls    Calls
 	logger   *otelzap.Logger
+	tracer   trace.Tracer
 	blocked  func() map[string]string
 	stops    Stops
 	under    openings
@@ -150,7 +153,7 @@ func WithListenLifetime(lifetime time.Duration) Option {
 // New returns a handler for the servers.
 func New(verifier identity.Verifier, servers map[string]Server, policy *access.Policy, logger *otelzap.Logger, options ...Option) *Handler {
 	handler := &Handler{
-		verifier: verifier, servers: servers, access: policy, logger: logger,
+		verifier: verifier, servers: servers, access: policy, logger: logger, tracer: noop.NewTracerProvider().Tracer("mcp"),
 		blocked: func() map[string]string { return nil }, stops: nothingStopped{}, clock: time.Now, version: "dev", beat: keepAlive, patience: inputWait, poll: inputPoll, lease: parkLease,
 		listening: listenLifetime,
 	}
@@ -312,6 +315,9 @@ func (handler *Handler) post(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 
+	request, span := handler.begin(request, started)
+	defer span.End()
+
 	request, entry, done := handler.track(request, from, speaking)
 	defer done()
 
@@ -319,6 +325,7 @@ func (handler *Handler) post(writer http.ResponseWriter, request *http.Request) 
 	status := handler.dispatch(writer, request, passing)
 
 	handler.record(request, passing, status, started)
+	annotate(span, passing, from.principal.ID, false, status)
 
 	handler.logger.Ctx(request.Context()).Info("mcp", zap.String("user", from.principal.ID), zap.String("server", from.key),
 		zap.String("method", message.Method), zap.String("name", rpc.Name(message)), zap.String("revision", speaking.version),
