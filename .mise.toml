@@ -211,10 +211,15 @@ run = [
 description = "Check the Kubernetes manifests against the schemas"
 run = """
 set -e
-for dir in deploy/kubernetes/base deploy/kubernetes/gke; do
-  kustomize build "$dir" | kubeconform -strict -summary \
+# The schemas are downloaded, and a download fails now and then. A manifest
+# that is wrong fails three times.
+conform() {
+  kustomize build "$1" | kubeconform -strict -summary \
     -schema-location default \
     -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{"{{"}}.Group{{"}}"}}/{{"{{"}}.ResourceKind{{"}}"}}_{{"{{"}}.ResourceAPIVersion{{"}}"}}.json'
+}
+for dir in deploy/kubernetes/base deploy/kubernetes/gke; do
+  conform "$dir" || { sleep 5; conform "$dir"; } || { sleep 15; conform "$dir"; }
 done
 """
 
