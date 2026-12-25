@@ -19,7 +19,7 @@ jq = "1.8.2"
 bun = "1.4.5"
 
 # Releases.
-goreleaser = "2.20.6"
+goreleaser = "2.20.7"
 syft = "1.58.0"
 
 # The deployment files.
