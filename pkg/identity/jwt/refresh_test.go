@@ -180,8 +180,20 @@ func TestHowOftenKeysAreLoaded(t *testing.T) {
 					step.change()
 				}
 
-				for range step.times {
+				for attempt := range step.times {
 					_, verifyErr := verifier.Verify(t.Context(), step.token)
+
+					// The library ends a look at the keys in a goroutine,
+					// after it gave the result to whoever waited. A call
+					// that comes before that goroutine is done gets the
+					// same result again, which is right at the same moment
+					// and wrong here, where the clock just jumped. So the
+					// first call of a step may be made again.
+					for wait := 0; attempt == 0 && wait < 200 && (verifyErr != nil) != (step.wantError != ""); wait++ {
+						time.Sleep(5 * time.Millisecond)
+
+						_, verifyErr = verifier.Verify(t.Context(), step.token)
+					}
 
 					if (verifyErr != nil) != (step.wantError != "") || (verifyErr != nil && !strings.Contains(verifyErr.Error(), step.wantError)) {
 						t.Fatalf("%s: error = %v, want %q", step.name, verifyErr, step.wantError)
