@@ -14,6 +14,9 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/issuer"
 	issuermocks "github.com/spechtlabs/ai-gateway/pkg/mcp/issuer/mocks"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/stop"
+	statemocks "github.com/spechtlabs/ai-gateway/pkg/state/mocks"
+	storemocks "github.com/spechtlabs/ai-gateway/pkg/store/mocks"
 )
 
 const (
@@ -260,5 +263,92 @@ func TestWithoutTheSignInTheListIsEmpty(t *testing.T) {
 
 	if status, _ := send(t, built.handler, "user-1", "GET", "/api/v1/mcp/authorizations/x", "", nil); status != http.StatusNotFound {
 		t.Errorf("a request where the sign-in is off: %d, want 404", status)
+	}
+}
+
+// Cutting a person off ends what they allowed programs to do, because a
+// program renews its tokens by itself and would outlive the cut.
+func TestDisconnectingAPersonEndsTheirPrograms(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name, body   string
+		wantLeft     int
+		wantPrograms string
+	}{
+		{name: "from everything", body: `{"user":"entra:user-1"}`, wantPrograms: "Editor at wiki"},
+		{name: "from the server of the program", body: `{"user":"entra:user-1","server":"wiki"}`, wantPrograms: "Editor at wiki"},
+		{name: "from another server", body: `{"user":"entra:user-1","server":"tracker"}`, wantLeft: 1},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			clock := func() time.Time { return noon }
+			stops := &storemocks.Stops{}
+			lever := stop.NewSwitch(stops, &statemocks.Jobs{}, clock)
+			control := stop.NewControl(lever, &heldTokens{held: map[string][]string{}}, []stop.Server{{Key: "tracker"}, {Key: "wiki", Personal: true}})
+
+			var audit []v1alpha1.AuditEntry
+
+			server := issuer.New("https://ai.example.com", []string{"wiki"}, issuer.NewClients([]issuer.Client{{ID: "editor", Name: "Editor", Redirects: []string{"http://127.0.0.1/callback"}}}),
+				issuermocks.NewValues(clock), issuermocks.NewGrants(), issuer.WithClock(clock),
+				issuer.WithRecord(func(_ context.Context, entry v1alpha1.AuditEntry) { audit = append(audit, entry) }))
+			built := &clientWorld{server: server, world: newWorld(WithToolControl(control), WithClientSignIn(server, map[string]string{"wiki": "Wiki"}, 30*24*time.Hour))}
+
+			var tokens [2]issuer.Tokens
+
+			for index, user := range []string{"user-1", "user-2"} {
+				_, body := send(t, built.handler, user, "POST", "/api/v1/mcp/authorizations/"+built.asks(t), `{"allow":true}`, csrf)
+
+				var answer v1alpha1.ClientRedirect
+
+				decodeInto(t, body, &answer)
+
+				back, _ := url.Parse(answer.Redirect)
+
+				issued, tokenErr := server.Token(t.Context(), url.Values{
+					"grant_type": {"authorization_code"}, "code": {back.Query().Get("code")}, "client_id": {"editor"}, "redirect_uri": {clientRedirect}, "code_verifier": {clientVerifier},
+				})
+				if tokenErr != nil {
+					t.Fatal(tokenErr.Display())
+				}
+
+				tokens[index] = issued
+			}
+
+			if status, body := send(t, built.handler, "admin-1", "POST", "/api/v1/mcp/disconnections", tc.body, csrf); status != http.StatusOK {
+				t.Fatalf("status %d: %s", status, body)
+			}
+
+			left, _ := server.Grants(t.Context(), "entra:user-1")
+			others, _ := server.Grants(t.Context(), "entra:user-2")
+
+			if len(left) != tc.wantLeft || len(others) != 1 {
+				t.Fatalf("user-1 has %d programs, want %d, and user-2 has %d, want 1", len(left), tc.wantLeft, len(others))
+			}
+
+			// The program can't renew what it has.
+			_, renewErr := server.Token(t.Context(), url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens[0].Refresh}, "client_id": {"editor"}})
+			if ended := renewErr != nil; ended != (tc.wantLeft == 0) {
+				t.Errorf("renewing the token of user-1's program: %v", renewErr)
+			}
+
+			if _, renewErr := server.Token(t.Context(), url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens[1].Refresh}, "client_id": {"editor"}}); renewErr != nil {
+				t.Errorf("renewing the token of user-2's program: %s", renewErr.Display())
+			}
+
+			entries := stops.Recorded()
+			if len(entries) != 1 || entries[0].Details["programs"] != tc.wantPrograms {
+				t.Fatalf("audit log: %+v", entries)
+			}
+
+			if tc.wantLeft == 0 {
+				if last := audit[len(audit)-1]; last.Action != issuer.ActionRevoke || last.Actor != "entra:admin-1" || last.Target != "entra:user-1" {
+					t.Errorf("the audit log ends with %+v", last)
+				}
+			}
+		})
 	}
 }

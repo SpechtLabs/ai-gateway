@@ -1,6 +1,7 @@
 package adminapi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -338,6 +339,13 @@ func (handler *Handler) disconnectPerson(ctx context.Context, request call) (rep
 		return nil, humane.Wrap(removeErr, "Not every sign-in of the person was removed.", "Send the request again.")
 	}
 
+	// A program that signed in for the person has tokens of the gateway's
+	// own, which would outlive the cut by renewing themselves.
+	programs, endErr := handler.endGrants(ctx, user, order.Server, request.principal.ID)
+	if endErr != nil {
+		return nil, humane.Wrap(endErr, "Not every program of the person lost its access.", "Send the request again.")
+	}
+
 	answer := v1alpha1.ToolDisconnection{Removed: make([]v1alpha1.RemovedConnection, 0, len(removed))}
 	servers := make([]string, 0, len(removed))
 
@@ -347,7 +355,7 @@ func (handler *Handler) disconnectPerson(ctx context.Context, request call) (rep
 	}
 
 	now := handler.clock().UTC()
-	details := map[string]string{"server": order.Server, "removed": strings.Join(servers, ", "), fieldReason: strings.TrimSpace(order.Reason)}
+	details := map[string]string{"server": order.Server, "removed": strings.Join(servers, ", "), "programs": strings.Join(programs, ", "), fieldReason: strings.TrimSpace(order.Reason)}
 	item := stop.Stop{Kind: stop.KindCut, Subject: user, Scope: order.Server, At: now, By: request.principal.ID, Until: now.Add(stop.CutLifetime)}
 
 	if setErr := control.Set(ctx, item, handler.entry(request, ActionDisconnect, user, details)); setErr != nil {
@@ -355,6 +363,36 @@ func (handler *Handler) disconnectPerson(ctx context.Context, request call) (rep
 	}
 
 	return answer, nil
+}
+
+// endGrants ends what a person allowed programs to do at one server, or
+// at all of them, and returns the names of the programs. Where no program
+// signs in with OAuth there is nothing to end.
+func (handler *Handler) endGrants(ctx context.Context, user, server, actor string) ([]string, humane.Error) {
+	if handler.clients == nil {
+		return nil, nil
+	}
+
+	grants, listErr := handler.clients.Grants(ctx, user)
+	if listErr != nil {
+		return nil, listErr
+	}
+
+	programs := make([]string, 0, len(grants))
+
+	for _, grant := range grants {
+		if server != "" && grant.Server != server {
+			continue
+		}
+
+		if _, _, endErr := handler.clients.End(ctx, grant.ID, user, actor, "an administrator disconnected the person"); endErr != nil {
+			return programs, endErr
+		}
+
+		programs = append(programs, cmp.Or(grant.ClientName, grant.ClientID)+" at "+grant.Server)
+	}
+
+	return programs, nil
 }
 
 // toolSessions lists the sessions of the last day in which a tool was

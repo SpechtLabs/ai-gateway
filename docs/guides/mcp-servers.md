@@ -753,6 +753,7 @@ Whatever the time, the gateway checks at every renewal, once an hour, that the p
 People see what they allowed under **Tools**, **Programs**, and with `aigw mcp programs`, and remove one there or with `aigw mcp forget <id>`.
 What the program holds stops working within seconds.
 Admins do the same on a person's page, and the audit log has both the yes and the removal.
+`aigw mcp disconnect --user <id>` removes all of a person's programs at once, or the ones for one server.
 
 #### What the gateway keeps
 
@@ -931,7 +932,7 @@ They are on the Tools page under **Stop access** for admins, and viewers see the
 | You want to stop | Command | What it does |
 |---|---|---|
 | One session that is stuck or runs away | `aigw mcp end <session>` | Closes what the session has open and stops accepting its ID. The client is told to start a new session, and most do so by themselves |
-| One person | `aigw mcp disconnect [server] --user <id>` | Deletes their sign-in at one server, or at all of them without a server, asks each server to stop accepting it, and closes what they have open |
+| One person | `aigw mcp disconnect [server] --user <id>` | Deletes their sign-in at one server, or at all of them without a server, asks each server to stop accepting it, ends what they allowed [programs](#programs-that-sign-in-by-themselves) to do there, and closes what they have open |
 | One server | `aigw mcp disable <server> --reason "..."` | Nobody reaches the server. Sign-ins stay unless you add `--disconnect` |
 | Everything | `aigw mcp off --reason "..."` | Every MCP request is refused. Models are not affected, and nobody loses a sign-in |
 
@@ -963,6 +964,7 @@ Only clients of an MCP revision before 2026-07-28 have sessions, and `aigw mcp s
 Clients of the newest revision send every request on its own, so there is nothing to end: disconnect the person.
 
 Disconnecting a person takes their token away, which is what you want for a stolen laptop.
+A program on that laptop that signed in by itself loses its tokens too, and the audit entry names it.
 They can connect again afterwards, so to keep them out, block them under People, which also removes their sign-ins at every server, or take the server out of their groups.
 The command says for each server whether it confirmed that it no longer accepts the token.
 Where a server offers no way to hear that, the person's consent still stands there, and only they can remove it in their account.
