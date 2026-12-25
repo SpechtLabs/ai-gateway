@@ -45,11 +45,11 @@ Additional Commands:
   version     Show the version of aigw
 
 Flags:
-      --config string   configuration file, or
-                        gs://bucket/object#generation (AIGW_CONFIG, or
-                        aigw.yaml)
-  -h, --help            help for aigw
-  -o, --output string   output format: text or json (default "text")
-  -v, --version         version for aigw
+      --config string          configuration file, or
+                               gs://bucket/object#generation (AIGW_CONFIG,
+                               or aigw.yaml)
+  -h, --help[=true|false]      help for aigw
+  -o, --output string          output format: text or json (default "text")
+  -v, --version[=true|false]   version for aigw
 
 Use "aigw [command] --help" for more information about a command.

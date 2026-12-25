@@ -14,7 +14,7 @@ Examples:
   aigw mcp sessions --output json
 
 Flags:
-  -h, --help   help for sessions
+  -h, --help[=true|false]   help for sessions
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

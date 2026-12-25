@@ -20,9 +20,9 @@ Examples:
   aigw mcp disconnect --user entra:0f6c2a
 
 Flags:
-  -h, --help            help for disconnect
-      --reason string   why, for the audit log (with --user)
-      --user string     the ID of the person to cut off, for admins
+  -h, --help[=true|false]   help for disconnect
+      --reason string       why, for the audit log (with --user)
+      --user string         the ID of the person to cut off, for admins
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

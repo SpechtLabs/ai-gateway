@@ -27,8 +27,8 @@ Examples:
   aigw mcp review github create_issue
 
 Flags:
-      --check   ask the server for its tools now
-  -h, --help    help for review
+      --check[=true|false]   ask the server for its tools now
+  -h, --help[=true|false]    help for review
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

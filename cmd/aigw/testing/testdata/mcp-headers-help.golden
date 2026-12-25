@@ -16,7 +16,7 @@ Examples:
   aigw mcp headers
 
 Flags:
-  -h, --help   help for headers
+  -h, --help[=true|false]   help for headers
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

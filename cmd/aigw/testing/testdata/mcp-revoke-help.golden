@@ -15,7 +15,7 @@ Examples:
   aigw mcp revoke github delete_repository
 
 Flags:
-  -h, --help   help for revoke
+  -h, --help[=true|false]   help for revoke
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

@@ -14,7 +14,7 @@ Examples:
   aigw mcp programs --user entra:0f6c2a
 
 Flags:
-  -h, --help                   help for programs
+  -h, --help[=true|false]      help for programs
       --user aigw users list   the ID of another person, from aigw users list
 
 Global Flags:

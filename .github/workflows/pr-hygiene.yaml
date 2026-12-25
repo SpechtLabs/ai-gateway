@@ -1,13 +1,14 @@
 name: GitHub Pull Request Hygiene
 
-# pull_request_target, and only that: it runs once per event, with a token
-# that can label and comment on pull requests from forks too. That is safe
-# here because neither job checks out or runs anything from the pull request:
-# both only read its title and file list through the API, and the labeler
-# reads its configuration from the base branch. Never add a checkout of the
-# pull request's head to this workflow.
+# pull_request, not pull_request_target: GitHub no longer starts
+# pull_request_target workflows in a public repository unless an Actions
+# policy allows it, and this workflow has no need for it. The title is checked
+# for every pull request. A pull request from a fork gets a token that can
+# only read, so the comment about its title and its labels are left out there:
+# the failed check says what is wrong with the title, and a maintainer adds
+# the labels.
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - reopened
@@ -39,7 +40,7 @@ jobs:
       - uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
         # When the previous step fails, the workflow would stop. This condition
         # lets it continue so the populated error message is posted as a comment.
-        if: always() && (steps.lint_pr_title.outputs.error_message != null)
+        if: always() && !github.event.pull_request.head.repo.fork && (steps.lint_pr_title.outputs.error_message != null)
         with:
           header: pr-title-lint-error
           message: |
@@ -54,7 +55,7 @@ jobs:
             ```
 
       # Delete the previous comment once the title is fixed.
-      - if: ${{ steps.lint_pr_title.outputs.error_message == null }}
+      - if: ${{ !github.event.pull_request.head.repo.fork && steps.lint_pr_title.outputs.error_message == null }}
         uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
         with:
           header: pr-title-lint-error
@@ -63,7 +64,7 @@ jobs:
   # An edited title or description changes no files, so the labels stay.
   labeler:
     name: "Add Labels to PR"
-    if: github.event.action != 'edited'
+    if: github.event.action != 'edited' && !github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     timeout-minutes: 5
 

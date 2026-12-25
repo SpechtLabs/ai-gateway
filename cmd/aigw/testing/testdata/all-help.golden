@@ -21,8 +21,8 @@ Examples:
   aigw all --config aigw.yaml --migrate
 
 Flags:
-  -h, --help      help for all
-      --migrate   bring the database up to date before answering
+  -h, --help[=true|false]      help for all
+      --migrate[=true|false]   bring the database up to date before answering
 
 Global Flags:
       --config string   configuration file, or

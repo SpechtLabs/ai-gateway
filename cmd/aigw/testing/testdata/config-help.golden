@@ -16,7 +16,7 @@ Available Commands:
   validate    Check the configuration file and report every problem
 
 Flags:
-  -h, --help   help for config
+  -h, --help[=true|false]   help for config
 
 Global Flags:
       --config string   configuration file, or

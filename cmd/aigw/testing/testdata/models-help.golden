@@ -18,9 +18,9 @@ Examples:
   aigw models get --config aigw.yaml
 
 Flags:
-      --gateway string   address of the gateway to ask, if not the one you
-                         signed in for (AIGW_GATEWAY)
-  -h, --help             help for get
+      --gateway string      address of the gateway to ask, if not the one
+                            you signed in for (AIGW_GATEWAY)
+  -h, --help[=true|false]   help for get
 
 Global Flags:
       --config string   configuration file, or

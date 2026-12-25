@@ -12,7 +12,7 @@ Examples:
   aigw mcp forget 0196f3a2-7c10-7d4e-9b3a-5e6f7a8b9c00
 
 Flags:
-  -h, --help   help for forget
+  -h, --help[=true|false]   help for forget
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

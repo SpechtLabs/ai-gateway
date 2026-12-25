@@ -21,9 +21,9 @@ Examples:
   aigw mcp connect github --no-wait --output json
 
 Flags:
-  -h, --help         help for connect
-      --no-browser   print the address without opening a browser
-      --no-wait      return once the address is printed
+  -h, --help[=true|false]         help for connect
+      --no-browser[=true|false]   print the address without opening a browser
+      --no-wait[=true|false]      return once the address is printed
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

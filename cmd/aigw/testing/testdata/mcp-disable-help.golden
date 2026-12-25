@@ -16,10 +16,10 @@ Examples:
   aigw mcp disable github --disconnect --reason "Rotating every token"
 
 Flags:
-      --disconnect      also delete everyone's sign-in at the server
-  -h, --help            help for disable
-      --reason string   why, in a sentence: people whose requests are
-                        refused are told it
+      --disconnect[=true|false]   also delete everyone's sign-in at the server
+  -h, --help[=true|false]         help for disable
+      --reason string             why, in a sentence: people whose
+                                  requests are refused are told it
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

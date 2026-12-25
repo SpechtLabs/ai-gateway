@@ -12,9 +12,9 @@ Available Commands:
   get         List the groups rules can name, or show one with the people in it
 
 Flags:
-      --address string   address of the gateway's web UI and admin API, if
-                         not the one you signed in for (AIGW_ADMIN_URL)
-  -h, --help             help for groups
+      --address string      address of the gateway's web UI and admin API,
+                            if not the one you signed in for (AIGW_ADMIN_URL)
+  -h, --help[=true|false]   help for groups
 
 Global Flags:
       --config string   configuration file, or

@@ -24,14 +24,14 @@ Examples:
   aigw mcp calls --user entra:0f6c2a --output json
 
 Flags:
-      --decision string   only calls that were allowed, flagged, redacted
-                          or denied
-  -h, --help              help for calls
-      --limit int         how many to show at most (default 50)
-      --since duration    how far to look back, such as 36h, 7d or 2w
-                          (default 1d)
-      --tool string       the exact name of one tool
-      --user string       the ID of one person, for viewers and admins
+      --decision string     only calls that were allowed, flagged,
+                            redacted or denied
+  -h, --help[=true|false]   help for calls
+      --limit int           how many to show at most (default 50)
+      --since duration      how far to look back, such as 36h, 7d or 2w
+                            (default 1d)
+      --tool string         the exact name of one tool
+      --user string         the ID of one person, for viewers and admins
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

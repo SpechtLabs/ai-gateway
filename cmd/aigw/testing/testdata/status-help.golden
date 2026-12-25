@@ -21,9 +21,9 @@ Examples:
   aigw status || aigw login
 
 Flags:
-      --gateway string   address of the gateway, if not the one you signed
-                         in for (AIGW_GATEWAY)
-  -h, --help             help for status
+      --gateway string      address of the gateway, if not the one you
+                            signed in for (AIGW_GATEWAY)
+  -h, --help[=true|false]   help for status
 
 Global Flags:
   -o, --output string   output format: text or json (default "text")

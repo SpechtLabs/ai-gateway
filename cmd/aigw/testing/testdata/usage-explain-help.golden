@@ -19,9 +19,9 @@ Examples:
   aigw usage explain 019b76da-a800-7a1a-8000-0000000000a1 --output json
 
 Flags:
-      --address string   address of the gateway's web UI and admin API, if
-                         not the one you signed in for (AIGW_ADMIN_URL)
-  -h, --help             help for explain
+      --address string      address of the gateway's web UI and admin API,
+                            if not the one you signed in for (AIGW_ADMIN_URL)
+  -h, --help[=true|false]   help for explain
 
 Global Flags:
   -o, --output string   output format: text or json (default "text")

@@ -20,8 +20,8 @@ Available Commands:
   status      Show which changes the database has, and which it still needs
 
 Flags:
-  -n, --dry-run   say what would change, and change nothing
-  -h, --help      help for migrate
+  -n, --dry-run[=true|false]   say what would change, and change nothing
+  -h, --help[=true|false]      help for migrate
 
 Global Flags:
       --config string   configuration file, or

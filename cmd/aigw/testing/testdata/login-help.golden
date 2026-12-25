@@ -33,19 +33,20 @@ Examples:
   aigw login --issuer https://login.example.com --client-id 1234
 
 Flags:
-      --client-id string   ID of the app registered for aigw at the
-                           identity provider (AIGW_LOGIN_CLIENT_ID)
-      --device             sign in with a code on another device, for a
-                           machine without a browser
-  -h, --help               help for login
-      --issuer string      address of your identity provider, the issuer
-                           of the tokens (AIGW_LOGIN_ISSUER)
-      --no-browser         print the address and open no browser, where
-                           --device isn't offered
-      --scope strings      scopes to request (default openid, email,
-                           profile, offline_access)
-      --token string       which of the identity provider's tokens the
-                           gateway gets: access, or id (AIGW_LOGIN_TOKEN)
+      --client-id string          ID of the app registered for aigw at the
+                                  identity provider (AIGW_LOGIN_CLIENT_ID)
+      --device[=true|false]       sign in with a code on another device,
+                                  for a machine without a browser
+  -h, --help[=true|false]         help for login
+      --issuer string             address of your identity provider, the
+                                  issuer of the tokens (AIGW_LOGIN_ISSUER)
+      --no-browser[=true|false]   print the address and open no browser,
+                                  where --device isn't offered
+      --scope strings             scopes to request (default openid,
+                                  email, profile, offline_access)
+      --token string              which of the identity provider's tokens
+                                  the gateway gets: access, or id
+                                  (AIGW_LOGIN_TOKEN)
 
 Global Flags:
   -o, --output string   output format: text or json (default "text")

@@ -18,8 +18,8 @@ Examples:
   aigw mcp approve github --all
 
 Flags:
-      --all    approve every tool that waits
-  -h, --help   help for approve
+      --all[=true|false]    approve every tool that waits
+  -h, --help[=true|false]   help for approve
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

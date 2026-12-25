@@ -45,16 +45,18 @@ Examples:
   eval "$(aigw setup --env)"
 
 Flags:
-  -n, --dry-run          show the lines that would change and write nothing
-      --env              print the variables for any other program, as
-                         lines for your shell, and write nothing
-      --gateway string   address of the gateway, if not the one you signed
-                         in for (AIGW_GATEWAY)
-  -h, --help             help for setup
-      --other-models     write the models a program doesn't find by itself
-                         into its file (default true)
-      --remove           take the gateway out of the files and put back
-                         what it replaced
+  -n, --dry-run[=true|false]        show the lines that would change and
+                                    write nothing
+      --env[=true|false]            print the variables for any other
+                                    program, as lines for your shell, and
+                                    write nothing
+      --gateway string              address of the gateway, if not the one
+                                    you signed in for (AIGW_GATEWAY)
+  -h, --help[=true|false]           help for setup
+      --other-models[=true|false]   write the models a program doesn't
+                                    find by itself into its file (default true)
+      --remove[=true|false]         take the gateway out of the files and
+                                    put back what it replaced
 
 Global Flags:
   -o, --output string   output format: text or json (default "text")

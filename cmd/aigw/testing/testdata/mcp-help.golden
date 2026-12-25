@@ -45,9 +45,9 @@ Available Commands:
   switches         Show what is switched off about MCP
 
 Flags:
-      --address string   address of the gateway's web UI and admin API, if
-                         not the one you signed in for (AIGW_ADMIN_URL)
-  -h, --help             help for mcp
+      --address string      address of the gateway's web UI and admin API,
+                            if not the one you signed in for (AIGW_ADMIN_URL)
+  -h, --help[=true|false]   help for mcp
 
 Global Flags:
   -o, --output string   output format: text or json (default "text")

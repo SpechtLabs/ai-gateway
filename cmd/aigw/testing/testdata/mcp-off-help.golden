@@ -15,9 +15,9 @@ Examples:
   aigw mcp off --reason "Incident 42: a token leaked. Back within the hour."
 
 Flags:
-  -h, --help            help for off
-      --reason string   why, in a sentence: people whose requests are
-                        refused are told it
+  -h, --help[=true|false]   help for off
+      --reason string       why, in a sentence: people whose requests are
+                            refused are told it
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

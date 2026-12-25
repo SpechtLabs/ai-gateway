@@ -15,8 +15,8 @@ Examples:
   aigw mcp end 0c1d7e52-6f0b-4a57-9d55-1f2f8c1b7a10 --reason "Looping on delete_branch"
 
 Flags:
-  -h, --help            help for end
-      --reason string   why, for the audit log
+  -h, --help[=true|false]   help for end
+      --reason string       why, for the audit log
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

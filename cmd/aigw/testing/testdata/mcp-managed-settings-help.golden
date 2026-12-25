@@ -26,12 +26,12 @@ Examples:
   aigw mcp managed-settings --client codex --gateway https://aigw.example.com
 
 Flags:
-      --client string    the program: claude-code, copilot or codex
-                         (default "claude-code")
-      --gateway string   the gateway's address as the programs reach it,
-                         if not the one you signed in for
-  -h, --help             help for managed-settings
-      --provide          also give everybody the servers (claude-code)
+      --client string          the program: claude-code, copilot or codex
+                               (default "claude-code")
+      --gateway string         the gateway's address as the programs reach
+                               it, if not the one you signed in for
+  -h, --help[=true|false]      help for managed-settings
+      --provide[=true|false]   also give everybody the servers (claude-code)
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

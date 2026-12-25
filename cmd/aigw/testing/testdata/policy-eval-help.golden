@@ -57,13 +57,13 @@ aigw policy eval --input release.json --policy payments.production --stub 'split
 kustomize build . | yq '.data["policies.sigil"]' | aigw policy eval --input release.json --policy payments.production -
 
 Flags:
-      --config string      Configuration file with kind files and trusted paths to load; the nearest sigil.yaml, sigil.json or sigil.toml when omitted
-  -h, --help               help for eval
-  -i, --input string       Input document (JSON or YAML) to evaluate the policy against, or "-" for stdin; stdin when omitted and it isn't a terminal
-  -k, --kind strings       Kind file the paths don't hold; the policy's kind is found among the paths and the kinds linked in (repeatable)
-  -p, --policy string      Name of the policy to evaluate; required when the bundle holds more than one
-      --stub stringArray   NAME=VALUE: host function NAME returns VALUE, JSON or YAML, whatever the args; applied after --stubs (repeatable)
-      --stubs string       YAML or JSON file of host function stubs, keyed by function name, as a test file's stubs:
+      --config string       Configuration file with kind files and trusted paths to load; the nearest sigil.yaml, sigil.json or sigil.toml when omitted
+  -h, --help[=true|false]   help for eval
+  -i, --input string        Input document (JSON or YAML) to evaluate the policy against, or "-" for stdin; stdin when omitted and it isn't a terminal
+  -k, --kind strings        Kind file the paths don't hold; the policy's kind is found among the paths and the kinds linked in (repeatable)
+  -p, --policy string       Name of the policy to evaluate; required when the bundle holds more than one
+      --stub stringArray    NAME=VALUE: host function NAME returns VALUE, JSON or YAML, whatever the args; applied after --stubs (repeatable)
+      --stubs string        YAML or JSON file of host function stubs, keyed by function name, as a test file's stubs:
 
 Global Flags:
       --color mode      When to color the output: auto, always, never (default auto)

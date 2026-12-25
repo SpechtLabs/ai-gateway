@@ -22,7 +22,7 @@ Examples:
   aigw groups show 9f6c1b1e-52d0-4a6e-8d6a-0c2f6f0f6e11 --output json
 
 Flags:
-  -h, --help   help for get
+  -h, --help[=true|false]   help for get
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

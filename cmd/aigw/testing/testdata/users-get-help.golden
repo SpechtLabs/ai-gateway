@@ -17,9 +17,9 @@ Examples:
   aigw users show entra:5d2c1a0e-7b3f-4c8d-9e6a-1f0b2c3d4e5f
 
 Flags:
-  -h, --help            help for get
-      --search string   list only people whose name, ID, user name,
-                        external ID or email has this in it
+  -h, --help[=true|false]   help for get
+      --search string       list only people whose name, ID, user name,
+                            external ID or email has this in it
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

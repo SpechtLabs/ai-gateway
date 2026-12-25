@@ -28,6 +28,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/state/redis/redistest"
 	"github.com/spechtlabs/ai-gateway/pkg/store/postgres"
 	"github.com/spechtlabs/ai-gateway/pkg/store/postgres/postgrestest"
+	"github.com/spechtlabs/ai-gateway/web"
 )
 
 const (
@@ -323,13 +324,20 @@ func TestAllAnswersOnOneAddress(t *testing.T) { //nolint:paralleltest // It star
 		return status == http.StatusOK && strings.Contains(events, "claude-haiku-5-5")
 	})
 
+	// The unit tests also run where the web UI wasn't built. There its
+	// address answers with a page that says so.
+	page := http.StatusOK
+	if !web.NewHandler().Built() {
+		page = http.StatusServiceUnavailable
+	}
+
 	cases := []struct {
 		name string
 		path string
 		host string
 		want int
 	}{
-		{name: "the web UI", path: "/ui/", want: http.StatusOK},
+		{name: "the web UI", path: "/ui/", want: page},
 		{name: "the address alone leads to the web UI", path: "/", want: http.StatusFound},
 		{name: "an unknown path of the admin API", path: "/api/v1/nothing", want: http.StatusNotFound},
 		{name: "the models of the inference API need a sign-in", path: "/v1/models", want: http.StatusUnauthorized},

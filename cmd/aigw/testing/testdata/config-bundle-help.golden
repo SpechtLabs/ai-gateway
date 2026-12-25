@@ -13,7 +13,7 @@ Examples:
   gcloud storage cp bundle.yaml gs://example-config/aigw.yaml
 
 Flags:
-  -h, --help   help for bundle
+  -h, --help[=true|false]   help for bundle
 
 Global Flags:
       --config string   configuration file, or

@@ -14,7 +14,7 @@ Examples:
   aigw config schema > aigw.schema.json
 
 Flags:
-  -h, --help   help for schema
+  -h, --help[=true|false]   help for schema
 
 Global Flags:
       --config string   configuration file, or

@@ -8,7 +8,7 @@ Examples:
   aigw migrate status --output json
 
 Flags:
-  -h, --help   help for status
+  -h, --help[=true|false]   help for status
 
 Global Flags:
       --config string   configuration file, or

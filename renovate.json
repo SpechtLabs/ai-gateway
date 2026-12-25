@@ -232,6 +232,37 @@
       "enabled": false
     },
     {
+      "description": "deploy/compose.test.yaml names the oldest Redis the gateway supports. Raising it is a decision about who can still run the gateway, and the documentation changes with it.",
+      "matchFileNames": [
+        "deploy/compose.test.yaml"
+      ],
+      "matchPackageNames": [
+        "redis"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The same for the oldest Postgres, which is the one at version 17. The newer Postgres in the same file follows the releases.",
+      "matchFileNames": [
+        "deploy/compose.test.yaml"
+      ],
+      "matchPackageNames": [
+        "postgres"
+      ],
+      "matchCurrentValue": "/^17/",
+      "enabled": false
+    },
+    {
+      "description": "required_version is the oldest OpenTofu a module works with, not the version to install. Renovate would raise it to the newest Terraform, which no OpenTofu satisfies.",
+      "matchManagers": [
+        "terraform"
+      ],
+      "matchDepTypes": [
+        "required_version"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Keep major updates explicit: no PR until it is approved on the dependency dashboard, and never automerged. This rule is last so that no group rule overrides it.",
       "matchUpdateTypes": [
         "major"

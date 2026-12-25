@@ -20,9 +20,9 @@ Examples:
   aigw token --output json
 
 Flags:
-  -h, --help            help for token
-      --helper string   print the token the way a program's helper setting
-                        reads it: opencode
+  -h, --help[=true|false]   help for token
+      --helper string       print the token the way a program's helper
+                            setting reads it: opencode
 
 Global Flags:
   -o, --output string   output format: text or json (default "text")

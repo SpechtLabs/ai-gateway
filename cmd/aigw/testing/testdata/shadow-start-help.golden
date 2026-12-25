@@ -13,14 +13,14 @@ Examples:
   aigw shadow start --policies ./policies --for 1h
 
 Flags:
-      --for duration      how long the run goes on before it stops by
-                          itself, such as 30m or 2h (default 1h)
-  -h, --help              help for start
-      --policies string   directory of policies to compare with the live
-                          ones, on every request
-      --sample string     share of requests to copy (default "10%")
-      --tag string        name of the candidate, one of shadow.candidates
-                          in the configuration
+      --for duration        how long the run goes on before it stops by
+                            itself, such as 30m or 2h (default 1h)
+  -h, --help[=true|false]   help for start
+      --policies string     directory of policies to compare with the live
+                            ones, on every request
+      --sample string       share of requests to copy (default "10%")
+      --tag string          name of the candidate, one of
+                            shadow.candidates in the configuration
 
 Global Flags:
       --address string   address of the gateway's web UI and admin API, if

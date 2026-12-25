@@ -58,11 +58,11 @@ aigw policy test --kind deploy_approval.sigil deploy/
 aigw policy test --run 'freeze'
 
 Flags:
-      --config string   Configuration file with kind files and trusted paths to load; the nearest sigil.yaml, sigil.json or sigil.toml when omitted
-  -h, --help            help for test
-  -k, --kind strings    Kind file the paths don't hold; the policies' kinds are found among the paths and the kinds linked in (repeatable)
-      --run string      Only run test cases whose name matches this regular expression
-  -v, --verbose         List every test case, not only the ones that fail
+      --config string          Configuration file with kind files and trusted paths to load; the nearest sigil.yaml, sigil.json or sigil.toml when omitted
+  -h, --help[=true|false]      help for test
+  -k, --kind strings           Kind file the paths don't hold; the policies' kinds are found among the paths and the kinds linked in (repeatable)
+      --run string             Only run test cases whose name matches this regular expression
+  -v, --verbose[=true|false]   List every test case, not only the ones that fail
 
 Global Flags:
       --color mode      When to color the output: auto, always, never (default auto)
