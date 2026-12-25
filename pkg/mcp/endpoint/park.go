@@ -80,9 +80,15 @@ func (told *talk) park(src *source, asked rpc.Message) bool {
 
 	held := parked{src: src, server: told.passing.server, key: told.passing.key, call: told.call, user: user, nonce: told.nonce, asked: asked.ID, calling: told.passing.message.ID}
 
+	// It is among the requests under way before the client hears of it,
+	// so that no stop of an administrator comes too early to end it.
+	parent := context.WithoutCancel(told.request.Context())
+	ctx, cancel := context.WithCancel(parent)
+	leave := handler.enter(&opening{user: user, server: held.key, at: handler.clock(), cancel: cancel})
+
 	// It ends when the answer has come and the server is done, or when
 	// the person's time is over.
-	go handler.hold(context.WithoutCancel(told.request.Context()), held)
+	go handler.hold(parent, ctx, leave, held)
 
 	body := rpc.Result(told.passing.message.ID, asksFor(asked, told.nonce))
 	if !told.streaming {
@@ -98,11 +104,10 @@ func (told *talk) park(src *source, asked rpc.Message) bool {
 
 // hold waits for the answers to a parked call's questions and tells the
 // replica the client waits at what the server did with each. An
-// administrator's stop ends it like a request under way.
-func (handler *Handler) hold(parent context.Context, held parked) {
-	ctx, cancel := context.WithCancel(parent)
-	leave := handler.enter(&opening{user: held.user, server: held.key, at: handler.clock(), cancel: cancel})
-
+// administrator's stop ends it like a request under way: that cancels
+// ctx, and what has to be said after it is said with parent. leave takes
+// the call from the requests under way.
+func (handler *Handler) hold(parent, ctx context.Context, leave func(), held parked) {
 	// The stream ends with the call, whoever ends it.
 	context.AfterFunc(ctx, held.src.close)
 
@@ -110,12 +115,14 @@ func (handler *Handler) hold(parent context.Context, held parked) {
 	go handler.alive(ctx, parkedKey(held.user, held.nonce))
 
 	defer handler.parked.Add(-1)
-	defer func() { _, _ = handler.kept.Take(parent, parkedKey(held.user, held.nonce), true) }()
 	defer leave()
 
 	for {
 		given, came := handler.await(ctx, givenKey(held.user, held.nonce))
 		if !came {
+			// The call is forgotten before the server hears that it is
+			// over, so that an answer that comes now is told so.
+			_, _ = handler.kept.Take(parent, parkedKey(held.user, held.nonce), true)
 			handler.tell(parent, held.server, held.call, giveUp(held.calling))
 
 			return

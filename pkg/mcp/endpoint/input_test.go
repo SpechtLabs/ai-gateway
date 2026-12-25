@@ -616,7 +616,8 @@ func TestAnAdministratorEndsAParkedCall(t *testing.T) {
 
 	_, state := needs(t, built.modernCall(t, 0, "legacy", evaToken, forms, `7,"name":"ask","arguments":{}`))
 
-	// The request that brought the call is over a moment after its answer.
+	// The request that brought the call is over a moment after its
+	// answer, and the parked call was under way before it.
 	for deadline := time.Now().Add(5 * time.Second); built.handlers[0].Open() != 1 && time.Now().Before(deadline); {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -639,7 +640,8 @@ func TestAnAdministratorEndsAParkedCall(t *testing.T) {
 
 	told := false
 
-	for deadline := time.Now().Add(5 * time.Second); !told && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	// The call leaves the ones under way a moment after the server heard.
+	for deadline := time.Now().Add(5 * time.Second); (!told || built.handlers[0].Open() != 0) && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		for _, received := range built.legacy.Received() {
 			told = told || received.Method == rpc.MethodCancelled
 		}
