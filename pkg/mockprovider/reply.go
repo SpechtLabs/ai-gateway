@@ -48,6 +48,10 @@ type block struct {
 
 type reply struct {
 	blocks []block
+
+	// declined is set when the model refuses to answer, the way Claude
+	// does: without an error, and without content.
+	declined bool
 }
 
 // tokens is the output. Every piece counts the same.
@@ -70,9 +74,18 @@ func (reply reply) has(kind blockKind) bool {
 	return false
 }
 
-// plan decides what to answer.
+// plan decides what to answer. A model that is told to decline says
+// nothing else.
 func (exchange *exchange) plan(conversation conversation) reply {
 	commands := parseScript(conversation.prompt)
+	if commands.declines(exchange.body.Get("model").String()) {
+		return reply{declined: true}
+	}
+
+	return exchange.planned(conversation, commands)
+}
+
+func (exchange *exchange) planned(conversation conversation, commands script) reply {
 	exchange.behavior = exchange.behavior.adjust(commands)
 
 	first := len(conversation.results) == 0

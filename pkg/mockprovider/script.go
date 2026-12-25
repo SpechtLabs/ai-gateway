@@ -17,7 +17,9 @@ import (
 //	[[compact]]            answer with a compaction, in Responses only
 //	[[chunks:N]]           send N pieces of the usual answer
 //	[[slow:500ms]]         wait this long between pieces
+//	[[refuse:WORD]]        decline, if the model's name contains the word
 type script struct {
+	refuse  string
 	tools   []toolCommand
 	search  string
 	say     *string
@@ -84,6 +86,11 @@ func (script *script) addTool(text string) string {
 	return after
 }
 
+// declines reports whether the prompt tells this model to refuse.
+func (script script) declines(model string) bool {
+	return script.refuse != "" && strings.Contains(model, script.refuse)
+}
+
 func (script *script) add(command string) bool {
 	name, value, _ := strings.Cut(command, ":")
 
@@ -94,6 +101,10 @@ func (script *script) add(command string) bool {
 		script.search = strings.TrimSpace(value)
 	case "compact":
 		script.compact = true
+	case "refuse":
+		script.refuse = strings.TrimSpace(value)
+
+		return script.refuse != ""
 	case "chunks":
 		count, countErr := strconv.Atoi(value)
 		script.chunks = max(0, count)

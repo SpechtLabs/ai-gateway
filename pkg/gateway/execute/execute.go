@@ -94,6 +94,11 @@ type Job struct {
 	// such a request.
 	Denied *state.Trace
 
+	// FallbackLeft is set by the executor when the upstream it asked last
+	// doesn't run the request's list of fallback models. The list was
+	// taken out of the call, and is still to be run after a refusal.
+	FallbackLeft bool
+
 	// Sent is called with the format and the body of every call to a
 	// provider, where the operator keeps content. It is nil otherwise.
 	Sent func(format protocol.Format, body []byte)

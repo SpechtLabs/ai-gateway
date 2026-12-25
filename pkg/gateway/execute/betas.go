@@ -9,6 +9,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/fallback"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/scan"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
@@ -35,9 +36,8 @@ const (
 	// advisorBeta goes with the advisor tool.
 	advisorBeta = "advisor-tool-2026-03-01"
 
-	// fallbackField names the models to try after a refusal, at providers
-	// that have the fallback.
-	fallbackField = "fallbacks"
+	// fallbackField names the models to try after a refusal.
+	fallbackField = fallback.Field
 
 	// droppedBetaHeader is what the event says when the betas of a client
 	// went nowhere, because the request was translated.
@@ -97,7 +97,7 @@ func missing(candidate decide.Candidate, name string) bool {
 // end, the same list gives the same bytes, and a client that sends no beta
 // gets no field.
 func betas(run *run, candidate decide.Candidate, object scan.Object, translated bool) []scan.Change {
-	run.betas, run.setsBetas = nil, false
+	run.betas, run.setsBetas, run.job.FallbackLeft = nil, false, false
 
 	asked := listed(run.job.Header.Values(betaHeader))
 	native := candidate.Format == protocol.FormatMessages && !translated
@@ -115,6 +115,14 @@ func betas(run *run, candidate decide.Candidate, object scan.Object, translated 
 			wanted = append(wanted, texts(inBody)...)
 			changes = append(changes, scan.Change{Name: clientBetaField})
 		}
+
+		// An upstream without the fallback doesn't know the field, and
+		// Bedrock refuses its beta. The list isn't lost: whoever runs the
+		// job asks the models on it.
+		if _, planned := fallback.Read(object); planned && candidate.Target.NoFallback {
+			changes = append(changes, scan.Change{Name: fallbackField})
+			run.job.FallbackLeft = true
+		}
 	case len(asked) > 0:
 		// Another format has other features, and none of these names.
 		run.drop(droppedBetaHeader)
@@ -131,7 +139,7 @@ func betas(run *run, candidate decide.Candidate, object scan.Object, translated 
 
 	wanted = unique(wanted)
 
-	wanted = run.available(candidate, wanted, object.Get(fallbackField).Exists())
+	wanted = run.available(candidate, wanted)
 
 	if !candidate.Target.BetasInBody {
 		// The provider reads the header. It only has to be written anew
@@ -161,17 +169,13 @@ func betas(run *run, candidate decide.Candidate, object scan.Object, translated 
 // available leaves out the betas of what the upstream doesn't have, and says
 // so in the event. After a refusal only the proven ones stay.
 //
-// The fallback at the provider is one of those features. Its beta is left
-// out when the request doesn't use it, as agents send it by default. A
-// request that does use it keeps both the field and the beta, and Bedrock
-// answers: the fallback moves a refused request to another model, which
-// the gateway's own failover doesn't do, so taking it out would change
-// what the client asked for without anything in its place.
-func (run *run) available(candidate decide.Candidate, wanted []string, fallsBack bool) []string {
+// The fallback at the provider is one of those features: only Anthropic's
+// own API has it, and agents send its beta by default.
+func (run *run) available(candidate decide.Candidate, wanted []string) []string {
 	kept := make([]string, 0, len(wanted))
 
 	for _, name := range wanted {
-		unused := candidate.Target.BetasInBody && !fallsBack && slices.Contains(fallbackBetas(), name)
+		unused := candidate.Target.NoFallback && slices.Contains(fallbackBetas(), name)
 
 		if unused || missing(candidate, name) || (run.plain && !slices.Contains(provenBetas(), name)) {
 			run.drop(betaPrefix + name)

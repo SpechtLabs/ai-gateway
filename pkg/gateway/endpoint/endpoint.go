@@ -27,6 +27,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/clients/codex"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/fallback"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/keep"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/refused"
 	"github.com/spechtlabs/ai-gateway/pkg/id"
@@ -256,22 +257,35 @@ func (handler *Handler) serve(format protocol.Format, operation protocol.Operati
 
 		job.ReceivedAt = received
 
-		answering, finish := handler.recordContent(span, writer, job)
-		kept := handler.keep(job)
-		event := handler.executor.Execute(ctx, kept.Writer(answering), job)
+		if plan, planned := fallback.Read(job.Request.Body); planned && format == protocol.FormatMessages && operation == protocol.OperationGenerate {
+			handler.fallBack(writer, request, job, plan, denied)
 
-		// The executor refused it before it started: no event is stored,
-		// so the record of the refusal is all there will be.
-		if job.Denied != nil {
-			denied.Trace = *job.Denied
-			handler.deny(ctx, denied, event.Status, protocol.Code(event.Error), job.Denied.Refused)
+			return
 		}
 
-		kept.End(ctx)
-		finish()
-		annotate(span, event)
-		handler.logger.Ctx(ctx).Info("request", zap.Any("event", event), zap.Any("ruled_out", job.Decision.Dropped))
+		handler.run(ctx, writer, job, denied)
 	}
+}
+
+// run executes one job and writes down how it went.
+func (handler *Handler) run(ctx context.Context, writer http.ResponseWriter, job *execute.Job, denied *state.Denial) {
+	span := trace.SpanFromContext(ctx)
+
+	answering, finish := handler.recordContent(span, writer, job)
+	kept := handler.keep(job)
+	event := handler.executor.Execute(ctx, kept.Writer(answering), job)
+
+	// The executor refused it before it started: no event is stored,
+	// so the record of the refusal is all there will be.
+	if job.Denied != nil {
+		denied.Trace = *job.Denied
+		handler.deny(ctx, denied, event.Status, protocol.Code(event.Error), job.Denied.Refused)
+	}
+
+	kept.End(ctx)
+	finish()
+	annotate(span, event)
+	handler.logger.Ctx(ctx).Info("request", zap.Any("event", event), zap.Any("ruled_out", job.Decision.Dropped))
 }
 
 // unknown answers every other path. Nobody has signed in here, so the answer

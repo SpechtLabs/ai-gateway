@@ -66,6 +66,8 @@ X-Aigw-Request-Id: 019b76da-a800-79dd-84e4-61268c8034f5
 X-Aigw-Budget: weekly; remaining=12.40; limit=150.00; resets=2026-12-21T23:00:00Z
 ```
 
+When a model declined and the gateway asked the next one of the request's `fallbacks`, the answer also carries `X-Aigw-Fallback-Request-Id` with the request ID of each further model, see [When a model declines to answer](../understanding/failover.md#when-a-model-declines-to-answer).
+
 Errors come in the format of the API that was called, so a client shows the gateway's message as it would show the provider's.
 A refusal for a used-up budget is a 429 with `X-Should-Retry: false`, because waiting a few seconds doesn't help; a 429 for a full quota or too many open requests has `Retry-After`.
 [Troubleshooting](../guides/troubleshooting.md) lists every status with its messages.

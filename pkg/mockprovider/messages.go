@@ -115,7 +115,7 @@ func (messages messages) answer(exchange *exchange) {
 	}
 
 	answer := messages.message(exchange, content, exchange.reply.tokens())
-	answer["stop_reason"] = stopReason(exchange.reply)
+	answer["stop_reason"], answer["stop_details"] = stopReason(exchange.reply), stopDetails(exchange.reply)
 	exchange.whole(messages, answer)
 }
 
@@ -202,7 +202,7 @@ func (messages messages) stream(exchange *exchange) {
 	}
 
 	send("message_delta", map[string]any{
-		"delta": map[string]any{"stop_reason": stopReason(exchange.reply), "stop_sequence": nil},
+		"delta": map[string]any{"stop_reason": stopReason(exchange.reply), "stop_sequence": nil, "stop_details": stopDetails(exchange.reply)},
 		"usage": messagesUsage(exchange, exchange.reply.tokens()),
 	})
 	send("message_stop", map[string]any{})
@@ -256,7 +256,24 @@ func deltas(finished map[string]any, block block) []map[string]string {
 	return list
 }
 
+// refusalCategory is the category of every refusal of the mock.
+const refusalCategory = "cyber"
+
+// stopDetails explain a refusal. Every other answer has none.
+// https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback
+func stopDetails(reply reply) any {
+	if !reply.declined {
+		return nil
+	}
+
+	return map[string]string{"type": "refusal", "category": refusalCategory, "explanation": "The mock was told to decline."}
+}
+
 func stopReason(reply reply) string {
+	if reply.declined {
+		return "refusal"
+	}
+
 	if reply.has(blockCall) {
 		return "tool_use"
 	}

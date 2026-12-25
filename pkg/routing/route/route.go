@@ -68,6 +68,10 @@ type Target struct {
 	// tool.
 	NoAdvisor bool
 
+	// NoFallback is set when the upstream doesn't ask the next model of a
+	// request's `fallbacks` after a refusal. Only Anthropic's own API does.
+	NoFallback bool
+
 	// NoAutoCache is set when the upstream refuses the field that asks it
 	// to place the cache markers itself.
 	NoAutoCache bool
@@ -209,7 +213,9 @@ func newTarget(name string, upstream config.Upstream, entry config.UpstreamModel
 		LimitsMetadata: upstream.Type == config.UpstreamBedrock && entry.Endpoint != known.EndpointMantle,
 		// https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool
 		NoAdvisor: upstream.Type == config.UpstreamBedrock || upstream.Type == config.UpstreamFoundry,
-		GPT:       known.IsGPT(entry.Model),
+		// https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback
+		NoFallback: upstream.Type != config.UpstreamAnthropic,
+		GPT:        known.IsGPT(entry.Model),
 		// "Web search and web fetch versions later than
 		// `web_search_20250305` and `web_fetch_20250910`" are missing on
 		// deployments hosted on Azure, read on 2026-12-23.

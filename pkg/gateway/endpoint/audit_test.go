@@ -243,6 +243,7 @@ func TestBetasGoWhereTheUpstreamReadsThem(t *testing.T) {
 		wantHeader  string
 		wantBody    string
 		wantDropped []string
+		wantList    bool
 	}{
 		{
 			name: "the header stays a header", header: []string{"context-1m-2025-08-07", "files-api-2025-04-14, interleaved-thinking-2025-05-14"},
@@ -262,10 +263,15 @@ func TestBetasGoWhereTheUpstreamReadsThem(t *testing.T) {
 			},
 		},
 		{
-			// The gateway's failover doesn't move a refused request to another
-			// model, so a request that asks the provider for it keeps asking.
-			name: "a request that uses the fallback keeps its beta", kind: config.UpstreamBedrock, header: []string{"server-side-fallback-2026-07-01"},
-			more: `,"fallbacks":[{"model":"opus"}]`, wantBody: `["server-side-fallback-2026-07-01"]`,
+			// Bedrock has no fallback and refuses its beta. The gateway asks
+			// the models of the list itself, so neither goes there.
+			name: "a request that uses the fallback sends Bedrock neither the list nor its beta", kind: config.UpstreamBedrock,
+			header: []string{"server-side-fallback-2026-07-01"}, more: `,"fallbacks":[{"model":"opus"}]`,
+			wantDropped: []string{"anthropic-beta.server-side-fallback-2026-07-01"},
+		},
+		{
+			name: "Anthropic's own API runs the list itself", kind: config.UpstreamAnthropic, header: []string{"server-side-fallback-2026-07-01"},
+			more: `,"fallbacks":[{"model":"opus"}]`, wantHeader: "server-side-fallback-2026-07-01", wantList: true,
 		},
 		{
 			name: "a later date of a known beta is an unknown one", kind: config.UpstreamBedrock, header: []string{"mcp-client-2027-01-01"},
@@ -339,6 +345,10 @@ func TestBetasGoWhereTheUpstreamReadsThem(t *testing.T) {
 
 			if got := gjson.GetBytes(call.Body, "anthropic_beta").Raw; got != tc.wantBody {
 				t.Errorf("anthropic_beta = %s, want %s in %s", got, tc.wantBody, call.Body)
+			}
+
+			if gjson.GetBytes(call.Body, "fallbacks").Exists() != tc.wantList {
+				t.Errorf("the list of fallback models: %s", call.Body)
 			}
 
 			if gjson.GetBytes(call.Body, "betas").Exists() || !gjson.ValidBytes(call.Body) {

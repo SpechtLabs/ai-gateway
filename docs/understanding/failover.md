@@ -141,12 +141,31 @@ After such an answer from a Responses or Chat Completions upstream, the gateway 
 `max_tokens` isn't lost that way: it moves to `max_completion_tokens`.
 A path into the conversation, and anything the request can't do without, such as `input` or `tools`, is never left out.
 
-## When the provider answers with another model
+## When a model declines to answer
 
-Anthropic can fall back to another model by itself when the request lists one in `fallbacks`.
+Claude declines some requests without an error: the status is 200, the answer is empty, and `stop_reason` is `refusal`.
+A request can list up to three models to ask then, in [`fallbacks`](https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback).
 Every model in that list goes through the same access rules as the first; `fallbacks: "default"`, which lets the provider choose, is refused.
+This is something else than the failover on this page: a refusal is an answer, and no other upstream is asked for the same model.
+
+Anthropic's own API asks the next model by itself.
 The usage event then names the model that wrote the answer in `model`, and what the client sent stays in `requestedModel`.
 Each part of the answer costs what its own model costs: the tokens the first model used before it declined at its price, the rest at the fallback's.
+
+Bedrock, Foundry and every other upstream answer with the refusal, and Bedrock refuses the beta that goes with the list.
+There the gateway takes the list out of the call and asks the models itself.
+The client gets the same answer as from Anthropic: a `fallback` block for each handover in front of the content, the model's answer, and `usage.iterations` with what each attempt used.
+When every model declines, the client gets the last refusal, and when a fallback model can't be asked or fails, the refusal that came before it.
+
+Each model the gateway asks is a request of its own.
+It passes the rules, budgets and routes again, starts from the original request with the settings of its entry (`max_tokens`, `thinking`, `output_config` and `speed`), and has its own usage event at its own model's price.
+The answer's `X-Aigw-Request-Id` is the first request's, and `X-Aigw-Fallback-Request-Id` lists the others in their order.
+
+The gateway holds an answer back until it knows whether the model declined.
+For a stream that is the first block of content, so the events before it, which are the start of the message and pings, reach the client a moment later than without a list.
+A model that declines after it began to write is not followed by another one: what the client already has can't be taken back, and Anthropic's SDKs do the same.
+An answer that isn't a stream is replaced whenever it is a refusal.
+A request in Anthropic's format that goes to a model of another vendor has no fallback, since those models don't decline this way.
 
 ## When a provider refuses what the vendor allows
 
