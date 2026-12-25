@@ -32,14 +32,14 @@ services:
 
   redis-min:
     profiles: [minimum]
-    image: redis:7.2-alpine
+    image: redis:8.12-alpine
     command: [redis-server, --save, "", --appendonly, "no"]
     ports: ["127.0.0.1:6391:6379"]
     healthcheck: { test: [CMD, redis-cli, ping], interval: 1s, timeout: 2s, retries: 30 }
 
   redis-app-min:
     profiles: [minimum]
-    image: redis:7.2-alpine
+    image: redis:8.12-alpine
     command: [redis-server, --save, "", --appendonly, "no"]
     ports: ["127.0.0.1:6392:6379"]
     healthcheck: { test: [CMD, redis-cli, ping], interval: 1s, timeout: 2s, retries: 30 }
