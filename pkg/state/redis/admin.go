@@ -91,7 +91,125 @@ var (
 	_ state.Shared  = (*Store)(nil)
 	_ state.Tally   = (*Store)(nil)
 	_ state.Mailbox = (*Store)(nil)
+	_ state.Keyring = (*Store)(nil)
+	_ state.Feed    = (*Store)(nil)
 )
+
+const (
+	// feedKey is the stream of news, feedLength about how many pieces it
+	// keeps, and feedBatch how many one call reads.
+	feedKey    = "aigw:news"
+	feedLength = 1000
+	feedBatch  = 200
+
+	// feedStart is the cursor before any news.
+	feedStart = "0-0"
+)
+
+// Announce implements state.Feed.
+func (store *Store) Announce(ctx context.Context, news []byte) humane.Error {
+	addErr := store.client.XAdd(ctx, &redis.XAddArgs{Stream: feedKey, MaxLen: feedLength, Approx: true, Values: map[string]any{"news": news}}).Err()
+	if addErr != nil {
+		return humane.Wrap(addErr, "A piece of news for the replicas could not be announced.", advice)
+	}
+
+	return nil
+}
+
+// News implements state.Feed.
+func (store *Store) News(ctx context.Context, cursor string) ([][]byte, string, humane.Error) {
+	if cursor == "" {
+		last, lastErr := store.client.XRevRangeN(ctx, feedKey, "+", "-", 1).Result()
+		if lastErr != nil {
+			return nil, "", humane.Wrap(lastErr, "The news for the replicas could not be read.", advice)
+		}
+
+		if len(last) == 0 {
+			return nil, feedStart, nil
+		}
+
+		return nil, last[0].ID, nil
+	}
+
+	entries, readErr := store.client.XRangeN(ctx, feedKey, "("+cursor, "+", feedBatch).Result()
+	if readErr != nil {
+		return nil, cursor, humane.Wrap(readErr, "The news for the replicas could not be read.", advice)
+	}
+
+	news := make([][]byte, 0, len(entries))
+
+	for _, entry := range entries {
+		cursor = entry.ID
+
+		if text, held := entry.Values["news"].(string); held {
+			news = append(news, []byte(text))
+		}
+	}
+
+	return news, cursor, nil
+}
+
+const (
+	// keyringIndex is the set of the IDs of the published keys, and
+	// keyringPrefix is in front of each key's own entry.
+	keyringIndex  = "aigw:keys"
+	keyringPrefix = "aigw:key:"
+)
+
+// PublishKey implements state.Keyring.
+func (store *Store) PublishKey(ctx context.Context, id string, key []byte, keep time.Duration) humane.Error {
+	pipe := store.client.Pipeline()
+	pipe.Set(ctx, keyringPrefix+id, key, keep)
+	pipe.SAdd(ctx, keyringIndex, id)
+
+	if _, pipeErr := pipe.Exec(ctx); pipeErr != nil {
+		return humane.Wrap(pipeErr, "A public key could not be published.", advice)
+	}
+
+	return nil
+}
+
+// PublishedKeys implements state.Keyring. An ID whose key has gone is taken
+// out of the index on the way.
+func (store *Store) PublishedKeys(ctx context.Context) (map[string][]byte, humane.Error) {
+	ids, listErr := store.client.SMembers(ctx, keyringIndex).Result()
+	if listErr != nil {
+		return nil, humane.Wrap(listErr, "The published keys could not be listed.", advice)
+	}
+
+	if len(ids) == 0 {
+		return map[string][]byte{}, nil
+	}
+
+	names := make([]string, len(ids))
+	for index, id := range ids {
+		names[index] = keyringPrefix + id
+	}
+
+	values, readErr := store.client.MGet(ctx, names...).Result()
+	if readErr != nil {
+		return nil, humane.Wrap(readErr, "The published keys could not be read.", advice)
+	}
+
+	keys, gone := make(map[string][]byte, len(ids)), []any{}
+
+	for index, value := range values {
+		if text, held := value.(string); held {
+			keys[ids[index]] = []byte(text)
+
+			continue
+		}
+
+		gone = append(gone, ids[index])
+	}
+
+	if len(gone) > 0 {
+		// Whether this works changes nothing about the answer.
+		_ = store.client.SRem(ctx, keyringIndex, gone...).Err()
+	}
+
+	return keys, nil
+}
 
 // Post implements state.Mailbox.
 func (store *Store) Post(ctx context.Context, key string, message []byte, keep time.Duration) humane.Error {

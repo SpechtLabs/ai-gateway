@@ -18,11 +18,13 @@ const usage = `aigw-mock fakes model providers, a web search and an OIDC issuer 
 It signs a token for anyone who asks, so it listens on this machine alone
 unless MOCK_LISTEN says otherwise.
 
-It takes no arguments. Three environment variables change it:
+It takes no arguments. Four environment variables change it:
 
   MOCK_LISTEN           address to listen on (default 127.0.0.1:9000)
   MOCK_ISSUER_URL       the address tokens name as their issuer, as the gateway
                         reaches it (default http://localhost:9000)
+  MOCK_GATEWAY_URL      where the gateway is reached, for the fake MCP server that
+                        checks the gateway's signature (default http://localhost:8080)
   MOCK_METADATA_LISTEN  a second address, for programs that expect the metadata
                         server of Google Cloud there
 
@@ -44,7 +46,8 @@ func main() {
 		os.Exit(2)
 	}
 
-	server, newErr := mockprovider.New(cmp.Or(os.Getenv("MOCK_ISSUER_URL"), "http://localhost:9000"))
+	server, newErr := mockprovider.New(cmp.Or(os.Getenv("MOCK_ISSUER_URL"), "http://localhost:9000"),
+		mockprovider.WithGateway(cmp.Or(os.Getenv("MOCK_GATEWAY_URL"), "http://localhost:8080")))
 	if newErr != nil {
 		log.Fatal(newErr)
 	}

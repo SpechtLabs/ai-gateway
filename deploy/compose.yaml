@@ -104,6 +104,9 @@ services:
     environment:
       MOCK_LISTEN: ":9000"
       MOCK_ISSUER_URL: http://localhost:9000
+      # Where the fake MCP server behind `auth: signed` reads the gateway's
+      # public keys.
+      MOCK_GATEWAY_URL: http://gateway:8080
       MOCK_METADATA_LISTEN: ":80"
     # 8082 belongs to `admin`, which shares this network.
     ports: ["127.0.0.1:9000:9000", "127.0.0.1:${AIGW_ADMIN_PORT:-8082}:8082"]

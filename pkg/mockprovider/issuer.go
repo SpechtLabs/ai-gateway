@@ -141,6 +141,26 @@ func (issuer *issuer) sign(who person, audience string, extra map[string]any) (s
 	return jwt.Signed(issuer.signer).Claims(claims).Serialize()
 }
 
+// subject returns whom a token of this issuer names, and whether it is
+// one of its tokens that has not ended.
+func (issuer *issuer) subject(token string) (string, bool) {
+	parsed, parseErr := jwt.ParseSigned(token, []jose.SignatureAlgorithm{jose.RS256})
+	if parseErr != nil {
+		return "", false
+	}
+
+	var claims jwt.Claims
+	if verifyErr := parsed.Claims(issuer.keys.Keys[0], &claims); verifyErr != nil {
+		return "", false
+	}
+
+	if claims.Expiry == nil || time.Now().After(claims.Expiry.Time()) { //nolint:golint-sl,nolintlint // The issuer's tokens always use the real time.
+		return "", false
+	}
+
+	return claims.Subject, claims.Subject != ""
+}
+
 // personFrom accepts `login_hint` as another name for `user`.
 func personFrom(query url.Values) person {
 	who := person{user: query.Get("user"), name: query.Get("name"), groups: query.Get("groups")}

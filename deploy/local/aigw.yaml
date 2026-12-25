@@ -78,6 +78,33 @@ mcp:
         description: "The same tools, called with your own account at the mock.",
         auth: user,
       }
+    # Two that are told who calls without anybody signing in there. The
+    # first gets a short token the gateway signs, and checks it against the
+    # gateway's public keys at /.well-known/jwks.json.
+    signed:
+      {
+        url: "http://mock:9000/mcp/signed",
+        title: "Mock, signed",
+        tools: open,
+        auth: signed,
+        signed: { audience: mock-signed, groups: true },
+      }
+    # The second gets a token the mock gives in exchange for the one you
+    # signed in with. The gateway proves who it is with its own identity.
+    exchanged:
+      {
+        url: "http://mock:9000/mcp/exchanged",
+        title: "Mock, exchanged",
+        tools: open,
+        auth: exchange,
+        exchange:
+          {
+            tokenUrl: "http://mock:9000/exchange/token",
+            clientId: aigw-local,
+            clientAssertion: "gcp-id://mock-exchange",
+            audience: mock-exchanged,
+          },
+      }
   # Programs that sign in by themselves, with OAuth: the gateway asks the
   # person on a page of its own, and hands the program a token for one server.
   clients:

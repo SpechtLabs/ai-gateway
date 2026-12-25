@@ -63,6 +63,7 @@ type Keeper struct {
 	clients map[string]Client
 	clock   func() time.Time
 	sleep   func(ctx context.Context, wait time.Duration)
+	changed func(ctx context.Context, user, server string)
 }
 
 // Option changes how a keeper is built.
@@ -84,6 +85,19 @@ type Client struct {
 // sign-ins people already have.
 func WithClients(clients map[string]Client) Option {
 	return func(keeper *Keeper) { keeper.clients = clients }
+}
+
+// WithChanged is told when a person's sign-in at a server was stored,
+// removed or lost: the tools they get of it are others from then on.
+func WithChanged(changed func(ctx context.Context, user, server string)) Option {
+	return func(keeper *Keeper) { keeper.changed = changed }
+}
+
+// tell says that a person's sign-in at a server changed.
+func (keeper *Keeper) tell(ctx context.Context, user, server string) {
+	if keeper.changed != nil {
+		keeper.changed(context.WithoutCancel(ctx), user, server)
+	}
 }
 
 // WithClock sets the clock, for tests.
@@ -376,6 +390,8 @@ func (keeper *Keeper) lose(ctx context.Context, current held) humane.Error {
 	if _, writeErr := keeper.entries.Vault(context.WithoutCancel(ctx), sealed, current.entry.Version); writeErr != nil {
 		return writeErr
 	}
+
+	keeper.tell(ctx, current.entry.User, current.entry.Server)
 
 	return &NeededError{Server: current.entry.Server, Lost: true}
 }

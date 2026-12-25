@@ -80,6 +80,10 @@ func (keeper *Keeper) Save(ctx context.Context, user, server, issuer string, gra
 		}
 
 		written, writeErr := keeper.entries.Vault(ctx, sealed, before.Version)
+		if writeErr == nil && written {
+			keeper.tell(ctx, user, server)
+		}
+
 		if writeErr != nil || written {
 			return writeErr
 		}
@@ -104,6 +108,8 @@ func (keeper *Keeper) Disconnect(ctx context.Context, user, server string) (bool
 	if dropErr := keeper.entries.Drop(ctx, state.KindGrant, user, server, keeper.clock()); dropErr != nil {
 		return revoked, dropErr
 	}
+
+	keeper.tell(ctx, user, server)
 
 	return revoked, nil
 }

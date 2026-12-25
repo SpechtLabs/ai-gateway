@@ -47,6 +47,21 @@ func TestMCPSettings(t *testing.T) {
 		{name: "a credential nothing sends", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Credential: "env://TOKEN"}}}, want: "or remove its `credential`"},
 		{name: "service without a credential", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Auth: "service"}}}, want: "Set `mcp.servers.docs`.credential"},
 		{name: "a way to sign in nobody knows", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Auth: "passthrough"}}}, want: "Set `mcp.servers.docs`.auth"},
+		{name: "a token the gateway signs", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Auth: "signed", Signed: config.MCPSigned{Audience: "urn:docs", Groups: true}}}}},
+		{name: "signed with a credential", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Auth: "signed", Credential: "env://TOKEN"}}}, want: "the gateway signs with a key of its own"},
+		{name: "what a signed token says, without signing", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Signed: config.MCPSigned{Groups: true}}}}, want: "or remove its `signed`"},
+		{name: "a token exchange", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Auth: "exchange", Exchange: config.MCPExchange{TokenURL: "https://sso.example.com/token", Audience: "docs"}}}}},
+		{name: "on behalf of, at Entra", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Auth: "exchange", Exchange: config.MCPExchange{
+			TokenURL: "https://login.example.com/tenant/oauth2/v2.0/token", Flow: "on-behalf-of", ClientID: "gateway", ClientAssertion: "gcp-id://api://AzureADTokenExchange", Scope: "api://docs/.default"}}}}},
+		{name: "on behalf of, without a client", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Auth: "exchange", Exchange: config.MCPExchange{
+			TokenURL: "https://login.example.com/tenant/oauth2/v2.0/token", Flow: "on-behalf-of", Scope: "api://docs/.default"}}}}, want: "on-behalf-of flow needs all three"},
+		{name: "an exchange for nothing", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Auth: "exchange", Exchange: config.MCPExchange{TokenURL: "https://sso.example.com/token"}}}}, want: "has to know what the token is for"},
+		{name: "an exchange over http", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Auth: "exchange", Exchange: config.MCPExchange{TokenURL: "http://sso.example.com/token", Audience: "docs"}}}}, want: "exchange.tokenUrl"},
+		{name: "an exchange over http, in development", development: true, mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Auth: "exchange", Exchange: config.MCPExchange{TokenURL: "http://sso.example.com/token", Audience: "docs"}}}}},
+		{name: "two proofs of the client", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Auth: "exchange", Exchange: config.MCPExchange{
+			TokenURL: "https://sso.example.com/token", Audience: "docs", ClientAssertion: "gcp-id://a", ClientSecret: "gcp-sm://b"}}}}, want: "not both"},
+		{name: "a flow nobody knows", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Auth: "exchange", Exchange: config.MCPExchange{TokenURL: "https://sso.example.com/token", Flow: "magic", Audience: "docs"}}}}, want: "`token-exchange` or `on-behalf-of`"},
+		{name: "an exchange without exchanging", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Exchange: config.MCPExchange{Scope: "x"}}}}, want: "or remove its `exchange`"},
 		{name: "programs that sign in", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": good}, Clients: config.MCPClients{SignIn: true, Keep: 24 * time.Hour,
 			Known:        []config.MCPClient{{ID: "gemini-cli", Name: "Gemini CLI", Redirects: []string{"http://localhost/oauth/callback"}}},
 			Registration: config.MCPRegistration{Enabled: true, Redirects: []string{"cursor://anysphere.cursor-mcp/oauth/callback"}}}}},

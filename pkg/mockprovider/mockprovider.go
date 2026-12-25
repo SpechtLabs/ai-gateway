@@ -31,6 +31,7 @@ package mockprovider
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -47,12 +48,19 @@ type tools struct {
 	older    *mcpmock.SSE
 	personal *mcpmock.Server
 	consent  *mcpmock.Issuer
+
+	// signed wants a token the gateway signed, and exchanged one that
+	// trade gives for a person's own.
+	signed    *mcpmock.Server
+	exchanged *mcpmock.Server
+	trade     *mcpmock.Exchange
 }
 
 // Server is the fake outside world.
 type Server struct {
 	issuer   *issuer
 	searches *searches
+	gateway  string
 	clock    func() time.Time
 	tools    tools
 
@@ -62,6 +70,20 @@ type Server struct {
 
 // Option configures a Server.
 type Option func(*Server)
+
+// The names the fake MCP servers expect in a token: the audience of one
+// the gateway signs, and what an exchanged one is for.
+const (
+	SignedAudience    = "mock-signed"
+	ExchangedAudience = "mock-exchanged"
+)
+
+// WithGateway says where the gateway is reached, for the MCP server that
+// checks the gateway's signature against its public keys. Without it that
+// server lets nobody in.
+func WithGateway(address string) Option {
+	return func(server *Server) { server.gateway = strings.TrimSuffix(address, "/") }
+}
 
 // WithClock injects the clock for quotas and timestamps. Tokens of the issuer
 // always use the real time.
@@ -81,6 +103,8 @@ func New(issuerURL string, options ...Option) (*Server, error) {
 		tools: tools{
 			modern: mcpmock.NewModern(mcpmock.WithDelay(slowTool), mcpmock.WithQuestions()), legacy: mcpmock.NewLegacy(mcpmock.WithDelay(slowTool), mcpmock.WithQuestions()), older: mcpmock.NewSSE(mcpmock.WithDelay(slowTool)),
 			personal: mcpmock.NewModern(mcpmock.WithDelay(slowTool)),
+			signed:   mcpmock.NewModern(mcpmock.WithDelay(slowTool)), exchanged: mcpmock.NewLegacy(mcpmock.WithDelay(slowTool)),
+			trade: mcpmock.NewExchange(tokens.subject),
 			// A browser reaches the consent page where it reaches the issuer
 			// of the sign-in, whatever name the gateway knows the mock by.
 			consent: mcpmock.NewIssuer(mcpmock.WithBrowserURL(issuerURL)),
@@ -127,6 +151,13 @@ func (server *Server) Handler() http.Handler {
 	// authorization server, which asks for consent on a page.
 	server.tools.consent.Register(mux)
 	server.tools.consent.Protect(mux, "/mcp/personal", server.tools.personal)
+
+	// Two that are told who calls without a sign-in of the person: by a
+	// token the gateway signs, and by one the person's own is exchanged
+	// for at this server.
+	mux.Handle("/mcp/signed", mcpmock.Signed(server.gateway+"/.well-known/jwks.json", SignedAudience, server.tools.signed))
+	mux.Handle("POST /exchange/token", server.tools.trade)
+	mux.Handle("/mcp/exchanged", server.tools.trade.Protect(ExchangedAudience, server.tools.exchanged))
 
 	return mux
 }

@@ -322,7 +322,7 @@ func text(content string) json.RawMessage {
 func reply(writer http.ResponseWriter, status int, body []byte) {
 	writer.Header().Set("Content-Type", "application/json")
 	writer.WriteHeader(status)
-	_, _ = writer.Write(body)
+	_, _ = writer.Write(body) //nolint:gosec // G705: a fake server's JSON answer, with a JSON content type.
 }
 
 func newID() string {

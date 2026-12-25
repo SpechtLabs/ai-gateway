@@ -155,6 +155,36 @@ func WithCredential(source credential.Source, header string) Option {
 	}
 }
 
+// Person is what the gateway knows of whoever calls beyond their ID. It
+// travels in the context of a call, for the kinds of sign-in that tell a
+// server who calls.
+type Person struct {
+	// Name is the sign-in name, if the identity provider gave one.
+	Name string
+
+	// Groups are the person's groups.
+	Groups []string
+
+	// Token is the identity provider's token the person's client sent,
+	// or empty for a client that signed in at the gateway itself. Never
+	// log it.
+	Token string
+}
+
+type personKey struct{}
+
+// WithPerson returns a context that says who calls.
+func WithPerson(ctx context.Context, person Person) context.Context {
+	return context.WithValue(ctx, personKey{}, person)
+}
+
+// PersonOf returns who calls, or an empty Person.
+func PersonOf(ctx context.Context) Person {
+	person, _ := ctx.Value(personKey{}).(Person)
+
+	return person
+}
+
 // Grants hands out what a server gave to a person.
 type Grants interface {
 	// Token returns the person's access token for the server.

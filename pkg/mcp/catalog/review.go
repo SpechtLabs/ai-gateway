@@ -102,6 +102,16 @@ type Source struct {
 	// Personal is true for a server people sign in to. It is asked with
 	// the sign-in of the person who looks.
 	Personal bool
+
+	// Named is true for a server that is told who calls by a token the
+	// gateway signs. It is asked in the name of the person who looked
+	// last.
+	Named bool
+
+	// Attended is true for a server whose token is exchanged for the one
+	// a person came with. It can only be asked while that person asks:
+	// the gateway keeps no token of theirs to come back with later.
+	Attended bool
 }
 
 // UnknownError is a server whose tools aren't pinned, or that isn't
@@ -258,7 +268,7 @@ func (reviewer *Reviewer) Check(ctx context.Context, server, user string) (Revie
 	}
 
 	check := store.ToolCheck{Server: server, At: reviewer.clock().UTC()}
-	if source.Personal {
+	if source.Personal || source.Named || source.Attended {
 		check.By = user
 	}
 
@@ -306,7 +316,7 @@ func (reviewer *Reviewer) CheckAll(ctx context.Context) humane.Error {
 	var problems []error
 
 	for _, server := range reviewer.Servers() {
-		if reviewer.sources[server].Personal && last[server] == "" {
+		if source := reviewer.sources[server]; source.Attended || (source.Personal || source.Named) && last[server] == "" {
 			continue
 		}
 

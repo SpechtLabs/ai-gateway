@@ -368,7 +368,16 @@ A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
 | `servers.<key>.transport` | string | `http` | `http` for Streamable HTTP of any revision. `sse` for [the transport before it](../guides/mcp-servers.md#servers-of-the-older-transport), where `url` is the address of the stream. There is no `stdio`: the gateway starts no programs |
 | `servers.<key>.title` | string | empty | What people see in place of the key |
 | `servers.<key>.description` | string | empty | One sentence on what the server is for |
-| `servers.<key>.auth` | string | `none` | How the gateway signs in: `none`, `service` for one credential that everyone shares, or `user` for [every person's own sign-in](../guides/mcp-servers.md#let-people-sign-in-as-themselves) |
+| `servers.<key>.auth` | string | `none` | How the gateway signs in: `none`, `service` for one credential that everyone shares, `user` for [every person's own sign-in](../guides/mcp-servers.md#let-people-sign-in-as-themselves), and `signed` or `exchange` to [tell a server who calls](../guides/mcp-servers.md#tell-a-server-who-calls) |
+| `servers.<key>.signed.audience` | string | the `url` | For `signed`: the audience of the token the gateway signs |
+| `servers.<key>.signed.groups` | bool | `false` | For `signed`: adds the person's groups to the token, at most 200 |
+| `servers.<key>.exchange.tokenUrl` | string | none | For `exchange`: the token endpoint of the authorization server. `https`, or `http` with `development` |
+| `servers.<key>.exchange.flow` | string | `token-exchange` | `token-exchange` for RFC 8693, or `on-behalf-of` for Microsoft Entra ID |
+| `servers.<key>.exchange.clientId` | string | empty | The client the gateway is at the authorization server. `on-behalf-of` needs it |
+| `servers.<key>.exchange.clientAssertion` | string | empty | A reference to a token that proves the gateway is that client, such as `gcp-id://api://AzureADTokenExchange` |
+| `servers.<key>.exchange.clientSecret` | string | empty | A reference to the client's secret, in place of `clientAssertion` |
+| `servers.<key>.exchange.scope` | string | empty | What the new token is for. `on-behalf-of` needs it |
+| `servers.<key>.exchange.audience`, `resource` | string | empty | The server the token is for, in a token exchange. One of scope, audience and resource has to be set |
 | `servers.<key>.tools` | string | `pinned` | `pinned` gives people [the tools an administrator approved](../guides/mcp-servers.md#approve-its-tools), as they were approved, and needs `store.postgres`. `open` passes on whatever the server lists |
 | `servers.<key>.credential` | string | empty | A [reference](#rules-for-the-whole-file) to the secret for `service` |
 | `servers.<key>.header` | string | `Authorization` | The header the credential goes into. `Authorization` gets it as a bearer token, any other as it is |

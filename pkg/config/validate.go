@@ -656,7 +656,7 @@ func redirectAddress(address string) bool {
 	}
 
 	switch parsed.Scheme {
-	case "https":
+	case schemeHTTPS:
 		return parsed.Host != ""
 	case "http":
 		host := parsed.Hostname()
@@ -744,7 +744,7 @@ func (config *Config) checkMCPServer(found *problems, key string, server MCPServ
 	switch {
 	case parseErr != nil || address.Host == "" || address.User != nil || address.Fragment != "":
 		found.addf("Set %s.url to the server's MCP address, without a user or a fragment.", where)
-	case address.Scheme != "https" && (address.Scheme != "http" || !config.Development && !server.Private):
+	case address.Scheme != schemeHTTPS && (address.Scheme != "http" || !config.Development && !server.Private):
 		found.addf("Use https in %s.url. Plain http is only for `private: true` and for `development`.", where)
 	}
 
@@ -768,6 +768,9 @@ func (config *Config) checkMCPServer(found *problems, key string, server MCPServ
 	}
 }
 
+// schemeHTTPS is what addresses outside of development have to use.
+const schemeHTTPS = "https"
+
 // checkMCPAuth checks how the gateway signs in to a server.
 func (config *Config) checkMCPAuth(found *problems, where string, server MCPServer) {
 	switch server.Auth {
@@ -781,12 +784,67 @@ func (config *Config) checkMCPAuth(found *problems, where string, server MCPServ
 		}
 	case MCPAuthUser:
 		config.checkMCPSignIn(found, where, server)
+	case MCPAuthSigned:
+		if server.Credential != "" {
+			found.addf("Remove %s.credential: with `auth: signed` the gateway signs with a key of its own.", where)
+		}
+	case MCPAuthExchange:
+		config.checkMCPExchange(found, where, server)
 	default:
-		found.addf("Set %s.auth to `none`, `service` or `user`.", where)
+		found.addf("Set %s.auth to `none`, `service`, `user`, `signed` or `exchange`.", where)
 	}
 
 	if server.Auth != MCPAuthUser && !reflect.DeepEqual(server.OAuth, MCPOAuth{}) {
 		found.addf("Set %s.auth to `user`, or remove its `oauth`: only a person's own sign-in uses it.", where)
+	}
+
+	if server.Auth != MCPAuthSigned && server.Signed != (MCPSigned{}) {
+		found.addf("Set %s.auth to `signed`, or remove its `signed`.", where)
+	}
+
+	if server.Auth != MCPAuthExchange && server.Exchange != (MCPExchange{}) {
+		found.addf("Set %s.auth to `exchange`, or remove its `exchange`.", where)
+	}
+}
+
+// checkMCPExchange checks a server that gets a token exchanged for the
+// person's own.
+func (config *Config) checkMCPExchange(found *problems, where string, server MCPServer) {
+	exchange := server.Exchange
+
+	if server.Credential != "" {
+		found.addf("Remove %s.credential: with `auth: exchange` the token comes from the authorization server.", where)
+	}
+
+	address, parseErr := url.Parse(exchange.TokenURL)
+	if parseErr != nil || address.Host == "" || address.Scheme != schemeHTTPS && (address.Scheme != "http" || !config.Development) {
+		found.addf("Set %s.exchange.tokenUrl to the token endpoint of the authorization server, with https.", where)
+	}
+
+	if exchange.ClientAssertion != "" && exchange.ClientSecret != "" {
+		found.addf("Set one of %s.exchange.clientAssertion and clientSecret, not both.", where)
+	}
+
+	checkMCPFlow(found, where, exchange)
+}
+
+// checkMCPFlow checks that an exchange has what its flow needs.
+func checkMCPFlow(found *problems, where string, exchange MCPExchange) {
+	switch exchange.Flow {
+	case "", MCPFlowTokenExchange:
+		if exchange.Audience == "" && exchange.Resource == "" && exchange.Scope == "" {
+			found.addf("Set %s.exchange.audience, resource or scope: the authorization server has to know what the token is for.", where)
+		}
+	case MCPFlowOnBehalfOf:
+		if exchange.ClientID == "" || exchange.Scope == "" || (exchange.ClientAssertion == "" && exchange.ClientSecret == "") {
+			found.addf("Set %s.exchange.clientId, scope, and clientAssertion or clientSecret: Entra's on-behalf-of flow needs all three.", where)
+		}
+
+		if exchange.Audience != "" || exchange.Resource != "" {
+			found.addf("Remove %s.exchange.audience and resource: Entra's on-behalf-of flow names the server by its scope.", where)
+		}
+	default:
+		found.addf("Set %s.exchange.flow to `token-exchange` or `on-behalf-of`.", where)
 	}
 }
 
@@ -809,7 +867,7 @@ func (config *Config) checkMCPSignIn(found *problems, where string, server MCPSe
 	}
 
 	address, parseErr := url.Parse(server.OAuth.MetadataURL)
-	if parseErr != nil || address.Host == "" || address.Scheme != "https" && !config.Development && !server.Private {
+	if parseErr != nil || address.Host == "" || address.Scheme != schemeHTTPS && !config.Development && !server.Private {
 		found.addf("Set %s.oauth.metadataUrl to the https address of the authorization server's metadata document.", where)
 	}
 }

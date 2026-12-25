@@ -61,6 +61,11 @@ func (handler *Handler) postAll(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 
+	finding, valid := modeOf(writer, request)
+	if !valid {
+		return
+	}
+
 	message, body, isMessage := readMessage(writer, request)
 	if !isMessage {
 		return
@@ -71,8 +76,15 @@ func (handler *Handler) postAll(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 
+	// In the search mode a call of `call_tool` goes on as the call it
+	// stands for, and `search_tools` is the gateway's own.
+	own := false
+	if finding {
+		message, body, own = unwrap(message, body)
+	}
+
 	target, forServer := from, false
-	if message.Method == rpc.MethodToolsCall {
+	if message.Method == rpc.MethodToolsCall && !own {
 		target, message, body, forServer = handler.route(from, message, body)
 	}
 
@@ -84,15 +96,24 @@ func (handler *Handler) postAll(writer http.ResponseWriter, request *http.Reques
 	var status int
 
 	switch {
+	case own:
+		// A search calls no tool of a server, so it leaves no record.
+		handler.searchTools(writer, request, passing)
+
+		status = http.StatusOK
 	case forServer:
 		status = handler.dispatch(writer, request, passing)
 	case message.Method == rpc.MethodToolsCall:
-		status = handler.noSuchTool(writer, passing)
+		status = handler.noSuchTool(writer, passing, finding)
+	case finding && message.Method == rpc.MethodToolsList && message.IsRequest():
+		status = handler.listSearch(writer, passing)
 	default:
 		status = handler.answerAll(writer, request, passing)
 	}
 
-	handler.record(request, passing, status, started)
+	if !own {
+		handler.record(request, passing, status, started)
+	}
 
 	handler.logger.Ctx(request.Context()).Info("mcp", zap.String("user", from.principal.ID), zap.String("server", target.key), zap.Bool("combined", true),
 		zap.String("method", message.Method), zap.String("name", rpc.Name(message)), zap.String("revision", speaking.version),
@@ -200,10 +221,15 @@ const (
 // noSuchTool answers a call the combined address can't route, as a tool
 // result with an error: the model reads why, and the client keeps the
 // connection.
-func (handler *Handler) noSuchTool(writer http.ResponseWriter, passing exchange) int {
+func (handler *Handler) noSuchTool(writer http.ResponseWriter, passing exchange, finding bool) int {
 	key, _, _ := strings.Cut(passing.trail.tool, nameSeparator)
 
 	text, reason := "There is no tool of that name. The tools of this gateway are named `<server>_<tool>`, and the list of tools has every one you can use.", ReasonNoSuchTool
+	if finding {
+		// In the search mode the list has two tools and names no other.
+		text = "There is no tool of that name. " + searchHint
+	}
+
 	if _, why, _ := handler.available(passing.caller, key); why != "" {
 		text, reason = why, ReasonServerOff
 	}
@@ -234,7 +260,7 @@ func (handler *Handler) answerAll(writer http.ResponseWriter, request *http.Requ
 	case message.Method == rpc.MethodInitialize:
 		opened := session.New(passing.principal.ID, combinedKey, session.Session{Version: passing.era.version, Input: passing.era.input}, handler.clock())
 		encoded, _ := json.Marshal(map[string]any{
-			"protocolVersion": opened.Version, fieldCapabilities: combinedCapabilities(), "serverInfo": handler.combinedInfo(), "instructions": combinedInstructions,
+			"protocolVersion": opened.Version, fieldCapabilities: combinedCapabilities(), "serverInfo": handler.combinedInfo(), "instructions": instructionsOf(request),
 		})
 
 		writer.Header().Set(rpc.HeaderSession, opened.ID)
@@ -242,7 +268,7 @@ func (handler *Handler) answerAll(writer http.ResponseWriter, request *http.Requ
 	case message.Method == rpc.MethodDiscover && passing.era.modern:
 		encoded, _ := json.Marshal(map[string]any{
 			fieldResultType: resultComplete, "supportedVersions": []string{rpc.Stateless}, fieldCapabilities: combinedCapabilities(),
-			"_meta": map[string]any{rpc.MetaServerInfo: handler.combinedInfo()}, "instructions": combinedInstructions,
+			"_meta": map[string]any{rpc.MetaServerInfo: handler.combinedInfo()}, "instructions": instructionsOf(request),
 			"ttlMs": discoveryLifetime, "cacheScope": scopePrivate,
 		})
 
@@ -272,6 +298,38 @@ func (handler *Handler) combinedInfo() map[string]any {
 // are not asked. The others are asked at the same time, and one that
 // doesn't answer, or that the person hasn't connected to, is left out.
 func (handler *Handler) listAll(writer http.ResponseWriter, request *http.Request, passing exchange) int {
+	keys, lists, waiting := handler.gather(request, passing)
+	definitions := []json.RawMessage{}
+
+	for index, key := range keys {
+		for _, definition := range lists[index] {
+			if renamed := prefixed(key, definition); renamed != nil {
+				definitions = append(definitions, renamed)
+			}
+		}
+	}
+
+	result := map[string]any{fieldTools: definitions}
+	if passing.era.modern {
+		result["resultType"], result["ttlMs"], result["cacheScope"] = resultComplete, toolsLifetime, scopePrivate
+
+		// The real tools should appear soon after the person connected.
+		if waiting {
+			result["ttlMs"] = unconnectedLifetime
+		}
+	}
+
+	encoded, _ := json.Marshal(result)
+	write(writer, http.StatusOK, rpc.Result(passing.message.ID, encoded))
+
+	return http.StatusOK
+}
+
+// gather returns the keys of the servers the person may use now, in
+// their order, and the tools of each as the person gets them at the
+// server's own address. It reports true if a server waits for the person
+// to connect.
+func (handler *Handler) gather(request *http.Request, passing exchange) ([]string, [][]json.RawMessage, bool) {
 	keys := make([]string, 0, len(handler.servers))
 
 	for key := range handler.servers {
@@ -293,30 +351,7 @@ func (handler *Handler) listAll(writer http.ResponseWriter, request *http.Reques
 
 	group.Wait()
 
-	definitions := []json.RawMessage{}
-
-	for index, key := range keys {
-		for _, definition := range lists[index] {
-			if renamed := prefixed(key, definition); renamed != nil {
-				definitions = append(definitions, renamed)
-			}
-		}
-	}
-
-	result := map[string]any{fieldTools: definitions}
-	if passing.era.modern {
-		result["resultType"], result["ttlMs"], result["cacheScope"] = resultComplete, toolsLifetime, scopePrivate
-
-		// The real tools should appear soon after the person connected.
-		if asking.waiting.Load() {
-			result["ttlMs"] = unconnectedLifetime
-		}
-	}
-
-	encoded, _ := json.Marshal(result)
-	write(writer, http.StatusOK, rpc.Result(passing.message.ID, encoded))
-
-	return http.StatusOK
+	return keys, lists, asking.waiting.Load()
 }
 
 // lister asks the servers for one combined list.

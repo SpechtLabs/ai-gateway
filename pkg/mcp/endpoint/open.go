@@ -11,8 +11,10 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"go.uber.org/zap"
 
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/issuer"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/rpc"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/stop"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/upstream"
 )
 
 // Stops says what administrators switched off. *stop.Board is one.
@@ -137,7 +139,14 @@ type openings struct {
 // track puts a request among the open ones, so that a sweep can end it.
 // Call the function it returns when the request is answered.
 func (handler *Handler) track(request *http.Request, from caller, speaking era) (*http.Request, *opening, func()) {
-	ctx, cancel := context.WithCancel(request.Context())
+	// A server that is told who calls hears it from here. A token the
+	// gateway issued itself is no token of the identity provider.
+	token, _ := strings.CutPrefix(request.Header.Get("Authorization"), "Bearer ")
+	if issuer.Issued(token) {
+		token = ""
+	}
+
+	ctx, cancel := context.WithCancel(upstream.WithPerson(request.Context(), upstream.Person{Name: from.principal.Name, Groups: from.principal.Groups, Token: token}))
 	entry := &opening{user: from.principal.ID, server: from.key, session: speaking.session, at: handler.clock(), cancel: cancel}
 
 	return request.WithContext(ctx), entry, handler.enter(entry)

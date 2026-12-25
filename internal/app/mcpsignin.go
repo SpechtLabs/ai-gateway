@@ -21,9 +21,11 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/catalog"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/connect"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/dial"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/exchange"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/grant"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/oauth"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/portal"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/signer"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/stop"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/vault"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
@@ -37,12 +39,22 @@ type signIns struct {
 	sealer  *vault.Sealer
 	keeper  *grant.Keeper
 	clients map[string]*oauth.Client
+
+	// signed and exchanged tell a server who calls where nobody signs in
+	// there: with a token of the gateway's, or one an authorization
+	// server gives for the person's. Nil without such a server.
+	signed    *signer.Signer
+	exchanged *exchange.Exchanger
 }
 
 // newSignIns builds them for the servers with `auth: user`. Without such a
 // server there are none, and no key is read.
-func (connections *connections) newSignIns(ctx context.Context, settings *config.Config, entries state.Vault, version string) (*signIns, humane.Error) {
+func (connections *connections) newSignIns(ctx context.Context, settings *config.Config, entries secretState, version string) (*signIns, humane.Error) {
 	found := &signIns{clients: map[string]*oauth.Client{}}
+
+	if tellErr := connections.tell(ctx, settings, entries, found); tellErr != nil {
+		return nil, tellErr
+	}
 
 	// As for the MCP servers themselves: whether an address inside the
 	// network may be reached is a property of the connection.
@@ -88,7 +100,7 @@ func (connections *connections) newSignIns(ctx context.Context, settings *config
 		entered[key] = client
 	}
 
-	found.keeper = grant.New(entries, found.sealer, refreshers, grant.WithClients(entered))
+	found.keeper = grant.New(entries, found.sealer, refreshers, grant.WithClients(entered), grant.WithChanged(announced(entries)))
 
 	return found, nil
 }
@@ -157,6 +169,12 @@ func (connections *connections) adminParts(ctx context.Context, settings *config
 	review, reviewErr := connections.toolReview(settings, personal, shared, approvals)
 	if reviewErr != nil {
 		return nil, reviewErr
+	}
+
+	if personal.signed != nil {
+		// The dashboard signs too, when somebody looks at a server's
+		// tools, and the replicas hand its key out with theirs.
+		go lifecycle.Loop(ctx, "publish the signing key", signer.PublishEvery, signals.Logger, personal.signed.Publish)
 	}
 
 	// The consent pages of MCP servers send the browser back below /auth/.

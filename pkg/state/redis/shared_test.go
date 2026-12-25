@@ -124,3 +124,77 @@ func TestMailbox(t *testing.T) {
 		t.Errorf("another key has %q", mail)
 	}
 }
+
+// A published key is found by every replica until it expires, and an ID
+// whose key has gone leaves the index.
+func TestKeyring(t *testing.T) {
+	store, _, client := newStore(t)
+
+	if keys, listErr := store.PublishedKeys(t.Context()); listErr != nil || len(keys) != 0 {
+		t.Fatalf("Published() of nothing = %v, %v", keys, listErr)
+	}
+
+	for id, key := range map[string]string{"a": "key a", "b": "key b"} {
+		if publishErr := store.PublishKey(t.Context(), id, []byte(key), time.Minute); publishErr != nil {
+			t.Fatal(publishErr.Display())
+		}
+	}
+
+	keys, listErr := store.PublishedKeys(t.Context())
+	if listErr != nil || len(keys) != 2 || string(keys["a"]) != "key a" || string(keys["b"]) != "key b" {
+		t.Fatalf("Published() = %q, %v", keys, listErr)
+	}
+
+	if left := client.TTL(t.Context(), "aigw:key:a").Val(); left <= 0 || left > time.Minute {
+		t.Errorf("the key is kept for %s, want up to a minute", left)
+	}
+
+	// One expires.
+	client.Del(t.Context(), "aigw:key:a")
+
+	if keys, _ = store.PublishedKeys(t.Context()); len(keys) != 1 || keys["a"] != nil {
+		t.Errorf("after the expiry Published() = %q", keys)
+	}
+
+	if left := client.SMembers(t.Context(), "aigw:keys").Val(); len(left) != 1 || left[0] != "b" {
+		t.Errorf("the index holds %v, want only b", left)
+	}
+}
+
+// News comes out in the order it went in, once per reader, and a reader
+// that starts later sees only what comes after.
+func TestFeed(t *testing.T) {
+	store, _, _ := newStore(t)
+
+	news, cursor, readErr := store.News(t.Context(), "")
+	if readErr != nil || len(news) != 0 || cursor == "" {
+		t.Fatalf("News() of an empty feed = %q, %q, %v", news, cursor, readErr)
+	}
+
+	for _, piece := range []string{"one", "two"} {
+		if announceErr := store.Announce(t.Context(), []byte(piece)); announceErr != nil {
+			t.Fatal(announceErr.Display())
+		}
+	}
+
+	_, late, _ := store.News(t.Context(), "")
+
+	news, cursor, readErr = store.News(t.Context(), cursor)
+	if readErr != nil || len(news) != 2 || string(news[0]) != "one" || string(news[1]) != "two" {
+		t.Fatalf("News() = %q, %v", news, readErr)
+	}
+
+	if again, same, _ := store.News(t.Context(), cursor); len(again) != 0 || same != cursor {
+		t.Errorf("the same news came twice: %q", again)
+	}
+
+	if announceErr := store.Announce(t.Context(), []byte("three")); announceErr != nil {
+		t.Fatal(announceErr.Display())
+	}
+
+	for name, from := range map[string]string{"the first reader": cursor, "the one that started later": late} {
+		if news, _, _ = store.News(t.Context(), from); len(news) != 1 || string(news[0]) != "three" {
+			t.Errorf("%s got %q, want only the third piece", name, news)
+		}
+	}
+}

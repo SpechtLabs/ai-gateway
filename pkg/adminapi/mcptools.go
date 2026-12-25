@@ -7,12 +7,14 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/catalog"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/grant"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/upstream"
 )
 
 const (
@@ -154,6 +156,12 @@ func (handler *Handler) checkTools(ctx context.Context, request call) (reply, hu
 	if missing != nil {
 		return nil, missing
 	}
+
+	// A server that is told who calls hears it from here: the name and
+	// the groups, and the token of the identity provider if the caller
+	// came with one. A browser's session has none.
+	token, _ := strings.CutPrefix(request.Header.Get("Authorization"), "Bearer ")
+	ctx = upstream.WithPerson(ctx, upstream.Person{Name: request.principal.Name, Groups: request.principal.Groups, Token: token})
 
 	review, checkErr := reviewer.Check(ctx, server, request.principal.ID)
 	if checkErr != nil {

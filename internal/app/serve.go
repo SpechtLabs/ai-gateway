@@ -38,6 +38,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/issuer"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/journal"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/registry"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/signer"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/budget"
 	"github.com/spechtlabs/ai-gateway/pkg/provider"
 	"github.com/spechtlabs/ai-gateway/pkg/shadow"
@@ -151,12 +152,18 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 	go lifecycle.Loop(background, "count unlisted refusals", refused.Interval, signals.Logger, handlers.denied.Flush)
 	go handlers.mirror.Run(background)
 
+	handlers.publishKey(background, signals)
+
 	inference.register = func(mux *http.ServeMux) {
 		handlers.inference.Register(mux)
 
 		if handlers.tools != nil {
 			handlers.tools.Register(mux)
 			handlers.registry.Register(mux)
+		}
+
+		if handlers.signed != nil {
+			mux.Handle("GET "+signer.Path, handlers.signed)
 		}
 		handlers.registerReplay(mux)
 	}
@@ -207,7 +214,7 @@ type serving struct {
 	contents    state.Contents
 	denials     state.Denials
 	calls       state.Calls
-	vault       state.Vault
+	vault       secretState
 
 	// sessions is where replicas share the sessions with MCP servers.
 	sessions state.Shared
@@ -254,16 +261,28 @@ func (handlers *handlers) sweep(ctx context.Context) {
 type handlers struct {
 	inference *endpoint.Handler
 	tools     *mcpendpoint.Handler
-	registry  *registry.Handler
-	verifier  identity.Verifier
-	people    provisioned
-	engine    *policy.Engine
-	scanner   *secret.Scanner
-	kept      *keep.Keeper
-	denied    *refused.Recorder
-	calls     *journal.Recorder
-	mirror    *shadow.Mirror
-	replay    *shadow.Replay
+
+	// signed signs the tokens for MCP servers with `auth: signed`, and
+	// serves the public keys. Nil without such a server.
+	signed   *signer.Signer
+	registry *registry.Handler
+	verifier identity.Verifier
+	people   provisioned
+	engine   *policy.Engine
+	scanner  *secret.Scanner
+	kept     *keep.Keeper
+	denied   *refused.Recorder
+	calls    *journal.Recorder
+	mirror   *shadow.Mirror
+	replay   *shadow.Replay
+}
+
+// publishKey goes on saying that the replica's signing key is in use, if
+// it signs tokens for MCP servers.
+func (handlers *handlers) publishKey(ctx context.Context, signals *signals) {
+	if handlers.signed != nil {
+		go lifecycle.Loop(ctx, "publish the signing key", signer.PublishEvery, signals.Logger, handlers.signed.Publish)
+	}
 }
 
 // registerReplay accepts copies, if a sender is configured.

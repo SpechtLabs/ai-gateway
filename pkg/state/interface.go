@@ -195,6 +195,31 @@ type Shared interface {
 	Unset(ctx context.Context, key string, value []byte) humane.Error
 }
 
+// Keyring is where every replica leaves the public half of the key it
+// signs with, so that any replica can hand all of them to whoever checks a
+// signature.
+type Keyring interface {
+	// PublishKey leaves a public key under its ID for this long. A replica
+	// repeats it while it signs with the key.
+	PublishKey(ctx context.Context, id string, key []byte, keep time.Duration) humane.Error
+
+	// PublishedKeys returns the keys that are left there now, by ID.
+	PublishedKeys(ctx context.Context) (map[string][]byte, humane.Error)
+}
+
+// Feed carries news from the process that causes it to every replica. It
+// is for hints: news can be lost when Redis is, so nothing may depend on
+// a piece of news arriving.
+type Feed interface {
+	// Announce adds a piece of news. Old news goes away by itself.
+	Announce(ctx context.Context, news []byte) humane.Error
+
+	// News returns what was announced after the cursor, oldest first,
+	// and the cursor to ask with next time. An empty cursor returns no
+	// news and the cursor of now.
+	News(ctx context.Context, cursor string) ([][]byte, string, humane.Error)
+}
+
 // Mailbox passes small messages from one replica to another, such as a
 // person's answer to a question that another replica's call waits for.
 type Mailbox interface {

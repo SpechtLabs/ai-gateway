@@ -1150,6 +1150,24 @@ const (
 	// MCPAuthUser sends the token the server gave to the person who calls,
 	// which the gateway keeps for them.
 	MCPAuthUser = "user"
+
+	// MCPAuthSigned sends a short token the gateway signs, which names
+	// the person who calls.
+	MCPAuthSigned = "signed"
+
+	// MCPAuthExchange sends a token the gateway gets for the person from
+	// an authorization server, in exchange for the token they came with.
+	MCPAuthExchange = "exchange"
+)
+
+// The ways to trade a person's token for one a server accepts.
+const (
+	// MCPFlowTokenExchange is OAuth 2.0 Token Exchange, RFC 8693. It is
+	// the default.
+	MCPFlowTokenExchange = "token-exchange"
+
+	// MCPFlowOnBehalfOf is the on-behalf-of flow of Microsoft Entra ID.
+	MCPFlowOnBehalfOf = "on-behalf-of"
 )
 
 // What people get of an MCP server's tools.
@@ -1300,9 +1318,18 @@ type MCPServer struct {
 	Description string `mapstructure:"description"`
 
 	// Auth is how the gateway signs in to the server: `none`, the default,
-	// `service` for one credential that everyone shares, or `user` for
-	// each person's own sign-in at the server.
+	// `service` for one credential that everyone shares, `user` for each
+	// person's own sign-in at the server, `signed` for a short token the
+	// gateway signs that names the person, or `exchange` for a token an
+	// authorization server gives in exchange for the person's own.
 	Auth string `mapstructure:"auth"`
+
+	// Signed says what the gateway's token says, for `auth: signed`.
+	Signed MCPSigned `mapstructure:"signed"`
+
+	// Exchange says where and how the person's token is exchanged, for
+	// `auth: exchange`.
+	Exchange MCPExchange `mapstructure:"exchange"`
 
 	// OAuth says how people sign in at the server, for `auth: user`.
 	OAuth MCPOAuth `mapstructure:"oauth"`
@@ -1373,6 +1400,52 @@ type MCPOAuth struct {
 	// Resource is what the gateway names as the resource it wants a token
 	// for. Empty names the server's address, and `none` leaves it out,
 	// which authorization servers such as Entra ID need.
+	Resource string `mapstructure:"resource"`
+}
+
+// MCPSigned is what the token says that the gateway signs for a server.
+// The server checks it against the gateway's keys at
+// `/.well-known/jwks.json`, with the gateway's address as the issuer.
+type MCPSigned struct {
+	// Audience is the token's audience. Empty names the server's `url`.
+	Audience string `mapstructure:"audience"`
+
+	// Groups adds the person's groups to the token, as `groups`.
+	Groups bool `mapstructure:"groups"`
+}
+
+// MCPExchange is how the gateway trades the token a person came with for
+// one an MCP server accepts. The person is not asked.
+type MCPExchange struct {
+	// TokenURL is the token endpoint of the authorization server.
+	TokenURL string `mapstructure:"tokenUrl"`
+
+	// Flow is `token-exchange` for RFC 8693, the default, or
+	// `on-behalf-of` for Microsoft Entra ID.
+	Flow string `mapstructure:"flow"`
+
+	// ClientID is the client the gateway is at the authorization server.
+	ClientID string `mapstructure:"clientId"`
+
+	// ClientAssertion is a reference to a token that proves the gateway
+	// is that client, without a secret: `gcp-id://api://AzureADTokenExchange`
+	// is the gateway's Google identity for an Entra app that trusts it.
+	ClientAssertion string `mapstructure:"clientAssertion"`
+
+	// ClientSecret is a reference to the client's secret, such as
+	// `gcp-sm://mcp-exchange`, for an authorization server that takes
+	// nothing else.
+	ClientSecret string `mapstructure:"clientSecret"`
+
+	// Scope is what the new token is for, such as `api://wiki/.default`.
+	Scope string `mapstructure:"scope"`
+
+	// Audience names the server the token is for, in a token exchange.
+	// Entra takes a scope instead.
+	Audience string `mapstructure:"audience"`
+
+	// Resource is the address of the server the token is for, for an
+	// authorization server that wants it in place of an audience.
 	Resource string `mapstructure:"resource"`
 }
 

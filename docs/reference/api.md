@@ -46,6 +46,7 @@ With [`mcp.clients.signIn`](../guides/mcp-servers.md#programs-that-sign-in-by-th
 | Address | What it is |
 |---|---|
 | `GET /.well-known/oauth-protected-resource/mcp/{server}` | Names the gateway as the place to sign in for that address, as RFC 9728 describes. It answers the same for a name that is no server |
+| `GET /.well-known/jwks.json` | Without a sign-in: the public keys of the tokens the gateway signs for [MCP servers with `auth: signed`](../guides/mcp-servers.md#a-token-the-gateway-signs), as a JSON Web Key Set. Only there with such a server |
 | `GET /.well-known/oauth-authorization-server` | The gateway's own metadata, as RFC 8414 describes: the four addresses below, `S256` as the only challenge method, and no client secrets |
 | `GET /auth/oauth/authorize` | Where a program sends the browser. Needs `client_id`, `redirect_uri`, `code_challenge` with `S256` and `resource`, the address of one MCP server |
 | `POST /auth/oauth/token` | Trades a code or a refresh token for tokens. `503` with `temporarily_unavailable` means try again, never sign in again |
@@ -56,7 +57,7 @@ Every address also answers without `/v1`, as LiteLLM does.
 [Move over from LiteLLM](../guides/migrate-from-litellm.md) lists what else a client of LiteLLM keeps.
 
 Which models exist is only for people who signed in.
-Every list above answers 401 without a token, and the document under `/.well-known` names no model, format or version.
+Every list above answers 401 without a token, and no document under `/.well-known` names a model, format or version.
 
 Answers carry `X-Aigw-Request-Id`, which is also in the log, and one `X-Aigw-Budget` for each budget that applies:
 

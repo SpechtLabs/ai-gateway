@@ -223,6 +223,101 @@ Without the `worker` role and Postgres, a Redis that loses its data costs every 
 
 When a server stops accepting a sign-in, for example because the person removed the gateway in their account settings there, the page shows it as ended and the agent gets the link again.
 
+## Tell a server who calls
+
+A server of your own often needs to know who calls, and nobody should have to sign in for that a second time.
+Two kinds of `auth` do it without a consent page and without the gateway keeping a token of the person's.
+Which one fits depends on what the server can check.
+
+| | `signed` | `exchange` |
+|---|---|---|
+| The server gets | A token the gateway signs, valid for five minutes | A token of your identity provider, made out for the server |
+| The server trusts | The gateway's public keys | The identity provider, as it does already |
+| Works for a program that [signed in at the gateway](#programs-that-sign-in-by-themselves) | Yes | No: it has no token of the identity provider |
+| You configure | Nothing at the identity provider | A client for the gateway there, allowed to exchange |
+
+### A token the gateway signs
+
+```yaml
+mcp:
+  servers:
+    wiki:
+      url: https://wiki.example.com/mcp
+      auth: signed
+      signed:
+        groups: true
+```
+
+Every call carries a new JWT as `Authorization: Bearer`, signed with ES256.
+
+| Claim | What it says |
+|---|---|
+| `iss` | The gateway's address, `server.publicURL` |
+| `sub` | The person, as `issuer:user`, which is how the gateway names people everywhere |
+| `aud` | The server's `url`, or `signed.audience` |
+| `exp`, `iat`, `nbf` | Five minutes of validity, with a minute of tolerance for the server's clock at the start |
+| `jti` | A number of its own for every token |
+| `name` | The sign-in name, if the identity provider gave one |
+| `groups` | The person's groups, with `signed.groups: true`. At most 200 |
+
+The server checks the signature against the keys at `<gateway>/.well-known/jwks.json`, which is a JSON Web Key Set and needs no sign-in.
+It has to check `iss` and `aud` too: a token for another server of yours is signed with the same keys.
+
+You configure no key, and there is none to rotate.
+Every replica makes its own key pair when it starts and keeps the private half in memory.
+It publishes the public half through Redis, so that whichever replica a server asks hands out the keys of all of them.
+A replica replaces its key once a day.
+A server has to load the keys again when a token names a key it doesn't know, which libraries for JWTs do by themselves.
+
+While Redis is away, a replica hands out its own key and the others it saw last.
+A replica that starts during that time signs with a key the others can't hand out, so a server may refuse its tokens until Redis is back.
+
+### A token exchanged for the person's own
+
+```yaml
+mcp:
+  servers:
+    wiki:
+      url: https://wiki.example.com/mcp
+      auth: exchange
+      exchange:
+        tokenUrl: https://sso.example.com/oauth2/token
+        clientId: ai-gateway
+        clientSecret: gcp-sm://mcp-exchange
+        audience: https://wiki.example.com
+```
+
+The gateway sends the token the person's client came with to the authorization server and gets one for the server back.
+That is [OAuth 2.0 Token Exchange](https://www.rfc-editor.org/rfc/rfc8693), with the person's token as the subject token.
+The person is not asked, and whether they get a token is the authorization server's decision.
+
+A replica keeps the token it got in memory until a minute before it ends, per person and server, and asks again when the person signs in anew.
+Nothing of it is written to Redis or the database.
+
+For Microsoft Entra ID, use its [on-behalf-of flow](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-on-behalf-of-flow):
+
+```yaml
+      exchange:
+        flow: on-behalf-of
+        tokenUrl: https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token
+        clientId: <the gateway's app>
+        clientAssertion: gcp-id://api://AzureADTokenExchange
+        scope: api://<the server's app>/.default
+```
+
+`clientAssertion` proves that the gateway is that app without a secret: here with the identity of the gateway's Google service account, which the app has to trust as a federated credential.
+`clientSecret` takes a [reference](../reference/configuration.md#rules-for-the-whole-file) to a secret where nothing else works.
+The app needs the server's permission granted, with consent given by an administrator, because nobody is there to consent.
+The token people come with has to be one for the gateway's app, which is the case when `aigw login` asks for an access token.
+
+Three things follow from the gateway keeping no token of the person:
+
+- A program that [signed in at the gateway](#programs-that-sign-in-by-themselves) can't use such a server, and neither can the web UI, because neither carries a token of the identity provider. The answer says so.
+- For [pinned tools](#approve-its-tools), look at the server with `aigw mcp review <server> --check`. The button in the web UI can't.
+- The gateway doesn't look at such a server by itself. A changed tool is noticed at the next look somebody starts.
+
+No test of ours has run this against Entra ID or another real authorization server, only against the fake one of [the local stack](#try-it-locally).
+
 ## Decide who may use it
 
 Without `mcp.groups`, everyone who can sign in may use every server.
@@ -259,7 +354,7 @@ A denied call is answered with the rule's `message`, which the person and the mo
 | `client.name`, `client.version`, `client.entrypoint` | string | The program that asks. All of it is the program's own claim |
 | `server.name` | string | The key of the server under `mcp.servers` |
 | `server.groups` | list | The groups of `mcp.groups` the server belongs to |
-| `server.auth` | string | `none`, `service` or `user`, as configured |
+| `server.auth` | string | `none`, `service`, `user`, `signed` or `exchange`, as configured |
 | `tool.name` | string | The name of the tool at its server, without the server in front |
 | `tool.read_only` | bool | The server says the tool changes nothing |
 | `tool.destructive` | bool | The server says the tool can delete or overwrite |
@@ -504,6 +599,52 @@ It differs from a server's own address in these ways:
 - It takes the token of the gateway's sign-in only. A program that [signs in by itself](#programs-that-sign-in-by-themselves) gets a token for one server, and nothing hands out one for all.
 - Some clients cut a tool's name at 64 characters together with the name of the entry. A key has 16 at most, which leaves the tool about 40.
 
+### Two tools in place of all
+
+A client that writes every tool definition into the model's context pays for all of them on every turn, and with many servers the list crowds out the conversation.
+For such a client, add `?tools=search` to the combined address:
+
+```json
+{
+  "mcpServers": {
+    "aigw": {
+      "type": "http",
+      "url": "https://aigw.example.com/mcp?tools=search",
+      "headersHelper": "/path/to/aigw mcp headers"
+    }
+  }
+}
+```
+
+The list of tools then holds two, whatever the number of servers:
+
+| Tool | Arguments | What it does |
+|---|---|---|
+| `search_tools` | `query`, and `limit` from 1 to 25, 8 if left out | Returns the tools that match the words of the query, the best first, each with its name `<server>_<tool>`, its description and its input schema |
+| `call_tool` | `name`, `arguments` | Calls a tool by a name that `search_tools` returned |
+
+The model searches first and calls second, and the gateway tells it so when the client connects.
+A search looks through the same tools the list at the plain address holds: your servers only, approved tools only, and no server that is switched off.
+A call through `call_tool` is a call at the combined address in every respect.
+It is checked against the same rules, counted against the same limit, and [the log](#see-what-was-called) names the server and the tool that were called, not `call_tool`.
+A search calls no tool of a server, so it is in no log of calls and counts against no limit.
+
+The search is by keywords, not by meaning.
+It reads the name, the title and the description of a tool and the names and descriptions of its parameters, and ranks a word in the name highest.
+`create issue` finds a tool named `create_issue` or `createIssue`, and `repo` finds `repository`, but `ticket` doesn't find `issue`.
+It needs no model, and every replica gives the same answer.
+
+Don't use the mode with Claude Code, Codex, Cursor or VS Code.
+They keep tool definitions out of the context by themselves and search them on their own, and two tools in front would hide the real ones from that search.
+Use it for a client that loads every definition, such as an agent you build on a model's API, and when a person has more servers than fit comfortably into the context.
+With a handful of tools the plain address is better: the model sees them at once and saves a search.
+
+It differs from the plain combined address in these ways:
+
+- Every call takes the model two steps the first time, and the client shows `call_tool` where it would show the tool's name. A permission a person grants in the client is for `call_tool`, so for every tool behind it.
+- A server whose tools aren't approved is asked for its list on every search, where the plain address asks it once per list. Approve the tools of large servers, and a search asks nobody.
+- Any other value of `tools` is refused with HTTP 400, so that a misspelled address doesn't hand the client every tool.
+
 ### Clients that read a registry
 
 The gateway lists its servers in the format of the MCP registry, at `<gateway>/v0.1/servers`.
@@ -712,6 +853,10 @@ curl localhost:8080/mcp/legacy -H "Authorization: Bearer $TOKEN" \
 ```
 
 That is a request of the new generation to a server of the old one.
+
+Two more are told who calls without anybody signing in there.
+`signed` lets a request in only if its token verifies against the gateway's public keys, and `exchanged` only with a token the mock gave in exchange for yours.
+Call `whoami` at `/mcp/signed` to see the token the gateway signed for you.
 
 ## See what was called
 

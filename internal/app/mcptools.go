@@ -71,7 +71,8 @@ func (connections *connections) toolReview(settings *config.Config, personal *si
 
 	sources := make(map[string]catalog.Source, len(pinned))
 	for _, key := range pinned {
-		sources[key] = catalog.Source{Server: clients[key], Personal: settings.MCP.Servers[key].Auth == config.MCPAuthUser}
+		auth := settings.MCP.Servers[key].Auth
+		sources[key] = catalog.Source{Server: clients[key], Personal: auth == config.MCPAuthUser, Named: auth == config.MCPAuthSigned, Attended: auth == config.MCPAuthExchange}
 	}
 
 	return catalog.NewReviewer(tools, shelf, sources), nil

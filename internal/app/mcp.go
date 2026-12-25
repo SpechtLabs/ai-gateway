@@ -35,6 +35,8 @@ func (serving *serving) mcp(ctx context.Context, found *handlers) (*mcpendpoint.
 		return nil, personalErr
 	}
 
+	found.signed = personal.signed
+
 	clients, clientsErr := serving.connections.upstreams(settings, personal, serving.sessions)
 	if clientsErr != nil {
 		return nil, clientsErr
@@ -131,8 +133,13 @@ func (connections *connections) upstreams(settings *config.Config, personal *sig
 			doer = private
 		}
 
-		if server.Auth == config.MCPAuthUser {
+		switch server.Auth {
+		case config.MCPAuthUser:
 			options = append(options, upstream.WithGrants(personal.keeper))
+		case config.MCPAuthSigned:
+			options = append(options, upstream.WithGrants(personal.signed))
+		case config.MCPAuthExchange:
+			options = append(options, upstream.WithGrants(personal.exchanged))
 		}
 
 		clients[key] = upstream.New(key, server.URL, doer, options...)

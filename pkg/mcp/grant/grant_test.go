@@ -328,3 +328,66 @@ func TestDisconnect(t *testing.T) {
 		t.Fatalf("the last change is %+v, want the removal", last)
 	}
 }
+
+// Whoever listens hears when a person's tools of a server become others:
+// when a sign-in is stored, lost or removed, and at no other time.
+func TestASignInThatChangesIsTold(t *testing.T) {
+	setup := newFixture(t)
+
+	var (
+		mutex sync.Mutex
+		told  []string
+	)
+
+	keeper := grant.New(setup.entries, setup.sealer, map[string]grant.Refresher{github: setup.issuer}, grant.WithClock(setup.clock),
+		grant.WithSleep(func(context.Context, time.Duration) { time.Sleep(time.Millisecond) }),
+		grant.WithChanged(func(_ context.Context, user, server string) {
+			mutex.Lock()
+			defer mutex.Unlock()
+
+			told = append(told, user+" at "+server)
+		}))
+
+	heard := func() int {
+		mutex.Lock()
+		defer mutex.Unlock()
+
+		return len(told)
+	}
+
+	steps := []struct {
+		name string
+		do   func()
+		want int
+	}{
+		{name: "a token that is handed out", do: func() { _, _ = keeper.Token(t.Context(), eva, github) }, want: 0},
+		{name: "a refresh", do: func() {
+			setup.advance(2 * time.Hour)
+
+			_, _ = keeper.Token(t.Context(), eva, github)
+		}, want: 0},
+		{name: "a sign-in the server no longer accepts", do: func() {
+			setup.advance(2 * time.Hour)
+			setup.issuer.gone = true
+
+			_, _ = keeper.Token(t.Context(), eva, github)
+		}, want: 1},
+		{name: "connecting again", do: func() {
+			_ = keeper.Save(t.Context(), eva, github, "https://issuer.example", oauth.Grant{Access: "new", Refresh: "r"}, nil)
+		}, want: 2},
+		{name: "disconnecting", do: func() { _, _ = keeper.Disconnect(t.Context(), eva, github) }, want: 3},
+		{name: "disconnecting what is gone", do: func() { _, _ = keeper.Disconnect(t.Context(), eva, github) }, want: 3},
+	}
+
+	for _, step := range steps {
+		step.do()
+
+		if got := heard(); got != step.want {
+			t.Fatalf("after %s: told %d times (%v), want %d", step.name, got, told, step.want)
+		}
+	}
+
+	if told[0] != eva+" at "+github {
+		t.Errorf("told %q", told[0])
+	}
+}
