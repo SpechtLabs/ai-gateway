@@ -117,7 +117,7 @@ services:
         aliases: [metadata.google.internal]
 
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment: { POSTGRES_PASSWORD: local, POSTGRES_DB: aigw }
     volumes: ["postgres:/var/lib/postgresql"]
     ports: ["127.0.0.1:${AIGW_POSTGRES_PORT:-5433}:5432"]

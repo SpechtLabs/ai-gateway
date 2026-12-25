@@ -5,7 +5,7 @@ name: aigw-scale
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     command: [postgres, -c, shared_buffers=2GB, -c, max_wal_size=8GB, -c, synchronous_commit=off]
     environment: { POSTGRES_PASSWORD: test, POSTGRES_DB: aigw }
     volumes: ["data:/var/lib/postgresql"]
