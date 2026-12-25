@@ -31,20 +31,24 @@ export function ToolCalls({ servers, now }: { servers: readonly ToolServer[]; no
   const [decision, setDecision] = useUrlState("decision", "all");
   const [server, setServer] = useUrlState("server");
   const [tool, setTool] = useUrlState("tool");
+  const [session, setSession] = useUrlState("session");
   const range = rangeOf(rangeValue, now);
   const all = everyone && me.canView;
   const titles = new Map(servers.map(({ key, title }) => [key, title]));
 
   const pages = usePages<ToolCallList>(
     // Without a name a viewer would get everybody's, so "mine" waits until the gateway said who is asking.
-    all || me.data ? callsPath({ range, user: all ? undefined : me.data?.user, server, tool, decision }) : null,
+    all || me.data
+      ? callsPath({ range, user: all ? undefined : me.data?.user, server, tool, decision, session })
+      : null,
     ({ nextPage }) => (nextPage ? { page: nextPage } : undefined),
   );
-  const filtered = decision !== "all" || Boolean(server) || Boolean(tool);
+  const filtered = decision !== "all" || Boolean(server) || Boolean(tool) || Boolean(session);
   const clear = () => {
     setDecision("all");
     setServer("");
     setTool("");
+    setSession("");
   };
 
   return (
@@ -79,6 +83,16 @@ export function ToolCalls({ servers, now }: { servers: readonly ToolServer[]; no
           </span>
           <Button variant="outline" size="sm" onClick={() => setTool("")}>
             Show every tool
+          </Button>
+        </p>
+      )}
+      {session && (
+        <p className="flex flex-wrap items-center gap-x-3">
+          <span>
+            Only calls of the session <span className="font-mono text-[0.9375em]">{session}</span>
+          </span>
+          <Button variant="outline" size="sm" onClick={() => setSession("")}>
+            Show every session
           </Button>
         </p>
       )}

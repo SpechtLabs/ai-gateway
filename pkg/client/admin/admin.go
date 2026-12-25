@@ -295,10 +295,12 @@ type ToolCallQuery struct {
 	// the caller's own, or everybody's for viewers and admins.
 	User string
 
-	// Server, Tool and Decision narrow the list. Empty means any.
+	// Server, Tool, Decision and Session narrow the list. Empty means
+	// any.
 	Server   string
 	Tool     string
 	Decision string
+	Session  string
 
 	// Limit is how many to return at most. 0 means all of them.
 	Limit int
@@ -315,7 +317,7 @@ func (client *Client) ToolCalls(ctx context.Context, query ToolCallQuery) (list 
 		parameters.Set("from", query.From.UTC().Format(time.RFC3339))
 	}
 
-	named := []struct{ name, value string }{{"user", query.User}, {"server", query.Server}, {"tool", query.Tool}, {"decision", query.Decision}}
+	named := []struct{ name, value string }{{"user", query.User}, {"server", query.Server}, {"tool", query.Tool}, {"decision", query.Decision}, {"session", query.Session}}
 	for _, parameter := range named {
 		if parameter.value != "" {
 			parameters.Set(parameter.name, parameter.value)

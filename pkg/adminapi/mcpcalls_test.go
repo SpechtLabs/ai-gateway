@@ -19,7 +19,7 @@ func TestToolCalls(t *testing.T) {
 	calls := []state.ToolCall{
 		{ID: "refused", At: noon.Add(-time.Minute), User: "entra:user-1", Client: "claude-code", Server: "github", Tool: "delete_repo", Decision: state.CallDenied, Reason: "not_approved", Status: 200, ArgumentBytes: 40},
 		{ID: "cleaned", At: noon.Add(-time.Hour), User: "entra:someone-else", Server: "github", Tool: "create_issue", Decision: state.CallRedacted, Reason: "secret_found", Secrets: []string{"github-token"}, Status: 200, DurationMillis: 310},
-		{ID: "plain", At: noon.Add(-2 * time.Hour), User: "entra:user-1", Server: "docs", Tool: "search", Decision: state.CallAllowed, Status: 200, DurationMillis: 80},
+		{ID: "plain", At: noon.Add(-2 * time.Hour), User: "entra:user-1", Session: "s-9", Server: "docs", Tool: "search", Decision: state.CallAllowed, Status: 200, DurationMillis: 80},
 	}
 
 	cases := []struct {
@@ -35,6 +35,8 @@ func TestToolCalls(t *testing.T) {
 		{name: "one server", caller: "viewer-1", query: "?server=github", wantStatus: http.StatusOK, wantIDs: []string{"refused", "cleaned"}},
 		{name: "one tool", caller: "viewer-1", query: "?server=docs&tool=search", wantStatus: http.StatusOK, wantIDs: []string{"plain"}},
 		{name: "one decision", caller: "viewer-1", query: "?decision=denied", wantStatus: http.StatusOK, wantIDs: []string{"refused"}},
+		{name: "one session", caller: "viewer-1", query: "?session=s-9", wantStatus: http.StatusOK, wantIDs: []string{"plain"}},
+		{name: "a session of somebody else", caller: "user-2", query: "?session=s-9", wantStatus: http.StatusOK, wantIDs: []string{}},
 		{name: "a decision that is none", caller: "viewer-1", query: "?decision=maybe", wantStatus: http.StatusBadRequest, wantText: "`allowed`, `flagged`, `redacted` or `denied`"},
 		{name: "a time that is none", caller: "user-1", query: "?from=yesterday", wantStatus: http.StatusBadRequest},
 		{name: "nobody signed in", wantStatus: http.StatusUnauthorized},

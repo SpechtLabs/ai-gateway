@@ -172,7 +172,7 @@ Without a role you see your own usage, a viewer sees everyone's, and only an adm
 | `POST /api/v1/mcp/servers/{server}/tools/check` | admin | Asks the server for its tools now and returns the same review. A server that doesn't answer is in `problem`, not an error |
 | `POST /api/v1/mcp/servers/{server}/tools/approvals` | admin | Approves `tools`, each with its `name` and the `hash` of the offered definition. What changed in the meantime comes back in `changed`, untouched |
 | `DELETE /api/v1/mcp/servers/{server}/tools/{tool}/approval` | admin | Takes the approval of one tool back |
-| `GET /api/v1/mcp/calls` | user | [The calls of MCP tools](../guides/mcp-servers.md#see-what-was-called), the newest first, with the `decision` of each and `why`. `server`, `tool`, `decision`, `from` and `to` narrow the list. Users get their own; viewers and admins get everybody's, or one person's with `user` |
+| `GET /api/v1/mcp/calls` | user | [The calls of MCP tools](../guides/mcp-servers.md#see-what-was-called), the newest first, with the `decision` of each and `why`. `server`, `tool`, `decision`, `session`, `from` and `to` narrow the list. Users get their own; viewers and admins get everybody's, or one person's with `user` |
 | `GET /api/v1/mcp/control` | viewer | [What is switched off](../guides/mcp-servers.md#stop-something-now) about MCP, and the servers with how many people are signed in at each |
 | `PUT /api/v1/mcp/control/off` | admin | Switches MCP off for everyone, with a `reason` people are told. `DELETE` switches it on again |
 | `PUT /api/v1/mcp/servers/{server}/disabled` | admin | Switches one server off, with a `reason`. `disconnect: true` also deletes everyone's sign-in there. `DELETE` switches it on again |

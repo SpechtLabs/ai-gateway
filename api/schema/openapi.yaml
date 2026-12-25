@@ -183,6 +183,10 @@ paths:
           in: query
           description: "What the gateway decided"
           schema: { type: string, enum: [allowed, flagged, redacted, denied] }
+        - name: session
+          in: query
+          description: "The ID of one session of a client"
+          schema: { type: string }
         - $ref: '#/components/parameters/Page'
       responses:
         '200':

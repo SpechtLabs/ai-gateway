@@ -249,7 +249,8 @@ func (reader *Reader) Calls(_ context.Context, filter store.CallFilter) (store.C
 
 	for _, call := range reader.ToolCalls {
 		matches := (filter.User == "" || call.User == filter.User) && (filter.Server == "" || call.Server == filter.Server) &&
-			(filter.Tool == "" || call.Tool == filter.Tool) && (filter.Decision == "" || call.Decision == filter.Decision)
+			(filter.Tool == "" || call.Tool == filter.Tool) && (filter.Decision == "" || call.Decision == filter.Decision) &&
+			(filter.Session == "" || call.Session == filter.Session)
 		if matches {
 			page.Items = append(page.Items, store.ListedCall{ToolCall: call})
 		}

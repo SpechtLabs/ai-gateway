@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { createMock } from "../mock/api.ts";
 import type { ToolCallList } from "../src/lib/api/types.gen.ts";
-import { bytes, callsHref, callsLead, callsPath, clientName, decisionOf, tally } from "../src/lib/tool-calls.ts";
+import {
+  bytes,
+  callsHref,
+  callsLead,
+  callsPath,
+  clientName,
+  decisionOf,
+  sessionCallsHref,
+  tally,
+} from "../src/lib/tool-calls.ts";
 
 const calls = (...decisions: string[]) => decisions.map((decision) => ({ decision }));
 const plain = { more: false, everyone: false, days: 7, filtered: false };
@@ -78,6 +87,12 @@ describe("small values", () => {
     expect(path).not.toMatch(/decision|tool=|user=/);
     expect(callsPath({ range, user: "entra:a", decision: "denied" })).toMatch(/user=entra%3Aa.*decision=denied/);
     expect(callsPath({ range, decision: "nonsense" })).not.toContain("decision");
+    expect(path).not.toContain("session");
+    expect(callsPath({ range, session: "s 1" })).toContain("session=s+1");
+  });
+
+  it("links to the calls of one session, whoever had it", () => {
+    expect(sessionCallsHref("s 1")).toBe("/tools?show=calls&scope=all&session=s%201");
   });
 
   it("links to the calls of one server", () => {

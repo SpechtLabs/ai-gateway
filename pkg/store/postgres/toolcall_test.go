@@ -30,7 +30,7 @@ func TestCalls(t *testing.T) {
 	// A zero byte in the name of a tool is what a client can send and
 	// Postgres can't keep.
 	refused := state.ToolCall{
-		ID: uuid.Must(uuid.NewV7()).String(), At: now.Add(-30 * time.Second), User: "entra:sam", Server: "tracker", Tool: "dro\x00p",
+		ID: uuid.Must(uuid.NewV7()).String(), At: now.Add(-30 * time.Second), User: "entra:sam", Session: "s-1", Server: "tracker", Tool: "dro\x00p",
 		Decision: state.CallDenied, Reason: "not_approved", Status: 200,
 	}
 	old := state.ToolCall{
@@ -86,6 +86,8 @@ func TestCalls(t *testing.T) {
 		{name: "one server", filter: store.CallFilter{Server: "tracker"}, want: 61},
 		{name: "one tool", filter: store.CallFilter{Server: "tracker", Tool: "read"}, want: 60},
 		{name: "one decision", filter: store.CallFilter{Decision: state.CallDenied}, want: 1},
+		{name: "one session", filter: store.CallFilter{Session: "s-1"}, want: 1},
+		{name: "a session nobody had", filter: store.CallFilter{Session: "s-2"}},
 		{name: "a time", filter: store.CallFilter{From: now.Add(-10 * time.Minute), To: now.Add(time.Minute)}, want: 12},
 		{name: "nothing", filter: store.CallFilter{Server: "none"}},
 	}

@@ -346,6 +346,10 @@ type CallFilter struct {
 	// Decision is one of the decisions of state.ToolCall.
 	Decision string
 
+	// Session is the ID of one session of a client. Clients of the
+	// newest revision of the protocol have none.
+	Session string
+
 	// From and To bound the time a call arrived at. A zero time is no
 	// bound.
 	From, To time.Time

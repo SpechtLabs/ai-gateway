@@ -23,7 +23,7 @@ func (handler *Handler) toolCalls(ctx context.Context, request call) (reply, hum
 	parameters := request.URL.Query()
 	asked := store.CallFilter{
 		User: parameters.Get("user"), Server: parameters.Get("server"), Tool: parameters.Get("tool"),
-		Decision: parameters.Get("decision"), Page: parameters.Get("page"),
+		Decision: parameters.Get("decision"), Session: parameters.Get("session"), Page: parameters.Get("page"),
 	}
 
 	switch {

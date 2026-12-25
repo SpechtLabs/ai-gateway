@@ -914,6 +914,7 @@ AT                   SERVER  TOOL                DECISION  TOOK   WHY
 People see their own calls.
 The viewer and admin roles see everybody's, and one person's with `--user`.
 `--decision denied` and `--tool` narrow the list.
+`--session` shows what one session did, with an ID from `aigw mcp sessions`, and the list of sessions in the web UI links to the same.
 
 No record has the arguments or the result of a call, only the size of the arguments and the kinds of secrets found in them.
 That is on purpose: arguments carry file contents, queries and customer data, and a log of them would be a second copy of everything an agent touched.

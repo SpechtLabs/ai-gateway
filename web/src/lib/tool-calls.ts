@@ -26,15 +26,18 @@ export interface CallQuery {
   tool?: string;
   /** A value of decisionChoices. */
   decision?: string;
+  /** The ID of one session of a client. */
+  session?: string;
 }
 
-export function callsPath({ range, user, server, tool, decision }: CallQuery): string {
+export function callsPath({ range, user, server, tool, decision, session }: CallQuery): string {
   return withParams("/api/v1/mcp/calls", {
     from: range.from,
     to: range.to,
     user,
     server: server || undefined,
     tool: tool || undefined,
+    session: session || undefined,
     decision: decisionChoices.some(({ value }) => value === decision && value !== "all") ? decision : undefined,
   });
 }
@@ -103,6 +106,11 @@ export function bytes(size: number): string {
   if (size < 1_000) return `${size} B`;
   if (size < 1_000_000) return `${(size / 1_000).toFixed(1)} kB`;
   return `${(size / 1_000_000).toFixed(1)} MB`;
+}
+
+/** The address of the list with what one session called, by whoever it was. */
+export function sessionCallsHref(session: string): string {
+  return `/tools?show=calls&scope=all&session=${encodeURIComponent(session)}`;
 }
 
 /** The address of the list with one server chosen. */

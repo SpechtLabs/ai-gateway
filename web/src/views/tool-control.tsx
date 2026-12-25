@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, ChevronRight, CircleOff, Power, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ActionDialog, Field } from "@/components/action-dialog";
 import { useMe } from "@/components/session-context";
@@ -22,7 +23,7 @@ import type {
   ToolSessionList,
   ToolStop,
 } from "@/lib/api/types.gen";
-import { clientName } from "@/lib/tool-calls";
+import { clientName, sessionCallsHref } from "@/lib/tool-calls";
 import {
   connectionsPath,
   controlLead,
@@ -625,7 +626,8 @@ function SessionRow({
           </p>
         )}
         <p className="text-sm text-muted-foreground">
-          Session <Id value={session.session} what="the session ID" />
+          Session <Id value={session.session} what="the session ID" />.{" "}
+          <Link href={sessionCallsHref(session.session)}>See what it called</Link>
         </p>
       </div>
       {isAdmin && !session.ended && (

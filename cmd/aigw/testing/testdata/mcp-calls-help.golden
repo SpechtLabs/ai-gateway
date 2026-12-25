@@ -12,6 +12,9 @@ Name a server to see only its calls.
 You see your own. Viewers and admins see everybody's, or those of one person
 with `--user`.
 
+`--session` shows what one session did, with an ID from `aigw mcp sessions`.
+Clients of the MCP revision 2026-07-28 have no sessions.
+
 No line has the arguments or the result of a call: the gateway doesn't keep
 them.
 
@@ -22,12 +25,14 @@ Examples:
   aigw mcp calls
   aigw mcp calls github --decision denied --since 7d
   aigw mcp calls --user entra:0f6c2a --output json
+  aigw mcp calls --session 3f9c1d2a-7b4e-4c1a-9e55-0d6f2b8a1c37
 
 Flags:
       --decision string     only calls that were allowed, flagged,
                             redacted or denied
   -h, --help[=true|false]   help for calls
       --limit int           how many to show at most (default 50)
+      --session string      the ID of one session, from the list of sessions
       --since duration      how far to look back, such as 36h, 7d or 2w
                             (default 1d)
       --tool string         the exact name of one tool

@@ -68,7 +68,12 @@ func (database *Database) Calls(ctx context.Context, filter store.CallFilter) (s
 
 	where := &conditions{}
 
-	exact := []struct{ column, value string }{{"user_id", filter.User}, {"server", filter.Server}, {"tool", filter.Tool}, {"decision", filter.Decision}}
+	// The first half of the last one is what the index of calls with a
+	// session is for.
+	exact := []struct{ column, value string }{
+		{"user_id", filter.User}, {"server", filter.Server}, {"tool", filter.Tool}, {"decision", filter.Decision},
+		{`record->>'session' <> '' AND record->>'session'`, filter.Session},
+	}
 	for _, wanted := range exact {
 		if wanted.value != "" {
 			where.add(wanted.column+` = %s`, wanted.value)

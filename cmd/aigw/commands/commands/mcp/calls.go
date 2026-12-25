@@ -28,6 +28,7 @@ type callsConfig struct {
 	user     string
 	tool     string
 	decision string
+	session  string
 	limit    int
 }
 
@@ -46,11 +47,14 @@ func newCallsCommand(opts *options) *cobra.Command {
 			"Name a server to see only its calls.\n\n" +
 			"You see your own. Viewers and admins see everybody's, or those of one person\n" +
 			"with `--user`.\n\n" +
+			"`--session` shows what one session did, with an ID from `aigw mcp sessions`.\n" +
+			"Clients of the MCP revision 2026-07-28 have no sessions.\n\n" +
 			"No line has the arguments or the result of a call: the gateway doesn't keep\n" +
 			"them.",
 		Example: "  aigw mcp calls\n" +
 			"  aigw mcp calls github --decision denied --since 7d\n" +
-			"  aigw mcp calls --user entra:0f6c2a --output json",
+			"  aigw mcp calls --user entra:0f6c2a --output json\n" +
+			"  aigw mcp calls --session 3f9c1d2a-7b4e-4c1a-9e55-0d6f2b8a1c37",
 		Args: support.Args(0, 1, "the name of one server at most"),
 		RunE: func(cmd *cobra.Command, args []string) error { return runCalls(cmd, opts, cfg, args) },
 	}
@@ -59,6 +63,7 @@ func newCallsCommand(opts *options) *cobra.Command {
 	cmd.Flags().StringVar(&cfg.user, "user", "", "the ID of one person, for viewers and admins")
 	cmd.Flags().StringVar(&cfg.tool, "tool", "", "the exact name of one tool")
 	cmd.Flags().StringVar(&cfg.decision, "decision", "", "only calls that were allowed, flagged, redacted or denied")
+	cmd.Flags().StringVar(&cfg.session, "session", "", "the ID of one session, from the list of sessions")
 	cmd.Flags().IntVar(&cfg.limit, "limit", callsLimit, "how many to show at most")
 
 	return cmd
@@ -79,7 +84,7 @@ func runCalls(cmd *cobra.Command, opts *options, cfg *callsConfig, args []string
 		since = time.Duration(cfg.since)
 	}
 
-	query := admin.ToolCallQuery{From: time.Now().Add(-since), User: cfg.user, Tool: cfg.tool, Decision: cfg.decision, Limit: cfg.limit}
+	query := admin.ToolCallQuery{From: time.Now().Add(-since), User: cfg.user, Tool: cfg.tool, Decision: cfg.decision, Session: cfg.session, Limit: cfg.limit}
 	if len(args) == 1 {
 		query.Server = args[0]
 	}
