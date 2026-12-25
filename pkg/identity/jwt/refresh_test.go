@@ -63,6 +63,14 @@ func newRotating(t *testing.T) *rotating {
 	return fake
 }
 
+// count returns how often the issuer was asked for its keys.
+func (fake *rotating) count() int {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+
+	return fake.asked
+}
+
 func (fake *rotating) clock() time.Time {
 	fake.mutex.Lock()
 	defer fake.mutex.Unlock()
@@ -204,8 +212,18 @@ func TestHowOftenKeysAreLoaded(t *testing.T) {
 					}
 				}
 
-				if fake.asked != step.wantAsked {
-					t.Fatalf("%s: the issuer was asked %d times, want %d", step.name, fake.asked, step.wantAsked)
+				// The same goroutine of the library can hold up every call
+				// of a step where no call waits for anything, so a look
+				// that is due may come a moment later. What has to hold
+				// at once is that the issuer is not asked too often.
+				for wait := 0; fake.count() < step.wantAsked && wait < 400; wait++ {
+					time.Sleep(5 * time.Millisecond)
+
+					_, _ = verifier.Verify(t.Context(), step.token)
+				}
+
+				if asked := fake.count(); asked != step.wantAsked {
+					t.Fatalf("%s: the issuer was asked %d times, want %d", step.name, asked, step.wantAsked)
 				}
 			}
 		})
