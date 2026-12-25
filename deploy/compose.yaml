@@ -125,7 +125,7 @@ services:
       retries: 60
 
   redis:
-    image: valkey/valkey:8.1-alpine
+    image: valkey/valkey:9.2-alpine
     command: [valkey-server, --maxmemory-policy, noeviction, --appendonly, "yes"]
     ports: ["127.0.0.1:${AIGW_REDIS_PORT:-6380}:6379"]
     volumes: ["redis:/data"]
