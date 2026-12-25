@@ -4,7 +4,7 @@
 # apply can't undo a rollout or skip its checks.
 
 locals {
-  collector_image = "us-docker.pkg.dev/cloud-ops-agents-artifacts/google-cloud-opentelemetry-collector/otelcol-google:0.166.0"
+  collector_image = "us-docker.pkg.dev/cloud-ops-agents-artifacts/google-cloud-opentelemetry-collector/otelcol-google:0.167.0"
 
   ports = { serve = 8080, worker = 8081, admin = 8082 }
 
