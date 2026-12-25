@@ -34,6 +34,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/jwt"
 	"github.com/spechtlabs/ai-gateway/pkg/lifecycle"
+	"github.com/spechtlabs/ai-gateway/pkg/mcp/change"
 	mcpendpoint "github.com/spechtlabs/ai-gateway/pkg/mcp/endpoint"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/issuer"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/journal"
@@ -76,7 +77,7 @@ func (app *App) Serve(ctx context.Context, settings *config.Config) humane.Error
 	mux.Handle("GET /metrics", private(settings.Server.PublicURL, inference.signals.meters.Handler()))
 	inference.register(mux)
 
-	runErr := lifecycle.NewServer(settings.Server.Listen, mux, inference.signals.Logger, serveOptions(settings, inference.ready)...).Run(ctx)
+	runErr := lifecycle.NewServer(settings.Server.Listen, mux, inference.signals.Logger, serveOptions(settings, inference.ready, inference.drain)...).Run(ctx)
 
 	inference.flush(ctx)
 
@@ -85,8 +86,13 @@ func (app *App) Serve(ctx context.Context, settings *config.Config) humane.Error
 
 // serveOptions are how a server that answers inference requests starts and
 // stops.
-func serveOptions(settings *config.Config, ready func() bool) []lifecycle.Option {
+func serveOptions(settings *config.Config, ready func() bool, drain func()) []lifecycle.Option {
+	if drain == nil {
+		drain = func() {}
+	}
+
 	return []lifecycle.Option{
+		lifecycle.WithOnShutdown(drain),
 		lifecycle.WithReadiness(ready),
 		// Probes that were written for LiteLLM ask here.
 		lifecycle.WithProbePaths("/health/liveliness", "/health/readiness"),
@@ -152,7 +158,7 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 	go lifecycle.Loop(background, "count unlisted refusals", refused.Interval, signals.Logger, handlers.denied.Flush)
 	go handlers.mirror.Run(background)
 
-	handlers.publishKey(background, signals)
+	inference.drain = handlers.listen(background, store, signals)
 
 	inference.register = func(mux *http.ServeMux) {
 		handlers.inference.Register(mux)
@@ -275,6 +281,32 @@ type handlers struct {
 	calls    *journal.Recorder
 	mirror   *shadow.Mirror
 	replay   *shadow.Replay
+}
+
+// listen starts what the MCP servers and clients of this replica need in
+// the background: saying that its signing key is in use, and passing the
+// news that somebody's tools changed on to the clients that wait for it.
+// It returns what ends their streams when the replica stops taking
+// requests.
+func (handlers *handlers) listen(ctx context.Context, feed state.Feed, signals *signals) func() {
+	handlers.publishKey(ctx, signals)
+
+	if handlers.tools == nil {
+		return nil
+	}
+
+	go lifecycle.Loop(ctx, "tell clients that tools changed", change.Every, signals.Logger, change.NewWatcher(feed, handlers.tools.Changed).Poll)
+
+	return handlers.tools.Drain
+}
+
+// changed tells the MCP clients that wait for it that the tools of every
+// server may be others: an administrator approved some, took some back or
+// switched something off or on.
+func (handlers *handlers) changed() {
+	if handlers.tools != nil {
+		handlers.tools.Changed(change.Change{})
+	}
 }
 
 // publishKey goes on saying that the replica's signing key is in use, if

@@ -76,7 +76,12 @@ type Handler struct {
 	blocked  func() map[string]string
 	stops    Stops
 	under    openings
-	clock    func() time.Time
+
+	// hearing are the clients that wait for news of their tools, and
+	// listening how long one of their streams stays open.
+	hearing   listeners
+	listening time.Duration
+	clock     func() time.Time
 
 	// mail and kept carry a person's answers to a server's questions
 	// between replicas. patience is how long a person has, and poll how
@@ -136,12 +141,21 @@ func WithKeepAlive(interval time.Duration) Option {
 	return func(handler *Handler) { handler.beat = interval }
 }
 
+// WithListenLifetime sets how long a stream stays open on which a client
+// waits for news of its tools, for tests.
+func WithListenLifetime(lifetime time.Duration) Option {
+	return func(handler *Handler) { handler.listening = lifetime }
+}
+
 // New returns a handler for the servers.
 func New(verifier identity.Verifier, servers map[string]Server, policy *access.Policy, logger *otelzap.Logger, options ...Option) *Handler {
 	handler := &Handler{
 		verifier: verifier, servers: servers, access: policy, logger: logger,
 		blocked: func() map[string]string { return nil }, stops: nothingStopped{}, clock: time.Now, version: "dev", beat: keepAlive, patience: inputWait, poll: inputPoll, lease: parkLease,
+		listening: listenLifetime,
 	}
+
+	handler.hearing.closing = make(chan struct{})
 
 	for _, option := range options {
 		option(handler)
@@ -158,12 +172,12 @@ func (handler *Handler) Register(mux *http.ServeMux) {
 	// The stream a client of the older revisions opens for messages that
 	// belong to no request. The gateway has none to send, and the
 	// protocol's answer to that is 405.
-	mux.HandleFunc("GET /mcp/{"+serverValue+"}", handler.noStream)
+	mux.HandleFunc("GET /mcp/{"+serverValue+"}", handler.listenTo)
 
 	// All servers of a person as one.
 	mux.HandleFunc("POST /mcp", handler.postAll)
 	mux.HandleFunc("DELETE /mcp", handler.endAll)
-	mux.HandleFunc("GET /mcp", handler.noStreamAll)
+	mux.HandleFunc("GET /mcp", handler.listenToAll)
 
 	handler.registerSignIn(mux)
 }
@@ -176,14 +190,10 @@ func (handler *Handler) endAll(writer http.ResponseWriter, request *http.Request
 	}
 }
 
-func (handler *Handler) noStreamAll(writer http.ResponseWriter, request *http.Request) {
-	if _, admitted := handler.admitAll(writer, request); !admitted {
-		return
+func (handler *Handler) listenToAll(writer http.ResponseWriter, request *http.Request) {
+	if from, admitted := handler.admitAll(writer, request); admitted {
+		handler.attend(writer, request, from)
 	}
-
-	writer.Header().Set("Allow", "POST, DELETE")
-	refuse(writer, http.StatusMethodNotAllowed, nil, rpc.CodeInvalidRequest, humane.New("This server sends nothing outside of answers.",
-		"Send requests with POST."))
 }
 
 // caller is who sent a request and what for.
@@ -315,15 +325,12 @@ func (handler *Handler) post(writer http.ResponseWriter, request *http.Request) 
 		zap.Int("status", status), zap.Duration("duration", handler.clock().Sub(started)))
 }
 
-// noStream answers the GET of the older revisions.
-func (handler *Handler) noStream(writer http.ResponseWriter, request *http.Request) {
-	if _, admitted := handler.admit(writer, request); !admitted {
-		return
+// listenTo answers the GET of the older revisions: a stream that says
+// when the tools of the server changed.
+func (handler *Handler) listenTo(writer http.ResponseWriter, request *http.Request) {
+	if from, admitted := handler.admit(writer, request); admitted {
+		handler.attend(writer, request, from)
 	}
-
-	writer.Header().Set("Allow", "POST, DELETE")
-	refuse(writer, http.StatusMethodNotAllowed, nil, rpc.CodeInvalidRequest, humane.New("This server sends nothing outside of answers.",
-		"Send requests with POST."))
 }
 
 // end closes a session of the older revisions.

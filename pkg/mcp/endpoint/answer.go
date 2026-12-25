@@ -54,6 +54,8 @@ func (handler *Handler) dispatch(writer http.ResponseWriter, request *http.Reque
 		return handler.initialize(writer, request, passing)
 	case message.Method == rpc.MethodDiscover:
 		return handler.discover(writer, request, passing)
+	case message.Method == rpc.MethodListen && passing.era.modern:
+		return handler.subscribe(writer, request, passing)
 	case message.Method == rpc.MethodToolsList && passing.server.Pinned && handler.tools != nil:
 		return handler.listTools(writer, request, passing)
 	case message.Method == rpc.MethodToolsCall && handler.tools != nil:
@@ -130,9 +132,10 @@ func (handler *Handler) discover(writer http.ResponseWriter, request *http.Reque
 	return http.StatusOK
 }
 
-// offered returns the capabilities the gateway passes on. Changes of a
-// list and subscriptions travel on a stream the gateway doesn't offer, so
-// those flags are left out.
+// offered returns the capabilities the gateway passes on. The gateway
+// says itself when the tools a person gets have changed. What a server
+// says about its other lists is not passed on, so those flags are left
+// out.
 func offered(capabilities json.RawMessage) map[string]any {
 	var declared map[string]json.RawMessage
 
@@ -144,6 +147,10 @@ func offered(capabilities json.RawMessage) map[string]any {
 		if _, has := declared[name]; has {
 			passed[name] = map[string]any{}
 		}
+	}
+
+	if _, has := passed[fieldTools]; has {
+		passed[fieldTools] = map[string]any{fieldListChanged: true}
 	}
 
 	return passed

@@ -275,6 +275,8 @@ func (handler *Handler) answerAll(writer http.ResponseWriter, request *http.Requ
 		write(writer, http.StatusOK, rpc.Result(message.ID, encoded))
 	case message.Method == rpc.MethodToolsList:
 		return handler.listAll(writer, request, passing)
+	case message.Method == rpc.MethodListen && passing.era.modern:
+		return handler.subscribe(writer, request, passing)
 	default:
 		refuse(writer, http.StatusNotFound, message.ID, rpc.CodeNoMethod, humane.New("The combined address has tools and nothing else.",
 			"Connect to `/mcp/<server>` for a server's resources and prompts."))
@@ -286,7 +288,7 @@ func (handler *Handler) answerAll(writer http.ResponseWriter, request *http.Requ
 }
 
 func combinedCapabilities() map[string]any {
-	return map[string]any{fieldTools: map[string]any{}}
+	return map[string]any{fieldTools: map[string]any{fieldListChanged: true}}
 }
 
 func (handler *Handler) combinedInfo() map[string]any {
@@ -423,7 +425,7 @@ func (handler *Handler) page(ctx context.Context, passing exchange, server Serve
 	// The gateway's own request, in the form of the older revisions. The
 	// client to the server puts it into the server's.
 	encoded, _ := json.Marshal(params)
-	asked := rpc.Message{Version: "2.0", ID: json.RawMessage(`"aigw-list"`), Method: rpc.MethodToolsList, Params: encoded}
+	asked := rpc.Message{Version: rpc.Version, ID: json.RawMessage(`"aigw-list"`), Method: rpc.MethodToolsList, Params: encoded}
 	body, _ := json.Marshal(asked)
 
 	answer, sendErr := server.Client.Send(ctx, upstream.Call{Owner: owner(passing.caller, passing.era), User: passing.principal.ID, Message: asked, Body: body, Input: passing.era.input})

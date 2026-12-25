@@ -799,10 +799,36 @@ The streams of [the older transport](#servers-of-the-older-transport) can't be s
 
 | Passed on | Answered by the gateway | Not offered |
 |---|---|---|
-| Tools, resources, prompts, completions | `server/discover`, `initialize`, `ping` | The stream for messages outside of answers (`GET`, answered with 405) |
-| Progress, on the stream of the call | Comment lines every 20 seconds while a stream is silent | Notices that a list changed |
+| Tools, resources, prompts, completions | `server/discover`, `initialize`, `ping` | A server's own notices that a list changed |
+| Progress, on the stream of the call | Comment lines every 20 seconds while a stream is silent | Notices about resources and prompts |
+| | [The notice that your tools changed](#when-your-tools-change) | |
 | A modern client's bytes to a modern server, unchanged | Errors, as JSON-RPC with the next step in the message | Sampling, roots, logging |
 | A server's questions for the person, in every pairing of revisions | A server's `ping` | |
+
+### When your tools change
+
+The tools a person gets can change without the server changing anything.
+They sign in at a server or lose the sign-in, an administrator approves tools or takes them back, or somebody switches a server off or on.
+The gateway knows of each of these, and tells the clients that wait for it, so that their list is right within about a second and not when its lifetime ends.
+
+A client of the older revisions waits with a `GET` at the address of its session.
+A modern client sends `subscriptions/listen` and asks for `toolsListChanged`.
+Both get `notifications/tools/list_changed`, and ask for the list again.
+The gateway announces `listChanged` for tools, so a client knows it can wait.
+At [the combined address](#all-servers-at-one-address) a client hears of every server.
+
+The news travels through Redis from the replica where the change happened to the one that holds the stream.
+It is a hint and no more.
+A client that missed it, because Redis was away or its stream had just closed, asks again when the lifetime of its list ends, as a client without a stream does.
+
+A stream stays open for 15 minutes, with a comment line every 20 seconds.
+Then the gateway closes it and the client opens the next one, which shows that its token still counts.
+A replica that shuts down closes its streams at once, and tells a modern client that it did so on purpose.
+One person can hold 16 streams on a replica, and the one after that is answered with 429.
+A burst of changes within 200 milliseconds is one notice.
+
+What a server says about its own lists is not passed on.
+A server that adds a tool while it runs is seen when the list is asked for again, and for [pinned tools](#approve-its-tools) when an administrator has approved the new one.
 
 ### When a server asks the person something
 

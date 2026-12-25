@@ -93,7 +93,7 @@ func (app *App) All(ctx context.Context, path string, migrate bool) humane.Error
 	defer stopWork()
 
 	server := lifecycle.NewServer(settings.Server.Listen, together(settings, inference, jobs, people), logger,
-		serveOptions(settings, func() bool { return inference.ready() && people.ready() })...)
+		serveOptions(settings, func() bool { return inference.ready() && people.ready() }, inference.drain)...)
 
 	// Stop taking requests and let open streams finish.
 	runErr := server.Run(ctx)

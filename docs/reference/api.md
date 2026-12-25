@@ -30,8 +30,8 @@ With MCP servers, the gateway speaks the Model Context Protocol over Streamable 
 
 | Address | What it is |
 |---|---|
-| `POST /mcp/{server}` | [One MCP server](../guides/mcp-servers.md), for whoever may use it. `DELETE` ends a session of the older revisions, and `GET` answers 405, because the gateway sends nothing outside of answers |
-| `POST /mcp` | [All servers of the caller as one](../guides/mcp-servers.md#all-servers-at-one-address), with tools named `<server>_<tool>`. Tools only |
+| `POST /mcp/{server}` | [One MCP server](../guides/mcp-servers.md), for whoever may use it. `DELETE` ends a session of the older revisions, and `GET` with a session opens [the stream that says when the tools changed](../guides/mcp-servers.md#when-your-tools-change) |
+| `POST /mcp` | [All servers of the caller as one](../guides/mcp-servers.md#all-servers-at-one-address), with tools named `<server>_<tool>`. Tools only. `?tools=search` shows [two tools in place of all](../guides/mcp-servers.md#two-tools-in-place-of-all) |
 
 It also lists them as [an MCP registry](../guides/mcp-servers.md#clients-that-read-a-registry) does:
 

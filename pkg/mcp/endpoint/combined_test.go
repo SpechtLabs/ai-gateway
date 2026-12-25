@@ -81,7 +81,7 @@ func TestTheCombinedList(t *testing.T) {
 			if tc.older {
 				status, opened, answer := built.send(t, all, tc.token, nil,
 					`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`)
-				if status != http.StatusOK || !strings.Contains(string(answer), `"capabilities":{"tools":{}}`) || !strings.Contains(string(answer), `"name":"aigw"`) {
+				if status != http.StatusOK || !strings.Contains(string(answer), `"capabilities":{"tools":{"listChanged":true}}`) || !strings.Contains(string(answer), `"name":"aigw"`) {
 					t.Fatalf("initialize: status %d, body %s", status, answer)
 				}
 
@@ -218,7 +218,7 @@ func TestWhatTheCombinedAddressRefuses(t *testing.T) {
 		{name: "everything is off", token: evaToken, method: rpc.MethodToolsList, stops: &switches{off: &stop.Stop{Reason: "incident"}}, wantStatus: http.StatusServiceUnavailable, want: "The reason they gave: incident."},
 		{name: "resources", token: evaToken, method: "resources/list", wantStatus: http.StatusNotFound, want: "for a server's resources and prompts"},
 		{name: "prompts", token: evaToken, method: "prompts/list", wantStatus: http.StatusNotFound, want: "tools and nothing else"},
-		{name: "what it is", token: evaToken, method: rpc.MethodDiscover, wantStatus: http.StatusOK, want: `"capabilities":{"tools":{}}`},
+		{name: "what it is", token: evaToken, method: rpc.MethodDiscover, wantStatus: http.StatusOK, want: `"capabilities":{"tools":{"listChanged":true}}`},
 		{name: "a ping", token: evaToken, method: rpc.MethodPing, wantStatus: http.StatusOK, want: `"result":{}`},
 	}
 

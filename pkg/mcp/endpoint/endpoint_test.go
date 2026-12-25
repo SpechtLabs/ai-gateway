@@ -304,8 +304,9 @@ func TestDiscoverDescribesTheServer(t *testing.T) {
 				t.Errorf("got %+v", result)
 			}
 
-			if tools, has := result.Capabilities["tools"]; !has || len(tools) != 0 {
-				t.Errorf("capabilities %v: tools must be there, without the flag for changes", result.Capabilities)
+			// The gateway says itself when a person's tools changed.
+			if tools := result.Capabilities["tools"]; len(tools) != 1 || tools["listChanged"] != true {
+				t.Errorf("capabilities %v: tools must be there, with the flag for changes and no other", result.Capabilities)
 			}
 
 			if result.Instructions != "A server for tests." || result.Meta[rpc.MetaServerInfo]["name"] != "mock-"+server {
@@ -475,7 +476,8 @@ func TestWhatTheGatewayAnswersItself(t *testing.T) {
 
 	_ = answer.Body.Close()
 
-	if answer.StatusCode != http.StatusMethodNotAllowed {
-		t.Errorf("GET: %d", answer.StatusCode)
+	// A stream belongs to a session, and this GET names none.
+	if answer.StatusCode != http.StatusNotFound {
+		t.Errorf("GET without a session: %d", answer.StatusCode)
 	}
 }

@@ -40,6 +40,9 @@ type Server struct {
 	timeout  time.Duration
 	logger   *otelzap.Logger
 
+	// ending is called when the server stops taking requests.
+	ending []func()
+
 	// alive and able are further paths with the answers of `/healthz` and
 	// `/readyz`.
 	alive, able []string
@@ -72,6 +75,14 @@ func WithDrainTimeout(timeout time.Duration) Option {
 	return func(server *Server) { server.timeout = timeout }
 }
 
+// WithOnShutdown calls a function when the server stops taking requests,
+// after the drain delay and before it waits for the open ones. It is for
+// ending streams that would otherwise wait for a client until the drain
+// timeout.
+func WithOnShutdown(end func()) Option {
+	return func(server *Server) { server.ending = append(server.ending, end) }
+}
+
 // NewServer returns a server for the mux, and adds `/healthz` and `/readyz`
 // to it.
 func NewServer(address string, mux *http.ServeMux, logger *otelzap.Logger, options ...Option) *Server {
@@ -92,6 +103,10 @@ func NewServer(address string, mux *http.ServeMux, logger *otelzap.Logger, optio
 
 	for _, option := range options {
 		option(server)
+	}
+
+	for _, end := range server.ending {
+		server.server.RegisterOnShutdown(end)
 	}
 
 	for _, path := range append([]string{"/healthz"}, server.alive...) {

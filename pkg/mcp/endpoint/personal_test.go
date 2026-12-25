@@ -149,7 +149,7 @@ func TestBeforeAPersonConnects(t *testing.T) {
 		params string
 		wants  []string
 	}{
-		{name: "discover", method: rpc.MethodDiscover, wants: []string{`"supportedVersions":["2026-07-28"]`, `"tools":{}`, link, `"ttlMs":5000`, `"title":"Tracker"`}},
+		{name: "discover", method: rpc.MethodDiscover, wants: []string{`"supportedVersions":["2026-07-28"]`, `"tools":{"listChanged":true}`, link, `"ttlMs":5000`, `"title":"Tracker"`}},
 		{name: "the tool list", method: rpc.MethodToolsList, wants: []string{`"name":"connect"`, link, `"resultType":"complete"`, `"ttlMs":5000`}},
 		{name: "the connect tool", method: rpc.MethodToolsCall, params: `"name":"connect","arguments":{}`, wants: []string{link, `"isError":false`, "aigw mcp connect modern"}},
 		{name: "another tool", method: rpc.MethodToolsCall, params: `"name":"whoami","arguments":{}`, wants: []string{link, `"isError":true`, "haven't connected Tracker"}},

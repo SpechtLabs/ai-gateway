@@ -290,3 +290,62 @@ func TestLease(t *testing.T) {
 		t.Errorf("after a failed renewal: %v, held = %t", renewErr, lease.Held())
 	}
 }
+
+// A stream that waits for news never ends by itself. The server tells
+// whoever holds it when it stops taking requests, so that draining takes
+// as long as the open requests need and not the whole timeout.
+func TestAStreamIsToldThatTheServerStops(t *testing.T) {
+	t.Parallel()
+
+	listener, listenErr := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if listenErr != nil {
+		t.Fatal(listenErr)
+	}
+
+	address := listener.Addr().String()
+	_ = listener.Close()
+
+	entered, ending := make(chan struct{}), make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /stream", func(writer http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		<-ending
+
+		_, _ = writer.Write([]byte("ended on purpose"))
+	})
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	finished := make(chan humane.Error, 1)
+	server := lifecycle.NewServer(address, mux, newLogger(), lifecycle.WithDrainTimeout(30*time.Second), lifecycle.WithOnShutdown(func() { close(ending) }))
+
+	go func() { finished <- server.Run(ctx) }()
+
+	awaitStatus(t, "http://"+address+"/readyz", http.StatusOK)
+
+	stream := make(chan string, 1)
+
+	go func() {
+		_, body := get(t, "http://"+address+"/stream")
+		stream <- body
+	}()
+
+	<-entered
+
+	started := time.Now()
+
+	stop()
+
+	if body := <-stream; body != "ended on purpose" {
+		t.Errorf("the stream ended with %q", body)
+	}
+
+	if runErr := <-finished; runErr != nil {
+		t.Errorf("Run() = %v", runErr)
+	}
+
+	if took := time.Since(started); took > 10*time.Second {
+		t.Errorf("draining took %s, as if nobody had told the stream", took)
+	}
+}

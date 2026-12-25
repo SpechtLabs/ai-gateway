@@ -61,13 +61,21 @@ func (serving *serving) mcp(ctx context.Context, found *handlers) (*mcpendpoint.
 		// A replica that doesn't know what is approved yet would tell a
 		// client that a server has no tools, and the client would keep
 		// that. So it isn't ready before it knows.
-		serving.watcher.Require(state.DocumentTools, book.Load)
+		serving.watcher.Require(state.DocumentTools, func(content []byte) humane.Error {
+			defer found.changed()
+
+			return book.Load(content)
+		})
 	}
 
 	// What administrators switched off. A replica that has not seen the
 	// document yet stops nothing: a switch is the exception.
 	stops := stop.NewBoard(time.Now)
-	serving.watcher.Handle(state.DocumentStops, stops.Load)
+	serving.watcher.Handle(state.DocumentStops, func(content []byte) humane.Error {
+		defer found.changed()
+
+		return stops.Load(content)
+	})
 
 	found.calls = journal.New(serving.calls, journal.WithLogger(serving.signals.Logger),
 		journal.WithDropped(serving.metrics.CallDropped), journal.WithCounted(serving.metrics.ToolCall))

@@ -26,6 +26,9 @@ const (
 	Oldest = "2025-03-26"
 )
 
+// Version is the version of JSON-RPC every message names.
+const Version = "2.0"
+
 // The methods the gateway treats by name.
 const (
 	MethodDiscover      = "server/discover"
@@ -33,6 +36,7 @@ const (
 	MethodInitialized   = "notifications/initialized"
 	MethodCancelled     = "notifications/cancelled" //nolint:misspell // the protocol spells it this way
 	MethodPing          = "ping"
+	MethodListen        = "subscriptions/listen"
 	MethodToolsList     = "tools/list"
 	MethodToolsCall     = "tools/call"
 	MethodResourcesList = "resources/list"
@@ -134,7 +138,7 @@ func hasID(id json.RawMessage) bool {
 func Parse(body []byte) (Message, bool) {
 	var message Message
 
-	if decodeErr := json.Unmarshal(body, &message); decodeErr != nil || message.Version != "2.0" {
+	if decodeErr := json.Unmarshal(body, &message); decodeErr != nil || message.Version != Version {
 		return Message{}, false
 	}
 

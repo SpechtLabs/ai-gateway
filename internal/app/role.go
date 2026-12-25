@@ -30,6 +30,10 @@ type role struct {
 	// that are no part of answering.
 	work func(ctx context.Context)
 
+	// drain ends the streams on which clients wait for news, when the
+	// role stops taking requests. It is nil for a role without such.
+	drain func()
+
 	// flush sends on what the role still holds, after the last request. The
 	// worker's waits for its jobs to do so, and they have to be running.
 	flush func(ctx context.Context)

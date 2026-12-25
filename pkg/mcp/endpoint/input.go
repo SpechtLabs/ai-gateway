@@ -423,7 +423,7 @@ func (told *talk) relay(asked rpc.Message) bool {
 func giveUp(id json.RawMessage) []byte {
 	// Raw JSON and a string always encode.
 	params, _ := json.Marshal(map[string]any{"requestId": id, "reason": "Nobody answered the question."})
-	encoded, _ := json.Marshal(rpc.Message{Version: "2.0", Method: rpc.MethodCancelled, Params: params})
+	encoded, _ := json.Marshal(rpc.Message{Version: rpc.Version, Method: rpc.MethodCancelled, Params: params})
 
 	return encoded
 }
@@ -544,7 +544,7 @@ func (told *talk) ask(requests map[string]json.RawMessage) (map[string]json.RawM
 
 		// Strings and raw JSON always encode.
 		id, _ := json.Marshal(askPrefix + told.nonce + "." + strconv.Itoa(told.sent))
-		encoded, _ := json.Marshal(rpc.Message{Version: "2.0", ID: id, Method: asked.Method, Params: asked.Params})
+		encoded, _ := json.Marshal(rpc.Message{Version: rpc.Version, ID: id, Method: asked.Method, Params: asked.Params})
 
 		told.send(encoded)
 	}
