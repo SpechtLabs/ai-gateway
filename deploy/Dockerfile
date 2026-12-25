@@ -4,7 +4,7 @@
 #
 # The build stages run on the machine's own platform and cross-compile, so an
 # image for another platform takes no emulation.
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-alpine AS web
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0-alpine AS web
 WORKDIR /src/web
 COPY web/package.json web/bun.lock web/bunfig.toml ./
 RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile
