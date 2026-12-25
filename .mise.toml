@@ -16,7 +16,7 @@ jq = "1.8.2"
 # The web UI, the documentation website and the Markdown linter run on bun,
 # and the repository needs no node. Keep in lockstep with packageManager in
 # web/package.json and deploy/Dockerfile.
-bun = "1.4.5"
+bun = "1.5.0"
 
 # Releases.
 goreleaser = "2.20.6"
