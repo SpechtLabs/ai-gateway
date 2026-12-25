@@ -23,7 +23,7 @@ goreleaser = "2.20.6"
 syft = "1.58.0"
 
 # The deployment files.
-opentofu = "1.13.11"
+opentofu = "1.13.13"
 tflint = "0.66.0"
 kustomize = "5.8.3"
 kubeconform = "0.8.0"
