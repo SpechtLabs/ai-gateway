@@ -18,6 +18,8 @@ The same metrics leave through OTLP if an endpoint is set.
 | `aigw_requests_degraded_total` | | Requests decided without Redis |
 | `aigw_mcp_tool_calls_total` | `server`, `decision` | Calls of tools of MCP servers. `decision` is `allowed`, `flagged`, `redacted` or `denied`. The tool is no label, because a client chooses its name; the [log of tool calls](../guides/mcp-servers.md#see-what-was-called) has it |
 | `aigw_mcp_tool_call_duration_seconds` | `server`, `decision` | Time until the last byte of the answer to a tool call, streamed answers included |
+| `aigw_mcp_open_requests` | | Requests to MCP servers under way on this replica. A stream counts for as long as it is open, the ones of the next row included |
+| `aigw_mcp_listening_streams` | | Streams on which MCP clients wait to hear that their tools changed, on this replica. One person has 16 at most |
 | `aigw_mcp_call_records_dropped_total` | | Records of tool calls that were lost on the way to Redis. The calls are still counted in `aigw_mcp_tool_calls_total`; only their line in the log is missing |
 | `aigw_refusal_records_dropped_total` | | Records of refused requests that were lost on the way to Redis, because it was slow or away. The refusals are still counted in `aigw_requests_refused_total`; only their entry in the list of refusals is missing |
 | `aigw_open_requests` | | Requests in flight on this replica |

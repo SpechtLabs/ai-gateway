@@ -155,24 +155,15 @@ func (app *App) openServe(ctx context.Context, settings *config.Config, connecti
 	go lifecycle.Loop(background, "refresh snapshot", app.refresh, signals.Logger, serving.refresh(handlers))
 	go lifecycle.Loop(background, "settle late", flushInterval, signals.Logger, shared.Flush)
 	go lifecycle.Loop(background, "count refusals", refused.Interval, signals.Logger, serving.refusals.Flush)
-	go lifecycle.Loop(background, "count unlisted refusals", refused.Interval, signals.Logger, handlers.denied.Flush)
-	go handlers.mirror.Run(background)
 
-	inference.drain = handlers.listen(background, store, signals)
-
-	inference.register = func(mux *http.ServeMux) {
-		handlers.inference.Register(mux)
-
-		if handlers.tools != nil {
-			handlers.tools.Register(mux)
-			handlers.registry.Register(mux)
-		}
-
-		if handlers.signed != nil {
-			mux.Handle("GET "+signer.Path, handlers.signed)
-		}
-		handlers.registerReplay(mux)
+	drain, listenErr := handlers.listen(background, store, signals)
+	if listenErr != nil {
+		return inference.failed(ctx, listenErr)
 	}
+
+	inference.drain = drain
+
+	inference.register = handlers.register
 	inference.ready = func() bool {
 		return watcher.Informed() && (lease.Held() || (shared.Away() && !shared.Expired()))
 	}
@@ -283,21 +274,54 @@ type handlers struct {
 	replay   *shadow.Replay
 }
 
+// register adds everything the replica answers to the mux.
+func (handlers *handlers) register(mux *http.ServeMux) {
+	handlers.inference.Register(mux)
+
+	if handlers.tools != nil {
+		handlers.tools.Register(mux)
+		handlers.registry.Register(mux)
+	}
+
+	if handlers.signed != nil {
+		mux.Handle("GET "+signer.Path, handlers.signed)
+	}
+
+	handlers.registerReplay(mux)
+}
+
 // listen starts what the MCP servers and clients of this replica need in
 // the background: saying that its signing key is in use, and passing the
 // news that somebody's tools changed on to the clients that wait for it.
 // It returns what ends their streams when the replica stops taking
-// requests.
-func (handlers *handlers) listen(ctx context.Context, feed state.Feed, signals *signals) func() {
+// requests. Two metrics say how much of it is going on. The records of
+// refused requests and the copies for a shadow run leave from here too.
+func (handlers *handlers) listen(ctx context.Context, feed state.Feed, signals *signals) (func(), humane.Error) {
+	go lifecycle.Loop(ctx, "count unlisted refusals", refused.Interval, signals.Logger, handlers.denied.Flush)
+	go handlers.mirror.Run(ctx)
+
 	handlers.publishKey(ctx, signals)
 
 	if handlers.tools == nil {
-		return nil
+		return nil, nil
+	}
+
+	for _, watched := range []struct {
+		name, description string
+		read              func() int
+	}{
+		{"aigw_mcp_open_requests", "Requests to MCP servers under way on this replica.", handlers.tools.Open},
+		{"aigw_mcp_listening_streams", "Streams on which MCP clients wait to hear that their tools changed, on this replica.", handlers.tools.Listening},
+	} {
+		watchErr := signals.meters.Watch(watched.name, watched.description, func() []metric.Value { return []metric.Value{{Number: float64(watched.read())}} })
+		if watchErr != nil {
+			return nil, watchErr
+		}
 	}
 
 	go lifecycle.Loop(ctx, "tell clients that tools changed", change.Every, signals.Logger, change.NewWatcher(feed, handlers.tools.Changed).Poll)
 
-	return handlers.tools.Drain
+	return handlers.tools.Drain, nil
 }
 
 // changed tells the MCP clients that wait for it that the tools of every
