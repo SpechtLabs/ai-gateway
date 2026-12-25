@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -115,7 +116,20 @@ func listening(ctx context.Context, bearer, path string) <-chan string {
 var _ = Describe("MCP servers", func() {
 	var eva string
 
-	BeforeEach(func() { eva = token(unique("mcp"), "engineering,oncall") })
+	BeforeEach(func() {
+		eva = token(unique("mcp"), "engineering,oncall")
+
+		// A spec that ran before may have emptied Redis or started new
+		// replicas. A replica says every ten seconds which key it signs
+		// with, and until then the signed server refuses its tokens.
+		Eventually(func(g Gomega) {
+			for range 6 {
+				g.Expect(said(echo(eva, "/mcp/signed", "echo", "ready"))).To(ContainSubstring("ready"))
+			}
+
+			g.Expect(names(modernMCP(eva, "/mcp", "tools/list", ""))).To(ContainElement("signed_echo"))
+		}).WithTimeout(time.Minute).WithPolling(500 * time.Millisecond).Should(Succeed())
+	})
 
 	It("tells nobody without a sign-in what is there", func() {
 		for _, path := range []string{"/mcp/modern", "/mcp", "/mcp?tools=search", "/v0.1/servers"} {

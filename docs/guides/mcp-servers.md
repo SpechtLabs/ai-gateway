@@ -270,6 +270,8 @@ A replica replaces its key once a day.
 A server has to load the keys again when a token names a key it doesn't know, which libraries for JWTs do by themselves.
 
 While Redis is away, a replica hands out its own key and the others it saw last.
+A Redis that comes back empty has every key again within ten seconds, which is how often a replica says which key it signs with.
+Until then a server may refuse the tokens of a replica whose key it can't find, and the call fails with the server's 401.
 A replica that starts during that time signs with a key the others can't hand out, so a server may refuse its tokens until Redis is back.
 
 ### A token exchanged for the person's own

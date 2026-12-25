@@ -35,7 +35,11 @@ const (
 	Lifetime = 5 * time.Minute
 
 	// PublishEvery is how often a replica says that its key is in use.
-	PublishEvery = time.Minute
+	// It is also how long a server refuses this replica's tokens after
+	// Redis lost its data, which the end-to-end suite found: until the
+	// key is back with the others, nobody can check a token signed with
+	// it. One small write every ten seconds is a low price for that.
+	PublishEvery = 10 * time.Second
 
 	// rotateAfter is how long a replica signs with one key.
 	rotateAfter = 24 * time.Hour
