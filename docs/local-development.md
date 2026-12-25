@@ -302,3 +302,31 @@ In this stack they are in Postgres for 72 hours, as the warning under [Open the 
 The same lines are in Grafana under Explore, Loki, where `{service_name="aigw"} |= "019b76da-a800-79dd-84e4-61268c8034f5"` finds a request on every replica at once.
 For a refused token, the line `token refused` has the `cause`.
 [Troubleshooting](guides/troubleshooting.md) lists every refusal by its status and message.
+
+## After an update of Postgres
+
+The stack keeps its database in a Docker volume, and a new major version of Postgres doesn't start on the files of the one before.
+`mise run dev:up` then ends with `container aigw-postgres-1 exited (1)`, and `docker logs aigw-postgres-1` names the directory of the old version.
+
+If nothing in the stack is worth keeping, delete its data and start again:
+
+```bash
+mise run dev:down
+mise run dev:up
+```
+
+To keep the data, dump it with the old version before you start the new one.
+Replace `18` with the version the logs name:
+
+```bash
+docker run -d --name aigw-pg-old -v aigw_postgres:/var/lib/postgresql -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18-alpine
+docker exec aigw-pg-old pg_dumpall -U postgres > aigw-local.sql
+docker rm -f aigw-pg-old
+docker run --rm -v aigw_postgres:/var/lib/postgresql alpine rm -rf /var/lib/postgresql/18
+docker compose -f deploy/compose.yaml up -d --wait postgres
+docker exec -i aigw-postgres-1 psql -U postgres -q -f - < aigw-local.sql
+mise run dev:up
+```
+
+The restore reports that the role `postgres` and the database `aigw` exist already, which is expected.
+A deployment's database is no container of this stack, and is upgraded the way its provider describes.
