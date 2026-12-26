@@ -32,7 +32,7 @@ kubeconform = "0.8.0"
 "github:sbdchd/squawk" = "2.76.0"
 
 # Keep in lockstep with github.com/onsi/ginkgo/v2 in go.mod.
-"go:github.com/onsi/ginkgo/v2/ginkgo" = "2.40.1"
+"go:github.com/onsi/ginkgo/v2/ginkgo" = "2.40.2"
 
 [vars]
 ldflags = "-X main.Version=$(git describe --tags --always --dirty 2>/dev/null || echo dev) -X main.Commit=$(git rev-parse --verify --quiet HEAD 2>/dev/null || echo none) -X main.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
