@@ -1,6 +1,5 @@
 ---
 title: How web search works everywhere
-order: 35
 icon: mdi:magnify
 ---
 
@@ -8,6 +7,7 @@ Claude Code and Codex ask the provider to search the web for them.
 Anthropic and OpenAI do that for their own models.
 Claude on Bedrock can't, and models behind Chat Completions, such as Kimi or GLM, have no such tool at all.
 For those the gateway searches itself, through the service in [`webSearch`](../reference/configuration.md#websearch).
+This follows the rule that the gateway [translates a feature where it can instead of stripping it](design-goals.md#translate-instead-of-strip).
 
 ## Who searches
 
@@ -63,10 +63,10 @@ It doesn't need to open a page: the results come with the text that the search s
 - Allowed and blocked domains are checked against every result, whatever the search service returned.
 - `search_context_size` decides how many results the model gets.
 - `external_web_access: false` of Codex asks for an index instead of live pages. AgentCore always searches an index, so there is nothing to set.
-- Requests that need `retention: none` get no search unless `webSearch.retention` says `none` as well.
+- Requests that need [`retention: none`](data.md#zero-data-retention) get no search unless `webSearch.retention` says `none` as well.
 
 ## Cost
 
-Every search costs `webSearch.pricePerThousand` divided by a thousand, and every call of the model costs what it costs.
+Every search costs `webSearch.pricePerThousand` divided by a thousand, and every call of the model costs what it costs, charged to the person's [budgets](budgets.md#what-a-request-costs).
 The usage event has one entry with the sum, the number of searches and the number of calls.
 What Codex is told about the input is the size of the last call alone, because it decides by that number when to compact.

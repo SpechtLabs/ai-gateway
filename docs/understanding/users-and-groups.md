@@ -1,12 +1,12 @@
 ---
 title: Users and groups
-order: 15
 icon: mdi:account-group
 ---
 
 The gateway has no user database that someone fills in.
 A person is whoever presents a valid token of a configured issuer, and what they may do follows from their groups.
 This page explains where users and groups come from, how a token and a SCIM user become one person, and how fast a change in the identity provider arrives.
+[Sign-in without API keys](sign-in.md) explains the token itself, and [Provision users and groups with Entra](../guides/deploy/entra.md) is the guide for SCIM.
 
 ## Who is a user
 
@@ -35,7 +35,7 @@ A person's groups are the union of three sources:
 - the fixed `groups` of the issuer, which everyone of that issuer has,
 - the SCIM groups the person is a direct member of, each under its display name and under its Entra object ID.
 
-Every policy reads this one list as `user.groups`, so a rule doesn't say where a group comes from.
+Every [policy](policies.md) reads this one list as `user.groups`, so a rule doesn't say where a group comes from.
 A rule that names the object ID survives a rename of the group, and a rule that names the display name is easier to read.
 
 `auth.adminGroups`, `auth.viewerGroups` and `auth.contentReaders` are stricter: a SCIM group counts there by its object ID only.
@@ -60,7 +60,7 @@ It never matches two people with different object IDs, so somebody who gets the 
 The link is made about a minute after the person's first request, and it stays when their name changes.
 Without it, a person who is renamed and disabled in one step would be a stranger to the third rule, and a stranger with a valid token gets in.
 The link goes away when the identity provider creates a user with the same name and another `externalId`, or gives a user another object ID, because that is somebody new.
-Until a person has sent a request there is no link, so [map `objectId` to `externalId`](../guides/provision-users-and-groups.md#set-the-attribute-mappings): then the second rule matches from the start and no name matters.
+Until a person has sent a request there is no link, so [map `objectId` to `externalId`](../guides/deploy/entra.md#set-the-attribute-mappings): then the second rule matches from the start and no name matters.
 
 Every replica makes this match for every request, from the directory it has in memory, so it makes no difference whether the person signed in first or SCIM sent them first.
 There is never a second record to merge: usage and budgets are always counted under the ID of the token, and the SCIM user only adds groups and the active flag to it.
@@ -69,7 +69,7 @@ An application that signs in with client credentials has no name claim, so only 
 
 ## How a change arrives
 
-The `admin` role answers SCIM, writes each change to Postgres with an entry in the audit log, and publishes the whole directory to Redis within about a second.
+The [`admin` role](architecture.md) answers SCIM, writes each change to Postgres with an entry in the audit log, and publishes the whole directory to Redis within about a second.
 For 5,000 users in 300 groups that document is about 750 kB, and about 1 MB once all of them have sent a request.
 Replicas of `serve` and `admin` load it every two seconds, so a disabled account or a new membership applies within a few seconds of the identity provider's request, on every replica, without a new token.
 Entra itself runs a cycle about every 40 minutes, which is the larger part of the wait.

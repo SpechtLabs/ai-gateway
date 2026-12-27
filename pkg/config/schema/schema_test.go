@@ -22,7 +22,7 @@ const root = "../../.."
 // notConfigs are the YAML files below the checked directories that are no
 // configuration of the gateway.
 // sketches are pages whose YAML shows parts of a block out of their place.
-var sketches = []string{"docs/plan.md"} //nolint:gochecknoglobals // An immutable table.
+var sketches = []string{"docs/project/design.md"} //nolint:gochecknoglobals // An immutable table.
 
 var notConfigs = map[string]string{ //nolint:gochecknoglobals // An immutable table.
 	"docs/config.example.lock.yaml":        "the lock file of the example, written by `aigw config lock`",

@@ -1,11 +1,11 @@
 ---
 title: How budgets are counted
-order: 20
 icon: mdi:cash-clock
 ---
 
 A budget is a limit in US dollars, a window of time and a set of models, counted per person.
 This page explains which budgets a request meets, whose limit applies, what a request costs, and what happens to the count when something breaks.
+[Give groups models and budgets](../guides/configure/groups-and-budgets.md) and [Give a group a higher budget](../guides/policies/budgets.md) are the guides for setting one up.
 
 ## Which budgets a request meets
 
@@ -35,12 +35,13 @@ The name is historical: it is a window per person, and not one per conversation.
 For each budget, the gateway takes the first of these that exists:
 
 1. The person's own limit from the limits file, whether it is higher or lower than what a rule gives.
-1. The highest limit among the rules of the [budget policy](../reference/policy-gateway-budget.md) that apply to the person, where `unlimited` is higher than every amount.
+1. The highest limit among the rules of the [budget policy](../reference/policies/gateway-budget.md) that apply to the person, where `unlimited` is higher than every amount.
 1. `default`.
 
 A budget without a `default` applies only to the people a rule or the limits file names.
 `unlimited` switches a budget off for someone, and `0` closes the models it covers.
 
+The windows and defaults are inventory and the limits are rules, for the reasons in [Rules and inventory](policies.md).
 That gives you the unusual cases without new concepts.
 To put one person on a monthly window, set them to `unlimited` in the weekly budget and give them a limit in a monthly budget that has no default.
 The example policy does this for pipelines:
@@ -110,7 +111,7 @@ The alternative, reserving an estimate up front, refuses people whose requests w
 
 A request is charged to the windows it started in, also when it ends after midnight on Sunday.
 
-Both steps are one script each in Redis, so two replicas can't both take a person's last slot.
+Both steps are one script each in Redis, the start and the settle of [the request path](request-path.md#the-steps), so two replicas can't both take a person's last slot.
 The settle script remembers what it charged for each request ID, so running it twice adds only the difference.
 [What Redis keeps for a request](#what-redis-keeps-for-a-request) says for how long, and what that costs.
 
@@ -153,7 +154,7 @@ Measured on Valkey 8.1, the keys with 90,000 of them and the event with 50,000:
 | The usage event until a worker wrote it to Postgres | About 1 KB | Seconds. As long as Postgres is down otherwise | Under 1 MB. 373 MB for each hour without Postgres, 9 GB after 24 hours |
 
 The event in that measurement took 1,036 bytes. It had a name, three groups, a program with its version, a session, two tags and two budgets; an event with findings or with several attempts is larger.
-Waiting events are therefore the only thing that fills Redis, and [the operations guide](../guides/operate.md#handle-an-outage) says how long a node lasts.
+Waiting events are therefore the only thing that fills Redis, and [the operations guide](../guides/operate/respond.md#handle-an-outage) says how long a node lasts.
 
 What the hour gives up: a replica that was cut off from Redis for more than an hour, and that holds a settle whose answer it never got, charges that request twice when it returns.
 Both have to happen to the same request, and the charge then counts twice in that person's budget windows. The usage report still shows the request once, because Postgres stores a request under its ID.

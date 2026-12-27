@@ -1,12 +1,12 @@
 ---
 title: How failover keeps a session alive
-order: 30
 icon: mdi:swap-horizontal
 ---
 
 Sending one request to a second provider is easy.
 Sending the tenth turn of a coding session there is hard, because the conversation carries content that only the first provider can read.
 This page explains that problem, what the gateway does about it, and what a move still costs.
+It builds on [How a request travels](request-path.md), which says where in a request an upstream is chosen.
 
 ## The problem: content that belongs to one provider
 
@@ -34,7 +34,7 @@ Three consequences:
 
 - A value from another user is refused. Nobody can paste someone else's conversation into their own session.
 - A value without the envelope has an unknown origin and counts as foreign. That covers sessions that began at another gateway.
-- The key matters. A replica that lacks the key can't read what another replica sealed, which is why [a new key goes out in two rollouts](../guides/operate.md#replace-the-sealing-key), and a lost key loses compacted conversations.
+- The key matters. A replica that lacks the key can't read what another replica sealed, which is why [a new key goes out in two rollouts](../guides/operate/maintain.md), and a lost key loses compacted conversations.
 
 A route with more than one upstream needs a sealing key, and `aigw config validate` says so.
 
@@ -113,6 +113,7 @@ It gets `closedAt` only when a request was answered there again; an answer to a 
 A model that is taken out again before that is still in the same break: the row keeps its `openedAt`, `until` moves on, and `failures` adds up.
 So a row without `closedAt` whose `until` has passed means that nobody has asked for the model since, or that the first request is still running.
 `aigw_failovers_total` counts each move with `from`, `to` and `reason`, and the log line `request moves to another upstream` names the request.
+The [trace of a request](request-path.md#why-a-request-went-where-it-went) says for each upstream why it was called or passed over.
 
 An upstream with `failover: off` sends its errors straight to the client.
 Its failures show up in the health view and never pause it: with nowhere else to send a request, a pause would only replace the provider's answer with the gateway's.
@@ -129,7 +130,7 @@ Whether a model reasons is decided per upstream and model, because the same name
 Without it the answer comes from the lock file: `aigw config resolve` reads what Anthropic's model list and Vercel's model list say about each model, and records where each fact came from.
 A model that neither describes keeps its effort, and the provider answers. Its 400 is better than a request the gateway changed on a guess.
 The one model family the gateway names itself is GPT-4.1, whose own page calls it non-reasoning.
-A model the gateway is wrong about answers with the provider's own 400, which names the parameter, and `capabilities.reasoning: false` or a [`drop` rule](../guides/policies.md#allow-a-format-pair-and-drop-a-parameter) settles it.
+A model the gateway is wrong about answers with the provider's own 400, which names the parameter, and `capabilities.reasoning: false` or a [`drop` rule](../guides/policies/translation.md) settles it.
 
 OpenAI's models go one step further, because they name the parameter they refuse in the error itself, as `unsupported_parameter` or `unsupported_value` with `param`.
 After such an answer from a Responses or Chat Completions upstream, the gateway calls the same upstream once more without that parameter, for at most three parameters per request, and leaves it out for that model for the next hour.
@@ -229,7 +230,7 @@ There is no bouncing back, since every bounce would cost the cache again.
 ## Claude is different
 
 Claude's thinking blocks are signed and pass through unchanged; the gateway never edits them.
-When Codex talks to Claude through translation, the original block travels inside the sealed envelope of a Responses reasoning item and is unpacked on the next turn, so Claude gets back exactly what it wrote.
+When Codex talks to Claude through [translation](translation.md), the original block travels inside the sealed envelope of a Responses reasoning item and is unpacked on the next turn, so Claude gets back exactly what it wrote.
 
 ## Models that show their reasoning
 
@@ -266,9 +267,9 @@ When every upstream of a route is full, the client gets a 429 with `Retry-After`
 
 ## Models that must not move
 
-A route or a `require` rule with `retention: none` narrows a route to the upstreams that prove they store nothing.
+A route or a `require` rule with `retention: none` narrows a route to the upstreams that [prove they store nothing](data.md#zero-data-retention).
 If the only such upstream fails, the request fails with it.
-The gateway never falls back to an upstream without proof, and never to another model: [the answer is a 403](../guides/troubleshooting.md#status-403-refused-by-a-rule) that says the prompt was not sent.
+The gateway never falls back to an upstream without proof, and never to another model: [the answer is a 403](../reference/errors.md) that says the prompt was not sent.
 
 ## Failures seen in other gateways
 

@@ -1,7 +1,7 @@
 # Contributing to ai-gateway
 
 The binding conventions are in `.claude/rules/`: [Go](.claude/rules/go.md), [command layout](.claude/rules/cmd-layout.md) and [Markdown](.claude/rules/markdown.md).
-The design and its reasons are in [Design decisions](docs/plan.md), and what comes next in [the roadmap](docs/roadmap.yml).
+The design and its reasons are in [Design decisions](docs/project/design.md), and what comes next in [the roadmap](docs/roadmap.yml).
 Read the Go rules before a larger change; the linter enforces most of them.
 
 ## Set up
@@ -17,7 +17,7 @@ mise run check
 ```
 
 You need Docker for the local stack and the end-to-end tests.
-[Local development](docs/local-development.md) explains the stack.
+[Local development](docs/guides/develop/local-stack.md) explains the stack.
 
 To run the formatters and linters on every commit:
 

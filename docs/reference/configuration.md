@@ -1,6 +1,5 @@
 ---
 title: Configuration
-order: 5
 icon: mdi:file-cog
 ---
 
@@ -8,11 +7,11 @@ The gateway reads one YAML file, named by `--config` or `AIGW_CONFIG`, or `aigw.
 The value is a path, or `gs://bucket/object#generation` for an object in Cloud Storage.
 
 The file names what exists: issuers, upstreams, models, groups, MCP servers and budgets.
-Who gets which of them and where a request goes is decided by [policies](policies.md), in the directory the key `policies` names.
+Who gets which of them and where a request goes is decided by [policies](policies/index.md), in the directory the key `policies` names.
 
 This page lists every key in the order of [`config.example.yaml`](../config.example.yaml).
 `aigw config schema` prints the same structure as a JSON Schema; where this page and the schema disagree, the schema is right, because it comes from the code.
-[Write the configuration](../guides/configure.md) builds a file step by step.
+[Write your first configuration](../getting-started/first-configuration.md) builds a file step by step, and [Rules and inventory](../understanding/policies.md) explains why the file holds no rules.
 
 ## Rules for the whole file
 
@@ -87,49 +86,17 @@ The gateway keeps running, because nothing is dropped before Redis is full.
 | `redis.ca` | reference | empty | The certificate authorities that signed the certificate of Redis, as PEM with one or more certificates. Empty means the authorities of the system. Needs `tls: true` |
 | `redis.serverName` | string | host of `address` | The name or IP address the certificate has to be for. Needs `tls: true` |
 
-A managed Redis signs its certificate with authorities of its own, which no system knows, so it needs `redis.ca`.
-The reference is read again when a connection opens, at most once a minute, so new authorities count without a restart; connections that are open stay as they are.
-Providers add a new authority long before the old one ends: keep every authority they list in the bundle.
+The reference in `redis.ca` is read again when a connection opens, at most once a minute, so new authorities count without a restart; connections that are open stay as they are.
 If the bundle can't be read for a while, the last one that worked stays in use.
 
 With `redis.ca` set, the gateway checks Redis against that bundle and nothing else, and no other connection trusts it.
 The `SSL_CERT_DIR` environment variable with a directory that holds the certificate still works, and `redis.ca` can stay empty then. It widens the trust, though: every connection of the process accepts a certificate from that authority, the ones to providers and to the identity provider included.
 The same holds for `store.postgres.ca`.
 
-For Memorystore for Redis with in-transit encryption, the TLS port is 6378 and the password is the instance's AUTH string:
+[Use data stores you created yourself](../guides/deploy/google-cloud.md#use-data-stores-you-created-yourself) has the settings for Memorystore for Redis and Memorystore for Valkey.
 
-```yaml
-state:
-  redis:
-    address: "10.0.0.3:6378"
-    password: "gcp-sm://my-project/redis-auth"
-    tls: true
-    ca: "gcp-sm://my-project/redis-ca"
-```
-
-Store every certificate that `gcloud redis instances describe NAME --region REGION` lists under `serverCaCerts` as the secret, one after the other.
-Memorystore for Valkey speaks TLS on its usual port, 6379, and lists its authorities with `gcloud memorystore instances get-certificate-authority`.
-Google's documentation doesn't say which names or addresses these certificates are for.
-Its own Go example dials the instance's IP address and sets no name, which only works if the certificate is for that address, so start without `redis.serverName`.
-If the gateway then reports that the certificate is for another name, the message lists the names it is for; set `redis.serverName` to one of them.
-
-A Memorystore for Valkey with IAM authorization has no password to store.
-Give the service account the role `roles/memorystore.dbConnectionUser` and set the password to `gcp-iam://`:
-
-```yaml
-state:
-  redis:
-    address: "10.0.0.5:6379"
-    password: "gcp-iam://"
-    tls: true
-    ca: "gcp-sm://my-project/valkey-ca"
-```
-
-The gateway then signs in as the user `default` with an access token of the service account, and asks for a current token for every connection it opens.
+With `password: gcp-iam://` the gateway signs in as the user `default` with an access token of the service account, and asks for a current token for every connection it opens.
 A token is valid for an hour and a connection signs in once, so the gateway replaces every connection after half an hour.
-Keep `tls: true`: without it the token crosses the network in the clear.
-Other projects that sign in this way report that Memorystore throttles sign-ins with a token, for example the [README of Envoy's rate limit service](https://github.com/envoyproxy/ratelimit/blob/main/README.md).
-We haven't measured it, so take it as an assumption: replicas that all start in the same second may see a few refused connections before the next attempt works.
 
 ## `store`
 
@@ -150,28 +117,13 @@ The oldest version the gateway is tested with is Postgres 17.
 | `postgres.members` | list | empty | Logins that act as the owner. `aigw migrate` grants them the role |
 | `postgres.migrate` | string | `job` | Who brings the tables up to date. `job`: only `aigw migrate`, and the other roles refuse to start on tables that are too old. `auto`: the `admin` and `worker` roles do it when they start, which suits a small deployment |
 | `keepEvents` | duration | `9600h` | How long single usage events are kept, 400 days by default |
-| `keepRefusals` | duration | `720h` | How long the gateway keeps [why it refused a request](../understanding/request-path.md#why-a-request-went-where-it-went) before it started, 30 days by default. A worker deletes older ones. Zero and negative durations are refused when the gateway starts, because nothing would ever be deleted |
+| `keepRefusals` | duration | `720h` | How long the gateway keeps [why it refused a request](trace-codes.md#the-record-of-a-refused-request) before it started, 30 days by default. A worker deletes older ones. Zero and negative durations are refused when the gateway starts, because nothing would ever be deleted |
 | `content` | string | `none` | Whether the gateway keeps prompts and answers in Postgres: `none`, `redacted` or `full`. Read [stored content is a setting](../understanding/data.md#stored-content-is-a-setting) before you change it. Both need `sealing.keys`, for the `serve` and the `admin` role, and `full` needs `auth.contentReaders` |
 | `keepContent` | duration | `72h` | How long stored content is kept. A worker deletes it after that |
 | `maxContentBytes` | integer | `262144` | How much of the texts of each stored body is kept, up to 4194304. A longer body is cut inside its texts, marked, and stays JSON |
 
-A Cloud SQL instance signs its certificate with an authority of its own by default, one for each instance.
-Unless the instance uses Private Service Connect, that certificate carries no DNS name to check. Because the authority signs for this one instance, `verify-ca` proves the server:
-
-```yaml
-store:
-  postgres:
-    address: "10.0.0.5:5432"
-    username: "aigw"
-    password: "gcp-sm://my-project/aigw-db-password"
-    tls: verify-ca
-    ca: "file:///etc/aigw/server-ca.pem"
-```
-
-`gcloud sql instances describe NAME --format "value(serverCaCert.cert)"` prints the authority, and `gcloud sql ssl server-ca-certs list --format "value(cert)" --instance NAME` prints all of them during a rotation.
-An instance with the shared authority, or with one of your own, has a certificate for its DNS name: use `verify-full` there and set `postgres.serverName` to the name that `gcloud sql instances describe` shows under `dnsNames`, unless `address` already is that name.
-To sign in without a password, give the service account the role `roles/cloudsql.instanceUser`, add it as a database user, and set `username` to its email address without `.gserviceaccount.com` and `password` to `gcp-iam://`.
-No client certificate is needed unless the instance asks for trusted client certificates, which the gateway doesn't support.
+[Use data stores you created yourself](../guides/deploy/google-cloud.md#use-data-stores-you-created-yourself) has the settings for Cloud SQL.
+The gateway doesn't support client certificates.
 
 ## `sealing`
 
@@ -234,7 +186,7 @@ It needs `http://localhost:8765/callback` as a redirect address, and the web UI'
 
 The server an identity provider sends users and groups to, under `/scim/v2/` on the address of the `admin` role and of `aigw all`.
 It is on when `issuer` is set, and then needs at least one of `federation`, `tokens` and `issuers`.
-[Provision users and groups with Entra](../guides/provision-users-and-groups.md) walks through it.
+[Provision users and groups with Entra](../guides/deploy/entra.md) walks through it.
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -242,7 +194,7 @@ It is on when `issuer` is set, and then needs at least one of `federation`, `tok
 | `members` | string | What happens to a group member the identity provider names before it sent the user. `lenient`, the default, keeps the member until the user arrives. `strict` refuses the request |
 | `trustedProxies` | number | How many addresses your own proxies add to the end of `X-Forwarded-For`. The address in front of them is the sender of a token request, for the limit and the audit log of `/scim/v2/oauth/token`. `0`, the default, never reads the header and takes the address the connection comes from |
 | `tokens` | list | References to static bearer tokens. At most two, so that one can be replaced without a gap |
-| `issuers` | list | Issuers whose signed tokens are accepted as they are, with the keys of `auth.issuers[]` above. `name` and `audiences` are required, and `userClaim` isn't needed. An issuer of Microsoft Entra has to have the ID of your tenant in its address, because [every tenant sends the same audience](../guides/provision-users-and-groups.md#the-token-entra-issues-itself) |
+| `issuers` | list | Issuers whose signed tokens are accepted as they are, with the keys of `auth.issuers[]` above. `name` and `audiences` are required, and `userClaim` isn't needed. An issuer of Microsoft Entra has to have the ID of your tenant in its address, because [every tenant sends the same audience](../guides/deploy/entra.md#the-token-entra-issues-itself) |
 | `federation.issuer` | string | The exact `iss` claim of the assertion the identity provider signs. Setting it turns the federation on, with the token endpoint `/scim/v2/oauth/token` |
 | `federation.jwksURL` | string | Where the signing keys are. Empty asks the issuer's discovery document |
 | `federation.audience` | string | The `aud` claim the assertion has to have. Required |
@@ -287,7 +239,7 @@ A map from a name of your choice to a place where models run.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `source` | string | empty | `auto` follows the provider's numbers. Empty turns routing by quota off |
-| `newSessionsUntil` | share | `80%` | How full a pool may be for new sessions. A step of a route that sets [`until`](policy-gateway-model.md#types) replaces it for that route |
+| `newSessionsUntil` | share | `80%` | How full a pool may be for new sessions. A step of a route that sets [`until`](policies/gateway-model.md#types) replaces it for that route |
 | `runningSessionsUntil` | share | `95%` | How full it may be before running sessions move away |
 | `counting` | string | by type | How the provider counts: `bedrock` or `foundry` |
 
@@ -338,18 +290,19 @@ Runs the web searches of Claude Code and Codex [where the upstream has no web se
 
 ## `mcp`
 
-Puts MCP servers behind the gateway's sign-in, as described in [the guide](../guides/mcp-servers.md).
+Puts MCP servers behind the gateway's sign-in.
+[Add an MCP server](../guides/mcp/add-a-server.md) has the steps, and [How the MCP gateway works](../understanding/mcp-gateway.md) the background.
 A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `callsPerMinute` | int | `0` | How many tools of one server one person may call within a minute, for servers that don't say. 0 is no limit. See [Limit how often tools are called](../guides/mcp-servers.md#limit-how-often-tools-are-called) |
-| `keepCalls` | duration | `2160h` | How long the gateway keeps [the record of a tool call](../guides/mcp-servers.md#see-what-was-called), 90 days by default. A worker deletes older ones. `0` keeps them for good, and a negative duration is refused when the gateway starts |
+| `callsPerMinute` | int | `0` | How many tools of one server one person may call within a minute, for servers that don't say. 0 is no limit. See [Limit how often tools are called](../guides/mcp/rules.md) |
+| `keepCalls` | duration | `2160h` | How long the gateway keeps [the record of a tool call](../guides/mcp/audit.md), 90 days by default. A worker deletes older ones. `0` keeps them for good, and a negative duration is refused when the gateway starts |
 | `servers.<key>.url` | string | none | The server's MCP address. `https`, or `http` with `private: true` or `development` |
-| `servers.<key>.transport` | string | `http` | `http` for Streamable HTTP of any revision. `sse` for [the transport before it](../guides/mcp-servers.md#servers-of-the-older-transport), where `url` is the address of the stream. There is no `stdio`: the gateway starts no programs |
+| `servers.<key>.transport` | string | `http` | `http` for Streamable HTTP of any revision. `sse` for [the transport before it](../guides/mcp/add-a-server.md), where `url` is the address of the stream. There is no `stdio`: the gateway starts no programs |
 | `servers.<key>.title` | string | empty | What people see in place of the key |
 | `servers.<key>.description` | string | empty | One sentence on what the server is for |
-| `servers.<key>.auth` | string | `none` | How the gateway signs in: `none`, `service` for one credential that everyone shares, `user` for [every person's own sign-in](../guides/mcp-servers.md#let-people-sign-in-as-themselves), and `signed` or `exchange` to [tell a server who calls](../guides/mcp-servers.md#tell-a-server-who-calls) |
+| `servers.<key>.auth` | string | `none` | How the gateway signs in: `none`, `service` for one credential that everyone shares, `user` for [every person's own sign-in](../guides/mcp/sign-in.md), and `signed` or `exchange` to [tell a server who calls](../guides/mcp/sign-in.md) |
 | `servers.<key>.signed.audience` | string | the `url` | For `signed`: the audience of the token the gateway signs |
 | `servers.<key>.signed.groups` | bool | `false` | For `signed`: adds the person's groups to the token, at most 200 |
 | `servers.<key>.exchange.tokenUrl` | string | none | For `exchange`: the token endpoint of the authorization server. `https`, or `http` with `development` |
@@ -359,7 +312,7 @@ A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
 | `servers.<key>.exchange.clientSecret` | string | empty | A reference to the client's secret, in place of `clientAssertion` |
 | `servers.<key>.exchange.scope` | string | empty | What the new token is for. `on-behalf-of` needs it |
 | `servers.<key>.exchange.audience`, `resource` | string | empty | The server the token is for, in a token exchange. One of scope, audience and resource has to be set |
-| `servers.<key>.tools` | string | `pinned` | `pinned` gives people [the tools an administrator approved](../guides/mcp-servers.md#approve-its-tools), as they were approved, and needs `store.postgres`. `open` passes on whatever the server lists |
+| `servers.<key>.tools` | string | `pinned` | `pinned` gives people [the tools an administrator approved](../guides/mcp/approve-tools.md), as they were approved, and needs `store.postgres`. `open` passes on whatever the server lists |
 | `servers.<key>.credential` | string | empty | A [reference](#rules-for-the-whole-file) to the secret for `service` |
 | `servers.<key>.header` | string | `Authorization` | The header the credential goes into. `Authorization` gets it as a bearer token, any other as it is |
 | `servers.<key>.oauth.clientId` | string | empty | For `user`: a client you registered at the server's authorization server, with the redirect address `<dashboard>/auth/mcp/callback`. Without it the gateway registers itself |
@@ -367,11 +320,11 @@ A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
 | `servers.<key>.oauth.scopes` | list | empty | The permissions to ask for. Empty asks for what the server names |
 | `servers.<key>.oauth.metadataUrl` | string | empty | The authorization server's metadata document, for a server that doesn't say where it is. `https` |
 | `servers.<key>.oauth.resource` | string | the server's address | What the gateway names as the resource of the token. `none` leaves it out, which Entra ID needs |
-| `servers.<key>.listed` | string | empty | `public` shows the server in [the registry](../guides/mcp-servers.md#clients-that-read-a-registry) to callers who are not signed in. Needs `registry.anonymous` |
+| `servers.<key>.listed` | string | empty | `public` shows the server in [the registry](../guides/mcp/add-a-server.md#list-the-servers-for-clients-that-read-a-registry) to callers who are not signed in. Needs `registry.anonymous` |
 | `registry.anonymous` | bool | `false` | Answers callers of the registry who are not signed in, with the servers that have `listed: public`. GitHub Copilot needs it |
-| `clients.signIn` | bool | `false` | Lets [programs sign in by themselves](../guides/mcp-servers.md#programs-that-sign-in-by-themselves) with OAuth, with the gateway as the authorization server of its own MCP addresses. Needs `store.postgres` and at least one server |
+| `clients.signIn` | bool | `false` | Lets [programs sign in by themselves](../guides/mcp/sign-in.md) with OAuth, with the gateway as the authorization server of its own MCP addresses. Needs `store.postgres` and at least one server |
 | `clients.keep` | duration | `720h` with `scim`, else `12h` | How long a person's yes lasts before a program has to ask again |
-| `clients.documents` | bool | `true` | Takes a program that names itself by the `https` address of a document about itself. The gateway fetches that address with [the checks of an MCP server's address](../guides/mcp-servers.md#add-a-server) and follows no redirect |
+| `clients.documents` | bool | `true` | Takes a program that names itself by the `https` address of a document about itself. The gateway fetches that address with [the checks of an MCP server's address](../guides/mcp/add-a-server.md) and follows no redirect |
 | `clients.known[]` | list | empty | Programs you entered: `id`, `name` and `redirects`, the addresses a browser may be sent back to. The port of an address on the person's own computer doesn't count |
 | `clients.registration.enabled` | bool | `false` | Lets a program register itself, which Gemini CLI needs. Such a program picks its own name, and the page that asks the person says so |
 | `clients.registration.redirects` | list | empty | Addresses besides `localhost` and `127.0.0.1` that such a program may register, each matched letter for letter |
@@ -380,7 +333,7 @@ A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
 | `servers.<key>.private` | boolean | `false` | Allows an address inside a private network. Without it the gateway refuses private, loopback and link-local addresses |
 | `servers.<key>.timeout` | duration | `5m` | The longest one call may take |
 | `servers.<key>.callsPerMinute` | int | `mcp.callsPerMinute` | The same limit for this server. 0 takes the limit off |
-| `groups` | map | empty | Names for lists of patterns over the keys. A rule of the kind [`GatewayAccess`](policy-gateway-access.md) gives a group to people |
+| `groups` | map | empty | Names for lists of patterns over the keys. A rule of the kind [`GatewayAccess`](policies/gateway-access.md) gives a group to people |
 | `restrictedGroups` | list | empty | Groups that are left out of wider groups. Only a rule that names one gives its servers |
 
 A key has 1 to 16 characters of `a-z`, `0-9` and `-`.
@@ -388,13 +341,13 @@ Clients put it in front of every tool name, and Cursor allows 60 characters for 
 
 Without `groups`, everyone who can sign in may use every server.
 With them, a person may use a server when a rule of the access policy gives them a group that contains it.
-For a single person or group, a rule of the kind [`GatewayServerRoute`](policy-gateway-server-route.md) can name another audience for the token of a server with `auth: exchange`.
+For a single person or group, a rule of the kind [`GatewayServerRoute`](policies/gateway-server-route.md) can name another audience for the token of a server with `auth: exchange`.
 
 ## `modelGroups` and `restrictedModelGroups`
 
 | Key | Type | Meaning |
 |---|---|---|
-| `modelGroups` | map | From a name to a list of patterns over the names of models. Rules of the kind [`GatewayAccess`](policy-gateway-access.md) give a group to people, and a budget can count one |
+| `modelGroups` | map | From a name to a list of patterns over the names of models. Rules of the kind [`GatewayAccess`](policies/gateway-access.md) give a group to people, and a budget can count one |
 | `restrictedModelGroups` | list | Model groups that are left out of wider groups. A model of a restricted group belongs to a person only when a rule names that group, whatever other pattern matches the model |
 
 ```yaml
@@ -421,7 +374,7 @@ Every budget that matches a request has to have room; [How budgets are counted](
 | `window.duration` | duration | Length of a session window |
 | `default` | amount | Limit of everyone without another one: dollars, or `unlimited`. Without it, the budget applies only to the people a rule or the limits file names |
 
-A rule of the kind [`GatewayBudget`](policy-gateway-budget.md) gives a person or a group another limit.
+A rule of the kind [`GatewayBudget`](policies/gateway-budget.md) gives a person or a group another limit.
 
 `userLimits` is a path or `gs://bucket/object` of a CSV file with the columns `user,budget,limit`.
 A `user` there is an ID or a sign-in name.
@@ -448,15 +401,15 @@ They raise the metric `aigw_spend_alert` and refuse nobody.
 
 The policies lie in one tree, in any layout.
 The header of each `.sigil` file names its kind, and every policy of a kind counts.
-[Policies](policies.md) describes the tree, the eight kinds, what each decides without a rule, and how a new version loads while the gateway runs.
+[Policies](policies/index.md) describes the tree, the eight kinds, what each decides without a rule, and how a new version loads while the gateway runs.
 
 The repository's `policies` directory holds an example for each kind, and `policies/kinds` holds the inputs, decisions and reasons of each kind as a file.
-A request policy also sees which MCP servers a client has that don't go through the gateway, see [Find servers that go around the gateway](../guides/mcp-servers.md#find-servers-that-go-around-the-gateway).
+A request policy also sees which MCP servers a client has that don't go through the gateway, see [Find servers that go around the gateway](../guides/mcp/audit.md).
 
 ## `models` and `clients`
 
 Only models under `models` exist.
-A short name, a name that moves with each release, or the name of a retired model is an arm of the models policy that answers with [`serve`](policy-gateway-model.md#chains-of-names).
+A short name, a name that moves with each release, or the name of a retired model is an arm of the models policy that answers with [`serve`](policies/gateway-model.md#chains-of-names).
 
 | Key | Type | Meaning |
 |---|---|---|

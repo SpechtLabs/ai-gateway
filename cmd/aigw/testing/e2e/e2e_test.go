@@ -55,7 +55,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			if (name == "ANTHROPIC_API_KEY" || name == "AI_GATEWAY_API_KEY") && value != "" {
 				// The value is never printed.
 				Fail("The local stack runs with " + name + ", so this suite would send billed requests to a real provider. " +
-					"Start it without the keys, as docs/local-development.md says, until `mise run dev:up` ends with MOCK ONLY.")
+					"Start it without the keys, as docs/guides/develop/local-stack.md says, until `mise run dev:up` ends with MOCK ONLY.")
 			}
 		}
 	}

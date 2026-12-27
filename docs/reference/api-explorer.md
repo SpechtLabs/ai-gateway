@@ -1,6 +1,5 @@
 ---
 title: API explorer
-order: 31
 icon: mdi:api
 ---
 

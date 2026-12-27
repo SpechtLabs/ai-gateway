@@ -8,7 +8,7 @@ domains = {
 }
 
 # Filled in after the first apply of everything else. See
-# docs/guides/deploy-google-cloud.md.
+# docs/guides/deploy/google-cloud.md.
 # image         = "europe-west4-docker.pkg.dev/example-project/aigw-ghcr/spechtlabs/ai-gateway@sha256:<digest>"
 # config_object = "gs://example-project-aigw-config/config.yaml#<generation>"
 

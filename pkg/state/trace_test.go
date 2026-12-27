@@ -43,7 +43,7 @@ func TestReasonsAreDocumented(t *testing.T) {
 		t.Fatalf("trace.go declares %v,\nand has sentences for %v", declared, known)
 	}
 
-	page, readErr := os.ReadFile("../../docs/understanding/request-path.md")
+	page, readErr := os.ReadFile("../../docs/reference/trace-codes.md")
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
@@ -62,7 +62,7 @@ func TestReasonsAreDocumented(t *testing.T) {
 	}
 
 	if len(wrong) > 0 || len(documented) != len(known) {
-		t.Errorf("docs/understanding/request-path.md lists %d codes, the gateway has %d. These rows are missing or differ:\n%s", len(documented), len(known), strings.Join(wrong, "\n"))
+		t.Errorf("docs/reference/trace-codes.md lists %d codes, the gateway has %d. These rows are missing or differ:\n%s", len(documented), len(known), strings.Join(wrong, "\n"))
 	}
 }
 

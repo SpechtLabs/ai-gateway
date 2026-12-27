@@ -1,13 +1,12 @@
 ---
 title: The database
-order: 40
 icon: mdi:database
 ---
 
 Postgres keeps what has to outlive a restart of Redis: who used what, what it cost, and who changed which setting.
-No inference request waits for it, and the `serve` role has no login.
+No inference request waits for it, and the `serve` role has no login; [The parts and what each one does](architecture.md) explains that split.
 This page explains how the tables are laid out so that they stay fast and cheap to run when they hold hundreds of millions of rows, and how they change from one version to the next.
-[Run database migrations](../guides/database-migrations.md) is the runbook.
+[Run database migrations](../guides/deploy/database-migrations.md) is the runbook.
 
 The gateway needs Postgres 17 or newer.
 The tests run against 17 and 18 with every change, so that a migration which only the newer one understands doesn't get in.
@@ -20,7 +19,7 @@ With an ORM, the queries that matter here (partition pruning, upserts into total
 
 `usage_events` has a row for every request: who, which model, which provider, tokens, cost, status, timings.
 Its column `decision` holds [why the request went where it went](request-path.md#why-a-request-went-where-it-went) as one JSON document, read only when someone opens that request.
-It has no prompt and no answer.
+It has no prompt and no answer, and [What is logged and what never is](data.md) says what else each store holds.
 The tags a client sent with a request are in `tags`, an array of at most eight short strings.
 It is by far the largest table, so three decisions are about it.
 

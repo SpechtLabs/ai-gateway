@@ -1,6 +1,6 @@
 import { defineThemeConfig } from "vuepress-theme-plume";
 
-import { menu } from "./sections";
+import { navbar } from "./navigation";
 
 /**
  * @see https://theme-plume.vuejs.press/config/basic/
@@ -26,7 +26,7 @@ export default defineThemeConfig({
 
   navbar: [
     { text: "Home", link: "/", icon: "mdi:home" },
-    ...menu,
+    ...navbar,
     {
       text: "Report an issue",
       link: "https://github.com/SpechtLabs/ai-gateway/issues/new/choose",

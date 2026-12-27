@@ -1,4 +1,4 @@
-# The local stack. Start it with `mise run dev:up`. See docs/local-development.md.
+# The local stack. Start it with `mise run dev:up`. See docs/guides/develop/local-stack.md.
 #
 #   gateway  http://localhost:8080   load balancer in front of three `serve` replicas
 #   admin    http://localhost:8082   web UI and usage API

@@ -8,19 +8,19 @@ config:
     hero:
       name: ai-gateway
       text: One address between coding agents and model providers
-      tagline: People sign in with their company account instead of an API key. One file decides which models they may use, what they may spend, and which provider may see their data.
+      tagline: People sign in with their company account instead of an API key. Rules you can test decide which models they may use, what they may spend, and which provider may see their data.
       image: /images/specht.png
       actions:
-        - text: Quickstart
+        - text: Run it on your laptop
           link: /getting-started/quickstart.html
           theme: brand
           icon: mdi:rocket-launch
-        - text: Connect your coding agents
-          link: /getting-started/connect-a-client.html
+        - text: What it is
+          link: /getting-started/overview.html
           theme: alt
-          icon: mdi:connection
-        - text: How it works
-          link: /understanding/request-path.html
+          icon: mdi:eye
+        - text: Why it is built this way
+          link: /understanding/design-goals.html
           theme: alt
           icon: mdi:lightbulb
 
@@ -30,7 +30,7 @@ config:
       - title: No API keys
         icon: mdi:key-remove
         details: Every request carries a token from your identity provider. Groups in the token decide about models and budgets.
-        link: /getting-started/connect-a-client.html
+        link: /understanding/sign-in.html
       - title: Budgets per person
         icon: mdi:cash-clock
         details: Limits by hour, day, week, month or session, for all models or for one. A request over the limit is refused before it costs anything.
@@ -46,11 +46,11 @@ config:
       - title: A drop-in for LiteLLM
         icon: mdi:swap-horizontal-bold
         details: The same model names, paths and model lists. Clients get a new address and keep everything else.
-        link: /guides/migrate-from-litellm.html
+        link: /guides/deploy/migrate-from-litellm.html
       - title: Answers during an incident
         icon: mdi:stethoscope
         details: Every refusal says what to do, in the client's own error format. The troubleshooting page lists each one by status and message.
-        link: /guides/troubleshooting.html
+        link: /guides/operate/troubleshooting.html
 
   - type: VPListCompare
     title: A LiteLLM proxy and ai-gateway
@@ -101,7 +101,7 @@ ANTHROPIC_BASE_URL=http://localhost:8080 ANTHROPIC_AUTH_TOKEN=$TOKEN claude
 
 :::
 
-[The quickstart](getting-started/quickstart.md) explains each step and shows the output to expect.
+[Run it on your laptop](getting-started/quickstart.md) explains each step and shows the output to expect.
 
 ## What it looks like
 
@@ -111,12 +111,20 @@ Everyone sees their own budgets, sessions and requests, and administrators see t
 
 ## Where to go
 
+The documentation has four parts, and each page belongs to one of them.
+[Getting started](getting-started/overview.md) teaches the gateway step by step on your laptop.
+The [guides](guides/use/connect.md) each solve one task.
+[Understanding](understanding/design-goals.md) explains why the gateway works the way it does.
+The [reference](reference/configuration.md) lists every setting, command, API and code.
+
 | You are | Start with |
 |---|---|
-| Someone who was given a gateway address | [Connect your coding agents](getting-started/connect-a-client.md) |
-| Evaluating the gateway | [Quickstart](getting-started/quickstart.md), then [How a request travels](understanding/request-path.md) |
-| Setting it up for a team | [Write the configuration](guides/configure.md), then [Deploy on Google Cloud](guides/deploy-google-cloud.md) |
-| Running LiteLLM today | [Move over from LiteLLM](guides/migrate-from-litellm.md), then [Run a trial beside your gateway](guides/trial-beside-a-gateway.md) and [Go live](guides/go-live.md) |
-| Managing who gets in | [Users and groups](understanding/users-and-groups.md), then [Provision users and groups with Entra](guides/provision-users-and-groups.md) |
-| Checking whether it fits | [Compatibility](reference/compatibility.md), then the [roadmap](/roadmap.html) |
-| On call | [Troubleshooting](guides/troubleshooting.md), with [why a request went to another provider or was refused](guides/troubleshooting.md#why-did-my-request-go-to-another-provider), and [Operate the gateway](guides/operate.md) |
+| Someone who was given a gateway address | [Connect your coding agents](guides/use/connect.md) |
+| New to the gateway | [What ai-gateway is](getting-started/overview.md), then [Run it on your laptop](getting-started/quickstart.md) |
+| Evaluating it | [Design goals](understanding/design-goals.md), [The parts and what each one does](understanding/architecture.md) and [Compatibility](reference/compatibility.md) |
+| Setting it up for a team | [Write your first configuration](getting-started/first-configuration.md), then [Add providers and models](guides/configure/providers-and-models.md) and [Deploy on Google Cloud](guides/deploy/google-cloud.md) |
+| Writing the rules | [Write your first rule](getting-started/first-rule.md), then [Lay out the policy tree](guides/policies/layout.md) |
+| Running LiteLLM today | [Move over from LiteLLM](guides/deploy/migrate-from-litellm.md), then [Run a trial beside your gateway](guides/deploy/trial.md) and [Go live](guides/deploy/go-live.md) |
+| Managing who gets in | [Users and groups](understanding/users-and-groups.md), then [Provision users and groups with Entra](guides/deploy/entra.md) |
+| On call | [Troubleshooting](guides/operate/troubleshooting.md) and [Respond to an alert or an outage](guides/operate/respond.md) |
+| Curious what comes next | The [roadmap](project/roadmap.md) |

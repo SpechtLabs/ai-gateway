@@ -9,7 +9,11 @@ paths:
 This repository's Markdown is read in GitHub and published with VuePress
 (`docs/`, theme Plume) to the ai-gateway documentation site. Documentation follows
 the Diátaxis model: `getting-started` (tutorials), `guides` (how-to),
-`reference`, and `understanding` (explanation).
+`reference`, and `understanding` (explanation). A page is one of the four
+kinds and never a mix: steps go into a guide, the reasons into
+`understanding`, complete lists into `reference`. Design records and the
+roadmap live in `project`. Every page is listed by hand in
+`docs/.vuepress/navigation.ts`, and the build fails for a page that is not.
 
 ## Headings
 

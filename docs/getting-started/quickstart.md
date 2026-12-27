@@ -1,7 +1,6 @@
 ---
-title: Quickstart
-order: 1
-icon: mdi:rocket-launch
+title: Run it on your laptop
+icon: mdi:laptop
 ---
 
 This tutorial starts the whole gateway on your laptop and sends a request through it.
@@ -55,25 +54,26 @@ $ curl -si localhost:8080/v1/messages -H "Authorization: Bearer $TOKEN" \
     -d '{"model":"claude-sonnet-5-5","max_tokens":100,"messages":[{"role":"user","content":"Hi"}]}'
 HTTP/1.1 200 OK
 Content-Type: application/json
-X-Aigw-Budget: session; remaining=25.00; limit=25.00; resets=2026-12-19T20:53:42Z
-X-Aigw-Budget: weekly; remaining=600.00; limit=600.00; resets=2026-12-20T23:00:00Z
-X-Aigw-Request-Id: 019b76da-a800-79dd-84e4-61268c8034f5
+X-Aigw-Budget: session; remaining=24.99; limit=25.00; resets=2026-12-27T16:21:42Z
+X-Aigw-Budget: weekly; remaining=599.99; limit=600.00; resets=2026-12-27T23:00:00Z
+X-Aigw-Request-Id: 01a2b746-3f8b-7163-9e21-6eb5d1eb5370
 
-{"id":"msg_...","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[{"type":"text","text":"This answer comes from the mock provider, not from a model. ..."}], ...}
+{"content":[{"text":"This answer comes from the mock provider, not from a model. ...","type":"text"}],"id":"msg_mock_CWZU2WDRZ2YV4UPT","model":"claude-sonnet-5-5","role":"assistant","stop_reason":"end_turn","type":"message","usage":{"input_tokens":100,"output_tokens":40, ...}}
 ```
 
-Your dates, IDs and remaining amounts differ.
+Your dates, IDs and remaining amounts differ, and a few headers are left out here.
 Three things in this answer come from the gateway and not from the provider:
 
 - `X-Aigw-Request-Id` names the request in the logs, the traces and the web UI.
 - Each `X-Aigw-Budget` line is one budget that applies to Eva: $25 per five-hour session and $600 a week, because a rule of the budget policy in `deploy/local/policies` gives the group `engineering` that weekly limit.
 - The `model` in the body is the name Eva asked for, whatever the provider calls it.
 
-The same model answers in OpenAI's formats, and the gateway translates:
+The same model answers in OpenAI's format, and the gateway translates:
 
-```bash
-curl -s localhost:8080/v1/chat/completions -H "Authorization: Bearer $TOKEN" \
-  -d '{"model":"claude-sonnet-5-5","messages":[{"role":"user","content":"Hi"}]}'
+```console
+$ curl -s localhost:8080/v1/chat/completions -H "Authorization: Bearer $TOKEN" \
+    -d '{"model":"claude-sonnet-5-5","messages":[{"role":"user","content":"Hi"}]}'
+{"id":"chatcmpl-mock_WQICA4TDTLR7VOE6","object":"chat.completion","model":"claude-sonnet-5-5","choices":[{"index":0,"message":{"role":"assistant","content":"This answer comes from the mock provider, not from a model. ..."},"finish_reason":"stop"}], ...}
 ```
 
 ## See a rule refuse a request
@@ -86,18 +86,21 @@ Ask for Fable as someone from sales:
 $ SALES=$(curl -s 'localhost:9000/token?user=sam&groups=sales')
 $ curl -s localhost:8080/v1/messages -H "Authorization: Bearer $SALES" \
     -d '{"model":"claude-fable-5-2","max_tokens":100,"messages":[{"role":"user","content":"Hi"}]}'
-{"type":"error","error":{"type":"permission_error","message":"Your account doesn't have access to \"claude-fable-5-2\". You can use claude-sonnet-5-5, claude-haiku-5-5, auto.","aigw_code":"model_not_allowed"},"request_id":"019b76da-a800-79dd-84e4-61268c8034f5"}
+{"type":"error","error":{"type":"permission_error","message":"Your account doesn't have access to \"claude-fable-5-2\". You can use claude-sonnet-5-5, claude-haiku-5-5, haiku.","aigw_code":"model_not_allowed"},"request_id":"01a2b746-3fcd-7a76-b7f6-59be9dc9845d"}
 ```
 
 The error has the shape of Anthropic's API, because the request did; a client written for that API shows the message as it is.
-`aigw_code` is the gateway's own name for the refusal, which [Troubleshooting](../guides/troubleshooting.md) lists.
+`aigw_code` is the gateway's own name for the refusal, and [Error codes](../reference/errors.md) lists all of them.
 Nothing reached a provider and nothing was charged.
 
 The list of models follows the same rule, so a model picker never offers what a person can't use:
 
-```bash
-curl -s localhost:8080/v1/models -H "Authorization: Bearer $SALES"
+```console
+$ curl -s localhost:8080/v1/models -H "Authorization: Bearer $SALES"
+{"data":[{"id":"claude-sonnet-5-5","object":"model", ...},{"id":"claude-haiku-5-5","object":"model", ...},{"id":"haiku","object":"model", ...,"alias_of":"claude-haiku-5-5", ...}],"models":[],"object":"list"}
 ```
+
+`haiku` is a short name that a rule of the local stack answers with `claude-haiku-5-5`.
 
 ## Open the web UI
 
@@ -108,7 +111,7 @@ Enter `eva` with the groups `engineering,admin` to see every page, or leave the 
 The requests you just sent as `eva` are under **Sessions**, each with its model, tokens and cost. **Single requests** on that page lists them one by one.
 The **Connect** page shows the commands that connect a coding agent to this gateway, with the address filled in.
 
-## Use a coding agent
+## Point Claude Code at it
 
 Claude Code reads its address and its token from two environment variables:
 
@@ -117,10 +120,12 @@ ANTHROPIC_BASE_URL=http://localhost:8080 ANTHROPIC_AUTH_TOKEN=$TOKEN claude
 ```
 
 The mock gives every prompt the same answer, so this shows that the path works and not much more.
-The token lasts an hour.
-For a setup that renews it, and for Codex, continue with [Connect your coding agents](connect-a-client.md).
+The token lasts an hour, and the last step of this section replaces the two variables with a sign-in that renews itself.
 
 ## Stop the stack
+
+The steps after the next one use the running stack, so leave it up if you go on now.
+When you are done:
 
 ```bash
 mise run dev:down
@@ -128,9 +133,6 @@ mise run dev:down
 
 This stops the containers and deletes their data, the usage in Postgres included.
 
-## Where to go next
+## Next
 
-- [The local stack](../local-development.md) shows failover, quotas, secret detection and shadow runs on the same containers, and how to put real provider keys behind them.
-- [Write the configuration](../guides/configure.md) builds a configuration of your own, section by section.
-- [How a request travels](../understanding/request-path.md) explains what happened between your `curl` and the answer.
-- [Troubleshooting](../guides/troubleshooting.md) lists every refusal by its status and message.
+[Write your first configuration](first-configuration.md) builds the smallest configuration that serves one model, so that the files of the stack you just started make sense.

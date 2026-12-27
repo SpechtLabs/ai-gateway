@@ -1,13 +1,13 @@
 ---
 title: Metrics and settings
-order: 10
 icon: mdi:gauge
 ---
 
+Every metric the gateway exports, the environment variables it reads, and the ports it listens on.
 The names below are the ones Prometheus sees at `/metrics`, on the port of each role.
 `serve` and `admin` answer that path with 404 for requests to their public host name, once `server.publicURL` or the admin's address is set.
 The same metrics leave through OTLP if an endpoint is set.
-[Watch the gateway](../guides/observe.md) shows how to use them, and `aigw dashboard get` prints a dashboard built on them.
+[Watch the gateway](../guides/operate/observe.md) shows how to use them, and `aigw dashboard get` prints a dashboard built on them.
 
 ## Metrics of `serve`
 
@@ -16,7 +16,7 @@ The same metrics leave through OTLP if an endpoint is set.
 | `aigw_requests_total` | `upstream`, `model`, `status`, `client` | Requests that passed sign-in, policy, model access and the data rules, by the HTTP status the client got. A request refused after that, by a budget, a limit, a block or a secret, counts here and in the next row |
 | `aigw_requests_refused_total` | `status`, `reason` | Requests refused before any upstream was called. `reason` follows from the status, see below |
 | `aigw_requests_degraded_total` | | Requests decided without Redis |
-| `aigw_mcp_tool_calls_total` | `server`, `decision` | Calls of tools of MCP servers. `decision` is `allowed`, `flagged`, `redacted` or `denied`. The tool is no label, because a client chooses its name; the [log of tool calls](../guides/mcp-servers.md#see-what-was-called) has it |
+| `aigw_mcp_tool_calls_total` | `server`, `decision` | Calls of tools of MCP servers. `decision` is `allowed`, `flagged`, `redacted` or `denied`. The tool is no label, because a client chooses its name; the [log of tool calls](mcp.md) has it |
 | `aigw_mcp_tool_call_duration_seconds` | `server`, `decision` | Time until the last byte of the answer to a tool call, streamed answers included |
 | `aigw_mcp_open_requests` | | Requests to MCP servers under way on this replica. A stream counts for as long as it is open, the ones of the next row included |
 | `aigw_mcp_listening_streams` | | Streams on which MCP clients wait to hear that their tools changed, on this replica. One person has 16 at most |
@@ -74,12 +74,15 @@ The workers all watch the same shared state, so combine them with `max` and not 
 | Variable | Used by | Meaning |
 |---|---|---|
 | `AIGW_CONFIG` | every command | The configuration: a path, or `gs://bucket/object#generation`. The flag `--config` wins |
-| `AIGW_GATEWAY` | `login`, `setup` | The address of the gateway. An address on the command line wins |
-| `AIGW_ADMIN_URL` | `shadow`, `usage get` | The address of the admin role. The flag `--address` wins. Without both, the commands use the one `aigw login <gateway>` remembered |
-| `AIGW_TOKEN` | `shadow`, `usage get` | A token for pipelines. Without it, the commands use the session of `aigw login` |
+| `AIGW_GATEWAY` | `login`, `setup`, `status`, `models get` | The address of the gateway. An address on the command line or `--gateway` wins |
+| `AIGW_ADMIN_URL` | `usage`, `mcp`, `shadow`, `users`, `groups` | The address of the admin role. The flag `--address` wins. Without both, the commands use the one `aigw login <gateway>` remembered |
+| `AIGW_TOKEN` | `usage`, `mcp`, `shadow`, `users`, `groups` | A token for pipelines. Without it, the commands use the session of `aigw login` |
+| `AIGW_API_KEY`, `AIGW_CLAUDE_API_KEY` | set by `run` | `aigw run` puts a fresh token into both for the program it starts. Kilo Code and Zed read them |
 | `AIGW_LOGIN_ISSUER`, `AIGW_LOGIN_CLIENT_ID`, `AIGW_LOGIN_TOKEN` | `login` | The same as the flags `--issuer`, `--client-id` and `--token` |
 | `AIGW_LOGIN_CLIENT_SECRET` | `login` | For an issuer that demands a client secret from the command line |
 | `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | `setup` | Where Claude Code and Codex keep their settings, if not in `~/.claude` and `~/.codex` |
+| `XDG_STATE_HOME` | `login`, `token`, `logout` | Where the session file lies on a machine without a keychain: `$XDG_STATE_HOME/aigw/session.json`, else `~/.local/state/aigw/session.json` |
+| `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` | `setup`, `usage get` | Where `aigw/setup.json` and `aigw/statusline.json` lie on Linux, if not in `~/.config` and `~/.cache` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve`, `worker`, `admin` | Where traces and metrics go, over gRPC. `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` sends the metrics elsewhere |
 | `OTEL_EXPORTER_OTLP_INSECURE` | `serve`, `worker`, `admin` | `true` for a collector without TLS, when the endpoint is written as `host:port` |
 | `OTEL_SERVICE_NAME` | `serve`, `worker`, `admin` | The name the signals carry. The dashboard expects one that starts with `aigw` |

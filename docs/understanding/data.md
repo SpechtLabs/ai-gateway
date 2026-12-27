@@ -1,12 +1,12 @@
 ---
 title: What is logged and what never is
-order: 40
 icon: mdi:shield-lock
 ---
 
 A gateway sees every prompt of an organization, which makes it the first place an auditor asks about.
 The short answer: the gateway records who asked which model for how many tokens at what cost, and it doesn't record what was said.
 This page gives the long answer, store by store.
+[The parts and what each one does](architecture.md) says what the stores are for, and [The database](database.md) how Postgres is laid out.
 
 ## Where data goes
 
@@ -49,7 +49,7 @@ The value appears nowhere, and a policy never sees it either.
 
 Usage events stay for `store.keepEvents`, 400 days by default.
 The record of a refused request, which has codes, names and numbers and nothing of the prompt, stays for `store.keepRefusals`, 30 days by default.
-The record of a call of an MCP tool says who called which tool and what the gateway decided, never what the call carried or returned, and stays for `mcp.keepCalls`, 90 days by default.
+The record of a call of [an MCP tool](mcp-gateway.md#what-is-recorded) says who called which tool and what the gateway decided, never what the call carried or returned, and stays for `mcp.keepCalls`, 90 days by default.
 A program a person allowed to use an MCP server is kept with its name, the person's name and groups at that moment, and the digests of its tokens, until the person removes it or its time is over; a program that registered itself is deleted 30 days after nobody uses it any more.
 A switch an administrator pulled on MCP is kept with who pulled it and why until it is lifted; an ended session is kept for a day.
 
@@ -136,7 +136,7 @@ If yours are kept for longer than `store.keepContent`, so is the content in them
 Some models are served under terms that let the provider keep prompts for weeks unless the account has an exception.
 Nothing in an answer reveals which case applied, so the gateway has to rule the bad case out before it sends the prompt.
 
-A rule of the [models policy](../reference/policy-gateway-model.md) with `retention: none`, on a route or in a `require`, allows only upstreams that prove they store nothing.
+A rule of the [models policy](../reference/policies/gateway-model.md) with `retention: none`, on a route or in a `require`, allows only upstreams that prove they store nothing.
 The proof comes from the provider's own API, and a worker fetches it for each upstream once a minute:
 
 | Upstream | What counts as proof |
@@ -174,15 +174,15 @@ The mark is your statement about the upstream.
 
 ## What a shadow run sees
 
-A candidate version in a [shadow run](../guides/rollout.md) receives copies of real requests, prompts included, because it has to make the same decisions.
+A candidate version in a [shadow run](../guides/deploy/rollout.md) receives copies of real requests, prompts included, because it has to make the same decisions.
 The prompts are in its memory while it works, as in the live version.
 The comparison it stores consists of metadata and hashes.
 A copy is accepted only from the gateway's own identity, and the candidate gets a store without write methods, so it can't charge anyone.
 
 ## What the gateway can't promise
 
-A policy steers honest users.
-Client names and versions come from headers that anyone can set, so a rule about them is a guardrail and no security boundary; model access, budgets and the requirements about data depend on the signed token alone.
+A [policy](policies.md) steers honest users.
+Client names and versions come from headers that anyone can set, so a rule about them is a guardrail and no security boundary; model access, budgets and the requirements about data depend on [the signed token](sign-in.md) alone.
 
 Secret detection searches for known shapes of keys.
 It finds an AWS key and misses a password in a sentence.

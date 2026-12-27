@@ -4,7 +4,7 @@ Every change to the tables of the gateway is one SQL file in this directory.
 `aigw migrate` applies the files a database lacks, in order, and records each in the table `schema_migrations`.
 
 [The database](../../../../docs/understanding/database.md) explains the tables.
-[Run database migrations](../../../../docs/guides/database-migrations.md) is the runbook for operators.
+[Run database migrations](../../../../docs/guides/deploy/database-migrations.md) is the runbook for operators.
 
 ## Add a migration
 

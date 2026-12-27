@@ -1,9 +1,9 @@
 ---
 title: API
-order: 30
 icon: mdi:api
 ---
 
+Every address the gateway serves, with what it takes and returns.
 Every request needs `Authorization: Bearer <token>` with a token from a configured issuer.
 There are no API keys.
 The [API explorer](api-explorer.md) shows the usage and administration paths as an OpenAPI document.
@@ -31,10 +31,10 @@ With MCP servers, the gateway speaks the Model Context Protocol over Streamable 
 
 | Address | What it is |
 |---|---|
-| `POST /mcp/{server}` | [One MCP server](../guides/mcp-servers.md), for whoever may use it. `DELETE` ends a session of the older revisions, and `GET` with a session opens [the stream that says when the tools changed](../guides/mcp-servers.md#when-your-tools-change) |
-| `POST /mcp` | [All servers of the caller as one](../guides/mcp-servers.md#all-servers-at-one-address), with tools named `<server>_<tool>`. Tools only. `?tools=search` shows [two tools in place of all](../guides/mcp-servers.md#two-tools-in-place-of-all) |
+| `POST /mcp/{server}` | [One MCP server](../guides/mcp/add-a-server.md), for whoever may use it. `DELETE` ends a session of the older revisions, and `GET` with a session opens [the stream that says when the tools changed](../guides/use/mcp.md) |
+| `POST /mcp` | [All servers of the caller as one](../guides/use/mcp.md), with tools named `<server>_<tool>`. Tools only. `?tools=search` shows [two tools in place of all](../guides/use/mcp.md) |
 
-It also lists them as [an MCP registry](../guides/mcp-servers.md#clients-that-read-a-registry) does:
+It also lists them as [an MCP registry](../guides/use/mcp.md) does:
 
 | Address | What it is |
 |---|---|
@@ -42,12 +42,12 @@ It also lists them as [an MCP registry](../guides/mcp-servers.md#clients-that-re
 | `GET /v0.1/servers/{name}/versions` | The one version of a server. The name is `<host, reversed>/<key>`, with the slash encoded as `%2F` or as it is |
 | `GET /v0.1/servers/{name}/versions/{version}` | The entry itself. `latest` and `1.0.0` name the same one |
 
-With [`mcp.clients.signIn`](../guides/mcp-servers.md#programs-that-sign-in-by-themselves), the gateway is also an OAuth authorization server for its MCP addresses:
+With [`mcp.clients.signIn`](../guides/mcp/sign-in.md), the gateway is also an OAuth authorization server for its MCP addresses:
 
 | Address | What it is |
 |---|---|
 | `GET /.well-known/oauth-protected-resource/mcp/{server}` | Names the gateway as the place to sign in for that address, as RFC 9728 describes. It answers the same for a name that is no server |
-| `GET /.well-known/jwks.json` | Without a sign-in: the public keys of the tokens the gateway signs for [MCP servers with `auth: signed`](../guides/mcp-servers.md#a-token-the-gateway-signs), as a JSON Web Key Set. Only there with such a server |
+| `GET /.well-known/jwks.json` | Without a sign-in: the public keys of the tokens the gateway signs for [MCP servers with `auth: signed`](../guides/mcp/sign-in.md), as a JSON Web Key Set. Only there with such a server |
 | `GET /.well-known/oauth-authorization-server` | The gateway's own metadata, as RFC 8414 describes: the four addresses below, `S256` as the only challenge method, and no client secrets |
 | `GET /auth/oauth/authorize` | Where a program sends the browser. Needs `client_id`, `redirect_uri`, `code_challenge` with `S256` and `resource`, the address of one MCP server |
 | `POST /auth/oauth/token` | Trades a code or a refresh token for tokens. `503` with `temporarily_unavailable` means try again, never sign in again |
@@ -55,7 +55,7 @@ With [`mcp.clients.signIn`](../guides/mcp-servers.md#programs-that-sign-in-by-th
 | `POST /auth/oauth/register` | Registers a program, as RFC 7591 describes. Only with `mcp.clients.registration.enabled` |
 
 Every address also answers without `/v1`, as LiteLLM does.
-[Move over from LiteLLM](../guides/migrate-from-litellm.md) lists what else a client of LiteLLM keeps.
+[Move over from LiteLLM](../guides/deploy/migrate-from-litellm.md) lists what else a client of LiteLLM keeps.
 
 Which models exist is only for people who signed in.
 Every list above answers 401 without a token, and no document under `/.well-known` names a model, format or version.
@@ -71,7 +71,7 @@ When a model declined and the gateway asked the next one of the request's `fallb
 
 Errors come in the format of the API that was called, so a client shows the gateway's message as it would show the provider's.
 A refusal for a used-up budget is a 429 with `X-Should-Retry: false`, because waiting a few seconds doesn't help; a 429 for a full quota or too many open requests has `Retry-After`.
-[Troubleshooting](../guides/troubleshooting.md) lists every status with its messages.
+[Error codes](errors.md) lists every code and message, and [Troubleshooting](../guides/operate/troubleshooting.md) says what to do about each.
 
 A request can carry tags in `X-Aigw-Tags` or `X-Litellm-Tags`, separated by commas.
 The gateway keeps the first eight that are at most 64 characters of letters, digits and `._:/=@-`, and ignores the rest.
@@ -97,7 +97,7 @@ Fields, content block types, tool types and events it has never heard of therefo
 
 | Part | Passed on | Changed |
 |---|---|---|
-| Request body | Every byte, including spacing and unknown fields | `model` gets the provider's name. Parameters that a [`drop` rule](policy-gateway-translation.md) names are removed, and [the reasoning effort for a model that doesn't reason](../understanding/failover.md#parameters-a-model-refuses). Requests to OpenAI formats get `store: false` |
+| Request body | Every byte, including spacing and unknown fields | `model` gets the provider's name. Parameters that a [`drop` rule](policies/gateway-translation.md) names are removed, and [the reasoning effort for a model that doesn't reason](../understanding/failover.md#parameters-a-model-refuses). Requests to OpenAI formats get `store: false` |
 | Request headers | `Anthropic-Version` and every `Anthropic-Beta` | Everything else stays at the gateway, your token above all. On Bedrock the betas move into the body, [below](#betas) |
 | Answer headers | All of them | `Content-Length` |
 | Stream | Every event, comment and line end, sent on as it arrives | Encrypted reasoning is sealed if `sealing` is on, so that it can move to another provider |
@@ -132,7 +132,7 @@ A plain string has no place for a marker, so the system prompt and every message
 Without the markers, each request is the beginning of the next one byte for byte; only the two markers on the user's messages move along with the conversation.
 
 Turning it on changes the bytes of every request it applies to, so the first request of each running conversation misses the provider's cache once.
-Roll it out like any change of bytes: first to one upstream or one model, watch the share of cached tokens in the usage summary, then to the rest.
+For that reason turn it on for one upstream or one model first, and compare the share of cached tokens in the usage summary before the rest follows.
 
 ### Tools
 
@@ -144,9 +144,10 @@ The model's call comes back to Codex as the `tool_search_call` it expects. A sea
 When a search finds new tools, the tool list grows, and the provider's cache starts again from there.
 
 A request in another format than its provider's is translated, which keeps what both formats can say and reports the rest in the usage event.
+[Translating between API formats](../understanding/translation.md) explains what that means for each pair.
 
 Models under `retention: none` are the exception to passing unknown fields on: there the gateway refuses request fields and tool types it doesn't know to work with zero data retention.
-After you have checked a new one with the provider, name it in `allow` of a [`require` rule](policy-gateway-model.md#decisions).
+After you have checked a new one with the provider, name it in `allow` of a [`require` rule](policies/gateway-model.md#decisions).
 
 ## Usage and administration
 
@@ -161,27 +162,27 @@ Without a role you see your own usage, a viewer sees everyone's, and only an adm
 | `GET /api/v1/models` | user | The models you may use, with price, limits and the providers in the order they are tried. `?all=true` adds the ones you may not use, with the groups that may. Viewers also see quota and the provider's own model ID |
 | `GET /api/v1/connect` | user | What a program needs to use the gateway: addresses, sign-in, formats and version |
 | `GET /api/v1/usage/events` | user | Single requests, for polling |
-| `GET /api/v1/usage/events/{id}/decision` | user | [Why one request went where it went](../understanding/request-path.md#why-a-request-went-where-it-went). A request the gateway refused before it started answers here too, under the ID from `X-Aigw-Request-Id`, with `refused`. Your own requests, or all with the viewer or admin role |
-| `GET /api/v1/refusals` | user | [Requests the gateway refused before they started](../understanding/request-path.md#why-the-gateway-refused-it), the newest first, with the reason of each and how many more were only counted. Takes `from`, `to`, `page`, and `user` for the viewer and admin roles |
+| `GET /api/v1/usage/events/{id}/decision` | user | [Why one request went where it went](trace-codes.md). A request the gateway refused before it started answers here too, under the ID from `X-Aigw-Request-Id`, with `refused`. Your own requests, or all with the viewer or admin role |
+| `GET /api/v1/refusals` | user | [Requests the gateway refused before they started](trace-codes.md#the-record-of-a-refused-request), the newest first, with the reason of each and how many more were only counted. Takes `from`, `to`, `page`, and `user` for the viewer and admin roles |
 | `GET /api/v1/usage/events/{id}/content` | admin and content reader | The request as the program sent it, as the provider got it, and the answer, where [`store.content` is on](../understanding/data.md#stored-content-is-a-setting). Needs a group of `auth.contentReaders` besides the admin role, and each read is written to the audit log as `content.read`. A 404 when nothing is stored for the request |
 | `GET /api/v1/usage/summary` | user | Totals by `user`, `group`, `model`, `upstream`, `client`, `session`, `day` or `hour`, with the time spent, the failures a provider caused and the requests that needed a second provider. `top=N` keeps the N most expensive values of the first dimension and adds the rest up in rows whose key for it is empty |
 | `GET /api/v1/sessions`, `/sessions/{id}` | user | Conversations and their cost |
 | `GET /api/v1/filter/properties` | user | The names and types a filter expression can use, for the search field of the web UI and for `aigw usage get` |
-| `GET /api/v1/mcp/servers` | user | [The MCP servers you may use](../guides/mcp-servers.md), with the address a client connects to and your `status` at each: `ready`, `connected`, `not_connected` or `expired` |
+| `GET /api/v1/mcp/servers` | user | [The MCP servers you may use](../guides/mcp/add-a-server.md), with the address a client connects to and your `status` at each: `ready`, `connected`, `not_connected` or `expired` |
 | `POST /api/v1/mcp/servers/{server}/connection` | user | Starts your own sign-in at a server with `auth: user`, and returns the `url` of its consent page. It works once, for ten minutes, and its answer counts only in a browser where you are signed in to the web UI |
-| `GET /api/v1/mcp/servers/{server}/tools` | viewer | [The tools of a server](../guides/mcp-servers.md#approve-its-tools) with `tools: pinned`: what it offered at the last look next to what is approved, and the `state` of each |
+| `GET /api/v1/mcp/servers/{server}/tools` | viewer | [The tools of a server](../guides/mcp/approve-tools.md) with `tools: pinned`: what it offered at the last look next to what is approved, and the `state` of each |
 | `POST /api/v1/mcp/servers/{server}/tools/check` | admin | Asks the server for its tools now and returns the same review. A server that doesn't answer is in `problem`, not an error |
 | `POST /api/v1/mcp/servers/{server}/tools/approvals` | admin | Approves `tools`, each with its `name` and the `hash` of the offered definition. What changed in the meantime comes back in `changed`, untouched |
 | `DELETE /api/v1/mcp/servers/{server}/tools/{tool}/approval` | admin | Takes the approval of one tool back |
-| `GET /api/v1/mcp/calls` | user | [The calls of MCP tools](../guides/mcp-servers.md#see-what-was-called), the newest first, with the `decision` of each and `why`. `server`, `tool`, `decision`, `session`, `from` and `to` narrow the list. Users get their own; viewers and admins get everybody's, or one person's with `user` |
-| `GET /api/v1/mcp/control` | viewer | [What is switched off](../guides/mcp-servers.md#stop-something-now) about MCP, and the servers with how many people are signed in at each |
+| `GET /api/v1/mcp/calls` | user | [The calls of MCP tools](../guides/mcp/audit.md), the newest first, with the `decision` of each and `why`. `server`, `tool`, `decision`, `session`, `from` and `to` narrow the list. Users get their own; viewers and admins get everybody's, or one person's with `user` |
+| `GET /api/v1/mcp/control` | viewer | [What is switched off](../guides/mcp/audit.md) about MCP, and the servers with how many people are signed in at each |
 | `PUT /api/v1/mcp/control/off` | admin | Switches MCP off for everyone, with a `reason` people are told. `DELETE` switches it on again |
 | `PUT /api/v1/mcp/servers/{server}/disabled` | admin | Switches one server off, with a `reason`. `disconnect: true` also deletes everyone's sign-in there. `DELETE` switches it on again |
 | `GET /api/v1/mcp/connections` | viewer | Who has a sign-in at MCP servers, or at one with `server`. No entry has a token |
 | `POST /api/v1/mcp/disconnections` | admin | Cuts a `user` off from one `server`, or from all of them without one. The answer says for each server whether it confirmed |
 | `GET /api/v1/mcp/sessions` | viewer | The sessions of MCP clients that called a tool in the last 24 hours |
 | `POST /api/v1/mcp/sessions/endings` | admin | Ends one `session` |
-| `GET /api/v1/mcp/authorizations/{id}` | user | What [a program that signs in by itself](../guides/mcp-servers.md#programs-that-sign-in-by-themselves) asks the caller to allow. The consent page reads it |
+| `GET /api/v1/mcp/authorizations/{id}` | user | What [a program that signs in by itself](../guides/mcp/sign-in.md) asks the caller to allow. The consent page reads it |
 | `POST /api/v1/mcp/authorizations/{id}` | user | The caller's answer, `allow: true` or `false`. Answers with the address the browser goes to. A request is answered once |
 | `GET /api/v1/mcp/clients` | user | The programs the caller allowed. Viewers and admins see somebody else's with `user` |
 | `DELETE /api/v1/mcp/clients/{id}` | user | Takes a program's access away. People remove their own, admins anybody's |
@@ -222,7 +223,7 @@ A group with the source `scim` was sent by the identity provider and has `member
 A group with the source `token` is a role from the tokens of people who sent a request; its ID is `token:` and the name, and its members are the people whose last request carried it.
 A token role with the name of a provisioned group is that group, and isn't listed a second time.
 
-`usedBy` names the places in the configuration that mean the group: `auth.adminGroups`, `auth.viewerGroups`, `auth.contentReaders`, `routes`, `dataPolicies`, `modelAccess.grants`, or `budgets.<name>`.
+`usedBy` names the places that mean the group: the keys `auth.adminGroups`, `auth.viewerGroups` and `auth.contentReaders` of the configuration, and rules of the policies by their kind, file and line, such as `access access/main.sigil:13`.
 The three of `auth` are there for a provisioned group only if they name its ID, because [its display name gives no role](../understanding/users-and-groups.md#where-groups-come-from).
 `/api/v1/groups/{id}` takes the ID, the external ID or the name, and adds `people`, the first 1,000 members by name.
 
@@ -250,7 +251,7 @@ The filter knows `side`, `error_code` and `tried`, so `side == "provider" && "be
 
 A request the gateway refuses before it starts leaves no usage event: no sign-in, an unknown model, a used-up budget, too many requests at once.
 Anybody can send such a request, and an event for each would let strangers fill the database.
-They are counted instead, per minute and [error code](../guides/troubleshooting.md#error-codes), and never per person.
+They are counted instead, per minute and [error code](errors.md#codes), and never per person.
 `aigw_requests_refused_total` has the same counts by status and reason.
 
 `GET /api/v1/health?from=&to=&stepSeconds=` adds the events up, for every step and provider:

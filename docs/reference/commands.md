@@ -1,18 +1,25 @@
 ---
 title: Commands
-order: 20
 icon: mdi:console
 ---
 
-`aigw` is one binary for the servers and for the people who use them.
-`aigw <command> --help` prints the flags and examples of the version you run.
+Every command of `aigw`, with its arguments, its flags and what it prints.
+`aigw <command> --help` prints the same for the version you run.
 
-Two flags work with every command:
+| Group | Commands |
+|---|---|
+| [Run a gateway](#run-the-gateway) | `serve`, `worker`, `admin`, `all`, `migrate` |
+| [Use a gateway](#sign-in) | `login`, `token`, `logout`, `status`, `setup`, `run`, `models`, `usage`, `mcp` |
+| [Operate a gateway](#check-the-configuration) | `config`, `policy`, `dashboard`, `shadow`, `users`, `groups` |
+| [Other](#other-commands) | `version`, `completion`, `help` |
+
+These flags work with every command:
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--config <file>` | `AIGW_CONFIG`, else `aigw.yaml` | The configuration: a path, or `gs://bucket/object#generation` |
 | `-o`, `--output <format>` | `text` | `json` prints data without decoration, for scripts. `aigw usage get` also takes `statusline`. A format a command doesn't have is refused with exit code 2 and the list of the ones it has |
+| `-h`, `--help` | | Prints the help of the command |
 
 An error is printed once, with what to do about it and the cause after `because:`, and the command exits with a status other than 0.
 A mistake in the command itself, such as an unknown flag, exits with 2; every other failure exits with 1.
@@ -20,7 +27,7 @@ A mistake in the command itself, such as an unknown flag, exits with 2; every ot
 ## Run the gateway
 
 Each of these runs one role until it is stopped, and reads the configuration.
-[How a request travels](../understanding/request-path.md#the-parts) explains the roles.
+[The parts and what each one does](../understanding/architecture.md) explains the roles.
 
 | Command | Does | Port |
 |---|---|---|
@@ -36,7 +43,7 @@ Each of these runs one role until it is stopped, and reads the configuration.
 One process answers inference requests, serves the web UI and the usage API, and runs the jobs of the worker.
 It listens on `server.listen` alone: `/ui/`, `/api/` and `/auth/` go to the web UI, every other path to the inference API, and `/readyz` says yes once both can answer.
 `admin.listen` and `worker.listen` are not used.
-[One process](../guides/deploy-google-cloud.md#one-process) says when that is enough and when it isn't.
+[One process](../guides/deploy/google-cloud.md#one-process) says when that is enough and when it isn't.
 
 With `--migrate` the process brings the database up to date before it answers, with the lock of `aigw migrate`: of two instances that start together, the second waits for the first and then finds nothing to do.
 The process has one login at Postgres, `store.postgres.username`, so with `--migrate` that login has to own the tables.
@@ -53,10 +60,12 @@ The app at the issuer needs `http://localhost:8765/callback` as a redirect addre
 Without an address, it signs in again at the gateway of the last sign-in.
 `--device` signs in on a machine without a browser: it prints a short code and an address, and you finish on your phone or another computer. It needs an identity provider with the device code flow (`device_authorization_endpoint` in its discovery document).
 `--no-browser` is for an identity provider without that flow: it prints the address to open on another machine and asks you to paste the address the browser ends on.
-On a machine without a keychain the session is kept in `$XDG_STATE_HOME/aigw/session.json`, by default `~/.local/state/aigw/session.json`, with the mode `0600`, and the command says so. [Connect your coding agents](../getting-started/connect-a-client.md#on-a-machine-without-a-keychain) explains the trade.
+On a machine without a keychain the session is kept in `$XDG_STATE_HOME/aigw/session.json`, by default `~/.local/state/aigw/session.json`, with the mode `0600`, and the command says so. [Sign in without a browser or a keychain](../guides/use/headless.md) explains the trade.
 
 | Flag | Environment variable | Meaning |
 |---|---|---|
+| `--device` | | Sign in with a code on another device |
+| `--no-browser` | | Print the address and open no browser |
 | `--issuer <address>` | `AIGW_LOGIN_ISSUER` | Sign in here, in place of what the gateway says |
 | `--client-id <id>` | `AIGW_LOGIN_CLIENT_ID` | The app at the issuer |
 | `--scope <scopes>` | | Scopes to request. Default: `openid`, `email`, `profile`, `offline_access` |
@@ -99,15 +108,15 @@ One that lacks only the header, because the `aigw` that wrote it knew none, is c
 Writes the gateway into the settings of your coding agents: `claude-code`, `codex`, `opencode`, `kilo`, `pi` and `zed`.
 Each file gets the gateway's address and a way to sign in that renews itself, and never a token.
 Claude Code, Codex, OpenCode and Pi run `aigw token`; Kilo Code and Zed can't run a command, read the token from `AIGW_API_KEY` (Zed also from `AIGW_CLAUDE_API_KEY`), and are started with `aigw run`.
-OpenCode, Kilo Code, Pi and Zed are also told [which API each model is used through](../getting-started/connect-a-client.md#the-api-each-model-is-used-through), from the `formats` the gateway lists for it.
+OpenCode, Kilo Code, Pi and Zed are also told [which API each model is used through](client-setup.md), from the `formats` the gateway lists for it.
 OpenCode, Kilo Code, Pi and Zed also get the list of the models you may use, with the context window and the output limit where the gateway names them.
-Claude Code, Codex and OpenCode also get an entry for each of [the gateway's MCP servers](../getting-started/connect-a-client.md#mcp-servers) you may use, named `aigw-<server>`, which gets its header from `aigw mcp headers` or from the identity that runs `aigw token`.
+Claude Code, Codex and OpenCode also get an entry for each of [the gateway's MCP servers](../guides/use/mcp.md) you may use, named `aigw-<server>`, which gets its header from `aigw mcp headers` or from the identity that runs `aigw token`.
 Claude Code keeps them in `~/.claude.json`, the others in the same file.
 Kilo Code, Pi and Zed can't run a command for that header and get none, which the command says in one line.
 Without a name it sets up the ones it finds on the machine.
 It remembers what it wrote in `aigw/setup.json` below your settings directory: `~/Library/Application Support` on macOS, `~/.config` on Linux, or `$XDG_CONFIG_HOME` if that is set.
 It changes only its own entries, keeps comments and commas after a last member where a program allows them, and keeps each file as it was beside it, with the ending `.bak`.
-[Connect your coding agents](../getting-started/connect-a-client.md#what-setup-writes) shows the entries.
+[What setup writes](client-setup.md) shows the entries.
 
 | Flag | Meaning |
 |---|---|
@@ -132,7 +141,7 @@ A key for another gateway in Claude Code's settings is taken out, said once, and
 The diff of `--dry-run` hides the value of every line that holds a credential, and so does `content` with `-o json`, which is the rest of the file word for word: a key another tool keeps there shows as `<hidden>`, so the output can go into a log.
 What is hidden is the value of a key whose name ends in `token`, `key`, `secret`, `password`, `authorization` or `headers`; a value that only names a variable or a command, such as `{env:AIGW_API_KEY}`, stays readable, and so does a line of headers that holds nothing but the gateway's own.
 
-Every program gets the header `X-Aigw-Setup: aigw/<version>` with the version of this `aigw`, which [an admin's policy can ask for](../getting-started/connect-a-client.md#the-version-of-the-setup).
+Every program gets the header `X-Aigw-Setup: aigw/<version>` with the version of this `aigw`, which [a policy of the kind `GatewayRequest`](policies/gateway-request.md) reads as `setup.tool` and `setup.version`.
 When that version is all that differs from what the command would write, it writes the new one, keeps the copy of the file as it was before, and reports the file as unchanged: `changed` is `false` and `refreshed` is `true` with `-o json`.
 
 ### `aigw run [--] program [argument]...`
@@ -158,7 +167,7 @@ These read the file and need no running gateway.
 | `aigw config bundle` | Checks the configuration and prints it with its lock file as one file, for a gateway that reads its configuration from a bucket |
 | `aigw config diff <old configuration>` | Shows who gains or loses models, whose budget changes, and what runs elsewhere, under another retention or at another price, compared with the configuration `--config` names and its policies. `--old-policies` names the older policies if the older configuration doesn't, and `--group` adds a group to compare for |
 | `aigw config schema` | Prints a JSON Schema of the file, for editors. Every key has its description, its default if it has one, and its allowed values if they are fixed, all taken from the code. A value with a short form, such as a limit that is an amount or `unlimited`, is described in each form, and `${NAME}` is accepted wherever a value is no text |
-| `aigw models get [model]` | Without a configuration file, lists the models the gateway offers you; `--gateway` picks another gateway. With `--config`, lists the models of the file, where they run and who may use them by the rules of its policies. Also `aigw models list` |
+| `aigw models get [model]` | Without a configuration file, lists the models the gateway offers you; `--gateway`, or `AIGW_GATEWAY`, picks another gateway. With `--config`, lists the models of the file, where they run and who may use them by the rules of its policies. Also `aigw models list` and `aigw models ls` |
 | `aigw models explain <model>` | Shows where every value of a model comes from. The lines `route` and `access` name the rule as `policies (file:line, reason)`. `--upstream <name>` narrows it to one upstream |
 
 An editor with the YAML language server shows the descriptions and marks unknown keys once the file names the schema in its first line:
@@ -175,16 +184,31 @@ development: false
 ## Work with policies
 
 `aigw policy` is the [Sigil](https://github.com/spechtlabs/sigil) command line with the gateway's kinds and functions built in, so a policy behaves here as it does in the server.
-It knows the [eight kinds](policies.md#the-kinds) and reads every `.sigil` file below the paths you give it, whatever the layout.
+It knows the [eight kinds](policies/index.md#the-kinds) and reads every `.sigil` file below the paths you give it, whatever the layout.
 The flags of `aigw` don't apply to these commands: `--config` is Sigil's own configuration file here.
 
 | Command | Does |
 |---|---|
-| `aigw policy check [path...]` | Parses and type-checks every policy and module, compiles them, and reports lints. `--roots <kind>` narrows it to one kind |
-| `aigw policy test [path...]` | Runs the cases in the `*_test.yaml` files next to the policies. `--run <expression>` picks cases by name, `-v` lists every case |
-| `aigw policy eval [path...]` | Evaluates a policy against an input from `--input` or stdin, and prints every decision with the conditions that led to it. `--policy <name>` picks one policy, and `--roots <kind>` evaluates all policies of a kind together, as the gateway does |
-| `aigw policy explain [path...]` | Lists the decisions a policy can make, each with its conditions, with every invoked policy written out. `--policy <name>` picks one |
-| `aigw policy pack <directory>` | Compiles every policy of a directory and writes them as one zip file for the setting `policies`. The same policies always give the same file, and test files stay out. `--out <file>` names it, `policies.zip` by default |
+| `aigw policy check [path...]` | Parses and type-checks every policy and module, compiles them, and reports lints |
+| `aigw policy test [path...]` | Runs the cases in the `*_test.yaml` files next to the policies |
+| `aigw policy eval [path...]` | Evaluates a policy against an input and prints every decision with the conditions that led to it. Also `aigw policy evaluate` |
+| `aigw policy explain [path...]` | Lists the decisions a policy can make, each with its conditions, with every invoked policy written out |
+| `aigw policy pack <directory>` | Compiles every policy of a directory and writes them as one zip file for the setting `policies`. The same policies always give the same file, and test files stay out |
+
+| Flag | Of | Meaning |
+|---|---|---|
+| `--config <file>` | `check`, `eval`, `explain`, `test` | Sigil's configuration file with kind files, trusted paths, requirements and lint levels. Without it, the nearest `sigil.yaml`, `sigil.json` or `sigil.toml` |
+| `-k`, `--kind <file>` | `check`, `eval`, `explain`, `test` | A kind file the paths don't hold. Repeatable. The gateway's eight kinds are built in |
+| `-p`, `--policy <name>` | `check`, `eval`, `explain` | For `eval`, the one policy to evaluate, required when the paths hold more than one and `--roots` isn't set. For `check` and `explain`, a name or a pattern such as `'gateway.*'` |
+| `--roots <kind>` | `check`, `eval` | `check` looks only at the policies of this kind and what they use. `eval` evaluates all policies of the kind together, as the gateway does |
+| `--require <policy>` | `check` | A policy that every checked policy must invoke unconditionally. Repeatable |
+| `--trusted <path>` | `check` | A file or directory read as trusted: no other document may take a name it defines, and the `--require` policies must come from it. Repeatable |
+| `-i`, `--input <file>` | `eval` | The input as JSON or YAML, or `-` for stdin. Without it, stdin when that isn't a terminal |
+| `--stub <name>=<value>` | `eval` | Makes the host function `name` return the value, whatever its arguments. Repeatable, applied after `--stubs` |
+| `--stubs <file>` | `eval` | A YAML or JSON file of such stubs, keyed by function name |
+| `--run <expression>` | `test` | Only the cases whose name matches this regular expression |
+| `-v`, `--verbose` | `test` | Lists every case, not only the ones that fail |
+| `--out <file>` | `pack` | The file to write. Default: `policies.zip` |
 
 ```bash
 aigw policy check policies
@@ -196,14 +220,14 @@ aigw policy pack policies --out build/policies.zip
 
 The input of `eval` is a JSON or YAML object with one key per input of the kind, such as `{"user": {"groups": ["engineering"]}, "model": {"name": "claude-fable-5-2"}}`.
 A key the kind doesn't have is an error, and a missing one reads as empty.
-[Decide with policies](../guides/policies.md#explain-a-decision) shows the output.
+[Check, test and explain rules](../guides/policies/test.md) shows the output.
 
 ## Look at usage
 
 ### `aigw usage get [filter]`
 
 Shows what you used and what it cost, with a total.
-Also `aigw usage list`.
+Also `aigw usage list` and `aigw usage ls`.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -222,7 +246,7 @@ aigw usage get 'side == "provider" && "bedrock" in tried' --everyone --since 1d 
 
 `-o statusline` prints one line for the status line of a coding agent, from your budgets and not from the usage: what you spent of the budget that is closest to its limit, and when it starts over.
 It asks the gateway at most once in three minutes, keeps the answer in `aigw/statusline.json` below your cache directory (`~/Library/Caches` on macOS; `$XDG_CACHE_HOME`, else `~/.cache`, on Linux), and prints nothing with exit code 0 while you are signed out or the gateway doesn't answer.
-[Connect your coding agents](../getting-started/connect-a-client.md#your-budget-in-the-status-line) shows how to put it into Claude Code.
+[Show your budget in the status line](../guides/use/status-line.md) shows how to put it into Claude Code.
 
 ### `aigw usage explain <request ID>`
 
@@ -247,6 +271,7 @@ aigw usage explain 019b76da-a800-7a1a-8000-0000000000a1 --output json
 ```
 
 `--output json` prints the `Decision` of [the API](api.md).
+`--address <address>` names the admin role, if not `AIGW_ADMIN_URL` or the one `aigw login` remembered.
 
 ### `aigw usage refusals`
 
@@ -287,12 +312,12 @@ gcloud logging read 'jsonPayload.settlement:*' --format json | aigw usage import
 
 Prints the gateway's Grafana dashboard, to import or to provision from a file.
 `--format` names the tool the dashboard is for, and `grafana` is the only one so far.
-[Watch the gateway](../guides/observe.md#get-the-dashboard) describes its rows.
+[Watch the gateway](../guides/operate/observe.md#get-the-dashboard) describes its rows.
 
 ## Compare versions
 
 `aigw shadow` talks to the admin role, at `--address` or `AIGW_ADMIN_URL`, and needs an admin's session or `AIGW_TOKEN`.
-[Roll out a new version](../guides/rollout.md) puts the three commands in order.
+[Roll out a new version](../guides/deploy/rollout.md) puts the three commands in order.
 
 | Command | Does |
 |---|---|
@@ -307,39 +332,39 @@ Prints the gateway's Grafana dashboard, to import or to provision from a file.
 
 | Command | Does |
 |---|---|
-| `aigw users list` | Lists the people the gateway knows: who sent a request, and who the identity provider sent by SCIM. `--search` narrows it down by name, ID, user name, external ID or email |
-| `aigw users show <id>` | Shows one person: whether they are active and blocked, their groups, and when the identity provider last changed them |
-| `aigw groups list` | Lists the groups rules can name, with their source, their members, and the places that name them: keys of the configuration, and rules of the policies as kind and `file:line` |
-| `aigw groups show <group>` | Shows one group and the people in it. Name it by its ID, by the ID the identity provider has for it, or by its name |
+| `aigw users get` | Lists the people the gateway knows: who sent a request, and who the identity provider sent by SCIM. `--search <text>` narrows it down by name, ID, user name, external ID or email |
+| `aigw users get <user>` | Shows one person: whether they are active and blocked, their groups, and when the identity provider last changed them |
+| `aigw groups get` | Lists the groups rules can name, with their source, their members, and the places that name them: keys of the configuration, and rules of the policies as kind and `file:line` |
+| `aigw groups get <group>` | Shows one group and the people in it. Name it by its ID, by the ID the identity provider has for it, or by its name |
 
-The verb is `get` as for the other commands, and `list`, `ls` and `show` are other names for it.
+`list`, `ls` and `show` are other names for `get`, so `aigw users list` and `aigw groups show engineering` work too.
 [The API reference](api.md#people-and-groups) explains the sources and the IDs.
 
 ## Use MCP servers
 
-`aigw mcp` asks the admin role too, as the person who is signed in.
+`aigw mcp` asks the admin role too, at `--address` or `AIGW_ADMIN_URL`, as the person who is signed in.
 Everyone may use it: it only shows and changes the caller's own sign-ins.
-[The guide](../guides/mcp-servers.md#let-people-sign-in-as-themselves) explains what a sign-in at a server is.
+[Let people sign in to a server as themselves](../guides/mcp/sign-in.md) explains what a sign-in at a server is.
 
 | Command | Does |
 |---|---|
-| `aigw mcp list` | Lists the MCP servers you can use, the address a coding agent connects to, and whether you are connected: `ready`, `connected`, `not connected` or `sign-in ended` |
+| `aigw mcp get` | Lists the MCP servers you can use, the address a coding agent connects to, and whether you are connected: `ready`, `connected`, `not connected` or `sign-in ended`. Also `aigw mcp list`, `ls` and `status` |
 | `aigw mcp connect <server>` | Prints the address of the server's sign-in page, opens it in the browser and waits until the gateway has your sign-in. `--no-browser` only prints the address, and `--no-wait` returns at once |
-| `aigw mcp disconnect <server>` | Deletes your sign-in at the gateway and asks the server to stop accepting it. Says whether the server did. With `--user <id>`, admins [cut somebody else off](../guides/mcp-servers.md#stop-something-now), from one server or from all of them without a server |
-| `aigw mcp review <server> [tool]` | Shows [the tools a server offers](../guides/mcp-servers.md#approve-its-tools) and which are approved. With a tool, the whole definition, and both forms of a changed one. `--check` asks the server now. Needs the viewer role, `--check` the admin role |
+| `aigw mcp disconnect [server]` | Deletes your sign-in at the gateway and asks the server to stop accepting it. Says whether the server did. With `--user <id>`, admins [cut somebody else off](../guides/mcp/audit.md), from one server or from all of them without a server, and `--reason <text>` goes into the audit log |
+| `aigw mcp review <server> [tool]` | Shows [the tools a server offers](../guides/mcp/approve-tools.md) and which are approved. With a tool, the whole definition, and both forms of a changed one. `--check` asks the server now. Needs the viewer role, `--check` the admin role |
 | `aigw mcp approve <server> [tool...]` | Lets people use tools in the form the server offers now. `name@hash` approves exactly the definition with that hash, and `--all` everything that waits. Needs the admin role |
 | `aigw mcp revoke <server> <tool>` | Takes a tool away from everyone within seconds. Needs the admin role |
-| `aigw mcp calls [server]` | Lists [the calls of MCP tools](../guides/mcp-servers.md#see-what-was-called), the newest first, with what the gateway decided about each. `--decision`, `--tool`, `--user`, `--since` and `--limit` narrow it. You see your own; viewers and admins see everybody's |
-| `aigw mcp switches` | Shows [what is switched off](../guides/mcp-servers.md#stop-something-now) about MCP, since when, by whom and why, and how many people are signed in at each server. Needs the viewer role |
+| `aigw mcp calls [server]` | Lists [the calls of MCP tools](../guides/mcp/audit.md), the newest first, with what the gateway decided about each. `--decision`, `--tool`, `--session`, `--user`, `--since` (1 day by default) and `--limit` (50 by default) narrow it. You see your own; viewers and admins see everybody's |
+| `aigw mcp switches` | Shows [what is switched off](../guides/mcp/audit.md) about MCP, since when, by whom and why, and how many people are signed in at each server. Needs the viewer role |
 | `aigw mcp off --reason <text>` | Refuses every MCP request on every replica within 2 seconds and closes the open ones. Models are not affected. Needs the admin role |
 | `aigw mcp on` | Ends that. Servers that are off by themselves stay off |
 | `aigw mcp disable <server> --reason <text>` | Switches one server off for everyone. `--disconnect` also deletes everyone's sign-in there. Needs the admin role |
 | `aigw mcp enable <server>` | Switches the server on again |
 | `aigw mcp sessions` | Lists the sessions of MCP clients that called a tool in the last 24 hours. Needs the viewer role |
 | `aigw mcp end <session>` | Ends one session: closes what it has open and stops accepting its ID. `--reason` goes into the audit log. Needs the admin role |
-| `aigw mcp programs` | Lists [the programs you allowed](../guides/mcp-servers.md#programs-that-sign-in-by-themselves) to use an MCP server in your name. `--user` shows somebody else's and needs the viewer role |
-| `aigw mcp managed-settings` | Prints the settings that keep a coding agent to the gateway's MCP servers, for device management: `--client claude-code`, `copilot` or `codex`. `--provide` adds the servers themselves for Claude Code. `--gateway` is the address the programs use, if not the one you signed in for |
+| `aigw mcp programs` | Lists [the programs you allowed](../guides/mcp/sign-in.md) to use an MCP server in your name. `--user` shows somebody else's and needs the viewer role |
 | `aigw mcp forget <id>` | Takes one of them away: what the program holds stops working within seconds. Admins take away anybody's |
+| `aigw mcp managed-settings` | Prints the settings that keep a coding agent to the gateway's MCP servers, for device management: `--client claude-code`, which is the default, `copilot` or `codex`. `--provide` adds the servers themselves for Claude Code. `--gateway` is the address the programs use, if not the one you signed in for |
 | `aigw mcp connections [server]` | Lists who has a sign-in at MCP servers, without any token. Needs the viewer role |
 | `aigw mcp headers` | Prints the header that signs a coding agent in to the gateway's MCP servers, as a JSON object. It is a secret |
 
@@ -348,5 +373,5 @@ After the sign-in the browser returns to the gateway's web UI, where you have to
 
 ## Other commands
 
-`aigw version` prints the version, the commit and the build date.
+`aigw version` prints the version, the commit and the build date, and `aigw --version` the version alone.
 `aigw completion <shell>` prints a completion script for bash, zsh, fish or PowerShell.

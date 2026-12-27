@@ -11,7 +11,7 @@ func (server *Server) config(request call) (reply, *failure) {
 
 	return reply{status: http.StatusOK, body: object{
 		keySchemas:         []string{schemaConfig},
-		"documentationUri": "https://github.com/spechtlabs/ai-gateway/blob/main/docs/guides/provision-users-and-groups.md",
+		"documentationUri": "https://github.com/spechtlabs/ai-gateway/blob/main/docs/guides/deploy/entra.md",
 		"patch":            object{keySupported: true},
 		"bulk":             object{keySupported: false, "maxOperations": 0, "maxPayloadSize": 0},
 		"filter":           object{keySupported: true, "maxResults": 500},

@@ -10,7 +10,7 @@ const ErrorHeader = "X-Aigw-Error"
 // meaning. The messages next to it are for people and can be reworded.
 type Code string
 
-// The codes. docs/guides/troubleshooting.md lists them, and a test compares
+// The codes. docs/reference/errors.md lists them, and a test compares
 // the two.
 const (
 	// CodeSignIn is a request without a valid token.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rolls out one version of the gateway on Cloud Run, as described under
-# "Shadow mode and rollouts" in docs/plan.md.
+# "Shadow mode and rollouts" in docs/project/design.md.
 #
 #   PROJECT=... REGION=... IMAGE=...@sha256:... CONFIG=gs://bucket/object#generation \
 #     deploy/cloudrun/rollout.sh all

@@ -23,7 +23,7 @@ const (
 // for people and can be reworded.
 type ReasonCode string
 
-// The codes. docs/understanding/request-path.md lists them, and a test compares
+// The codes. docs/reference/trace-codes.md lists them, and a test compares
 // the two.
 const (
 	// ReasonAlias means that a rule answers the name the client sent with

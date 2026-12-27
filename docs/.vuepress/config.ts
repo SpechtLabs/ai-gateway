@@ -1,11 +1,19 @@
 import { copyFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import { docsKitPlugin } from "@spechtlabs/docs-kit";
 import { viteBundler } from "@vuepress/bundler-vite";
 import { defineUserConfig } from "vuepress";
 import { plumeTheme } from "vuepress-theme-plume";
 
-import { menu } from "./sections";
+import { missing, sidebar } from "./navigation";
+
+// A page that is in no group of the navigation can't be found, and an entry
+// without a page leads nowhere. Both stop the build.
+const unlisted = missing(join(import.meta.dirname, ".."));
+if (unlisted.length > 0) {
+  throw new Error(`The navigation in docs/.vuepress/navigation.ts and the pages differ:\n${unlisted.join("\n")}`);
+}
 
 const description =
   "One endpoint for many AI providers, with company sign-in, budgets, and rules about which provider may see which data.";
@@ -62,9 +70,9 @@ export default defineUserConfig({
     autoFrontmatter: false,
     search: { provider: "local" },
 
-    // The same on every page, because some pages live outside the directory of
-    // their section.
-    sidebar: { "/": menu },
+    // Each section has its own sidebar, so a reader sees the pages of the
+    // kind they are reading and nothing else.
+    sidebar,
 
     markdown: {
       collapse: true,

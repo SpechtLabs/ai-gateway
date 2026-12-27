@@ -141,8 +141,7 @@ export function configHref(place: string): string {
 }
 
 /** The guide for sending users and groups from the identity provider. */
-export const provisioningGuide =
-  "https://github.com/SpechtLabs/ai-gateway/blob/main/docs/guides/provision-users-and-groups.md";
+export const provisioningGuide = "https://github.com/SpechtLabs/ai-gateway/blob/main/docs/guides/deploy/entra.md";
 
 /** Single requests that match a filter, which the Sessions page lists. */
 export function searchHref(filter: string, scope?: string): string {

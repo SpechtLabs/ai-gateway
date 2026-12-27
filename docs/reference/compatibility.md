@@ -1,6 +1,5 @@
 ---
 title: Compatibility
-order: 5
 icon: mdi:check-decagram
 ---
 
@@ -18,7 +17,7 @@ If you run a conformance-tested entry against the real service and something dif
 
 ## Coding agents
 
-`aigw setup` writes the configuration of each of these, and [Connect your coding agents](../getting-started/connect-a-client.md) shows what it writes.
+`aigw setup` writes the configuration of each of these, and [What setup writes](client-setup.md) shows what it writes.
 
 | Program | Level | Notes |
 |---|---|---|
@@ -30,7 +29,7 @@ If you run a conformance-tested entry against the real service and something dif
 | Zed | Conformance-tested | |
 
 Any other program that speaks one of the API formats below works with a token from `aigw token`.
-[Other programs](../getting-started/connect-a-client.md#other-programs) has the settings.
+[Other programs](../guides/use/connect.md) has the settings.
 
 ## API formats
 
@@ -54,7 +53,7 @@ A request in the format its model speaks is passed on byte for byte.
 | Oracle Cloud Generative AI | `oracle` | Conformance-tested | A signing key from the secret store |
 
 Server-side features differ between providers, and the gateway makes up for the difference where it can.
-[Failover](../understanding/failover.md) describes what is converted when a session moves, and [web search](../understanding/web-search.md) what happens to search on providers that have none.
+[Failover](../understanding/failover.md) describes what is converted when a session moves, [web search](../understanding/web-search.md) what happens to search on providers that have none, and [Translating between API formats](../understanding/translation.md) what a translation keeps.
 
 ## Identity providers
 
@@ -89,7 +88,8 @@ Servers over stdio are not supported: the gateway reaches servers over the netwo
 | Kubernetes | Manifests under `deploy/kubernetes`, with a variant for GKE | Conformance-tested |
 | Google Cloud | Terraform under `deploy/terraform` and the staged rollout for Cloud Run | Conformance-tested |
 
-The gateway is tested with Valkey 9 and Postgres 19.
+The gateway is tested with Valkey 9 and Postgres 19, which the local stack and the test suite run.
+The oldest versions it is tested with are Redis 7.2, Valkey 8 and Postgres 17; `mise run test:minimum` runs the tests of the shared state and the database against Redis 7.2 and Postgres 17.
 Only the `admin` and `worker` roles need Postgres.
 
 ## What the gateway does not do

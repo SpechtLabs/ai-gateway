@@ -96,7 +96,7 @@ The first start builds the image, which takes a few minutes.
 
 The gateway is a drop-in for a LiteLLM proxy.
 Clients keep their model names, paths and model lists and get a new address.
-[Move over from LiteLLM](docs/guides/migrate-from-litellm.md) maps every setting, and [a trial beside the gateway you run today](docs/guides/trial-beside-a-gateway.md) lets you compare both on real traffic first.
+[Move over from LiteLLM](docs/guides/deploy/migrate-from-litellm.md) maps every setting, and [a trial beside the gateway you run today](docs/guides/deploy/trial.md) lets you compare both on real traffic first.
 
 | | A LiteLLM proxy | ai-gateway |
 |---|---|---|
@@ -117,17 +117,17 @@ The documentation is at <https://aigw.specht-labs.de>, and in this repository un
 
 | If you want to | Read |
 |---|---|
-| Run it on your laptop | [Quickstart](docs/getting-started/quickstart.md) and [The local stack](docs/local-development.md) |
-| Connect a coding agent | [Connect your coding agents](docs/getting-started/connect-a-client.md) |
-| Write a configuration | [Write the configuration](docs/guides/configure.md) and the [configuration reference](docs/reference/configuration.md) |
-| Add MCP servers | [MCP servers](docs/guides/mcp-servers.md) |
-| Deploy and operate it | [Deploy on Google Cloud](docs/guides/deploy-google-cloud.md), [Roll out a new version](docs/guides/rollout.md), [Operate the gateway](docs/guides/operate.md), [Watch the gateway](docs/guides/observe.md) |
-| Take it to your users | [Go live](docs/guides/go-live.md) |
-| Provision users and groups | [Provision users and groups with Entra](docs/guides/provision-users-and-groups.md) |
-| Find out why a request failed | [Troubleshooting](docs/guides/troubleshooting.md) |
-| Understand how it works | [How a request travels](docs/understanding/request-path.md), [budgets](docs/understanding/budgets.md), [failover](docs/understanding/failover.md), [what is logged](docs/understanding/data.md) |
-| Look something up | [Commands](docs/reference/commands.md), [API](docs/reference/api.md), [metrics and settings](docs/reference/metrics-and-settings.md), [compatibility](docs/reference/compatibility.md) |
-| See what comes next | [Roadmap](https://aigw.specht-labs.de/roadmap.html), built from [`docs/roadmap.yml`](docs/roadmap.yml) |
+| Learn what it is | [What ai-gateway is](docs/getting-started/overview.md) and the [design goals](docs/understanding/design-goals.md) |
+| Run it on your laptop | [Run it on your laptop](docs/getting-started/quickstart.md), then [your first configuration](docs/getting-started/first-configuration.md) and [your first rule](docs/getting-started/first-rule.md) |
+| Connect a coding agent | [Connect your coding agents](docs/guides/use/connect.md) |
+| Configure it | [Add providers and models](docs/guides/configure/providers-and-models.md) and the [configuration reference](docs/reference/configuration.md) |
+| Write rules | [Lay out the policy tree](docs/guides/policies/layout.md) and the [policy reference](docs/reference/policies/index.md) |
+| Add MCP servers | [Add an MCP server](docs/guides/mcp/add-a-server.md) |
+| Deploy it | [Deploy on Google Cloud](docs/guides/deploy/google-cloud.md), [Roll out a new version](docs/guides/deploy/rollout.md), [Go live](docs/guides/deploy/go-live.md) |
+| Operate it | [Watch the gateway](docs/guides/operate/observe.md), [Respond to an alert or an outage](docs/guides/operate/respond.md), [Troubleshooting](docs/guides/operate/troubleshooting.md) |
+| Understand how it works | [The parts](docs/understanding/architecture.md), [how a request travels](docs/understanding/request-path.md), [rules and inventory](docs/understanding/policies.md), [failover](docs/understanding/failover.md), [what is logged](docs/understanding/data.md) |
+| Look something up | [Commands](docs/reference/commands.md), [API](docs/reference/api.md), [error codes](docs/reference/errors.md), [compatibility](docs/reference/compatibility.md) |
+| See what comes next | [Roadmap](https://aigw.specht-labs.de/project/roadmap.html), built from [`docs/roadmap.yml`](docs/roadmap.yml) |
 
 ## Contributing
 

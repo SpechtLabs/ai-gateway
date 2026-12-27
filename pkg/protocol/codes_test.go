@@ -70,7 +70,7 @@ func TestCodesAreDocumented(t *testing.T) {
 		t.Errorf("a code is listed twice: %v", listed)
 	}
 
-	page, readErr := os.ReadFile("../../docs/guides/troubleshooting.md")
+	page, readErr := os.ReadFile("../../docs/reference/errors.md")
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
@@ -85,7 +85,7 @@ func TestCodesAreDocumented(t *testing.T) {
 	slices.Sort(documented)
 
 	if !slices.Equal(listed, documented) {
-		t.Errorf("the gateway answers with %v,\ndocs/guides/troubleshooting.md lists %v", listed, documented)
+		t.Errorf("the gateway answers with %v,\ndocs/reference/errors.md lists %v", listed, documented)
 	}
 }
 
