@@ -111,15 +111,15 @@ milestones:
     reference: https://aigw.specht-labs.de/pipelines-plan.html
     deliverables:
       - title: Sigil loads one tree of policies of several kinds
-        description: Seven changes to Sigil, among them one bundle for several kinds, policies that take part without a root file, modules without a kind, and record literals.
+        description: Changes to Sigil, among them one bundle for several kinds, policies that take part without a root file, modules without a kind, and record literals.
         state: TODO
         requirement: MUST
       - title: Access to models and MCP servers as one policy
         description: The kind `GatewayAccess`, and `aigw config migrate` for the access rules of today.
         state: TODO
         requirement: MUST
-      - title: Routes as three small policies
-        description: '`GatewayModel` names the pipeline of a model and what must be proven about data, `GatewayPipeline` lists the upstreams of a pipeline in order, and `GatewayTranslation` states once which formats are translated into which.'
+      - title: Routes as two small policies
+        description: '`GatewayModel` says which upstreams a model takes in order, what must be proven about data, and which model answers for a name that moved or retired. `GatewayTranslation` states once which formats are translated into which.'
         state: TODO
         requirement: MUST
       - title: Routes for MCP servers and limits of budgets

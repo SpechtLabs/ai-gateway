@@ -32,8 +32,8 @@ The YAML keeps what exists, and Sigil gets what is decided.
 | `upstreams`, `models`, `mcp.servers`, `auth`, `state`, `store` | Stay in YAML. They name things and say how to reach them |
 | `modelGroups`, `mcp.groups` | Stay in YAML. A group is a name for several things, and rules use the name |
 | `modelAccess`, `mcp.access` | Rules of the kind `GatewayAccess` |
-| `aliases` | The decision `serve` of `GatewayModel`, which can depend on the person |
-| `routes`, `dataPolicies` | Rules of the kinds `GatewayModel` and `GatewayPipeline` |
+| `aliases` | Arms of `GatewayModel` that answer with `serve`, and can depend on the person |
+| `routes`, `dataPolicies` | Rules of the kind `GatewayModel` |
 | The translation the gateway picks by itself | Rules of the kind `GatewayTranslation` |
 | `budgets[].limits`, the lines for a group or a user | Rules of the kind `GatewayBudget`. The windows and defaults stay in YAML |
 | `upstreams[].dropParams` with `clients` and `models` | The decision `drop` of `GatewayTranslation` |
@@ -51,20 +51,20 @@ A rule states a requirement, and the gateway decides whether an upstream meets i
 policy gateway.access: GatewayAccess@1
 
 when true {
-  models(reason: everyone, groups: ["general"])
-  servers(reason: everyone, groups: ["common"])
+  models(groups: ["general"])
+  servers(groups: ["common"])
 }
 
 when "engineering" in user.groups {
-  models(reason: team, groups: ["general", "fable"])
+  models(groups: ["general", "fable"])
 }
 
 when "sre" in user.groups {
-  servers(reason: team, groups: ["common", "production"])
+  servers(groups: ["common", "production"])
 }
 
 when user.id == "github-actions:example-org/code-review" {
-  models(reason: pipeline, groups: ["sonnet"])
+  models(groups: ["sonnet"])
 }
 ```
 
@@ -74,98 +74,82 @@ The gateway evaluates the policy once per person and policy version and keeps th
 
 ## Routes
 
-A route answers three questions, and each has its own policy and its own kind.
-A rule that answers all three at once, "Claude from Codex goes to Bedrock, translated", is the form this design rejects: it is long, and it repeats the translation in every rule.
+A route answers two questions, and each has its own policy and its own kind.
+A rule that answers both at once, "Claude from Codex goes to Bedrock, translated", is the form this design rejects: it is long, and it repeats the translation in every rule.
 
 | Policy | Question | Reads | Returns |
 |---|---|---|---|
-| `GatewayModel` | Which pipeline does this model take, and what must be proven about data? | The person and the model | The name of a pipeline, retention, residency |
-| `GatewayPipeline` | Which upstreams does a pipeline try, in order? | The pipeline and the person | A list of steps |
-| `GatewayTranslation` | How does the client's format reach the format a step speaks? | Both formats and the client | A translation, and the parameters to drop |
+| `GatewayModel` | Which upstreams does this model take, in order, and what must be proven about data? | The person and the model | A list of upstreams, retention, residency, or the name of the model that answers instead |
+| `GatewayTranslation` | How does the client's format reach the format an upstream speaks? | Both formats and the client | A translation, and the parameters to drop |
 
-### A model names its pipeline
+### A model takes a list of upstreams
 
 ```sigil
 policy gateway.models: GatewayModel@1
 
-// Fable must not be stored.
-when model.name like "claude-fable-*" {
-  route(reason: protected, pipeline: "zdr", retention: none)
-}
+// Named lists. The order is the order of failover.
+let zdr    = ["bedrock-zdr"]
+let claude = ["bedrock", "foundry-claude"]
+// Fill the Bedrock quota first, and let Azure take what is over.
+let gpt    = [{upstream: "bedrock", until: 80}, {upstream: "foundry-gpt"}]
 
-when model.name like "claude-*" {
-  route(reason: family, pipeline: "claude")
-}
-
-when model.name like "gpt-*" {
-  route(reason: family, pipeline: "gpt")
+match model.name {
+  like "claude-fable-*" => route(via: zdr, retention: none)
+  like "claude-*"       => route(via: claude)
+  like "gpt-*"          => route(via: gpt)
 }
 
 when "eu-only" in user.groups {
-  require(reason: residency, residency: eu)
+  require(residency: eu)
 }
 ```
 
-A request gets one `route`.
-The kind ranks its reasons, `protected` before `pinned` before `family`, so the rule for Fable beats the rule for all of Claude without either excluding the other.
-That ranking replaces "first match wins", which Sigil does not have: its rules do not depend on their order in a file, and that is what lets two teams own two files.
+A pipeline is a named list, because the mapping from a name to its upstreams is a table and not a decision.
+`until` is the share of the upstream's quota, in percent, up to which new sessions start there.
 
 `require` is collected from every rule that matches, and the strictest requirement wins.
 It is what a line of `dataPolicies` does today.
 
+### Which arm wins
+
+A request for Fable fits two arms, and the first one that fits wins, as in a switch.
+Order counts inside one `match` block, where a reader sees it, and nowhere else.
+Two `when` rules, or two files, do not depend on their order, which is what lets two teams own two files.
+Two blocks that both route the same model are a conflict that `sigil check` reports.
+
+Two other ways were considered and dropped.
+Ranking the reasons of rules, `protected` before `family`, decides the winner in another file by a word, and every new case needs a new word.
+Rules that exclude each other, `like "claude-*" and not fable`, work in Sigil today, but every general rule lists its exceptions.
+
+A reason is optional.
+Without one the trace names the file and line of the arm.
+A reason stays where it says something, such as `reason: zero_retention`.
+
 ### A model can stand for another
 
-A rule can answer a model name with another name, which is what `aliases` do today, with conditions.
+An arm can answer a model name with another name, which is what `aliases` do today, with conditions.
 
 ```sigil
-// A name that moves with each release.
-when model.name == "claude-opus-latest" {
-  serve(reason: latest, as: "claude-opus-5-6")
-}
+match model.name {
+  // One team tries the next version first.
+  "claude-opus-latest" if "platform" in user.groups => serve(as: "claude-opus-5-7")
+  // A name that moves with each release.
+  "claude-opus-latest"                              => serve(as: "claude-opus-5-6")
+  // A retired model. Its requests go where the newest go.
+  "claude-opus-4-5"                                 => serve(as: "claude-opus-latest")
 
-// A retired model. Its requests go where the newest go.
-when model.name == "claude-opus-4-5" {
-  serve(reason: retired, as: "claude-opus-latest")
-}
-
-// One team tries the next version first.
-when model.name == "claude-opus-latest" and "platform" in user.groups {
-  serve(reason: preview, as: "claude-opus-5-7")
+  like "claude-*" => route(via: claude)
 }
 ```
 
-For someone on the platform team two rules match `claude-opus-latest`, and the ranking of reasons decides: `preview` is ranked before `latest`.
-The gateway evaluates the policy again with the new name until a rule answers with `route`.
-So `claude-opus-4-5` becomes `claude-opus-latest`, then `claude-opus-5-6`, then the pipeline `claude`.
+The gateway evaluates the policy again with the new name until an arm answers with `route`.
+So `claude-opus-4-5` becomes `claude-opus-latest`, then `claude-opus-5-6`, then the list `claude`.
 Four rules bound this:
 
 - A chain is at most four names long, and `aigw policy check` refuses a chain that is longer or that comes back to a name.
 - Access, price and budget are those of the model that answers. A name that stands for a model a person may not use is refused for that person.
 - A session keeps the model it started with. A rule that changes mid-session applies to the next session, because a prompt cache and encrypted reasoning belong to one model.
 - The answer carries the name the client asked for, and the trace and the usage record carry both.
-
-### A pipeline lists its upstreams
-
-```sigil
-policy gateway.pipelines: GatewayPipeline@1
-
-when pipeline == "zdr" {
-  steps(reason: defined, via: [{upstream: "bedrock-zdr"}])
-}
-
-when pipeline == "claude" {
-  steps(reason: defined, via: [{upstream: "bedrock"}, {upstream: "foundry-claude"}])
-}
-
-// Fill the Bedrock quota first, and let Azure take what is over.
-when pipeline == "gpt" {
-  steps(reason: defined, via: [{upstream: "bedrock", until: 80}, {upstream: "foundry-gpt"}])
-}
-```
-
-The order of the list is the order of the pipeline.
-`until` is the share of the upstream's quota, in percent, up to which new sessions start at that step.
-A pipeline that a model names and no rule defines is refused by `aigw policy check`.
 
 ### Translation is stated once
 
@@ -176,31 +160,31 @@ This policy does not change how, it states which pairs a deployment allows:
 policy gateway.translate: GatewayTranslation@1
 
 when from == to {
-  pass(reason: same_format)
+  pass()
 }
 
 when from == responses and to == messages {
-  translate(reason: supported, with: responses_to_messages)
+  translate(with: responses_to_messages)
 }
 
 when from == messages and to == responses {
-  translate(reason: supported, with: messages_to_responses)
+  translate(with: messages_to_responses)
 }
 
 when to == messages and client.name == "codex" {
-  drop(reason: unsupported, params: ["parallel_tool_calls"])
+  drop(params: ["parallel_tool_calls"])
 }
 ```
 
-The gateway asks once per step, with the client's format and the format the step's upstream speaks for the model.
-A pair without a rule is refused, and `aigw policy check` names every pipeline that such a gap would break.
+The gateway asks once per upstream of the request, with the client's format and the format the upstream speaks for the model.
+A pair without a rule is refused, and `aigw policy check` names every model that such a gap would break.
 `pass` forwards the request byte for byte, as today.
 `drop` replaces `upstreams[].dropParams`.
 
-### What the gateway does with a pipeline
+### What the gateway does with the list
 
-The gateway walks the steps in order and takes the first one that it may use.
-It skips a step whose upstream is unhealthy, over the step's `until`, without the proof the route asks for, or outside the residency the request needs, and records the reason.
+The gateway walks the list in order and takes the first upstream that it may use.
+It skips an upstream that is unhealthy, over its `until`, without the proof the route asks for, or outside the residency the request needs, and records the reason.
 That record is the decision trace of today, with the rule's place in the policy added to it.
 A running session stays where it started, as today, and moves along the same pipeline when its upstream fails.
 
@@ -216,11 +200,11 @@ What a server gets is a route with one step and no translation, of the kind `Gat
 policy gateway.mcp: GatewayServerRoute@1
 
 when server.name == "github" {
-  via(reason: own_sign_in, auth: user)
+  via(auth: user)
 }
 
 when server.name == "deploy" and "sre" in user.groups {
-  via(reason: on_behalf, auth: exchange, audience: "api://deploy")
+  via(auth: exchange, audience: "api://deploy")
 }
 ```
 
@@ -236,11 +220,11 @@ A rule gives a person another limit:
 policy gateway.budget: GatewayBudget@1
 
 when "engineering" in user.groups {
-  limit(reason: team, budget: "weekly", dollars: 600)
+  limit(budget: "weekly", dollars: 600)
 }
 
 when "ci" in user.groups {
-  unlimited(reason: pipeline, budget: "session")
+  unlimited(budget: "session")
 }
 ```
 
@@ -249,8 +233,9 @@ The highest limit a person gets wins, as today.
 ## Changes to Sigil
 
 These policies need a Sigil that is ahead of version 0.8.
-Seven changes are agreed, and the gateway is built on them.
-None adds "first match wins".
+Changes 1 to 7 are agreed.
+Changes 8 and 9 are proposed with this design and not yet agreed.
+No change makes rules depend on their order in a file or across files.
 
 | | Change | What it gives this design |
 |---|---|---|
@@ -261,6 +246,8 @@ None adds "first match wins".
 | 5 | A list built from a list, such as the names of all upstreams in a region | A pipeline can say "every upstream in the EU" |
 | 6 | Tests can expect the results of a collecting kind in order | Tests of collected requirements |
 | 7 | A broken document stops the kinds that reach it, not all of them | A typo in a pipeline does not take down secret detection |
+| 8 | A `match` block with ordered arms. The first arm that fits wins, inside the block only | Specific before general without rules that list their exceptions |
+| 9 | A reason may be left out | No labels that exist to fill a slot. The trace names file and line |
 
 ## Moving a configuration over
 
@@ -275,8 +262,8 @@ None adds "first match wins".
 
 | | Delivers | Done when |
 |---|---|---|
-| P0 | The seven changes to Sigil, in a release of Sigil | The gateway's present policies load from one tree without a `main.sigil` |
+| P0 | The changes to Sigil, in a release of Sigil | The gateway's present policies load from one tree without a `main.sigil` |
 | P1 | `GatewayAccess` for models and MCP servers, `aigw config migrate` for `modelAccess` and `mcp.access` | The example configuration and its migrated policies give the same answer for every person of a recorded day |
-| P2 | `GatewayModel`, `GatewayPipeline` and `GatewayTranslation`, the check of pipelines and format pairs, the trace with rule positions | A shadow run of a day's traffic shows no request that would go elsewhere |
+| P2 | `GatewayModel` and `GatewayTranslation`, the check of format pairs, the trace with rule positions | A shadow run of a day's traffic shows no request that would go elsewhere |
 | P3 | `GatewayServerRoute` and `GatewayBudget` | The same comparison for MCP calls and for limits |
 | P4 | The YAML keys are removed, and the guides are written for policies | No guide mentions a removed key |
