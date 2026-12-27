@@ -222,9 +222,13 @@ var _ = Describe("MCP servers", func() {
 	})
 
 	It("tells a server who calls, with a token it signs or one it exchanges", func() {
-		keys := call(http.MethodGet, gatewayURL+"/.well-known/jwks.json", "", "", nil)
+		// A replica that another test restarted publishes its new key a moment after it answers again.
+		var keys answer
+		Eventually(func() int64 {
+			keys = call(http.MethodGet, gatewayURL+"/.well-known/jwks.json", "", "", nil)
+			return gjson.Get(keys.body, "keys.#").Int()
+		}, 30*time.Second, 500*time.Millisecond).Should(BeNumerically(">=", 3), "every replica publishes a key")
 		Expect(keys.status).To(Equal(http.StatusOK))
-		Expect(gjson.Get(keys.body, "keys.#").Int()).To(BeNumerically(">=", 3), "every replica publishes a key")
 		Expect(keys.body).NotTo(ContainSubstring(`"d":`), "no private half")
 
 		for range 6 {
