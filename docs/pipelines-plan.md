@@ -29,9 +29,10 @@ The YAML keeps what exists, and Sigil gets what is decided.
 
 | Today, in YAML | After |
 |---|---|
-| `upstreams`, `models`, `aliases`, `mcp.servers`, `auth`, `state`, `store` | Stay in YAML. They name things and say how to reach them |
+| `upstreams`, `models`, `mcp.servers`, `auth`, `state`, `store` | Stay in YAML. They name things and say how to reach them |
 | `modelGroups`, `mcp.groups` | Stay in YAML. A group is a name for several things, and rules use the name |
 | `modelAccess`, `mcp.access` | Rules of the kind `GatewayAccess` |
+| `aliases` | The decision `serve` of `GatewayModel`, which can depend on the person |
 | `routes`, `dataPolicies` | Rules of the kinds `GatewayModel` and `GatewayPipeline` |
 | The translation the gateway picks by itself | Rules of the kind `GatewayTranslation` |
 | `budgets[].limits`, the lines for a group or a user | Rules of the kind `GatewayBudget`. The windows and defaults stay in YAML |
@@ -111,6 +112,37 @@ That ranking replaces "first match wins", which Sigil does not have: its rules d
 
 `require` is collected from every rule that matches, and the strictest requirement wins.
 It is what a line of `dataPolicies` does today.
+
+### A model can stand for another
+
+A rule can answer a model name with another name, which is what `aliases` do today, with conditions.
+
+```sigil
+// A name that moves with each release.
+when model.name == "claude-opus-latest" {
+  serve(reason: latest, as: "claude-opus-5-6")
+}
+
+// A retired model. Its requests go where the newest go.
+when model.name == "claude-opus-4-5" {
+  serve(reason: retired, as: "claude-opus-latest")
+}
+
+// One team tries the next version first.
+when model.name == "claude-opus-latest" and "platform" in user.groups {
+  serve(reason: preview, as: "claude-opus-5-7")
+}
+```
+
+For someone on the platform team two rules match `claude-opus-latest`, and the ranking of reasons decides: `preview` is ranked before `latest`.
+The gateway evaluates the policy again with the new name until a rule answers with `route`.
+So `claude-opus-4-5` becomes `claude-opus-latest`, then `claude-opus-5-6`, then the pipeline `claude`.
+Four rules bound this:
+
+- A chain is at most four names long, and `aigw policy check` refuses a chain that is longer or that comes back to a name.
+- Access, price and budget are those of the model that answers. A name that stands for a model a person may not use is refused for that person.
+- A session keeps the model it started with. A rule that changes mid-session applies to the next session, because a prompt cache and encrypted reasoning belong to one model.
+- The answer carries the name the client asked for, and the trace and the usage record carry both.
 
 ### A pipeline lists its upstreams
 
