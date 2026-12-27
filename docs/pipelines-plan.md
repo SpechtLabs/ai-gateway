@@ -2,7 +2,7 @@
 
 This is a design that is not built yet.
 It moves the decisions of the gateway, who may use what and where a request goes, out of the YAML configuration and into [Sigil](https://github.com/spechtlabs/sigil) policies.
-The [roadmap](/roadmap.html) has it as the work after release 0.1.
+It is part of release 0.1, so the first release has one form of configuration and nobody has to move from another.
 
 ## The model
 
@@ -51,20 +51,20 @@ A rule states a requirement, and the gateway decides whether an upstream meets i
 policy gateway.access: GatewayAccess@1
 
 when true {
-  models(groups: ["general"])
-  servers(groups: ["common"])
+  models(reason: everyone, groups: ["general"])
+  servers(reason: everyone, groups: ["common"])
 }
 
 when "engineering" in user.groups {
-  models(groups: ["general", "fable"])
+  models(reason: engineering_builds_with_it, groups: ["fable"])
 }
 
 when "sre" in user.groups {
-  servers(groups: ["common", "production"])
+  servers(reason: on_call, groups: ["production"])
 }
 
 when user.id == "github-actions:example-org/code-review" {
-  models(groups: ["sonnet"])
+  models(reason: review_pipeline, groups: ["sonnet"])
 }
 ```
 
@@ -94,13 +94,13 @@ let claude = ["bedrock", "foundry-claude"]
 let gpt    = [{upstream: "bedrock", until: 80}, {upstream: "foundry-gpt"}]
 
 match model.name {
-  like "claude-fable-*" => route(via: zdr, retention: none)
-  like "claude-*"       => route(via: claude)
-  like "gpt-*"          => route(via: gpt)
+  like "claude-fable-*" => route(reason: must_not_be_stored, via: zdr, retention: none)
+  like "claude-*"       => route(reason: bedrock_first, via: claude)
+  like "gpt-*"          => route(reason: fill_bedrock_quota, via: gpt)
 }
 
 when "eu-only" in user.groups {
-  require(residency: eu)
+  require(reason: eu_contract, residency: eu)
 }
 ```
 
@@ -121,9 +121,9 @@ Two other ways were considered and dropped.
 Ranking the reasons of rules, `protected` before `family`, decides the winner in another file by a word, and every new case needs a new word.
 Rules that exclude each other, `like "claude-*" and not fable`, work in Sigil today, but every general rule lists its exceptions.
 
-A reason is optional.
-Without one the trace names the file and line of the arm.
-A reason stays where it says something, such as `reason: zero_retention`.
+Every decision has a reason, as everywhere in Sigil.
+With `match` deciding which arm wins, a reason no longer ranks anything and says why the rule exists.
+The trace reads "went to `bedrock-zdr` because `must_not_be_stored`".
 
 ### A model can stand for another
 
@@ -132,13 +132,13 @@ An arm can answer a model name with another name, which is what `aliases` do tod
 ```sigil
 match model.name {
   // One team tries the next version first.
-  "claude-opus-latest" if "platform" in user.groups => serve(as: "claude-opus-5-7")
+  "claude-opus-latest" if "platform" in user.groups => serve(reason: preview_for_platform, as: "claude-opus-5-7")
   // A name that moves with each release.
-  "claude-opus-latest"                              => serve(as: "claude-opus-5-6")
+  "claude-opus-latest"                              => serve(reason: current_release, as: "claude-opus-5-6")
   // A retired model. Its requests go where the newest go.
-  "claude-opus-4-5"                                 => serve(as: "claude-opus-latest")
+  "claude-opus-4-5"                                 => serve(reason: retired, as: "claude-opus-latest")
 
-  like "claude-*" => route(via: claude)
+  like "claude-*" => route(reason: bedrock_first, via: claude)
 }
 ```
 
@@ -160,19 +160,19 @@ This policy does not change how, it states which pairs a deployment allows:
 policy gateway.translate: GatewayTranslation@1
 
 when from == to {
-  pass()
+  pass(reason: same_format)
 }
 
 when from == responses and to == messages {
-  translate(with: responses_to_messages)
+  translate(reason: claude_speaks_messages, with: responses_to_messages)
 }
 
 when from == messages and to == responses {
-  translate(with: messages_to_responses)
+  translate(reason: gpt_speaks_responses, with: messages_to_responses)
 }
 
 when to == messages and client.name == "codex" {
-  drop(params: ["parallel_tool_calls"])
+  drop(reason: bedrock_rejects_it, params: ["parallel_tool_calls"])
 }
 ```
 
@@ -200,11 +200,11 @@ What a server gets is a route with one step and no translation, of the kind `Gat
 policy gateway.mcp: GatewayServerRoute@1
 
 when server.name == "github" {
-  via(auth: user)
+  via(reason: own_sign_in, auth: user)
 }
 
 when server.name == "deploy" and "sre" in user.groups {
-  via(auth: exchange, audience: "api://deploy")
+  via(reason: on_behalf, auth: exchange, audience: "api://deploy")
 }
 ```
 
@@ -220,11 +220,11 @@ A rule gives a person another limit:
 policy gateway.budget: GatewayBudget@1
 
 when "engineering" in user.groups {
-  limit(budget: "weekly", dollars: 600)
+  limit(reason: engineering_plan, budget: "weekly", dollars: 600)
 }
 
 when "ci" in user.groups {
-  unlimited(budget: "session")
+  unlimited(reason: pipelines_run_long, budget: "session")
 }
 ```
 
@@ -233,7 +233,7 @@ The highest limit a person gets wins, as today.
 ## Changes to Sigil
 
 These policies need a Sigil that is ahead of version 0.8.
-Changes 1 to 8 are agreed, and change 9 is proposed with this design.
+All ten changes are agreed, and they ship in one minor version of Sigil before the gateway builds on them.
 Order still never wins between rules or files.
 A `match` is its own block next to `when`, and it states its order where a reader sees it.
 
@@ -247,14 +247,13 @@ A `match` is its own block next to `when`, and it states its order where a reade
 | 6 | Tests can expect the results of a collecting kind in order | Tests of collected requirements |
 | 7 | A broken document stops the kinds that reach it, not all of them | A typo in a pipeline does not take down secret detection |
 | 8 | A `match` block with ordered arms. The first arm that fits wins, inside the block only | Specific before general without rules that list their exceptions |
-| 9 | A reason may be left out | No labels that exist to fill a slot. The trace names file and line |
+| 9 | A policy declares the reasons it uses, where the kind allows it | Reasons that say why a rule exists, such as `must_not_be_stored`, without a list in the kind that grows with every deployment |
+| 10 | A lint warns about a reason that every rule of a policy uses | No labels that exist to fill a slot |
 
-## Moving a configuration over
+## No migration
 
-1. `aigw config migrate` writes the policies that decide what the YAML decides, with a test case for each line it replaced.
-1. For one release the gateway takes either form and refuses a file that has both for the same decision.
-1. `aigw shadow` compares the decisions of both forms on live traffic before anybody is moved.
-1. The release after that removes the YAML keys.
+Release 0.1 is the first release, and nobody runs an earlier form of the configuration.
+So the YAML keys for decisions are removed without a period in which both forms work, and without a command that converts one into the other.
 
 `aigw policy check`, `aigw policy test` and `aigw usage explain` work for the new kinds as they do for the present ones.
 
@@ -263,7 +262,7 @@ A `match` is its own block next to `when`, and it states its order where a reade
 | | Delivers | Done when |
 |---|---|---|
 | P0 | The changes to Sigil, in a release of Sigil | The gateway's present policies load from one tree without a `main.sigil` |
-| P1 | `GatewayAccess` for models and MCP servers, `aigw config migrate` for `modelAccess` and `mcp.access` | The example configuration and its migrated policies give the same answer for every person of a recorded day |
-| P2 | `GatewayModel` and `GatewayTranslation`, the check of format pairs, the trace with rule positions | A shadow run of a day's traffic shows no request that would go elsewhere |
-| P3 | `GatewayServerRoute` and `GatewayBudget` | The same comparison for MCP calls and for limits |
-| P4 | The YAML keys are removed, and the guides are written for policies | No guide mentions a removed key |
+| P1 | `GatewayAccess` for models and MCP servers. `modelAccess` and `mcp.access` are removed | Every access test of today passes against the policy |
+| P2 | `GatewayModel` and `GatewayTranslation`, the check of format pairs, the trace with rule positions | Every routing, failover and retention test of today passes against the policies. `routes`, `dataPolicies`, `aliases` and `dropParams` are removed |
+| P3 | `GatewayServerRoute` and `GatewayBudget` | The tests for MCP sign-in and for limits pass against the policies |
+| P4 | The guides, the example configuration and the deployment files are written for policies | No guide mentions a removed key, and the end-to-end suite runs on the example policies |

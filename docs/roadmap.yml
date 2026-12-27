@@ -91,6 +91,30 @@ milestones:
         description: A token the gateway signs, or one it exchanges for the person's own.
         state: DONE
         requirement: SHOULD
+  - title: Pipelines in Sigil
+    description: Who may use what and where a request goes become Sigil policies, and the YAML keeps what exists. A pipeline names the upstreams of a request in order, with the translation and the data retention of each.
+    reference: https://aigw.specht-labs.de/pipelines-plan.html
+    deliverables:
+      - title: Sigil loads one tree of policies of several kinds
+        description: Ten changes to Sigil in one minor version, among them one bundle for several kinds, policies that take part without a root file, modules without a kind, record literals and a `match` block with ordered arms.
+        state: TODO
+        requirement: MUST
+      - title: Access to models and MCP servers as one policy
+        description: The kind `GatewayAccess` replaces `modelAccess` and `mcp.access`.
+        state: TODO
+        requirement: MUST
+      - title: Routes as two small policies
+        description: '`GatewayModel` says which upstreams a model takes in order, what must be proven about data, and which model answers for a name that moved or retired. `GatewayTranslation` states once which formats are translated into which.'
+        state: TODO
+        requirement: MUST
+      - title: Routes for MCP servers and limits of budgets
+        description: The kinds `GatewayServerRoute` and `GatewayBudget`.
+        state: TODO
+        requirement: SHOULD
+      - title: The YAML keys for decisions are removed
+        description: Release 0.1 is the first release, so there is no period with both forms and no command that converts one into the other.
+        state: TODO
+        requirement: MUST
   - title: Release 0.1
     description: The first tagged release.
     deliverables:
@@ -105,29 +129,6 @@ milestones:
       - title: Automated dependency updates
         description: Renovate opens the updates, and they merge once the checks pass.
         state: DONE
-        requirement: SHOULD
-  - title: Pipelines in Sigil
-    description: Who may use what and where a request goes become Sigil policies, and the YAML keeps what exists. A pipeline names the upstreams of a request in order, with the translation and the data retention of each.
-    reference: https://aigw.specht-labs.de/pipelines-plan.html
-    deliverables:
-      - title: Sigil loads one tree of policies of several kinds
-        description: Changes to Sigil, among them one bundle for several kinds, policies that take part without a root file, modules without a kind, and record literals.
-        state: TODO
-        requirement: MUST
-      - title: Access to models and MCP servers as one policy
-        description: The kind `GatewayAccess`, and `aigw config migrate` for the access rules of today.
-        state: TODO
-        requirement: MUST
-      - title: Routes as two small policies
-        description: '`GatewayModel` says which upstreams a model takes in order, what must be proven about data, and which model answers for a name that moved or retired. `GatewayTranslation` states once which formats are translated into which.'
-        state: TODO
-        requirement: MUST
-      - title: Routes for MCP servers and limits of budgets
-        description: The kinds `GatewayServerRoute` and `GatewayBudget`.
-        state: TODO
-        requirement: SHOULD
-      - title: The YAML keys for decisions are removed
-        state: TODO
         requirement: SHOULD
   - title: After 0.1
     description: What else is planned for the releases that follow.
