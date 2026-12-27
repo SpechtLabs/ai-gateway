@@ -165,24 +165,27 @@ upstreams:
 
 Three things carry the takeover:
 
-- **The issuers accept the tokens people already have.** The audience is the client ID of the app they sign in with today, `oid` is the person, and `roles` are the groups. Whoever can use your current gateway can sign in at the trial with the same account. What they may do there is up to `modelAccess` and `budgets` of this config.
+- **The issuers accept the tokens people already have.** The audience is the client ID of the app they sign in with today, `oid` is the person, and `roles` are the groups. Whoever can use your current gateway can sign in at the trial with the same account. What they may do there is up to the policies and the `budgets` of this config.
 - **The upstreams name the role and the app that exist.** Nothing is created at AWS or Azure.
 - **The Oracle key stays where it is.** The config holds a reference to the secret, never the key.
 
 Leave `admin.publicURL` out: one process serves everything on one address.
 
-The rest of the file, `models`, `routes`, `modelAccess` and `budgets`, is yours to write.
-[Write the configuration](configure.md) builds it up, and [Move over from LiteLLM](migrate-from-litellm.md#where-each-setting-goes) maps each LiteLLM setting to its key, so that the trial offers the model names your clients already use.
-For a first trial, grant the models to one group and give `modelAccess.default` an empty list, so that nobody outside that group spends anything:
+The rest of the file, `models`, `modelGroups` and `budgets`, is yours to write, and so are the policies.
+[Write the configuration](configure.md) builds both up, and [Move over from LiteLLM](migrate-from-litellm.md#where-each-setting-goes) maps each LiteLLM setting to its key or its rule, so that the trial offers the model names your clients already use.
+For a first trial, give the models to one group and write no rule for everyone, so that nobody outside that group spends anything:
 
 ```yaml
 modelGroups:
   general: ["*"]
+```
 
-modelAccess:
-  default: []
-  grants:
-    - { group: engineering, models: [general] }
+```sigil
+policy gateway.access: GatewayAccess@1
+
+when "engineering" in user.groups {
+  models(reason: trial_group, groups: ["general"])
+}
 ```
 
 Look up the model strings and the prices, which go into a lock file next to the configuration, and read that file.

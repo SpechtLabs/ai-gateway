@@ -98,13 +98,10 @@ func (schema writer) describe(kind reflect.Type, path string) Object {
 		return Object{keyType: "object", "additionalProperties": schema.describe(kind.Elem(), "")}
 	case reflect.Struct:
 		described := Object{keyType: "object", "additionalProperties": false, "properties": schema.properties(kind, path)}
-		// These two have a short form next to the block. The block comes
+		// A price has a short form next to the block. The block comes
 		// first: it is what has keys of its own.
-		switch kind {
-		case reflect.TypeFor[config.Price]():
+		if kind == reflect.TypeFor[config.Price]() {
 			return Object{keyChoices: []Object{described, {"const": "free", keyDescription: schema.docs.field(kind.Name(), "Free", "`free`")}}}
-		case reflect.TypeFor[config.Alias]():
-			return Object{keyChoices: []Object{described, {keyType: typeString, keyDescription: schema.docs.field(kind.Name(), "Model", "A name alone")}}}
 		}
 
 		return described

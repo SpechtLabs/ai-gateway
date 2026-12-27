@@ -181,8 +181,7 @@ func decodeHook() mapstructure.DecodeHookFunc {
 	return mapstructure.ComposeDecodeHookFunc(config.DecodeValue, mapstructure.StringToTimeDurationHookFunc())
 }
 
-// restoreMetadata reads the metadata of the models and the aliases once
-// more. Viper writes every key in lower case, but these keys belong to
+// restoreMetadata reads the metadata of the models once more. Viper writes every key in lower case, but these keys belong to
 // other tools.
 func restoreMetadata(content string, loaded *config.Config) humane.Error {
 	type described struct {
@@ -190,8 +189,7 @@ func restoreMetadata(content string, loaded *config.Config) humane.Error {
 	}
 
 	var original struct {
-		Models  []described          `yaml:"models"`
-		Aliases map[string]yaml.Node `yaml:"aliases"`
+		Models []described `yaml:"models"`
 	}
 
 	if parseErr := yaml.Unmarshal([]byte(content), &original); parseErr != nil {
@@ -200,19 +198,6 @@ func restoreMetadata(content string, loaded *config.Config) humane.Error {
 
 	for index := range min(len(loaded.Models), len(original.Models)) {
 		loaded.Models[index].Metadata = original.Models[index].Metadata
-	}
-
-	for name, node := range original.Aliases {
-		alias, known := loaded.Aliases[strings.ToLower(name)]
-
-		// An alias that is only a name has no metadata.
-		var written described
-		if !known || node.Kind != yaml.MappingNode || node.Decode(&written) != nil {
-			continue
-		}
-
-		alias.Metadata = written.Metadata
-		loaded.Aliases[strings.ToLower(name)] = alias
 	}
 
 	return nil

@@ -33,7 +33,7 @@ type tracing struct {
 // ones that were ruled out before the request started among them.
 func (tracing *tracing) open(job *Job) {
 	decision := &job.Decision
-	tracing.trace.Renamed, tracing.trace.Allowed = job.Renamed, decision.Allowed
+	tracing.trace.Renamed, tracing.trace.Allowed, tracing.trace.Routed = job.Renamed, decision.Allowed, decision.Routed
 	tracing.trace.ZeroRetention = decision.ZeroRetention
 	tracing.trace.Candidates = tracing.candidates[:0]
 	tracing.trace.Calls, tracing.trace.Changes, tracing.trace.Budgets = tracing.calls[:0], tracing.changes[:0], tracing.budgets[:0]

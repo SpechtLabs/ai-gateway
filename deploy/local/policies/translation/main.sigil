@@ -1,0 +1,33 @@
+// Which format may reach which upstream, and what is left out on the way.
+// A pair no rule allows is refused.
+policy gateway.translation: GatewayTranslation@1
+
+when from == to {
+  pass(reason: same_format)
+}
+
+// The small GPT loses track of the tool calls of Claude Code, so no rule
+// lets Anthropic's format reach it, and such a request is refused.
+when from == messages and to == responses and not (model.name like "gpt-6-luna*") {
+  translate(reason: claude_code_on_gpt, with: messages_to_responses)
+}
+
+when from == messages and to == chat and not (model.name like "gpt-6-luna*") {
+  translate(reason: claude_code_on_open_models, with: messages_to_chat)
+}
+
+when from == responses and to == messages {
+  translate(reason: codex_on_claude, with: responses_to_messages)
+}
+
+when from == responses and to == chat {
+  translate(reason: codex_on_open_models, with: responses_to_chat)
+}
+
+when from == chat and to == messages {
+  translate(reason: chat_clients_on_claude, with: chat_to_messages)
+}
+
+when from == chat and to == responses {
+  translate(reason: chat_clients_on_gpt, with: chat_to_responses)
+}

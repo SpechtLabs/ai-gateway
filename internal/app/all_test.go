@@ -23,6 +23,7 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/internal/app"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/policytest"
 	"github.com/spechtlabs/ai-gateway/pkg/mockprovider"
 	"github.com/spechtlabs/ai-gateway/pkg/state/redis"
 	"github.com/spechtlabs/ai-gateway/pkg/state/redis/redistest"
@@ -67,11 +68,27 @@ func start(t *testing.T) *gateway {
 	return startWith(t, func(content string) string { return content })
 }
 
+// everyone is the policy about access of these tests: everybody may use
+// every model.
+const everyone = "policy test.access: GatewayAccess@1\n\nwhen true {\n  models(reason: everyone, groups: [\"general\"])\n}\n"
+
+// onlyEngineers gives the models to a group that only SCIM sends, and to
+// one nobody has.
+const onlyEngineers = "policy test.access: GatewayAccess@1\n\nwhen \"engineers\" in user.groups {\n  models(reason: engineers, groups: [\"general\"])\n}\n\n" +
+	"when \"nobody-has-this\" in user.groups {\n  models(reason: nobody, groups: [\"general\"])\n}\n"
+
 // scimToken is the static token of the SCIM client in these tests.
 const scimToken = "a-token-only-these-tests-know"
 
 // startWith is start with a changed configuration.
 func startWith(t *testing.T, change func(content string) string) *gateway {
+	t.Helper()
+
+	return startRuled(t, change, everyone)
+}
+
+// startRuled is startWith with another policy about access.
+func startRuled(t *testing.T, change func(content string) string, access string) *gateway {
 	t.Helper()
 
 	redisAddress := cmp.Or(os.Getenv("AIGW_TEST_REDIS_APP"), testRedis)
@@ -135,16 +152,25 @@ upstreams:
     residency: global
     models:
       - { model: claude-haiku-5-5, price: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWrite1h: 0.2 } }
-routes:
-  - { models: ["claude-*"], upstreams: [mock] }
+policies: ./policies
 modelGroups: { general: ["*"] }
-modelAccess: { default: [general] }
 models:
   - { name: claude-haiku-5-5 }
 `, address, redisAddress, database.Address, database.Database, database.Username, mockURL, mockURL+"/jwks", mockprovider.Audience, mockURL)
 
 	if writeErr := os.WriteFile(path, []byte(change(content)), 0o600); writeErr != nil {
 		t.Fatal(writeErr)
+	}
+
+	for name, rules := range map[string]string{"access.sigil": access, "models.sigil": policytest.Route("mock"), "translation.sigil": policytest.AnyFormat} {
+		file := filepath.Join(filepath.Dir(path), "policies", name)
+		if dirErr := os.MkdirAll(filepath.Dir(file), 0o700); dirErr != nil {
+			t.Fatal(dirErr)
+		}
+
+		if writeErr := os.WriteFile(file, []byte(rules), 0o600); writeErr != nil {
+			t.Fatal(writeErr)
+		}
 	}
 
 	application := app.New(app.WithEnvironment(func(name string) (string, bool) {

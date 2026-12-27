@@ -1,0 +1,23 @@
+Check, test, explain and pack Sigil policies
+
+Usage:
+  aigw policy [flags]
+  aigw policy [command]
+
+Available Commands:
+  check       Type-check policies
+  eval        Evaluate a policy and show why it decided what it did
+  explain     List the decisions a policy can make, each with its conditions
+  pack        Pack a directory of policies into the zip file a gateway reads
+  test        Run the test cases next to the policies
+
+Flags:
+  -h, --help[=true|false]   help for policy
+
+Global Flags:
+      --config string   configuration file, or
+                        gs://bucket/object#generation (AIGW_CONFIG, or
+                        aigw.yaml)
+  -o, --output string   output format: text or json (default "text")
+
+Use "aigw policy [command] --help" for more information about a command.

@@ -9,6 +9,8 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/pkg/adminapi"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/survey"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/directory"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/jwt"
@@ -42,21 +44,25 @@ func (known provisioned) watch(watcher *snapshot.Watcher) {
 	}
 }
 
-// show adds to what the admin API shows of the configuration its warnings,
-// and the single users and the groups its rules name. The limits file is
+// show adds to what the admin API shows of the configuration the single
+// users and the groups it names, and what the rules of the policies give a
+// group. The limits file is
 // asked every time, because it changes. Only with SCIM the API also says
 // which groups nobody has.
-func (known provisioned) show(view *adminapi.ConfigView, settings *config.Config, limited *atomic.Pointer[budget.Limits]) {
+func (known provisioned) show(view *adminapi.ConfigView, settings *config.Config, limited *atomic.Pointer[budget.Limits], engine *policy.Engine) {
 	view.People = func() map[string]string {
 		if limits := limited.Load(); limits != nil {
-			return adminapi.NamedUsers(settings, limits.Users())
+			return adminapi.NamedUsers(limits.Users())
 		}
 
-		return adminapi.NamedUsers(settings, nil)
+		return adminapi.NamedUsers(nil)
 	}
 
 	view.Groups = adminapi.NamedGroups(settings)
-	view.Warnings = append(view.Warnings, settings.Warnings()...)
+	view.Tested = func() []string { return engine.Current().Groups() }
+	view.Rules = func(ctx context.Context, group string) []string {
+		return survey.New(settings, engine.Current(), nil).Gives(ctx, group)
+	}
 
 	if known.book != nil {
 		view.KnownGroup, view.OnlyNamed = known.book.Known, known.book.OnlyNamed

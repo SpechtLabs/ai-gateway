@@ -37,12 +37,13 @@ func (serving *serving) mcp(ctx context.Context, found *handlers) (*mcpendpoint.
 
 	found.signed = personal.signed
 
-	clients, clientsErr := serving.connections.upstreams(settings, personal, serving.sessions)
+	policy := access.New(settings.MCP, found.engine)
+
+	clients, clientsErr := serving.connections.upstreams(settings, personal, serving.sessions, policy)
 	if clientsErr != nil {
 		return nil, clientsErr
 	}
 
-	policy := access.New(settings.MCP)
 	servers, known := make(map[string]mcpendpoint.Server, len(clients)), make(map[string]gate.Server, len(clients))
 	pinned := false
 
@@ -108,8 +109,9 @@ func (serving *serving) registry(found *handlers, policy *access.Policy) *regist
 
 // upstreams builds the clients that talk to the MCP servers, by key.
 // With shared, the replicas of a role use one session per client with a
-// server that has sessions.
-func (connections *connections) upstreams(settings *config.Config, personal *signIns, shared state.Shared) (map[string]*upstream.Client, humane.Error) {
+// server that has sessions. With a policy, the rules about routes to MCP
+// servers are asked before every request of a person.
+func (connections *connections) upstreams(settings *config.Config, personal *signIns, shared state.Shared, policy *access.Policy) (map[string]*upstream.Client, humane.Error) {
 	// Two clients, so that the check of the address is a property of the
 	// connection and not a decision per request.
 	public, private := dial.NewClient(), dial.NewClient(dial.WithPrivate(true))
@@ -121,6 +123,10 @@ func (connections *connections) upstreams(settings *config.Config, personal *sig
 		options := []upstream.Option{upstream.WithTimeout(server.Timeout), upstream.WithVersion(connections.version)}
 		if shared != nil {
 			options = append(options, upstream.WithSharedSessions(shared))
+		}
+
+		if policy != nil {
+			options = append(options, upstream.WithRoute(routeOf(policy)))
 		}
 
 		if server.Auth == config.MCPAuthService {
@@ -141,17 +147,35 @@ func (connections *connections) upstreams(settings *config.Config, personal *sig
 			doer = private
 		}
 
-		switch server.Auth {
-		case config.MCPAuthUser:
-			options = append(options, upstream.WithGrants(personal.keeper))
-		case config.MCPAuthSigned:
-			options = append(options, upstream.WithGrants(personal.signed))
-		case config.MCPAuthExchange:
-			options = append(options, upstream.WithGrants(personal.exchanged))
-		}
-
-		clients[key] = upstream.New(key, server.URL, doer, options...)
+		clients[key] = upstream.New(key, server.URL, doer, append(options, personal.grants(server.Auth)...)...)
 	}
 
 	return clients, nil
+}
+
+// grants returns where a client finds what it sends for a person, by the
+// way the server is signed in to.
+func (personal *signIns) grants(auth string) []upstream.Option {
+	switch auth {
+	case config.MCPAuthUser:
+		return []upstream.Option{upstream.WithGrants(personal.keeper)}
+	case config.MCPAuthSigned:
+		return []upstream.Option{upstream.WithGrants(personal.signed)}
+	case config.MCPAuthExchange:
+		return []upstream.Option{upstream.WithGrants(personal.exchanged)}
+	default:
+		return nil
+	}
+}
+
+// routeOf asks the rules how the gateway signs in to a server for the
+// person of a request.
+func routeOf(policy *access.Policy) upstream.Router {
+	return func(ctx context.Context, user, server string) (string, humane.Error) {
+		person := upstream.PersonOf(ctx)
+
+		route, routeErr := policy.Route(ctx, access.UserOf(user, person.Name, person.Groups), server)
+
+		return route.Audience, routeErr
+	}
 }

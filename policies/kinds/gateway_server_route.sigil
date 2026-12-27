@@ -1,0 +1,32 @@
+kind GatewayServerRoute version 1
+
+type User {
+  id: string
+  name: string
+  issuer: string
+  groups: list<string>
+}
+
+type Server {
+  name: string
+  groups: list<string>
+  auth: string
+}
+
+input user: User
+input server: Server
+
+decision via {
+  reason: any
+  auth: string
+  audience: string = ""
+}
+
+decision configured {
+  reason: no_rule_matched
+}
+
+collect one
+precedence via > configured
+
+default configured(reason: no_rule_matched)

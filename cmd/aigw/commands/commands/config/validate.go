@@ -1,15 +1,15 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
-	"slices"
 	"strings"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/spf13/cobra"
 
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
-	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/survey"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/catalog"
 )
 
@@ -21,26 +21,39 @@ type validation struct {
 	Groups    []string          `json:"groups"`
 	Warnings  []catalog.Warning `json:"warnings"`
 
-	// RuleWarnings are about the file alone. See config.Config.Warnings.
-	RuleWarnings []string `json:"ruleWarnings,omitempty"`
+	// Rules is what doesn't fit between the policies and the file.
+	Rules survey.Report `json:"rules"`
 }
 
 func newValidateCommand(opts *options) *cobra.Command {
-	online := false
+	var (
+		online bool
+		groups []string
+	)
+
 	cmd := &cobra.Command{
-		Use:     "validate",
-		Short:   "Check the configuration file and report every problem",
-		Example: "  aigw config validate --config aigw.yaml\n  aigw config validate --online",
+		Use:   "validate",
+		Short: "Check the configuration file and its policies, and report every problem",
+		Long: "Check the configuration file, and then whether the policies it names fit it: a rule\n" +
+			"that names an upstream, a group, a budget or a way to sign in that the file doesn't\n" +
+			"have, a name that stands for a model nobody lists, a model that no rule routes.\n" +
+			"The rules of a policy can't be listed, so they are asked for every model, MCP server\n" +
+			"and budget, for a person without groups and for one person in each group: the\n" +
+			"groups the file names, the ones a rule tests with `\"name\" in user.groups`, and\n" +
+			"those given with `--group`. A rule that depends on anything else, such as a\n" +
+			"single user, is not covered.",
+		Example: "  aigw config validate --config aigw.yaml\n  aigw config validate --group engineering --group sales\n  aigw config validate --online",
 		Args:    support.NoArgs,
-		RunE:    func(cmd *cobra.Command, _ []string) error { return runValidate(cmd, opts, online) },
+		RunE:    func(cmd *cobra.Command, _ []string) error { return runValidate(cmd, opts, online, groups) },
 	}
 
 	cmd.Flags().BoolVar(&online, "online", false, "also ask the providers whether every model exists and where it runs")
+	cmd.Flags().StringSliceVar(&groups, "group", nil, "a group of people to ask the rules for, besides the ones the file and the rules name (repeatable)")
 
 	return cmd
 }
 
-func runValidate(cmd *cobra.Command, opts *options, online bool) error {
+func runValidate(cmd *cobra.Command, opts *options, online bool, groups []string) error {
 	path := support.ConfigPath(cmd)
 
 	settings, loadErr := opts.application.LoadConfig(cmd.Context(), path)
@@ -48,7 +61,16 @@ func runValidate(cmd *cobra.Command, opts *options, online bool) error {
 		return loadErr
 	}
 
-	result := validation{File: path, Models: len(settings.Models), Upstreams: len(settings.Upstreams), Groups: groupsOf(settings), RuleWarnings: settings.Warnings()}
+	policies, policyErr := opts.application.Policies(cmd.Context(), settings)
+	if policyErr != nil {
+		return policyErr
+	}
+
+	asked := survey.New(settings, policies, groups)
+	result := validation{
+		File: path, Models: len(settings.Models), Upstreams: len(settings.Upstreams), Groups: asked.Groups(),
+		Rules: asked.Check(cmd.Context()),
+	}
 	blocking := 0
 
 	if online {
@@ -60,7 +82,7 @@ func runValidate(cmd *cobra.Command, opts *options, online bool) error {
 		result.Warnings = warnings
 	}
 
-	lines := make([]string, 0, len(result.Warnings)+len(result.RuleWarnings)+2)
+	lines := make([]string, 0, len(result.Warnings)+len(result.Rules.Problems)+len(result.Rules.Warnings)+3) //nolint:mnd // The three lines at the end.
 
 	for _, warning := range result.Warnings {
 		if warning.Blocking {
@@ -70,15 +92,28 @@ func runValidate(cmd *cobra.Command, opts *options, online bool) error {
 		lines = append(lines, fmt.Sprintf("%s  %s: %s", warning.Upstream, warning.Model, warning.Message))
 	}
 
-	for _, warning := range result.RuleWarnings {
+	for _, problem := range result.Rules.Problems {
+		lines = append(lines, "error    "+problem)
+	}
+
+	for _, warning := range result.Rules.Warnings {
 		lines = append(lines, "warning  "+warning)
 	}
 
-	lines = append(lines, "Groups the rules use: "+strings.Join(result.Groups, ", ")+". Compare them with the app roles of your identity provider.",
-		fmt.Sprintf("%s is valid: %s at %s.", result.File, counted(result.Models, "model"), counted(result.Upstreams, "upstream")))
+	lines = append(lines, result.Rules.Note,
+		"Groups the rules were asked for: "+cmp.Or(strings.Join(result.Groups, ", "), "none")+". Name the others with `--group`.")
+
+	if len(result.Rules.Problems) == 0 && blocking == 0 {
+		lines = append(lines, fmt.Sprintf("%s is valid: %s at %s.", result.File, counted(result.Models, "model"), counted(result.Upstreams, "upstream")))
+	}
 
 	if emitErr := support.Emit(cmd, result, strings.Join(lines, "\n")); emitErr != nil {
 		return emitErr
+	}
+
+	if len(result.Rules.Problems) > 0 {
+		return humane.New(fmt.Sprintf("The policies and %s disagree in %s.", result.File, counted(len(result.Rules.Problems), "place")),
+			"Correct the rules or the configuration named above.", "Run `aigw policy check` on the policies for mistakes in a rule itself.")
 	}
 
 	if blocking > 0 {
@@ -86,34 +121,6 @@ func runValidate(cmd *cobra.Command, opts *options, online bool) error {
 	}
 
 	return nil
-}
-
-// groupsOf lists every group a rule names. One that nobody has grants
-// nothing, so a typo only shows up here.
-func groupsOf(settings *config.Config) []string {
-	groups := slices.Concat(settings.Auth.AdminGroups, settings.Auth.ViewerGroups, settings.Auth.ContentReaders)
-
-	for _, grant := range settings.ModelAccess.Grants {
-		groups = append(groups, grant.Group)
-	}
-
-	for _, budget := range settings.Budgets {
-		for _, limit := range budget.Limits {
-			groups = append(groups, limit.Group)
-		}
-	}
-
-	for _, route := range settings.Routes {
-		groups = append(groups, route.Groups...)
-	}
-
-	for _, policy := range settings.DataPolicies {
-		groups = append(groups, policy.Groups...)
-	}
-
-	slices.Sort(groups)
-
-	return slices.DeleteFunc(slices.Compact(groups), func(group string) bool { return group == "" })
 }
 
 // counted writes a number with its noun, such as "1 model" or "32 models".

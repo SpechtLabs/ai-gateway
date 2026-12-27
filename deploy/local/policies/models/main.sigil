@@ -1,0 +1,17 @@
+// Where a model runs, and which name stands for another model. The first
+// arm that matches decides.
+policy gateway.models: GatewayModel@1
+
+match model.name {
+  "claude-opus-5" => serve(reason: short_name, as: "claude-opus-5-5")
+  "haiku" => serve(reason: latest_haiku, as: "claude-haiku-5-5")
+
+  // Fable needs a proof that nothing is stored. Only the mock gives one.
+  like "claude-fable-*" => route(reason: must_not_be_stored, via: [Step(upstream: "anthropic"), Step(upstream: "vercel"), Step(upstream: "mock")], retention: none)
+  like "claude-*" => route(reason: anthropic_first, via: [Step(upstream: "anthropic"), Step(upstream: "vercel"), Step(upstream: "mock")])
+
+  // The first upstream is filled up to the share of its quota that
+  // `newSessionsUntil` in aigw.yaml names, then requests go on.
+  like "gpt-*" => route(reason: fill_bedrock_quota, via: [Step(upstream: "mock-bedrock"), Step(upstream: "mock-foundry")])
+  like "decision-*" => route(reason: own_deployment, via: [Step(upstream: "mock-foundry")])
+}

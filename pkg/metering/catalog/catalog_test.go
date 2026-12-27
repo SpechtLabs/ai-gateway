@@ -35,8 +35,11 @@ func rates(input, output, cacheRead float64) config.Rates {
 	return config.Rates{Input: &input, Output: &output, CacheRead: &cacheRead}
 }
 
+// everywhere routes every model to every upstream.
+func everywhere(context.Context, string, string) bool { return true }
+
 func settings(upstream config.Upstream, models ...string) *config.Config {
-	settings := &config.Config{Upstreams: map[string]config.Upstream{"a": upstream}, Routes: []config.Route{{Models: []string{"*"}, Upstreams: []string{"a"}}}}
+	settings := &config.Config{Upstreams: map[string]config.Upstream{"a": upstream}}
 	for _, model := range models {
 		settings.Models = append(settings.Models, config.Model{Name: model})
 	}
@@ -48,7 +51,7 @@ func resolve(t *testing.T, settings *config.Config, sources ...catalog.Source) (
 	t.Helper()
 
 	entries, warnings, resolveErr := catalog.New(sources, catalog.WithClock(func() time.Time { return time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC) })).
-		Resolve(t.Context(), settings)
+		Resolve(t.Context(), settings, everywhere)
 	if resolveErr != nil {
 		t.Fatal(resolveErr.Display())
 	}
@@ -211,16 +214,17 @@ func TestRoutes(t *testing.T) {
 	loaded := &config.Config{
 		Upstreams: map[string]config.Upstream{"b": {Type: config.UpstreamBedrock}, "a": {Type: config.UpstreamFoundry}, "c": {Type: config.UpstreamVercel}},
 		Models:    []config.Model{{Name: "gpt-6-sol"}, {Name: "kimi-k3"}, {Name: "auto", Auto: &config.AutoModel{}}},
-		Routes: []config.Route{
-			{Models: []string{"gpt-*"}, Groups: []string{"g"}, Upstreams: []string{"c"}},
-			{Models: []string{"gpt-*"}, Upstreams: []string{"b", "a"}},
-			{Models: []string{"*"}, Upstreams: []string{"c"}},
-		},
+	}
+
+	// GPT runs at `b` and `a`, and at `c` for one group. Everything else
+	// runs at `c`.
+	routed := func(_ context.Context, model, upstream string) bool {
+		return upstream == "c" || strings.HasPrefix(model, "gpt-")
 	}
 
 	failing := &list{name: "broken", role: catalog.RoleOwn, err: humane.New("It is down.", "Wait.")}
 
-	entries, warnings, resolveErr := catalog.Resolve(t.Context(), loaded, failing)
+	entries, warnings, resolveErr := catalog.Resolve(t.Context(), loaded, routed, failing)
 	if resolveErr != nil {
 		t.Fatal(resolveErr.Display())
 	}

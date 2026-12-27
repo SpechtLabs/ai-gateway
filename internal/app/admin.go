@@ -9,10 +9,12 @@ import (
 	"sync/atomic"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
+	"go.uber.org/zap"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/adminapi"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
 	"github.com/spechtlabs/ai-gateway/pkg/hub"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
@@ -94,9 +96,9 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 		return people.failed(ctx, viewErr)
 	}
 
-	budgets, limited, watcher := watchLimits(settings, shared, signals)
+	budgets, limited, engine, watcher := watchDocuments(settings, shared, signals)
 
-	known.show(&view, settings, limited)
+	known.show(&view, settings, limited, engine)
 
 	// The limits stay current while the last requests finish.
 	background, stop := context.WithCancel(context.WithoutCancel(ctx))
@@ -111,15 +113,15 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 		return people.failed(ctx, scimErr)
 	}
 
-	pieces, partsErr := connections.adminParts(ctx, settings, shared, manager, signals, database, database, database)
+	pieces, partsErr := connections.adminParts(ctx, settings, shared, manager, signals, database, database, database, engine)
 	if partsErr != nil {
 		return people.failed(ctx, partsErr)
 	}
 
-	pieces.letClientsSignIn(connections.clientIssuer(settings, shared, database, known, watcher.Blocked, signals, database))
+	pieces.letClientsSignIn(connections.clientIssuer(settings, shared, database, known, watcher.Blocked, signals, database, engine))
 	pieces.start(background, shared, database)
 
-	handler := adminapi.New(database, shared, manager, budgets, newCatalog(settings), append(pieces.options,
+	handler := adminapi.New(database, shared, manager, budget.NewRuled(budgets, engine), newCatalog(settings, engine), append(pieces.options,
 		adminapi.WithAdminGroups(settings.Auth.AdminGroups), adminapi.WithViewerGroups(settings.Auth.ViewerGroups),
 		adminapi.WithConfig(view), listsProvisioned(settings, database), adminapi.WithSupport(settings.Admin.Support.Name, settings.Admin.Support.URL), adminapi.WithDiscovery(discoveryOf(settings, app.build.Version)), adminapi.WithLogger(signals.Logger), adminapi.WithSignIn(pieces.signIn), adminapi.WithPrefix(settings.PathPrefix()), adminapi.WithWebUI(web.NewHandler(web.WithPrefix(settings.PathPrefix()))),
 		adminapi.WithShadowCandidates(slices.Sorted(maps.Keys(settings.Shadow.Candidates))), adminapi.WithShadowNumbers(&numbers{counters: shared}),
@@ -135,9 +137,9 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 	return people, nil
 }
 
-// watchLimits keeps the limits of the file current. Admins see them as soon
-// as replicas apply them.
-func watchLimits(settings *config.Config, shared state.Replica, signals *signals) (*budget.Book, *atomic.Pointer[budget.Limits], *snapshot.Watcher) {
+// watchDocuments keeps the limits of the file and the policies current.
+// Admins see both as soon as replicas apply them.
+func watchDocuments(settings *config.Config, shared state.Replica, signals *signals) (*budget.Book, *atomic.Pointer[budget.Limits], *policy.Engine, *snapshot.Watcher) {
 	budgets, limited := budget.New(settings.Budgets, settings.ModelGroups), &atomic.Pointer[budget.Limits]{}
 	watcher := snapshot.New(shared, retention.NewGate(nil), signals.Logger)
 
@@ -153,7 +155,28 @@ func watchLimits(settings *config.Config, shared state.Replica, signals *signals
 		return nil
 	})
 
-	return budgets, limited, watcher
+	return budgets, limited, watchPolicies(settings, watcher, signals), watcher
+}
+
+// watchPolicies keeps the policies current that replicas decide with. The
+// rules decide what the lists show, so the role isn't ready before it has
+// them.
+func watchPolicies(settings *config.Config, watcher *snapshot.Watcher, signals *signals) *policy.Engine {
+	engine := policy.New()
+	if settings.Policies != "" {
+		watcher.Require(state.DocumentPolicies, engine.Follow(keptRules(signals)))
+	}
+
+	return engine
+}
+
+// keptRules logs that the published policies have a kind that doesn't
+// compile. The engine took the other kinds and decides with the rules of
+// that kind which it had before.
+func keptRules(signals *signals) func(humane.Error) {
+	return func(problem humane.Error) {
+		signals.Logger.Error("policies of one kind don't compile, the ones before stay and the other kinds were loaded", zap.Error(problem))
+	}
 }
 
 func (connections *connections) newSignIn(settings *config.Config, known provisioned, values session.Values, signals *signals) (*session.Manager, humane.Error) {
@@ -226,13 +249,13 @@ type catalogView struct {
 	routes   *route.Table
 }
 
-func newCatalog(settings *config.Config) *catalogView {
-	return &catalogView{settings: settings, models: hub.New(settings), routes: route.New(settings.Routes, settings.Upstreams)}
+func newCatalog(settings *config.Config, engine *policy.Engine) *catalogView {
+	return &catalogView{settings: settings, models: hub.New(settings, engine), routes: route.New(settings.Upstreams)}
 }
 
 // Models implements adminapi.Catalog.
-func (view *catalogView) Models(principal identity.Principal, everything bool) []hub.Entry {
-	return view.models.Models(principal, everything)
+func (view *catalogView) Models(ctx context.Context, principal identity.Principal, everything bool) []hub.Entry {
+	return view.models.Models(ctx, principal, everything)
 }
 
 // Upstreams implements adminapi.Catalog.

@@ -15,7 +15,6 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
-	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/cost"
 	"github.com/spechtlabs/ai-gateway/pkg/shadow"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
@@ -445,9 +444,8 @@ func TestShadowNumbersAreKept(t *testing.T) {
 func TestReads(t *testing.T) {
 	t.Parallel()
 
-	configuration := &config.Config{Budgets: []config.Budget{{Name: "weekly", Limits: []config.BudgetLimit{{User: "eva@example.com"}}}}}
 	test := newWorld(WithSupport("", "https://chat.example.com/ai"),
-		WithConfig(ConfigView{YAML: "a: 1\n", People: func() map[string]string { return NamedUsers(configuration, []string{"max@example.com"}) }}))
+		WithConfig(ConfigView{YAML: "a: 1\n", People: func() map[string]string { return NamedUsers([]string{"max@example.com"}) }}))
 
 	cases := []struct {
 		path string
@@ -466,7 +464,7 @@ func TestReads(t *testing.T) {
 			`"modelId":"g","pool":{"model":"g","used":7,"limit":80,"configuredLimit":100}`,
 		}},
 		{path: "/api/v1/models?all=true", want: []string{`"name":"fable","displayName":"","allowed":false,"grantedTo":["research"]`}},
-		{path: "/api/v1/config", want: []string{"budgets.weekly: eva@example.com never signed in", "userLimits: max@example.com"}},
+		{path: "/api/v1/config", want: []string{"userLimits: max@example.com never signed in"}},
 		{path: "/api/v1/usage/summary", want: []string{`"groupBy":["model"]`, `"from":"2026-11-17T00:00:00Z","to":"2026-12-17T00:00:00Z"`, `"items":[]`}},
 		{path: "/api/v1/usage/events?cursor=7", want: []string{`"nextCursor":7`}},
 	}

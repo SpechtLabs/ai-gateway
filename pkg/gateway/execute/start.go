@@ -103,7 +103,7 @@ func (executor *Executor) budgetsOf(job *Job) []state.Budget {
 	var found []state.Budget
 
 	for _, model := range append([]string{job.Decision.Model}, job.Decision.Others...) {
-		for _, applied := range executor.budgets.For(job.Principal, model, job.ReceivedAt) {
+		for _, applied := range executor.budgets.For(job.Principal, job.Decision.Limits, model, job.ReceivedAt) {
 			if !slices.ContainsFunc(found, func(other state.Budget) bool { return other.Name == applied.Name }) {
 				found = append(found, NewBudget(applied))
 			}

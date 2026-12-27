@@ -1,157 +1,86 @@
-// Package access decides which models a person may use.
+// Package access decides which models a person may use, from the model
+// groups the rules of the access policy give them. It does the same for
+// groups of MCP servers, which follow the same rules.
 package access
 
 import (
 	"slices"
 
-	"github.com/spechtlabs/ai-gateway/pkg/config"
-	"github.com/spechtlabs/ai-gateway/pkg/identity"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
 	"github.com/spechtlabs/ai-gateway/pkg/match"
 )
 
-// Policy holds the model groups and the grants.
-type Policy struct {
-	groups map[string][]string
-	rules  config.ModelAccess
+// Groups holds the groups of the configuration and which of them are
+// restricted. It never changes.
+type Groups struct {
+	patterns   map[string][]string
+	restricted []string
 }
 
-// New returns the policy of the configuration.
-func New(groups map[string][]string, rules config.ModelAccess) *Policy {
-	return &Policy{groups: groups, rules: rules}
+// New returns the groups of the configuration. A restricted group is only
+// open to people a rule grants it to by name: its models are left out of
+// every wider group.
+func New(patterns map[string][]string, restricted []string) *Groups {
+	return &Groups{patterns: patterns, restricted: restricted}
 }
 
-// Allows reports whether the person may use the model. A model in a
-// restricted group needs a grant that names one of its restricted groups,
-// whatever else matches.
-func (policy *Policy) Allows(principal identity.Principal, model string) bool {
-	granted := policy.granted(principal)
+// Of returns the groups a model is in, sorted.
+func (groups *Groups) Of(model string) []string {
+	var found []string
 
-	restricted := false
-	for _, group := range policy.rules.Restricted {
-		if !match.Any(policy.groups[group], model) {
-			continue
-		}
-
-		if slices.Contains(granted, group) {
-			return true
-		}
-
-		restricted = true
-	}
-
-	if restricted {
-		return false
-	}
-
-	return slices.ContainsFunc(granted, func(group string) bool {
-		return match.Any(policy.groups[group], model)
-	})
-}
-
-// granted returns the person's model groups. The default applies only when
-// no grant does.
-func (policy *Policy) granted(principal identity.Principal) []string {
-	var groups []string
-
-	matched := false
-	for _, grant := range policy.rules.Grants {
-		if grant.Group != "" && slices.Contains(principal.Groups, grant.Group) || grant.User != "" && principal.Is(grant.User) {
-			matched = true
-
-			groups = append(groups, grant.Models...)
+	for name, patterns := range groups.patterns {
+		if match.Any(patterns, model) {
+			found = append(found, name)
 		}
 	}
 
-	if !matched {
-		return policy.rules.Default
-	}
+	slices.Sort(found)
 
-	return groups
-}
-
-// Grant is what lets a person use a model.
-type Grant struct {
-	// Models is the model group that covers the model.
-	Models string
-
-	// Group is the group of people the grant is for. It is empty for a
-	// grant to the person and for the default.
-	Group string
-
-	// Default is set when no grant names the person.
-	Default bool
-}
-
-// Grant returns what lets the person use the model. The second result is
-// what Allows returns.
-func (policy *Policy) Grant(principal identity.Principal, model string) (Grant, bool) {
-	if !policy.Allows(principal, model) {
-		return Grant{}, false
-	}
-
-	restricted := policy.Restricted(model)
-
-	covers := func(group string) bool {
-		return match.Any(policy.groups[group], model) && (!restricted || slices.Contains(policy.rules.Restricted, group))
-	}
-
-	matched := false
-
-	for _, grant := range policy.rules.Grants {
-		group, applies := grantedTo(grant, principal)
-		if !applies {
-			continue
-		}
-
-		matched = true
-
-		if at := slices.IndexFunc(grant.Models, covers); at >= 0 {
-			return Grant{Models: grant.Models[at], Group: group}, true
-		}
-	}
-
-	if !matched {
-		if at := slices.IndexFunc(policy.rules.Default, covers); at >= 0 {
-			return Grant{Models: policy.rules.Default[at], Default: true}, true
-		}
-	}
-
-	return Grant{}, true
-}
-
-// grantedTo reports whether a grant is for the person, and names the group
-// it reaches them through, if it is one.
-func grantedTo(grant config.Grant, principal identity.Principal) (string, bool) {
-	if grant.Group != "" && slices.Contains(principal.Groups, grant.Group) {
-		return grant.Group, true
-	}
-
-	return "", grant.User != "" && principal.Is(grant.User)
+	return found
 }
 
 // Restricted reports whether the model is in a group that is only open to
 // people granted it by name.
-func (policy *Policy) Restricted(model string) bool {
-	return slices.ContainsFunc(policy.rules.Restricted, func(group string) bool {
-		return match.Any(policy.groups[group], model)
+func (groups *Groups) Restricted(model string) bool {
+	return slices.ContainsFunc(groups.restricted, func(group string) bool {
+		return match.Any(groups.patterns[group], model)
 	})
 }
 
-// Audience says who may use a model: everyone that no grant matches, and the
-// groups of people whose grant covers it. Grants to single users are left
-// out, because the answer is shown to everybody.
-func (policy *Policy) Audience(model string) (bool, []string) {
-	var groups []string
+// Granted is what the rules give one person.
+type Granted struct {
+	groups *Groups
+	grants []policy.Grant
+}
 
-	for _, grant := range policy.rules.Grants {
-		if grant.Group == "" || slices.Contains(groups, grant.Group) {
+// For returns what a person may use with the grants the rules give them.
+func (groups *Groups) For(grants []policy.Grant) Granted {
+	return Granted{groups: groups, grants: grants}
+}
+
+// Allows reports whether the person may use the model.
+func (granted Granted) Allows(model string) bool {
+	_, allowed := granted.Grant(model)
+
+	return allowed
+}
+
+// Grant returns the grant that lets the person use the model: the first in
+// the order of the rules whose group covers it. A model in a restricted
+// group needs a grant that names one of its restricted groups, whatever
+// else covers it.
+func (granted Granted) Grant(model string) (policy.Grant, bool) {
+	restricted := granted.groups.Restricted(model)
+
+	for _, grant := range granted.grants {
+		if restricted && !slices.Contains(granted.groups.restricted, grant.Group) {
 			continue
 		}
 
-		if policy.Allows(identity.Principal{Groups: []string{grant.Group}}, model) {
-			groups = append(groups, grant.Group)
+		if match.Any(granted.groups.patterns[grant.Group], model) {
+			return grant, true
 		}
 	}
 
-	return policy.Allows(identity.Principal{}, model), groups
+	return policy.Grant{}, false
 }

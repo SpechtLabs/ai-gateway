@@ -18,7 +18,10 @@ const reasons: [status: number, error: string, reason: DecisionReason, model: st
   [
     403,
     "model_not_allowed",
-    { code: "refused_model_access", sentence: "No grant lets this person use claude-fable-5-2." },
+    {
+      code: "refused_model_access",
+      sentence: 'No rule of the policy about access grants the person a model group with "claude-fable-5-2".',
+    },
     "claude-fable-5-2",
   ],
   [

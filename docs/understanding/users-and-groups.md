@@ -12,7 +12,7 @@ This page explains where users and groups come from, how a token and a SCIM user
 
 A user ID is `issuer:claim`: the `name` of the issuer in `auth.issuers` and the value of its `userClaim`.
 For Entra that claim is `oid`, the object ID, which stays the same when a person changes their name or address.
-The `nameClaim`, for Entra `preferred_username`, is what people and admins see, and what a rule with `user:` may name in place of the ID.
+The `nameClaim`, for Entra `preferred_username`, is what people and admins see, and what a rule reads as `user.name`.
 
 Three kinds of caller sign in this way:
 
@@ -35,7 +35,7 @@ A person's groups are the union of three sources:
 - the fixed `groups` of the issuer, which everyone of that issuer has,
 - the SCIM groups the person is a direct member of, each under its display name and under its Entra object ID.
 
-`modelAccess`, budgets, policies and routes all read this one list, so a rule doesn't say where a group comes from.
+Every policy reads this one list as `user.groups`, so a rule doesn't say where a group comes from.
 A rule that names the object ID survives a rename of the group, and a rule that names the display name is easier to read.
 
 `auth.adminGroups`, `auth.viewerGroups` and `auth.contentReaders` are stricter: a SCIM group counts there by its object ID only.

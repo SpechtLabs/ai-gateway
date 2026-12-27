@@ -814,17 +814,10 @@ upstreams:
     type: bedrock
     region: us-east-1
   foundry-gpt: { type: foundry, resource: example-gpt, residency: global }
-routes:
-  - { models: ["claude-fable-*"], upstreams: [bedrock-zdr] }
-  - { models: ["claude-*"], upstreams: [bedrock, foundry-claude] }
-  - { models: [gpt-6.1-sol], upstreams: [bedrock, foundry-gpt] }
-dataPolicies:
-  - { models: ["claude-fable-*"], retention: none }
-modelAccess:
-  grants:
-    - { group: engineering, models: [general] }
-    - { group: security, models: [general, restricted] }
-    - { group: platform, models: [restricted] }
+modelGroups:
+  fable: ["claude-fable-*"]
+  general: ["*"]
+restrictedModelGroups: [fable]
 budgets:
   - name: session
     window: { type: session, duration: 5h }
@@ -832,13 +825,11 @@ budgets:
   - name: weekly
     window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
     default: 150
-    limits:
-      - { group: engineering, limit: 600 }
-      - { user: user-a@example.com, limit: 5000 }
   - name: fable-weekly
     models: fable
     window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
     default: 40
 secrets: { mode: flag }
 telemetry: { content: none }
+policies: ./policies
 `;

@@ -18,7 +18,7 @@ import (
 // models serves the model hub. `all=true` adds the models the caller could
 // ask for. Health is a bonus: without the shared state the list still comes.
 func (handler *Handler) models(ctx context.Context, request call) (reply, humane.Error) {
-	entries := handler.catalog.Models(request.principal, request.URL.Query().Get("all") == "true")
+	entries := handler.catalog.Models(ctx, request.principal, request.URL.Query().Get("all") == "true")
 	now := handler.clock()
 
 	var (

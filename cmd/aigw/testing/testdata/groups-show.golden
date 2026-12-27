@@ -3,7 +3,7 @@ Name:         engineering
 External ID:  group-1
 Source:       scim
 Members:      1002
-Used by:      budgets.weekly, modelAccess.grants
+Used by:      access access/main.sigil:13, budget budget/main.sigil:4
 Last sync:    2026-12-01T08:00:00Z
 
 MEMBER                                     NAME             ACTIVE

@@ -110,6 +110,7 @@ type Client struct {
 	doer    *http.Client
 	source  credential.Source
 	grants  Grants
+	route   Router
 	header  string
 	timeout time.Duration
 	clock   func() time.Time
@@ -192,6 +193,28 @@ type Grants interface {
 
 	// Renew returns another token than the one the server just refused.
 	Renew(ctx context.Context, user, server, refused string) (string, humane.Error)
+}
+
+// Router says how to sign in to a server for one person, before a request
+// goes there. It returns who the token is for when a rule names somebody
+// else than the configuration, and an error when the server must not be
+// called for this person.
+type Router func(ctx context.Context, user, server string) (audience string, problem humane.Error)
+
+// WithRoute asks before every request of a person whether and how the
+// gateway signs in to the server for them.
+func WithRoute(route Router) Option {
+	return func(client *Client) { client.route = route }
+}
+
+type audienceKey struct{}
+
+// AudienceOf returns who a token for the server has to be for, when a rule
+// names somebody else than the configuration. It is empty otherwise.
+func AudienceOf(ctx context.Context) string {
+	audience, _ := ctx.Value(audienceKey{}).(string)
+
+	return audience
 }
 
 // WithGrants sends every person's own token, which the grants hand out.
@@ -392,6 +415,19 @@ func (client *Client) do(ctx context.Context, timeout time.Duration, method stri
 // doAt is do for another address of the server, which the older
 // transport has for messages.
 func (client *Client) doAt(ctx context.Context, timeout time.Duration, method, address string, body []byte, header http.Header, user string) (*http.Response, humane.Error) {
+	// The gateway's own requests, such as a look at the tools, come without
+	// a person and have nothing a rule could decide.
+	if client.route != nil && user != "" {
+		audience, routeErr := client.route(ctx, user, client.name)
+		if routeErr != nil {
+			return nil, routeErr
+		}
+
+		if audience != "" {
+			ctx = context.WithValue(ctx, audienceKey{}, audience)
+		}
+	}
+
 	answer, used, sendErr := client.attempt(ctx, timeout, method, address, body, header, user, "")
 	if sendErr != nil || client.grants == nil || answer.StatusCode != http.StatusUnauthorized {
 		return answer, sendErr

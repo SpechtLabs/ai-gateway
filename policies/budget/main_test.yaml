@@ -1,0 +1,54 @@
+roots: GatewayBudget
+cases:
+  - name: a person without a rule keeps the defaults of the configuration
+    input:
+      user: { id: "entra:eva", groups: [sales] }
+    expect:
+      outcome_in_order: []
+  - name: engineering gets a higher weekly limit
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+    expect:
+      outcome_in_order:
+        - decision: limit
+          reason: engineering_plan
+          payload: { budget: weekly, dollars: 600 }
+  - name: a pipeline has no session and no weekly budget
+    input:
+      user: { id: "github-actions:example-org/other", groups: [ci] }
+    expect:
+      outcome_in_order:
+        - decision: unlimited
+          reason: pipelines_have_a_monthly_budget
+          payload: { budget: session }
+        - decision: unlimited
+          reason: pipelines_have_a_monthly_budget
+          payload: { budget: weekly }
+  - name: the review pipeline gets its monthly limit
+    input:
+      user: { id: "github-actions:example-org/code-review", groups: [ci] }
+    expect:
+      outcome_in_order:
+        - decision: limit
+          reason: review_pipeline
+          payload: { budget: pipelines, dollars: 2000 }
+        - decision: unlimited
+          reason: pipelines_have_a_monthly_budget
+          payload: { budget: session }
+        - decision: unlimited
+          reason: pipelines_have_a_monthly_budget
+          payload: { budget: weekly }
+  - name: the release notes pipeline gets its monthly limit
+    input:
+      user: { id: "github-actions:example-org/release-notes", groups: [ci] }
+    expect:
+      outcome_in_order:
+        - decision: limit
+          reason: release_notes_pipeline
+          payload: { budget: pipelines, dollars: 100 }
+        - decision: unlimited
+          reason: pipelines_have_a_monthly_budget
+          payload: { budget: session }
+        - decision: unlimited
+          reason: pipelines_have_a_monthly_budget
+          payload: { budget: weekly }

@@ -13,6 +13,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/policytest"
 	"github.com/spechtlabs/ai-gateway/pkg/provider"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
@@ -519,9 +520,7 @@ func TestARefusedParameterIsLeftOut(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			fleet := newFleet(refusing(tc.param, tc.code), nil, func(settings *config.Config) {
-				settings.Routes = []config.Route{{Models: []string{"*"}, Upstreams: []string{"a"}}}
-			})
+			fleet := newRuledFleet(refusing(tc.param, tc.code), nil, nil, []string{policytest.Route("a")})
 
 			got := fleet.post(t.Context(), "/v1/responses", ask("gpt", tc.more))
 			if calls := len(fleet.a.Calls()); got.Code != tc.wantCode || calls != tc.wantCalls {

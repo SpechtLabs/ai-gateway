@@ -28,7 +28,7 @@ Everyone sees their own spend, down to the session and the single request.
 
 ### Sessions that survive a provider outage
 
-List a model once with its providers in order.
+A route lists the providers of a model in order.
 When the first one fails or runs out of quota, the gateway moves the session to the next and converts what that provider can't read, encrypted reasoning included.
 The agent keeps working, and the provider page shows what failed and on whose side.
 
@@ -52,6 +52,11 @@ Prompts and answers are never logged unless you turn that on, and then they are 
 `aigw usage explain <request ID>` and the web UI list every provider of a route with the reason it was called or passed over.
 A refused request has the same record.
 Errors reach the agent in its own format and say what to do next.
+
+### Rules you can test
+
+The YAML file names what exists, and [Sigil](https://github.com/spechtlabs/sigil) policies decide about it: who gets which model, where it runs, which formats are translated, and what a person may spend.
+Every decision names a reason and the line of the rule, `aigw policy test` runs the cases next to the policies, and a changed rule takes effect within about a minute without a new deployment.
 
 ### An MCP gateway in the same binary
 

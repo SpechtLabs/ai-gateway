@@ -1,0 +1,22 @@
+kind GatewayAccess version 1
+
+type User {
+  id: string
+  name: string
+  issuer: string
+  groups: list<string>
+}
+
+input user: User
+
+decision models {
+  reason: any
+  groups: list<string>
+}
+
+decision servers {
+  reason: any
+  groups: list<string>
+}
+
+collect all

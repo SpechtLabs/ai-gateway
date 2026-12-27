@@ -1,0 +1,38 @@
+kind GatewayTranslation version 1
+
+enum Format: messages | responses | chat | systemone
+enum Conversion: messages_to_responses | messages_to_chat | responses_to_messages | responses_to_chat | chat_to_messages | chat_to_responses
+
+type Client {
+  name: string
+  version: string
+  entrypoint: string
+}
+
+type Model {
+  name: string
+  requested: string
+  groups: list<string>
+}
+
+input from: Format
+input to: Format
+input client: Client
+input model: Model
+input upstream: string
+
+decision pass {
+  reason: any
+}
+
+decision translate {
+  reason: any
+  with: Conversion
+}
+
+decision drop {
+  reason: any
+  params: list<string>
+}
+
+collect all

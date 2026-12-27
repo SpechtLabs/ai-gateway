@@ -129,7 +129,7 @@ Whether a model reasons is decided per upstream and model, because the same name
 Without it the answer comes from the lock file: `aigw config resolve` reads what Anthropic's model list and Vercel's model list say about each model, and records where each fact came from.
 A model that neither describes keeps its effort, and the provider answers. Its 400 is better than a request the gateway changed on a guess.
 The one model family the gateway names itself is GPT-4.1, whose own page calls it non-reasoning.
-A model the gateway is wrong about answers with the provider's own 400, which names the parameter, and `capabilities.reasoning: false` or a `dropParams` rule settles it.
+A model the gateway is wrong about answers with the provider's own 400, which names the parameter, and `capabilities.reasoning: false` or a [`drop` rule](../guides/policies.md#allow-a-format-pair-and-drop-a-parameter) settles it.
 
 OpenAI's models go one step further, because they name the parameter they refuse in the error itself, as `unsupported_parameter` or `unsupported_value` with `param`.
 After such an answer from a Responses or Chat Completions upstream, the gateway calls the same upstream once more without that parameter, for at most three parameters per request, and leaves it out for that model for the next hour.
@@ -256,7 +256,7 @@ New sessions move first, because they have nothing to lose:
 | Over 95% | Go to the next upstream | Move, with the conversion above |
 
 New sessions come back once the pool has dropped ten points below the mark.
-`newSessionsUntil` and `runningSessionsUntil` set the two marks.
+`newSessionsUntil` and `runningSessionsUntil` of the upstream set the two marks, and a step of a route can set the first for itself: `Step(upstream: "bedrock", until: 80)`.
 
 Other users of the same provider account don't appear in the gateway's count.
 If a provider answers 429 although the pool looks free, the gateway lowers its idea of the limit and raises it again over the next ten minutes.
@@ -266,7 +266,7 @@ When every upstream of a route is full, the client gets a 429 with `Retry-After`
 
 ## Models that must not move
 
-A data policy with `retention: none` narrows a route to the upstreams that prove they store nothing.
+A route or a `require` rule with `retention: none` narrows a route to the upstreams that prove they store nothing.
 If the only such upstream fails, the request fails with it.
 The gateway never falls back to an upstream without proof, and never to another model: [the answer is a 403](../guides/troubleshooting.md#status-403-refused-by-a-rule) that says the prompt was not sent.
 

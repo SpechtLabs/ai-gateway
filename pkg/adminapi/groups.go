@@ -30,6 +30,9 @@ const (
 	placeAdmins  = "auth.adminGroups"
 	placeViewers = "auth.viewerGroups"
 	placeReaders = "auth.contentReaders"
+
+	// placePolicies is where a rule tests a person for a group.
+	placePolicies = "policies"
 )
 
 // isRolePlace reports whether a place in the configuration gives a role in
@@ -50,8 +53,9 @@ func givesRole(group v1alpha1.Group, name string) bool {
 	return group.Source != v1alpha1.GroupSourceSCIM || ruleID(group) == name
 }
 
-// NamedGroups returns the groups the rules of a configuration name, each
-// with the places that name it, sorted.
+// NamedGroups returns the groups a configuration gives a role, each with
+// the places that name it, sorted. What the rules of the policies give a
+// group is asked per group. See ConfigView.Rules.
 func NamedGroups(configuration *config.Config) map[string][]string {
 	named := map[string][]string{}
 
@@ -67,24 +71,6 @@ func NamedGroups(configuration *config.Config) map[string][]string {
 	add(placeViewers, configuration.Auth.ViewerGroups...)
 	add(placeReaders, configuration.Auth.ContentReaders...)
 
-	for _, route := range configuration.Routes {
-		add("routes", route.Groups...)
-	}
-
-	for _, policy := range configuration.DataPolicies {
-		add("dataPolicies", policy.Groups...)
-	}
-
-	for _, grant := range configuration.ModelAccess.Grants {
-		add("modelAccess.grants", grant.Group)
-	}
-
-	for _, one := range configuration.Budgets {
-		for _, limit := range one.Limits {
-			add("budgets."+one.Name, limit.Group)
-		}
-	}
-
 	for _, places := range named {
 		slices.Sort(places)
 	}
@@ -92,16 +78,30 @@ func NamedGroups(configuration *config.Config) map[string][]string {
 	return named
 }
 
-// usedBy returns the places in the configuration that mean a group, by its
-// name or by an ID rules can use for it. The name of a provisioned group
-// means nothing where a role is given, and nothing at all if it looks like
-// the ID of a group.
-func (handler *Handler) usedBy(group v1alpha1.Group) []string {
+// usedBy returns the places that mean a group, by its name or by an ID
+// rules can use for it: the lists of the configuration that give a role,
+// and the rules of the policies that give its people something. The name
+// of a provisioned group means nothing where a role is given, and nothing
+// at all if it looks like the ID of a group.
+func (handler *Handler) usedBy(ctx context.Context, group v1alpha1.Group) []string {
+	names := []string{group.Name}
 	places := slices.Clone(handler.config.Groups[group.Name])
 
 	if group.Source == v1alpha1.GroupSourceSCIM {
 		places = slices.DeleteFunc(places, func(place string) bool { return isRolePlace(place) || directory.IsObjectID(group.Name) })
 		places = append(places, handler.config.Groups[ruleID(group)]...)
+
+		if directory.IsObjectID(group.Name) {
+			names = nil
+		}
+
+		names = append(names, ruleID(group))
+	}
+
+	if handler.config.Rules != nil {
+		for _, name := range names {
+			places = append(places, handler.config.Rules(ctx, name)...)
+		}
 	}
 
 	slices.Sort(places)
@@ -132,7 +132,7 @@ func (handler *Handler) groups(ctx context.Context, _ call) (reply, humane.Error
 	list := v1alpha1.GroupList{Items: make([]v1alpha1.Group, 0, len(groups))}
 
 	for _, group := range groups {
-		group.UsedBy = handler.usedBy(group)
+		group.UsedBy = handler.usedBy(ctx, group)
 		list.Items = append(list.Items, group)
 	}
 
@@ -147,7 +147,7 @@ func (handler *Handler) group(ctx context.Context, request call) (reply, humane.
 		return nil, groupErr
 	}
 
-	detail.UsedBy = handler.usedBy(detail.Group)
+	detail.UsedBy = handler.usedBy(ctx, detail.Group)
 
 	if detail.People == nil {
 		detail.People = []v1alpha1.GroupMember{}
@@ -191,11 +191,24 @@ func (handler *Handler) groupWarnings(ctx context.Context, caller identity.Princ
 
 	warnings := handler.roleNames()
 
+	// The groups the configuration gives a role, and the ones a rule of
+	// the policies tests a person for.
+	named := maps.Clone(handler.config.Groups)
+	if named == nil {
+		named = map[string][]string{}
+	}
+
+	if handler.config.Tested != nil {
+		for _, group := range handler.config.Tested() {
+			named[group] = append(slices.Clone(named[group]), placePolicies)
+		}
+	}
+
 	var unknown []string
 
 	// Postgres knows the roles of people who sent a request. An admin who
 	// only ever opened the web UI isn't among them, and has the role anyway.
-	for _, name := range slices.Sorted(maps.Keys(handler.config.Groups)) {
+	for _, name := range slices.Sorted(maps.Keys(named)) {
 		if !handler.config.KnownGroup(name) && !caller.InAny([]string{name}) {
 			unknown = append(unknown, name)
 		}
@@ -213,7 +226,7 @@ func (handler *Handler) groupWarnings(ctx context.Context, caller identity.Princ
 	}
 
 	for _, name := range unused[:min(len(unused), maxWarnings)] {
-		for _, place := range handler.config.Groups[name] {
+		for _, place := range named[name] {
 			warnings = append(warnings, place+": nobody has the group "+name+
 				". The identity provider sent no group with this name or ID, and nobody who sent a request has it as a role. Check the name, or use the ID the identity provider has for the group.")
 		}

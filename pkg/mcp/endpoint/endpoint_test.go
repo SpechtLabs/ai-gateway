@@ -17,6 +17,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/policytest"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	identitymocks "github.com/spechtlabs/ai-gateway/pkg/identity/mocks"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/access"
@@ -76,9 +77,9 @@ func newStackWith(t testing.TB, delay time.Duration, options ...endpoint.Option)
 	}
 
 	policy := access.New(config.MCP{
-		Groups: map[string][]string{"open": {"modern", "legacy", "older", "keyed", "gone", "pinned*"}, "inner": {"private"}},
-		Access: config.MCPAccess{Default: []string{"open"}, Restricted: []string{"inner"}, Grants: []config.MCPGrant{{Group: "staff", Servers: []string{"open", "inner"}}}},
-	})
+		Groups:           map[string][]string{"open": {"modern", "legacy", "older", "keyed", "gone", "pinned*"}, "inner": {"private"}},
+		RestrictedGroups: []string{"inner"},
+	}, policytest.Engine(t, "policy test.access: GatewayAccess@1\n\nwhen true {\n  servers(reason: everyone, groups: [\"open\"])\n}\n\nwhen \"staff\" in user.groups {\n  servers(reason: staff, groups: [\"inner\"])\n}\n"))
 
 	verifier := &identitymocks.Verifier{Principals: map[string]identity.Principal{
 		evaToken: {ID: "mock:eva", Groups: []string{"staff"}},

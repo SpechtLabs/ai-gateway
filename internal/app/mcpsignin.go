@@ -15,6 +15,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/adminapi"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/keyring"
+	rules "github.com/spechtlabs/ai-gateway/pkg/guard/policy"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/session"
 	"github.com/spechtlabs/ai-gateway/pkg/lifecycle"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/access"
@@ -147,7 +148,7 @@ func (connections *connections) flow(settings *config.Config, personal *signIns,
 
 // adminParts builds the parts of the dashboard that need a secret: the
 // routes that sign people in, the stored content and the MCP servers.
-func (connections *connections) adminParts(ctx context.Context, settings *config.Config, shared *redis.Store, manager *session.Manager, signals *signals, audit store.Writer, approvals store.Tools, stops stop.Stored) (*adminPieces, humane.Error) {
+func (connections *connections) adminParts(ctx context.Context, settings *config.Config, shared *redis.Store, manager *session.Manager, signals *signals, audit store.Writer, approvals store.Tools, stops stop.Stored, engine *rules.Engine) (*adminPieces, humane.Error) {
 	signIn := http.NewServeMux()
 	manager.Register(signIn)
 
@@ -161,7 +162,7 @@ func (connections *connections) adminParts(ctx context.Context, settings *config
 		return nil, personalErr
 	}
 
-	tools, callback, toolsErr := connections.toolServers(settings, personal, shared, manager, signals, audit)
+	tools, callback, toolsErr := connections.toolServers(settings, personal, shared, manager, signals, audit, engine)
 	if toolsErr != nil {
 		return nil, toolsErr
 	}
@@ -243,7 +244,7 @@ func (pieces *adminPieces) rotate(ctx context.Context, entries state.Vault, stor
 // toolServers builds what the dashboard shows and does about MCP servers:
 // the API for the list, and the address a server's consent page sends the
 // browser back to.
-func (connections *connections) toolServers(settings *config.Config, personal *signIns, shared *redis.Store, manager *session.Manager, signals *signals, audit store.Writer) (adminapi.Option, func(mux *http.ServeMux), humane.Error) {
+func (connections *connections) toolServers(settings *config.Config, personal *signIns, shared *redis.Store, manager *session.Manager, signals *signals, audit store.Writer, engine *rules.Engine) (adminapi.Option, func(mux *http.ServeMux), humane.Error) {
 	nothing := func(*http.ServeMux) {}
 
 	if len(settings.MCP.Servers) == 0 {
@@ -258,7 +259,7 @@ func (connections *connections) toolServers(settings *config.Config, personal *s
 		})
 	}
 
-	policy := access.New(settings.MCP)
+	policy := access.New(settings.MCP, engine)
 
 	if personal.keeper == nil {
 		return adminapi.WithToolServers(portal.New(servers, policy, settings.GatewayURL())), nothing, nil

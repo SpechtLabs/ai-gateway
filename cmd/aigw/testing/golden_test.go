@@ -92,8 +92,9 @@ func adminRole(t *testing.T) string {
 		}},
 		"GET /api/v1/usage/events/019b76da-a800-7a1a-8000-0000000000a1/decision": v1alpha1.Decision{
 			RequestedModel: "opus", Model: "claude-opus-5-5", ZeroRetention: true,
-			Renamed: &v1alpha1.DecisionReason{Code: "alias", Sentence: "`opus` is an alias of claude-opus-5-5."},
-			Allowed: &v1alpha1.DecisionReason{Code: "grant", Sentence: "The group engineering may use the model group general."},
+			Renamed: &v1alpha1.DecisionReason{Code: "alias", Sentence: "The rule at models/main.sigil:6 (short_name) answers the name with \"claude-opus-5-5\"."},
+			Allowed: &v1alpha1.DecisionReason{Code: "grant_rule", Sentence: "The rule at access/main.sigil:6 (everyone) grants the models of \"general\"."},
+			Routed:  &v1alpha1.DecisionReason{Code: "route_rule", Sentence: "The rule at models/main.sigil:11 (anthropic_first) says where the model runs, and in which order."},
 			Candidates: []v1alpha1.DecisionCandidate{
 				{Upstream: "bedrock", RunsAs: "eu.anthropic.claude-opus-5-5", Outcome: "called", Reason: &v1alpha1.DecisionReason{Code: "first", Sentence: "It is first in the route and had 40% of its quota left."}},
 				{Upstream: "foundry", RunsAs: "claude-opus-5-5", Outcome: "called", Reason: &v1alpha1.DecisionReason{Code: "next", Sentence: "The call before it failed."}},
@@ -110,15 +111,15 @@ func adminRole(t *testing.T) string {
 		},
 		"GET /api/v1/usage/events/019b76da-a800-7a1a-8000-0000000000c3/decision": v1alpha1.Decision{
 			RequestedModel: "opus", Model: "claude-opus-5-5", Status: 403, Error: "model_not_allowed",
-			Renamed: &v1alpha1.DecisionReason{Code: "alias", Sentence: "`opus` is an alias of claude-opus-5-5."},
-			Refused: &v1alpha1.DecisionReason{Code: "refused_model_access", Sentence: `No grant lets the person use "claude-opus-5-5".`},
+			Renamed: &v1alpha1.DecisionReason{Code: "alias", Sentence: "The rule at models/main.sigil:6 (short_name) answers the name with \"claude-opus-5-5\"."},
+			Refused: &v1alpha1.DecisionReason{Code: "refused_model_access", Sentence: `No rule of the policy about access grants the person a model group with "claude-opus-5-5".`},
 		},
 		"GET /api/v1/refusals": v1alpha1.RefusedRequestList{
 			NotListed: 14,
 			Items: []v1alpha1.RefusedRequest{
 				{RequestID: "019b76da-a800-7a1a-8000-0000000000c3", At: time.Date(2026, 12, 1, 9, 30, 12, 0, time.UTC), User: "entra:0f6c2a", UserName: "Ada Example",
 					Endpoint: "/v1/messages", RequestedModel: "opus", Model: "claude-opus-5-5", Status: 403, Error: "model_not_allowed",
-					Reason: v1alpha1.DecisionReason{Code: "refused_model_access", Sentence: `No grant lets the person use "claude-opus-5-5".`}},
+					Reason: v1alpha1.DecisionReason{Code: "refused_model_access", Sentence: `No rule of the policy about access grants the person a model group with "claude-opus-5-5".`}},
 				{RequestID: "019b76da-a800-7a1a-8000-0000000000c2", At: time.Date(2026, 12, 1, 9, 12, 40, 0, time.UTC), User: "entra:77b1d0",
 					Endpoint: "/v1/responses", RequestedModel: "gpt-6.2-sol", Model: "gpt-6.2-sol", Status: 429, Error: "budget_exhausted", More: 14,
 					Reason: v1alpha1.DecisionReason{Code: "refused_budget", Sentence: `The budget "weekly" is used up: $40.00 of $40.00.`}},
@@ -150,12 +151,12 @@ func adminRole(t *testing.T) string {
 		"GET /api/v1/groups": v1alpha1.GroupList{Items: []v1alpha1.Group{
 			{ID: "019b76da-a800-7000-8000-00000000000b", Name: "design", Source: v1alpha1.GroupSourceSCIM, UsedBy: []string{}, LastSync: &started},
 			{ID: "019b76da-a800-7000-8000-00000000000a", ExternalID: "group-1", Name: "engineering", Source: v1alpha1.GroupSourceSCIM, Members: 2,
-				UsedBy: []string{"budgets.weekly", "modelAccess.grants"}, LastSync: &started},
+				UsedBy: []string{"access access/main.sigil:13", "budget budget/main.sigil:4"}, LastSync: &started},
 			{ID: "token:role.reader", Name: "role.reader", Source: v1alpha1.GroupSourceSignIn, Members: 1, UsedBy: []string{"auth.viewerGroups"}},
 		}},
 		"GET /api/v1/groups/engineering": v1alpha1.GroupDetail{
 			Group: v1alpha1.Group{ID: "019b76da-a800-7000-8000-00000000000a", ExternalID: "group-1", Name: "engineering", Source: v1alpha1.GroupSourceSCIM, Members: 1002,
-				UsedBy: []string{"budgets.weekly", "modelAccess.grants"}, LastSync: &started},
+				UsedBy: []string{"access access/main.sigil:13", "budget budget/main.sigil:4"}, LastSync: &started},
 			People: []v1alpha1.GroupMember{{ID: "entra:object-ada", Name: "ada@example.com", Active: true}, {ID: "scim:019b76da-a800-7000-8000-0000000000b1", Name: "Grace H."}},
 		},
 		"GET /api/v1/groups/design": v1alpha1.GroupDetail{
@@ -506,22 +507,43 @@ func TestGolden(t *testing.T) {
 	t.Setenv("AIGW_CONFIG", "")
 
 	broken := filepath.Join(t.TempDir(), "broken.yaml")
-	if writeErr := os.WriteFile(broken, []byte("development: true\nmodelAcces: { default: [all] }\n"), 0o600); writeErr != nil {
+	if writeErr := os.WriteFile(broken, []byte("development: true\nmodelGroup: { all: [\"*\"] }\n"), 0o600); writeErr != nil {
 		t.Fatal(writeErr)
 	}
 
-	// The local configuration has two issuers, so a rule for a user has to
-	// say whose user it is.
+	// The local configuration with policies that don't fit it: a rule
+	// routes a model to an upstream nobody configured, and another gives
+	// a group of models that doesn't exist.
 	content, readErr := os.ReadFile(local)
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
 
-	loose := filepath.Join(t.TempDir(), "loose.yaml")
-	rules := strings.Replace(string(content), "  grants:\n", "  grants:\n    - { user: ada@example.com, models: [fable] }\n    - { user: \"mock:eva\", models: [fable] }\n", 1)
+	apart := t.TempDir()
+	loose := filepath.Join(apart, "loose.yaml")
 
-	if writeErr := os.WriteFile(loose, []byte(rules), 0o600); writeErr != nil {
+	if writeErr := os.WriteFile(loose, content, 0o600); writeErr != nil {
 		t.Fatal(writeErr)
+	}
+
+	if copyErr := os.CopyFS(filepath.Join(apart, "policies"), os.DirFS(policies)); copyErr != nil {
+		t.Fatal(copyErr)
+	}
+
+	for name, change := range map[string][2]string{
+		"models/main.sigil": {`like "decision-*" => route(reason: own_deployment, via: [Step(upstream: "mock-foundry")])`, `like "decision-*" => route(reason: own_deployment, via: [Step(upstream: "mock-azure")])`},
+		"access/main.sigil": {`groups: ["fable"]`, `groups: ["fabel"]`},
+	} {
+		path := filepath.Join(apart, "policies", name)
+
+		rules, rulesErr := os.ReadFile(path)
+		if rulesErr != nil || !strings.Contains(string(rules), change[0]) {
+			t.Fatalf("%s has no %q: %v", name, change[0], rulesErr)
+		}
+
+		if writeErr := os.WriteFile(path, []byte(strings.Replace(string(rules), change[0], change[1], 1)), 0o600); writeErr != nil {
+			t.Fatal(writeErr)
+		}
 	}
 
 	cases := []struct {
@@ -579,7 +601,10 @@ func TestGolden(t *testing.T) {
 
 		{name: "config-validate", args: []string{"config", "validate", "--config", local}},
 		{name: "config-validate-broken", args: []string{"config", "validate", "--config", broken}, wantExit: 1},
-		{name: "config-validate-users", args: []string{"config", "validate", "--config", loose}},
+		{name: "config-validate-rules", args: []string{"config", "validate", "--config", loose}, wantExit: 1},
+		{name: "config-validate-group", args: []string{"config", "validate", "--config", local, "--group", "research"}},
+		{name: "config-validate-help", args: []string{"config", "validate", "--help"}},
+		{name: "config-diff-help", args: []string{"config", "diff", "--help"}},
 		{name: "config-validate-missing", args: []string{"config", "validate", "--config", "nowhere.yaml"}, wantExit: 1},
 		{name: "config-bundle-remote", args: []string{"config", "bundle", "--config", "gs://example-config/aigw.yaml#17"}, wantExit: 1},
 		{name: "config-diff-same", args: []string{"config", "diff", local, "--config", local}},
@@ -594,6 +619,11 @@ func TestGolden(t *testing.T) {
 		{name: "models-explain-unknown", args: []string{"models", "explain", "gpt-0", "--config", local}, wantExit: 1},
 
 		{name: "policy-check", args: []string{"policy", "check", policies}},
+		{name: "policy-help", args: []string{"policy", "--help"}},
+		{name: "policy-pack-help", args: []string{"policy", "pack", "--help"}},
+		{name: "policy-pack-missing", args: []string{"policy", "pack", "nowhere"}, wantExit: 1},
+		{name: "models-get-alias", args: []string{"models", "get", "haiku", "--config", local}},
+		{name: "models-explain-alias", args: []string{"models", "explain", "claude-opus-5", "--config", local, "--upstream", "mock"}},
 
 		{name: "usage-help", args: []string{"usage", "get", "--help"}},
 		{name: "usage-get", args: []string{"usage", "get", "--since", "7d"}},

@@ -191,8 +191,8 @@ github.com/spechtlabs/go-otel-utils/otelprovider v0.2.3 h1:Qjm2SPwTwCOJv+lKJwo3k
 github.com/spechtlabs/go-otel-utils/otelprovider v0.2.3/go.mod h1:0q5qRDqy2wXW0RG+hJc1sXdtjnPDPb5DUJBpfoPXH2g=
 github.com/spechtlabs/go-otel-utils/otelzap v0.2.3 h1:HMxSTQxciPXh4Eldt3A+OicJFUOBjriNEZZVg/qtOKs=
 github.com/spechtlabs/go-otel-utils/otelzap v0.2.3/go.mod h1:6EkzQLTgO6rdQwb/NpWJGbhYKMEuVXFOnuOiT2Jn3GY=
-github.com/spechtlabs/sigil v0.8.3 h1:UL4P8qc0nzNgoETW5hxsoSQx+oxp4DHZnOnI4cH5MdQ=
-github.com/spechtlabs/sigil v0.8.3/go.mod h1:/jMdKs08binzT8D7MWjVq8iGpKOJDTftvlB9gjumt+I=
+github.com/spechtlabs/sigil v0.9.0 h1:R6deJNX9XAzGZmspl/1uMkBH27rnFHaq7+6rY3Nnkco=
+github.com/spechtlabs/sigil v0.9.0/go.mod h1:B2n61kE9Svvy9YJYbpYyG51vC4PSGJcP8BPICiXu37U=
 github.com/spf13/afero v1.15.0 h1:b/YBCLWAJdFWJTN9cLhiXXcD7mzKn9Dm86dNnfyQw1I=
 github.com/spf13/afero v1.15.0/go.mod h1:NC2ByUVxtQs4b3sIUphxK0NioZnmxgyCrfzeuq8lxMg=
 github.com/spf13/cast v1.10.0 h1:h2x0u2shc1QuLHfxi+cTJvs30+ZAHOGRic8uyGTDWxY=

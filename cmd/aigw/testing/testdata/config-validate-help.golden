@@ -1,0 +1,30 @@
+Check the configuration file, and then whether the policies it names fit it: a rule
+that names an upstream, a group, a budget or a way to sign in that the file doesn't
+have, a name that stands for a model nobody lists, a model that no rule routes.
+The rules of a policy can't be listed, so they are asked for every model, MCP server
+and budget, for a person without groups and for one person in each group: the
+groups the file names, the ones a rule tests with `"name" in user.groups`, and
+those given with `--group`. A rule that depends on anything else, such as a
+single user, is not covered.
+
+Usage:
+  aigw config validate [flags]
+
+Examples:
+  aigw config validate --config aigw.yaml
+  aigw config validate --group engineering --group sales
+  aigw config validate --online
+
+Flags:
+      --group strings         a group of people to ask the rules for,
+                              besides the ones the file and the rules name
+                              (repeatable)
+  -h, --help[=true|false]     help for validate
+      --online[=true|false]   also ask the providers whether every model
+                              exists and where it runs
+
+Global Flags:
+      --config string   configuration file, or
+                        gs://bucket/object#generation (AIGW_CONFIG, or
+                        aigw.yaml)
+  -o, --output string   output format: text or json (default "text")

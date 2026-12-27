@@ -107,9 +107,11 @@ Clients don't retry a 403, and the gateway adds `X-Should-Retry: false`.
 
 ### `Your account doesn't have access to "<model>". You can use <models>.`
 
-No grant in `modelAccess` gives one of the person's groups this model.
+No rule of the access policy gives the person a model group with this model.
 The message lists what they can use.
-If they should have it, add their group to a grant; if the group is right and the model is in a `restricted` model group, the grant has to name that model group.
+If they should have it, add a rule for their group; if the group is right and the model is in a group under `restrictedModelGroups`, the rule has to name that model group.
+`aigw policy eval --policy gateway.access` with the person's groups as the input shows which rules apply to them.
+If everyone gets this for every model, the gateway runs without the setting `policies`, or its tree has no policy of the kind `GatewayAccess`.
 `aigw models get` shows who may use each model.
 
 A changed app role at the identity provider arrives with the person's next token, so it can take as long as a token lives.
@@ -118,7 +120,7 @@ If the person had the model yesterday, look for `scim.group.rename` in the audit
 
 ### `"<model>" requires zero data retention, and no provider confirms it right now. Your prompt was not sent.`
 
-A data policy asks for `retention: none`, and no upstream of the model's route has a valid proof.
+A route or a `require` rule asks for `retention: none`, and no upstream of the model's route has a valid proof.
 The worker asks each provider what it stores, once a minute, and a proof is good for ten minutes.
 
 1. Look at `aigw_proof_valid` by `upstream`, or at **Upstreams** in the web UI.
@@ -194,7 +196,7 @@ A coding agent with many sub-agents reaches this; so does a script without a lim
 
 Every upstream of the model is at its tokens-per-minute quota.
 `Retry-After` says when tokens become free.
-`aigw_quota_used_ratio` shows each pool; raise the quota at the provider, or add an upstream to the route.
+`aigw_quota_used_ratio` shows each pool; raise the quota at the provider, or add a step to the route of the model.
 
 ### A 429 in the words of the provider
 
@@ -217,7 +219,7 @@ These are final, and no other upstream would answer differently.
 | `Web search isn't available for "<model>" here.` | The upstream has no web search and none is configured, or the model needs zero data retention and the search service stores queries | Turn web search off or use another model |
 | `"<model>" can't do this: no provider offers it in the format "<format>".` | No upstream of the model has this API and no translation exists, as for System One | Use another model for it |
 | `This model is reached through another API format, which has no equivalent for <feature>.` | The request is translated, and the feature would be lost | Remove the feature, or use a model that speaks your client's format |
-| `Zero data retention is required here, and the request uses features that aren't known to work with it: <names>.` | A field or tool type the gateway doesn't know under `retention: none` | Turn the feature off. An operator who has checked it with the provider adds it to `allow` of the data policy |
+| `Zero data retention is required here, and the request uses features that aren't known to work with it: <names>.` | A field or tool type the gateway doesn't know under `retention: none` | Turn the feature off. An operator who has checked it with the provider adds it to `allow` of a `require` rule |
 | `The encrypted content was not issued by this gateway.` | The session began at another gateway, such as LiteLLM, and holds a compaction it can't convert | Start a new session |
 | `The encrypted content belongs to another user.` | A conversation was copied from someone else's account | Use only sessions of your own account |
 
@@ -225,7 +227,7 @@ A 400 in the provider's own words passes through unchanged, so look it up in the
 
 Three related statuses:
 
-- 404 `The model "<name>" doesn't exist here.` The name is neither in `models` nor in `aliases`. The message lists the models the person can use.
+- 404 `The model "<name>" doesn't exist here.` The name is not in `models`, and no rule of the models policy answers it with `serve`. A model that is in `models` and that no rule routes gets a 503 with the code `no_provider`. The message lists the models the person can use.
 - 413 `The request is larger than <n> MiB.` Raise `server.maxBodyMiB`, or send a shorter conversation.
 - 421 `This address doesn't take requests.` The request reached the gateway under another host name than `server.publicURL`, such as the direct address of a revision. Use the address in the message.
 
@@ -252,8 +254,39 @@ Check the role, the federated credential or the key of that upstream, and whethe
 Nothing failed here, and somebody still wants to know: the answer came from a provider they didn't expect, or took a detour.
 The gateway keeps the way of every request that started, without anything of the prompt.
 
-```bash
-aigw usage explain 019b76da-a800-7a1a-8000-0000000000a1
+```console
+$ aigw usage explain 01a2b5c0-21c1-76e9-b712-e46e8de2e9d0
+Model:    claude-sonnet-5-5
+Allowed:  The rule at access/main.sigil:6 (everyone) grants the models of "general".
+Routed:   The rule at models/main.sigil:11 (anthropic_first) says where the model runs, and in which order.
+
+Providers, in the order of the route:
+  anthropic  skipped                     The gateway can't use this upstream right now: it has no credential or no client for it.
+  vercel     skipped                     The gateway can't use this upstream right now: it has no credential or no client for it.
+  mock       called   claude-sonnet-5-5  It is the first upstream in order that isn't out.
+
+Calls:
+  1. mock as claude-sonnet-5-5, status 200, done after 0s, provider's ID req_mock_ZVBVVQMZ
+
+Changes:
+  The reasoning in the answer was sealed, so that only this person's later requests can use it.
+
+Budgets:
+  session  held back $0.0100  charged $0.0007
+  weekly   held back $0.0100  charged $0.0007
+```
+
+This is a request on the local stack, where only the mock has a credential.
+`Allowed` names the rule of the access policy that let the person use the model, and `Routed` the rule of the models policy that says where it runs.
+When a rule answered the name with another model, the first lines say so:
+
+```console
+$ aigw usage explain 01a2b5c0-21d4-73d2-a60e-524683da5475
+Model:      claude-opus-5-5
+Asked for:  claude-opus-5
+Renamed:    The rule at models/main.sigil:6 (short_name) answers the name with "claude-opus-5-5".
+Allowed:    The rule at access/main.sigil:6 (everyone) grants the models of "general".
+Routed:     The rule at models/main.sigil:11 (anthropic_first) says where the model runs, and in which order.
 ```
 
 The request ID is in the response header `X-Aigw-Request-Id`.
@@ -268,7 +301,7 @@ Each one of the route is there in order, as `called`, `skipped` or `unused`, wit
 | `quota_full` | Its quota was at the mark where it takes no more, so the request overflowed to the next one. The sentence has the numbers |
 | `breaker_open` | It was out after errors. [How failover keeps a session alive](../understanding/failover.md) says when it comes back |
 | `session_elsewhere` | The session already runs at another provider, and moving it would lose that provider's cache |
-| `retention_unproven`, `residency` | A data policy ruled it out for this request |
+| `retention_unproven`, `residency` | A requirement about data, from a route or a `require` rule, ruled it out for this request |
 | `format_not_offered`, `model_not_offered`, `upstream_unavailable` | It couldn't have taken this request at all |
 | `called`, with `moved` after its call | It was tried and failed, and the request went on. The call has the status and the kind of failure |
 
@@ -280,12 +313,12 @@ A request from before the gateway kept its way shows its calls only.
 The same command and the same view answer for a request that never reached a provider, under the request ID the error carried in `X-Aigw-Request-Id`.
 
 ```console
-$ aigw usage explain 019b76da-a800-7a1a-8000-0000000000a2
-Model:      claude-opus-5-5
-Asked for:  opus
-Renamed:    `opus` is an alias of claude-opus-5-5.
-Refused:    No grant lets the person use "claude-opus-5-5". (status 403, model_not_allowed)
+$ aigw usage explain 01a2b5c0-21e0-79f8-8147-af0b8ef4166f
+Model:    claude-fable-5-2
+Refused:  No rule of the policy about access grants the person a model group with "claude-fable-5-2". (status 403, model_not_allowed)
 ```
+
+A refusal that comes before the gateway has a route has no lines for a rule or a provider, as here.
 
 `Refused` has one of twelve codes that start with `refused_`, which [Why the gateway refused it](../understanding/request-path.md#why-the-gateway-refused-it) lists.
 A budget names itself with what was spent and its limit, and where no provider could take the request, each provider of the route is listed with its own reason, as in the table above.

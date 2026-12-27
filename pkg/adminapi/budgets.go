@@ -46,7 +46,7 @@ func principalOf(user v1alpha1.User) identity.Principal {
 
 func (handler *Handler) budgetsOf(ctx context.Context, principal identity.Principal) (reply, humane.Error) {
 	now := handler.clock()
-	applied := handler.budgets.All(principal, now)
+	applied := handler.budgets.All(ctx, principal, now)
 
 	asked := make([]state.Budget, len(applied))
 	for index, one := range applied {
@@ -189,7 +189,7 @@ func (handler *Handler) grantOrder(ctx context.Context, request call) (grantOrde
 		return order, budget.Applied{}, userErr
 	}
 
-	budgets := handler.budgets.All(principalOf(user), handler.clock())
+	budgets := handler.budgets.All(ctx, principalOf(user), handler.clock())
 
 	position := slices.IndexFunc(budgets, func(applied budget.Applied) bool { return applied.Name == order.Budget })
 	if position < 0 || budgets[position].Unlimited {

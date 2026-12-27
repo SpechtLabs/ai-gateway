@@ -172,7 +172,13 @@ func (exchanger *Exchanger) token(ctx context.Context, user, server, refused str
 			"For a look at the server's tools, run `aigw mcp review "+server+" --check`.")
 	}
 
-	entry := exchanger.entry(server + "\x00" + user)
+	// A rule can name another audience than the configuration for some
+	// people. Such a token is kept apart from the others.
+	if audience := upstream.AudienceOf(ctx); audience != "" {
+		target.Audience = audience
+	}
+
+	entry := exchanger.entry(server + "\x00" + user + "\x00" + target.Audience)
 
 	entry.wait.Lock()
 	defer entry.wait.Unlock()

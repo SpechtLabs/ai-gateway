@@ -16,11 +16,11 @@ Run the [shadow comparison](rollout.md) or [a trial beside LiteLLM](trial-beside
 A client that speaks one of the three API formats and signs in with a token of your identity provider needs a new address and nothing else.
 A setup tool that was written against LiteLLM is another matter: it keeps the parts below and loses [the ones after them](#what-clients-lose).
 
-- The same model names. `docs/config.example.yaml` offers every name of the LiteLLM configuration it was written from, the two aliases and the two automatic models included.
+- The same model names. `docs/config.example.yaml` and the example policies offer every name of the LiteLLM configuration they were written from, the two short names and the two automatic models included.
 - The same paths, with and without `/v1`: `/v1/messages`, `/messages`, `/v1/responses`, `/responses`, `/v1/chat/completions`, `/chat/completions`, `/v1/models` and `/models`.
 - The model lists that setup tools read: `GET /model/info`, `GET /v1/model/info` and `GET /model_group/info`, with the fields in the table below.
 - Your own keys in `model_info`. Whatever you write under `metadata` of a model appears there as you nested it. A tool that reads its settings from a key of its own, such as `model_info.acme.priority`, needs them under that key in your configuration, as in the example below. The gateway doesn't know any tool's key and adds none.
-- Aliases in the lists. An alias with a `displayName` or `metadata` of its own is listed like a model, with `alias_of` naming the model behind it. An alias written as `name: target` stays out of the lists and keeps working.
+- Short names. A name that the models policy answers with `serve` keeps working, and the answer carries the name the client sent. With an entry of its own under `models` it is listed like a model, with `alias_of` naming the model behind it, and without one it stays out of the lists.
 - The health checks `GET /health/liveliness` and `GET /health/readiness`. They answer like `/healthz` and `/readyz`: a status, and nothing about models.
 - The session header. `X-Litellm-Session-Id` groups requests into a session like the headers of Claude Code and Codex do.
 - Request tags. Up to eight tags from `X-Litellm-Tags` or `X-Aigw-Tags` are stored with the usage event, where a filter such as `"ci" in tags` finds them. Tags never become labels of a metric.
@@ -32,14 +32,14 @@ models:
     displayName: Claude Sonnet 5.5
     metadata:
       acme: { clients: [claude, codex], priority: 355 }   # shows up as model_info.acme
+```
 
-aliases:
-  claude-sonnet-5: claude-sonnet-5-5                      # not listed
-  sonnet:                                                 # listed, with alias_of
-    model: claude-sonnet-5-5
-    displayName: Sonnet (latest)
-    metadata:
-      acme: { clients: [claude], priority: 100 }
+A short name is an arm of the models policy:
+
+```sigil
+match model.name {
+  "claude-sonnet-5" => serve(reason: short_name, as: "claude-sonnet-5-5")
+}
 ```
 
 `model_info` has these fields when the gateway knows the fact. A field it doesn't know is left out; it is never guessed as `false`.
@@ -52,7 +52,7 @@ aliases:
 | `input_cost_per_token_above_200k_tokens` and its siblings | The rates of a price tier, named after the tier's threshold |
 | `supports_vision`, `supports_pdf_input`, `supports_function_calling`, `supports_reasoning` | What the model takes. Set `capabilities` of the upstream model when the gateway has it wrong |
 | `input_modalities` | `text`, plus `image` and `pdf` where they apply |
-| `mode`, `display_name`, `access_groups`, `alias_of` | `chat` or `responses`, the name for people, the groups that may use it, and the model behind an alias |
+| `mode`, `display_name`, `access_groups`, `alias_of` | `chat` or `responses`, the name for people, the model groups the model belongs to, and the model behind a name that a rule answers with `serve` |
 
 An automatic model shows the smallest context window and output limit of all the models it can pick, and an ability only when every one of them has it.
 
@@ -72,22 +72,22 @@ List the paths your tool calls before the switch, and try it against a test gate
 
 | LiteLLM | Gateway |
 |---|---|
-| `model_list` entries with `order` | `upstreams` say where a model runs, `routes` give the order |
+| `model_list` entries with `order` | `upstreams` say where a model can run, and a `route` of the models policy gives the order |
 | `litellm_params.model` | `id` of the model at the upstream, looked up for known models |
 | `tpm` | `quota.tokensPerMinute`, with `quota: { source: auto }` to follow the provider's numbers |
-| `additional_drop_params` | `dropParams` of the upstream, also for nested fields such as `reasoning.effort` |
-| `tag_regex` to treat a client differently | `clients` in a `dropParams` rule |
+| `additional_drop_params` | A `drop` rule of the translation policy, also for nested fields such as `reasoning.effort` |
+| `tag_regex` to treat a client differently | `client.name` in the condition of a `drop` rule |
 | prices in `model_info` | looked up from the providers' price lists and pinned in the lock file; `price` overrides |
 | `cost_discount_config` | `discount` of the upstream |
-| `access_groups` | `modelGroups` and `modelAccess` |
+| `access_groups` | `modelGroups`, and rules of the access policy |
 | `auto_router/complexity_router` | `auto` of a model |
 | `router_settings` | `failover` |
 | `litellm_jwtauth` | `auth.issuers` |
-| `enforce_rbac` with `user_allowed_roles` | `modelAccess.default: []` and one grant per role |
+| `enforce_rbac` with `user_allowed_roles` | One rule of the access policy per role, and none under `when true` |
 | `proxy_admin`, `proxy_admin_viewer` | `auth.adminGroups`, `auth.viewerGroups` |
 | SCIM under `/scim/v2` | `scim`, on the address of the `admin` role |
 | `search_tools` and `websearch_interception` | `webSearch` |
-| `guardrails` with custom code | Sigil policies in `policies/` |
+| `guardrails` with custom code | Rules of the request policy |
 | `store_prompts_in_spend_logs: false` | `telemetry: { content: none }`, which is the default |
 | `oci_*` parameters | `signing`, `region` and `compartment` of an `oracle` upstream |
 | `oci_endpoint_id` | `id` of the model, on an upstream of its own |
@@ -98,18 +98,22 @@ You can keep the role names of your identity provider.
 auth:
   adminGroups: [proxy_admin]
   viewerGroups: [proxy_admin_viewer]
+```
 
-modelAccess:
-  default: []                            # nobody gets in without a role
-  grants:
-    - { group: internal_user, models: [general] }
+```sigil
+policy gateway.access: GatewayAccess@1
+
+// Nobody gets a model without a role, because no rule applies to them.
+when "internal_user" in user.groups {
+  models(reason: internal_users, groups: ["general"])
+}
 ```
 
 ## Guardrails become policies
 
 A guardrail with Python code becomes a few lines of [Sigil](https://github.com/spechtlabs/sigil).
 A policy sees the client, the setup tool, the model, the user's groups and the request headers that can't carry a credential.
-Rules about requests go into `policies/request`, rules about secrets in prompts into `policies/secrets`, and rules about the tools of MCP servers into `policies/tool`.
+Rules about requests are policies of the kind `GatewayRequest`, rules about secrets in prompts of the kind `SecretFinding`, and rules about the tools of MCP servers of the kind `GatewayTool`; the repository's `policies` directory has an example of each.
 
 ```sigil
 policy gateway.request: GatewayRequest@1
@@ -135,7 +139,7 @@ The release tag may carry a suffix. `acme-2026.10.0-dev` has the version `2026.1
 Without the exemption a `-dev` version counts as older than the release of the same number.
 
 `flag` lets the request through and records what a `deny` would have said, so you can watch a rule before it refuses anyone.
-Write a case for each rule in `main_test.yaml` and run both commands before you deploy.
+Write a case for each rule in the `main_test.yaml` next to the policy and run both commands before you deploy.
 
 ```bash
 aigw policy check policies
@@ -147,7 +151,7 @@ A guardrail that refuses virtual keys has no counterpart, because the gateway ha
 ## Pipelines and applications
 
 In LiteLLM, a pipeline or an application is a user that somebody creates through the management API, with its own models and budget.
-Here it is a line in the configuration, and the pipeline signs in with the token its platform gives it.
+Here it is an issuer in the configuration and two rules, and the pipeline signs in with the token its platform gives it.
 
 ```yaml
 auth:
@@ -159,30 +163,49 @@ auth:
       userClaim: repository
       groups: [ci]
 
-modelAccess:
-  grants:
-    - { group: ci, models: [] }                             # a token alone gets nothing
-    - { user: "github-actions:example-org/code-review", models: [sonnet] }   # only the ones named here
-
 budgets:
-  - name: pipelines                                         # no default: only for the ones listed
+  - name: pipelines                                         # no default: only for the ones a rule names
     window: { type: fixed, every: month }
-    limits:
-      - { user: "github-actions:example-org/code-review", limit: 2000 }
 ```
 
-A repository of your organisation that nobody listed gets status 403 for every model.
-Give the group `ci` the limit `unlimited` in the budgets meant for people, as the example configuration does, so that only the monthly budget counts for a pipeline.
+The access policy gives the group `ci` nothing, and the one pipeline a model group:
 
-An application that signs in at your identity provider with its own client is the same: its issuer entry sets a group, and a grant names its ID.
-Who owns a pipeline and whom to ask about it goes into a comment next to its line, and the history of the file says who added it.
+```sigil
+when "ci" not in user.groups {
+  models(reason: everyone, groups: ["general"])
+  servers(reason: everyone, groups: ["common"])
+}
+
+when user.id == "github-actions:example-org/code-review" {
+  models(reason: review_pipeline, groups: ["sonnet"])
+}
+```
+
+The budget policy gives it a monthly limit:
+
+```sigil
+when "ci" in user.groups {
+  unlimited(reason: pipelines_have_a_monthly_budget, budget: "session")
+  unlimited(reason: pipelines_have_a_monthly_budget, budget: "weekly")
+}
+
+when user.id == "github-actions:example-org/code-review" {
+  limit(reason: review_pipeline, budget: "pipelines", dollars: 2000)
+}
+```
+
+A repository of your organisation that no rule names gets status 403 for every model.
+The `unlimited` rules take the budgets meant for people away from the group `ci`, so that only the monthly budget counts for a pipeline.
+
+An application that signs in at your identity provider with its own client is the same: its issuer entry sets a group, and a rule names its ID.
+Who owns a pipeline and whom to ask about it goes into a comment next to its rule, and the history of the file says who added it.
 
 The token of a public issuer proves which repository runs, not where.
 If your pipelines run on your own runners, set `api_allowed_cidrs` as in [Deploy on Google Cloud](deploy-google-cloud.md#limit-who-can-reach-it).
 
 ## Budgets and groups
 
-- **Limits are in files, not in a database.** The configuration holds the defaults and the limits of groups, and a CSV file in a bucket (`userLimits`) holds limits of single people, which the gateway reads again within a minute. In the web UI an admin grants extra money until a window ends and blocks a person. Nobody edits a limit there.
+- **Limits are in files, not in a database.** The configuration holds the defaults, the budget policy holds the limits of groups, and a CSV file in a bucket (`userLimits`) holds limits of single people. The gateway reads the policies and the CSV file again within a minute. In the web UI an admin grants extra money until a window ends and blocks a person. Nobody edits a limit there.
 - **A monthly budget** is `window: { type: fixed, every: month }`. The example configuration uses a session and a week, because short windows stop a runaway agent sooner. Use the month if people are used to it.
 - **Groups come from the token, from SCIM, or from both.** The app roles in the `roles` claim work as they did, with the names they have, and nothing in your app registrations changes. For a group that has no app role, let Entra send it: [Provision users and groups with Entra](provision-users-and-groups.md) sets up SCIM, and a rule then names the Entra group by its display name or its object ID.
 - **One person is one user.** Where a token names a person by object ID and SCIM names them by sign-in name, as Entra's usual mapping does, a proxy can end up with two records for one person. The gateway matches the two by object ID and then by sign-in name, and counts usage under the object ID only.
@@ -195,7 +218,7 @@ If your pipelines run on your own runners, set `api_allowed_cidrs` as in [Deploy
 - **Automatic models pick by simpler facts.** LiteLLM's complexity router scores the prompt text. The gateway looks at the size of the first request, whether it offers tools, and the effort the client asks for. Both keep one model for the whole session.
 - **Cache points for native Anthropic requests are off by default.** LiteLLM's `enable_anthropic_prompt_caching` adds them. Claude Code sets its own, and requests the gateway translates to Claude get them, so this only matters for scripts that call `/v1/messages` without `cache_control`. For those, set [`promptCache.inject`](../reference/configuration.md#upstreams) on the upstream or the model.
 - **A dedicated Oracle endpoint goes through the Responses API.** Oracle documents the endpoint's OCID as `model` for that API only, so the example lists the model with `formats: [responses]` and the gateway translates other clients.
-- **Grok models without reasoning reject `reasoning_effort`.** Add `dropParams: [{ models: ["grok-*"], params: ["reasoning_effort"] }]` to the Oracle upstream, with the patterns of your non-reasoning models.
+- **Grok models without reasoning reject `reasoning_effort`.** The example translation policy drops `reasoning_effort` and `reasoning.effort` for both Oracle upstreams. Narrow the rule with `model.name like "grok-*"` if only some of your models there refuse it.
 - **Oracle still needs a user's signing key.** It is the one static credential in the example.
 - **Datadog gets OTLP, not LiteLLM's integration.** The gateway sends traces and metrics over OTLP without prompts. Datadog's LLM view expects the fields of LiteLLM's own integration, so build its dashboards on the gateway's [metrics](../reference/metrics-and-settings.md) instead.
 - **No response cache.** If your LiteLLM has its cache switched on for no call types, which is common for coding agents, nothing changes in practice.

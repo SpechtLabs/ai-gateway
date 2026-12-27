@@ -17,7 +17,7 @@ func TestDecision(t *testing.T) {
 		User: "entra:user-1", RequestedModel: "fast", Model: "sonnet",
 		Trace: &state.Trace{
 			Renamed: state.Reason{Code: state.ReasonAlias, Name: "sonnet"},
-			Allowed: state.Reason{Code: state.ReasonGrantGroup, Name: "everyday", Detail: "engineering"},
+			Allowed: state.Reason{Code: state.ReasonGrantRule, Name: "everyday", Detail: "access/main.sigil:9 (engineering)"},
 			Candidates: []state.TraceCandidate{
 				{Upstream: "bedrock", ModelID: "sonnet-at-bedrock", Outcome: state.OutcomeSkipped, Reason: state.Reason{Code: state.ReasonQuota, Used: 950, Limit: 1000, Percent: 90}},
 				{Upstream: "direct", ModelID: "sonnet-direct", Outcome: state.OutcomeCalled, Reason: state.Reason{Code: state.ReasonOverflow}},
@@ -59,7 +59,7 @@ func TestDecision(t *testing.T) {
 		{name: "the owner reads every part", caller: "user-1", id: "traced", wantStatus: http.StatusOK, check: func(t *testing.T, decision v1alpha1.Decision) {
 			t.Helper()
 
-			if decision.Renamed == nil || decision.Renamed.Code != "alias" || decision.Allowed == nil || decision.Allowed.Sentence != `The group "engineering" is granted the models of "everyday".` {
+			if decision.Renamed == nil || decision.Renamed.Code != "alias" || decision.Allowed == nil || decision.Allowed.Sentence != `The rule at access/main.sigil:9 (engineering) grants the models of "everyday".` {
 				t.Errorf("renamed = %+v, allowed = %+v", decision.Renamed, decision.Allowed)
 			}
 

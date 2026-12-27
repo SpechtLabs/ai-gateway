@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -161,7 +160,7 @@ func storeLast(ctx context.Context, events state.Jobs, signals *signals) {
 func quotas(settings *config.Config) []worker.Quota {
 	var found []worker.Quota
 
-	table := route.New(settings.Routes, settings.Upstreams)
+	table := route.New(settings.Upstreams)
 
 	for name, upstream := range settings.Upstreams {
 		for _, entry := range upstream.Models {
@@ -209,16 +208,18 @@ func (connections *connections) documents(settings *config.Config) []worker.Docu
 		documents = append(documents, worker.Document{
 			Name: state.DocumentPolicies,
 			Read: func(ctx context.Context) ([]byte, humane.Error) {
-				if strings.HasSuffix(strings.SplitN(settings.Policies, "#", 2)[0], ".zip") {
+				if packed(settings.Policies) {
 					return connections.files.Read(ctx, settings.Policies)
 				}
 
 				return policy.Pack(settings.Policies)
 			},
+			// A tree of which any kind doesn't compile is not shared:
+			// every replica keeps the last version that compiled in full.
 			Check: func(content []byte) humane.Error {
-				_, unpackErr := policy.Unpack(content)
+				_, unusable := policy.Unpack(content)
 
-				return unpackErr
+				return unusable
 			},
 		})
 	}

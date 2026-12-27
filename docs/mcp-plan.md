@@ -200,7 +200,7 @@ An upstream's metadata tells the gateway where to send secrets, so it is treated
 
 ## Servers, tools and rules
 
-**Servers are config (MD10).** A server has a key of at most 16 characters from `a-z`, `0-9` and `-`, which keeps the combined name within Cursor's 60 characters and avoids the underscore that Gemini CLI splits on. Access works like model access: groups of servers, grants to directory groups, and a `restricted` flag for servers that need a grant.
+**Servers are config (MD10).** A server has a key of at most 16 characters from `a-z`, `0-9` and `-`, which keeps the combined name within Cursor's 60 characters and avoids the underscore that Gemini CLI splits on. Access works like model access: groups of servers in the config, rules of the access policy that give a group to directory groups, and `mcp.restrictedGroups` for servers that only a rule by name gives.
 
 Both blocks exist today.
 The second needs `mcp.vault` as well.
@@ -214,9 +214,11 @@ mcp:
       credential: gcp-sm://mcp-docs-token
   groups:
     common: [docs]
-  access:
-    default: [common]
+    production: [deploy]
+  restrictedGroups: [production]
 ```
+
+Who gets a group is a rule of the access policy, such as `servers(reason: everyone, groups: ["common"])`.
 
 ```yaml
 mcp:

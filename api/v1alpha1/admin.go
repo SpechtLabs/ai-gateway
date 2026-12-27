@@ -219,8 +219,9 @@ type Group struct {
 	// its members. It is missing for a group from tokens.
 	LastSync *time.Time `json:"lastSync,omitempty"`
 
-	// UsedBy are the places in the configuration that name the group, such
-	// as `modelAccess.grants`.
+	// UsedBy are the places that name the group: keys of the configuration
+	// such as `auth.adminGroups`, and rules of the policies by their kind,
+	// file and line, such as `access access/main.sigil:13`.
 	UsedBy []string `json:"usedBy"`
 }
 
@@ -392,12 +393,13 @@ type Model struct {
 	// Vendor is who made the model, such as `Anthropic`.
 	Vendor string `json:"vendor,omitempty"`
 
-	// Aliases are other names that reach this model.
+	// Aliases are other names of the model list that a rule answers with
+	// this model for the caller.
 	Aliases []string `json:"aliases,omitempty"`
 
-	// AliasOf is set for an alias that is listed as an entry of its own,
-	// and names the model behind it. Access, limits, price and route are
-	// those of that model.
+	// AliasOf is set for a name that a rule answers with another model for
+	// the caller, and names that model. Access, limits, price and route
+	// are those of that model.
 	AliasOf string `json:"aliasOf,omitempty"`
 
 	// Groups are the model groups it is in. Budgets and access name them.
@@ -437,6 +439,14 @@ type Model struct {
 
 	// Route are the upstreams the caller's requests would try, in order.
 	Route []ModelRoute `json:"route,omitempty"`
+
+	// RouteRule is the place of the rule that routes the model for the
+	// caller, as `file:line`, and RouteReason the reason it states. Both
+	// are empty when no rule routes it.
+	RouteRule string `json:"routeRule,omitempty"`
+
+	// RouteReason is the reason the rule states.
+	RouteReason string `json:"routeReason,omitempty"`
 
 	// Metadata is passed on from the configuration.
 	Metadata map[string]any `json:"metadata,omitempty"`

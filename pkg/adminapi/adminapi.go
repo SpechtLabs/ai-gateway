@@ -57,17 +57,18 @@ type Callers interface {
 	Authenticate(request *http.Request) (session.Caller, humane.Error)
 }
 
-// Budgets lists the budgets of a user. budget.Book has this method.
+// Budgets lists the budgets of a user. budget.Ruled has this method.
 type Budgets interface {
-	// All returns every budget of the user in the configured order.
-	All(principal identity.Principal, now time.Time) []budget.Applied
+	// All returns every budget of the user in the configured order, with
+	// the limits the rules of the policies give them.
+	All(ctx context.Context, principal identity.Principal, now time.Time) []budget.Applied
 }
 
 // Catalog knows models and upstreams.
 type Catalog interface {
 	// Models returns the entries of the model hub. With everything it
 	// includes models the caller could ask for.
-	Models(principal identity.Principal, everything bool) []hub.Entry
+	Models(ctx context.Context, principal identity.Principal, everything bool) []hub.Entry
 
 	// Upstreams returns every upstream.
 	Upstreams() []Upstream
@@ -140,7 +141,7 @@ type Handler struct {
 
 var (
 	_ Callers = (*session.Manager)(nil)
-	_ Budgets = (*budget.Book)(nil)
+	_ Budgets = (*budget.Ruled)(nil)
 )
 
 // Option configures a Handler.

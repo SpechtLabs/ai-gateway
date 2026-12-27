@@ -30,15 +30,14 @@ func TestLoad(t *testing.T) {
 		wantError string
 	}{
 		{name: "the local configuration"},
-		{name: "unknown key", old: "modelAccess:", new: "modelAcces:", wantError: "Did you mean `modelAccess`?"},
+		{name: "unknown key", old: "modelGroups:", new: "modelGroup:", wantError: "Did you mean `modelGroups`?"},
+		{name: "a key that became a policy", old: "modelGroups:", new: "routes: []\nmodelGroups:", wantError: "`routes` in line"},
 		{name: "unknown nested key", old: "reapInterval:", new: "reapIntervall:", wantError: "`reapIntervall` in line"},
 		{name: "a value of the wrong kind is no unknown key", old: "development: true", new: "development: [1]", wantError: "doesn't understand"},
 		{name: "a missing price", old: "input: 8,", new: "", wantError: "is incomplete"},
 		{name: "a mock in production", old: "development: true", new: "development: false", wantError: "Remove the mock upstream"},
-		{name: "a grant for an unknown group of models", old: "models: [sonnet, haiku]", new: "models: [sonet]", wantError: `"sonet"`},
-		{name: "an unknown upstream in a route", old: "[anthropic, vercel, mock]", new: "[antropic]", wantError: `"antropic"`},
+		{name: "an unknown restricted group of models", old: "restrictedModelGroups: [fable]", new: "restrictedModelGroups: [fabel]", wantError: `"fabel"`},
 		{name: "an unknown retention", old: "retention: none", new: "retention: zero", wantError: `"zero"`},
-		{name: "an alias to nowhere", old: "claude-opus-5: claude-opus-5-5", new: "claude-opus-5: gone", wantError: `"gone"`},
 		{name: "no audience", old: `audiences: [aigw-local, aigw-admin, "http://candidate:8080"]`, new: "audiences: []", wantError: "Set `audiences`"},
 		{name: "a variable without a value", old: "redis:6379", new: "${REDIS}", wantError: "REDIS"},
 		{name: "a variable with a value", old: "redis:6379", new: "${REDIS}", env: map[string]string{"REDIS": "other:1"}},
@@ -81,9 +80,7 @@ func TestLoad(t *testing.T) {
 // Model names contain dots, which viper splits by default.
 func TestLoadKeepsDots(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "aigw.yaml")
-	content := strings.Replace(localConfig(t), "claude-opus-5: claude-opus-5-5", "opus-5.5: claude-opus-5-5", 1)
-
-	content = strings.Replace(content, "\naliases:\n", "\naliases:\n  opus-long:\n    model: claude-opus-5-5\n    displayName: Opus for long sessions\n    metadata: { setupTool: { contextWindow: 1m } }\n", 1)
+	content := strings.Replace(localConfig(t), "  sonnet: [\"claude-sonnet-*\"]", "  sonnet-5.5: [\"claude-sonnet-*\"]", 1)
 	content = strings.Replace(content, "metadata: { priority: 365 }", "metadata: { promptCache: { short: 300 } }", 1)
 
 	if writeErr := os.WriteFile(path, []byte(content), 0o600); writeErr != nil {
@@ -97,22 +94,12 @@ func TestLoadKeepsDots(t *testing.T) {
 		t.Fatal(loadErr.Display())
 	}
 
-	if loaded.Aliases["opus-5.5"].Model != "claude-opus-5-5" {
-		t.Errorf("aliases = %v", loaded.Aliases)
+	if len(loaded.ModelGroups["sonnet-5.5"]) != 1 {
+		t.Errorf("model groups = %v, want the key with its dot", loaded.ModelGroups)
 	}
 
 	if _, kept := loaded.Models[0].Metadata["promptCache"]; !kept {
 		t.Errorf("metadata = %v, want the keys as written", loaded.Models[0].Metadata)
-	}
-
-	if listed := loaded.Aliases["opus-long"]; listed.Model != "claude-opus-5-5" || listed.DisplayName != "Opus for long sessions" || !listed.Listed() {
-		t.Errorf("the alias with a block = %+v", listed)
-	} else if nested, _ := listed.Metadata["setupTool"].(map[string]any); nested["contextWindow"] != "1m" {
-		t.Errorf("metadata of the alias = %v, want the keys as written", listed.Metadata)
-	}
-
-	if loaded.Aliases["opus-5.5"].Listed() {
-		t.Error("an alias that is only a name is listed")
 	}
 
 	if loaded.State.Redis.Address != "from-env:1" {

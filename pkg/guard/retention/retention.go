@@ -17,8 +17,7 @@ import (
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
-	"github.com/spechtlabs/ai-gateway/pkg/config"
-	"github.com/spechtlabs/ai-gateway/pkg/identity"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
 	"github.com/spechtlabs/ai-gateway/pkg/match"
 )
 
@@ -61,7 +60,7 @@ type Prover interface {
 	Prove(ctx context.Context) (Level, string, humane.Error)
 }
 
-// Requirement is what the data policies demand of a request.
+// Requirement is what the rules about data demand of a request.
 type Requirement struct {
 	// Retention is the loosest level allowed.
 	Retention Level
@@ -88,39 +87,27 @@ func (requirement Requirement) Unknown(names []string) []string {
 	return unknown
 }
 
-// Require combines every data policy that applies to the person and one of
-// the models. The strictest wins.
-func Require(policies []config.DataPolicy, principal identity.Principal, models []string) Requirement {
+// Require combines what the rules ask for the models of a request, each
+// with the plan the policy about models gives it. The strictest wins.
+func Require(plans ...policy.Plan) Requirement {
 	requirement := Requirement{Retention: LevelStandard}
 
-	for _, policy := range policies {
-		if !applies(policy, principal, models) {
-			continue
-		}
-
-		switch {
-		case policy.Retention == config.RetentionNone:
+	for _, plan := range plans {
+		switch level := plan.Retention(); {
+		case level == policy.RetentionNone:
 			requirement.Retention = LevelNone
-		case policy.Retention == config.RetentionEFS && requirement.Retention == LevelStandard:
+		case level == policy.RetentionEFS && requirement.Retention == LevelStandard:
 			requirement.Retention = LevelEFS
 		}
 
-		requirement.Allowed = append(requirement.Allowed, policy.Allow...)
+		requirement.Allowed = append(requirement.Allowed, plan.Allowed()...)
 
-		if policy.Residency != "" {
-			requirement.Residency = append(requirement.Residency, policy.Residency)
+		for _, place := range plan.Residency() {
+			if !slices.Contains(requirement.Residency, place) {
+				requirement.Residency = append(requirement.Residency, place)
+			}
 		}
 	}
 
 	return requirement
-}
-
-func applies(policy config.DataPolicy, principal identity.Principal, models []string) bool {
-	if len(policy.Groups) > 0 && !principal.InAny(policy.Groups) {
-		return false
-	}
-
-	return len(policy.Models) == 0 || slices.ContainsFunc(models, func(model string) bool {
-		return match.Any(policy.Models, model)
-	})
 }

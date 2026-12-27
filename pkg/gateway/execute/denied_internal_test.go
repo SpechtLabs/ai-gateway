@@ -44,7 +44,7 @@ func TestDenied(t *testing.T) {
 			t.Parallel()
 
 			job := &Job{Renamed: state.Reason{Code: state.ReasonAlias, Name: "opus"}}
-			job.Decision.Allowed = state.Reason{Code: state.ReasonGrantDefault, Name: "all"}
+			job.Decision.Allowed = state.Reason{Code: state.ReasonGrantRule, Name: "all", Detail: "a.sigil:4 (everyone)"}
 			job.Decision.Candidates = []decide.Candidate{{Target: route.Target{Upstream: "a", ModelID: "a-opus"}}, {Target: route.Target{Upstream: "b", ModelID: "b-opus"}}}
 
 			trace := (&run{job: job}).denied(tc.started, &protocol.Failure{Code: tc.code})

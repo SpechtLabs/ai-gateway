@@ -358,42 +358,26 @@ upstreams:
         formats: [systemone]
         price: { input: 1, output: 4 }
 
-routes:
-  - { models: ["claude-*"], upstreams: [anthropic, vercel, mock] }
-  - { models: ["gpt-*"], upstreams: [mock-bedrock, mock-foundry] }
-  - { models: ["decision-*"], upstreams: [mock-foundry] }
-
-dataPolicies:
-  - { models: ["claude-fable-*"], retention: none }
-
+# Who may use what, where a model runs, which name stands for another model
+# and what a person may spend are rules in ./policies. This file says what
+# exists: the upstreams above, and the groups and budgets the rules name.
 modelGroups:
   sonnet: ["claude-sonnet-*"]
   haiku: ["claude-haiku-*"]
   fable: ["claude-fable-*"]
   general: ["*"]
 
-modelAccess:
-  restricted: [fable]
-  default: [general]
-  grants:
-    - { group: engineering, models: [general, fable] }
-    - { group: sales, models: [sonnet, haiku] }
+# A group that covers everything doesn't give the models of these groups.
+# Only a rule that names the group itself does.
+restrictedModelGroups: [fable]
 
-budgets: # US dollars per user
+# US dollars per user. A row of ./limits.csv comes first, then the highest
+# limit a rule of ./policies/budget gives the person, then the default here.
+budgets:
   - { name: session, window: { type: session, duration: 5h }, default: 25 }
   - name: weekly
     window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
     default: 100
-    limits:
-      - { group: engineering, limit: 600 }
-
-aliases:
-  claude-opus-5: claude-opus-5-5
-  # An alias with a name for people is listed like a model.
-  haiku:
-    model: claude-haiku-5-5
-    displayName: Haiku (latest)
-    metadata: { priority: 100 }
 
 models:
   - name: claude-fable-5-2
@@ -423,6 +407,12 @@ models:
   - name: decision-1
     displayName: Decision 1
     description: Answers structured questions about business data. Only for the group that owns it.
+  # A name that a rule of ./policies/models answers with another model. With
+  # an entry here it is listed like a model, under its own name for people.
+  # `claude-opus-5` is such a name as well, and works without being listed.
+  - name: haiku
+    displayName: Haiku (latest)
+    metadata: { priority: 100 }
   - name: auto
     displayName: Auto
     description: Picks a model by the first request.

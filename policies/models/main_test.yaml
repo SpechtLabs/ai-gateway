@@ -1,0 +1,138 @@
+roots: GatewayModel
+cases:
+  - name: a short name answers with the full name of Opus
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+      model: { name: claude-opus-5, requested: claude-opus-5 }
+    expect:
+      outcome_in_order:
+        - decision: serve
+          reason: short_name
+          payload: { as: claude-opus-5-5 }
+  - name: a short name answers with the full name of DeepSeek
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+      model: { name: deepseek-v4.1-flash, requested: deepseek-v4.1-flash }
+    expect:
+      outcome_in_order:
+        - decision: serve
+          reason: short_name
+          payload: { as: deepseek-v4.1-flash-1017 }
+  - name: Fable runs only where nothing is stored
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+      model: { name: claude-fable-5-2, requested: claude-fable-5-2 }
+    expect:
+      outcome_in_order:
+        - decision: route
+          reason: must_not_be_stored
+          payload:
+            via: [{ upstream: bedrock-zdr }]
+            retention: none
+  - name: Claude runs on Bedrock first and on Azure second
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+      model: { name: claude-opus-5-5, requested: claude-opus-5 }
+    expect:
+      outcome_in_order:
+        - decision: route
+          reason: bedrock_first
+          payload:
+            via: [{ upstream: bedrock }, { upstream: foundry-claude }]
+            retention: standard
+  - name: Sol fills the quota of Bedrock before Azure
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+      model: { name: gpt-6.1-sol, requested: gpt-6.1-sol }
+    expect:
+      outcome_in_order:
+        - decision: route
+          reason: fill_bedrock_quota
+          payload:
+            via: [{ upstream: bedrock, until: 80 }, { upstream: foundry-gpt }]
+  - name: Luna runs only on Azure
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+      model: { name: gpt-5.6-luna, requested: gpt-5.6-luna }
+    expect:
+      outcome_in_order:
+        - decision: route
+          reason: only_on_azure
+          payload:
+            via: [{ upstream: foundry-gpt }]
+  - name: every other GPT model runs only on Bedrock
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+      model: { name: gpt-5.5, requested: gpt-5.5 }
+    expect:
+      outcome_in_order:
+        - decision: route
+          reason: only_on_bedrock
+          payload:
+            via: [{ upstream: bedrock }]
+  - name: an open model from the list runs only on Bedrock
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+      model: { name: kimi-k3, requested: kimi-k3 }
+    expect:
+      outcome_in_order:
+        - decision: route
+          reason: only_on_bedrock
+          payload:
+            via: [{ upstream: bedrock }]
+  - name: Grok runs on Oracle first and on Azure second
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+      model: { name: grok-5, requested: grok-5 }
+    expect:
+      outcome_in_order:
+        - decision: route
+          reason: oracle_first
+          payload:
+            via: [{ upstream: oracle }, { upstream: foundry-models }]
+  - name: DeepSeek runs only on Azure
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+      model: { name: deepseek-v4.1-flash-1017, requested: deepseek-v4.1-flash }
+    expect:
+      outcome_in_order:
+        - decision: route
+          reason: only_on_azure
+          payload:
+            via: [{ upstream: foundry-models }]
+  - name: the newer Kimi runs only on Azure
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+      model: { name: kimi-k3.1-pro, requested: kimi-k3.1-pro }
+    expect:
+      outcome_in_order:
+        - decision: route
+          reason: only_on_azure
+          payload:
+            via: [{ upstream: foundry-models }]
+  - name: Qwen runs on the dedicated cluster
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+      model: { name: qwen3.8-27b, requested: qwen3.8-27b }
+    expect:
+      outcome_in_order:
+        - decision: route
+          reason: own_cluster
+          payload:
+            via: [{ upstream: oracle-dedicated }]
+  - name: the decision model runs on its own deployment
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+      model: { name: decision-1, requested: decision-1 }
+    expect:
+      outcome_in_order:
+        - decision: route
+          reason: own_deployment
+          payload:
+            via: [{ upstream: foundry-decision }]
+  - name: a model that no arm fits runs nowhere
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+      model: { name: unknown-model, requested: unknown-model }
+    expect:
+      outcome_in_order: []

@@ -89,7 +89,6 @@ func TestEffortIsLeftOutForModelsThatDontReason(t *testing.T) {
 					entry := priced(tc.model, "a-"+tc.model)
 					entry.Formats, entry.Capabilities.Reasoning = []string{tc.upstream}, &reasons
 					settings.Upstreams = map[string]config.Upstream{"a": {Models: []config.UpstreamModel{entry}}}
-					settings.Routes = []config.Route{{Models: []string{"*"}, Upstreams: []string{"a"}}}
 				})
 
 				answer := fleet.post(t.Context(), tc.path, recorded(t, tc.request, tc.model))

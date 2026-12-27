@@ -167,10 +167,6 @@ func TestShortForms(t *testing.T) {
 		yaml string
 		want string
 	}{
-		{name: "an alias as a name", yaml: "aliases: {opus: claude-opus-5-5}"},
-		{name: "an alias as a block", yaml: "aliases: {opus: {model: claude-opus-5-5, displayName: Opus, metadata: {tier: 1}}}"},
-		{name: "an alias with an unknown key", yaml: "aliases: {opus: {model: claude-opus-5-5, name: Opus}}", want: ".aliases.opus"},
-		{name: "an alias as a number", yaml: "aliases: {opus: 5}", want: ".aliases.opus"},
 		{name: "a limit as a number", yaml: "budgets: [{default: 25}]"},
 		{name: "a limit with cents", yaml: "budgets: [{default: 2.5}]"},
 		{name: "a limit in quotes", yaml: `budgets: [{default: "25"}]`},

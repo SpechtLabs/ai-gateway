@@ -13,7 +13,7 @@ Available Commands:
   diff        Show who gains or loses models, and what runs elsewhere
   resolve     Ask the providers for model strings, prices and sizes, and write the lock file
   schema      Print the JSON Schema of the configuration for editors
-  validate    Check the configuration file and report every problem
+  validate    Check the configuration file and its policies, and report every problem
 
 Flags:
   -h, --help[=true|false]   help for config

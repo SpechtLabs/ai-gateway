@@ -3,11 +3,15 @@
   "model": "claude-opus-5-5",
   "renamed": {
     "code": "alias",
-    "sentence": "`opus` is an alias of claude-opus-5-5."
+    "sentence": "The rule at models/main.sigil:6 (short_name) answers the name with \"claude-opus-5-5\"."
   },
   "allowed": {
-    "code": "grant",
-    "sentence": "The group engineering may use the model group general."
+    "code": "grant_rule",
+    "sentence": "The rule at access/main.sigil:6 (everyone) grants the models of \"general\"."
+  },
+  "routed": {
+    "code": "route_rule",
+    "sentence": "The rule at models/main.sigil:11 (anthropic_first) says where the model runs, and in which order."
   },
   "candidates": [
     {

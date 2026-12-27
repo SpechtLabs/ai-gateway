@@ -1,8 +1,12 @@
 # Design of pipelines
 
-This is a design that is not built yet.
-It moves the decisions of the gateway, who may use what and where a request goes, out of the YAML configuration and into [Sigil](https://github.com/spechtlabs/sigil) policies.
-It is part of release 0.1, so the first release has one form of configuration and nobody has to move from another.
+This is the design behind the policies of the gateway.
+The decisions, who may use what and where a request goes, are [Sigil](https://github.com/spechtlabs/sigil) policies, and the YAML configuration names what exists.
+It is part of release 0.1, so the first release has one form of configuration.
+
+The five kinds of this design, their example policies and the tests of those are in the repository's `policies` directory, and `aigw policy check`, `test` and `eval` know them.
+The gateway takes every decision named here from them, and [the steps](#steps) list what that took.
+[Decide with policies](guides/policies.md) is the guide, and [Policies](reference/policies.md) the reference.
 
 ## The model
 
@@ -22,30 +26,30 @@ flowchart LR
 For MCP the pipeline is shorter: a person calls a tool of a server, and the rule says whether they may and which sign-in the server gets.
 Nothing is translated.
 
-## What moves and what stays
+## What is data and what is decided
 
-Today a rule about who or where is a key in the YAML file, and each key has its own matching rules.
-The YAML keeps what exists, and Sigil gets what is decided.
+A rule about who or where as a key in a YAML file needs its own matching rules for every key.
+So the YAML keeps what exists, and Sigil gets what is decided.
 
-| Today, in YAML | After |
+| What | Where it lives |
 |---|---|
-| `upstreams`, `models`, `mcp.servers`, `auth`, `state`, `store` | Stay in YAML. They name things and say how to reach them |
-| `modelGroups`, `mcp.groups` | Stay in YAML. A group is a name for several things, and rules use the name |
-| `modelAccess`, `mcp.access` | Rules of the kind `GatewayAccess` |
-| `aliases` | Arms of `GatewayModel` that answer with `serve`, and can depend on the person |
-| `routes`, `dataPolicies` | Rules of the kind `GatewayModel` |
-| The translation the gateway picks by itself | Rules of the kind `GatewayTranslation` |
-| `budgets[].limits`, the lines for a group or a user | Rules of the kind `GatewayBudget`. The windows and defaults stay in YAML |
-| `upstreams[].dropParams` with `clients` and `models` | The decision `drop` of `GatewayTranslation` |
-| `policies/request`, `policies/tool`, `policies/secrets` | Unchanged |
+| `upstreams`, `models`, `mcp.servers`, `auth`, `state`, `store` | YAML. They name things and say how to reach them |
+| `modelGroups`, `mcp.groups` | YAML. A group is a name for several things, and rules use the name |
+| Who may use which models and MCP servers | Rules of the kind `GatewayAccess` |
+| Short names, names that move, retired models | Arms of `GatewayModel` that answer with `serve`, and can depend on the person |
+| The upstreams of a model, retention and residency | Rules of the kind `GatewayModel` |
+| Which formats are translated into which | Rules of the kind `GatewayTranslation` |
+| The limit of a group or a person in a budget | Rules of the kind `GatewayBudget`. The windows and defaults are in YAML |
+| Parameters an upstream rejects | The decision `drop` of `GatewayTranslation` |
+| Requests, tools of MCP servers, secrets | The kinds `GatewayRequest`, `GatewayTool` and `SecretFinding` |
 
-What the gateway enforces by itself does not move, because a rule must not be able to switch it off:
+What the gateway enforces by itself is no rule, because a rule must not be able to switch it off:
 the proof of zero data retention, the health of an upstream, its quota, the counting of budgets, and the conversion of encrypted reasoning.
 A rule states a requirement, and the gateway decides whether an upstream meets it right now.
 
 ## Access
 
-`GatewayAccess` is a collecting kind: every rule that matches adds what it grants, as `modelAccess.grants` do today.
+`GatewayAccess` is a collecting kind: every rule that matches adds what it grants.
 
 ```sigil
 policy gateway.access: GatewayAccess@1
@@ -69,8 +73,9 @@ when user.id == "github-actions:example-org/code-review" {
 ```
 
 Model access and MCP server access are the same decision with two names, in one file.
-A group marked `restricted` in YAML is granted only by a rule that names it, as today.
-The gateway evaluates the policy once per person and policy version and keeps the answer, so listing models costs what it costs today.
+A group listed in `restrictedModelGroups` or `mcp.restrictedGroups` in YAML is granted only by a rule that names it.
+A rule under `when true` gives everyone something, and nobody gets anything without a rule.
+The gateway evaluates the policy once per request, in memory.
 
 ## Routes
 
@@ -88,10 +93,10 @@ A rule that answers both at once, "Claude from Codex goes to Bedrock, translated
 policy gateway.models: GatewayModel@1
 
 // Named lists. The order is the order of failover.
-let zdr    = ["bedrock-zdr"]
-let claude = ["bedrock", "foundry-claude"]
+let zdr    = [Step(upstream: "bedrock-zdr")]
+let claude = [Step(upstream: "bedrock"), Step(upstream: "foundry-claude")]
 // Fill the Bedrock quota first, and let Azure take what is over.
-let gpt    = [{upstream: "bedrock", until: 80}, {upstream: "foundry-gpt"}]
+let gpt    = [Step(upstream: "bedrock", until: 80), Step(upstream: "foundry-gpt")]
 
 match model.name {
   like "claude-fable-*" => route(reason: must_not_be_stored, via: zdr, retention: none)
@@ -100,26 +105,26 @@ match model.name {
 }
 
 when "eu-only" in user.groups {
-  require(reason: eu_contract, residency: eu)
+  require(reason: eu_contract, residency: "eu")
 }
 ```
 
 A pipeline is a named list, because the mapping from a name to its upstreams is a table and not a decision.
+Each entry is a `Step`, a value with the upstream's name and what holds for it in this list.
 `until` is the share of the upstream's quota, in percent, up to which new sessions start there.
 
 `require` is collected from every rule that matches, and the strictest requirement wins.
-It is what a line of `dataPolicies` does today.
 
 ### Which arm wins
 
 A request for Fable fits two arms, and the first one that fits wins, as in a switch.
 Order counts inside one `match` block, where a reader sees it, and nowhere else.
 Two `when` rules, or two files, do not depend on their order, which is what lets two teams own two files.
-Two blocks that both route the same model are a conflict that `sigil check` reports.
+Two blocks that both route the same model in different ways are a conflict, and the request is refused.
 
 Two other ways were considered and dropped.
 Ranking the reasons of rules, `protected` before `family`, decides the winner in another file by a word, and every new case needs a new word.
-Rules that exclude each other, `like "claude-*" and not fable`, work in Sigil today, but every general rule lists its exceptions.
+Rules that exclude each other, `like "claude-*" and not fable`, work without `match`, but every general rule lists its exceptions.
 
 Every decision has a reason, as everywhere in Sigil.
 With `match` deciding which arm wins, a reason no longer ranks anything and says why the rule exists.
@@ -127,7 +132,7 @@ The trace reads "went to `bedrock-zdr` because `must_not_be_stored`".
 
 ### A model can stand for another
 
-An arm can answer a model name with another name, which is what `aliases` do today, with conditions.
+An arm can answer a model name with another name, and can depend on the person.
 
 ```sigil
 match model.name {
@@ -146,18 +151,18 @@ The gateway evaluates the policy again with the new name until an arm answers wi
 So `claude-opus-4-5` becomes `claude-opus-latest`, then `claude-opus-5-6`, then the list `claude`.
 Four rules bound this:
 
-- A chain is at most four names long, and `aigw policy check` refuses a chain that is longer or that comes back to a name.
+- A chain is at most four names long. A request whose chain is longer or comes back to a name is refused with status 503 and the code `policy_unavailable`. `aigw policy check` looks at the rules alone and finds neither. `aigw config validate` reports both as errors when the chain starts at a name under `models` or at a name such a chain passes through, and it reports a `serve` that ends in a name `models` doesn't have. A loop among names that no `models` entry leads to is only found at request time.
 - Access, price and budget are those of the model that answers. A name that stands for a model a person may not use is refused for that person.
 - A session keeps the model it started with. A rule that changes mid-session applies to the next session, because a prompt cache and encrypted reasoning belong to one model.
 - The answer carries the name the client asked for, and the trace and the usage record carry both.
 
 ### Translation is stated once
 
-The gateway already translates between Messages, Responses and Chat Completions in Go.
-This policy does not change how, it states which pairs a deployment allows:
+The gateway translates between Messages, Responses and Chat Completions in Go.
+This policy says nothing about how. It states which pairs a deployment allows:
 
 ```sigil
-policy gateway.translate: GatewayTranslation@1
+policy gateway.translation: GatewayTranslation@1
 
 when from == to {
   pass(reason: same_format)
@@ -177,16 +182,16 @@ when to == messages and client.name == "codex" {
 ```
 
 The gateway asks once per upstream of the request, with the client's format and the format the upstream speaks for the model.
-A pair without a rule is refused, and `aigw policy check` names every model that such a gap would break.
-`pass` forwards the request byte for byte, as today.
-`drop` replaces `upstreams[].dropParams`.
+A pair without a rule is refused, and `aigw config validate` warns about every model that such a gap would break.
+`pass` forwards the request byte for byte.
+`drop` removes parameters an upstream rejects, and can depend on the upstream, the model and the client.
 
 ### What the gateway does with the list
 
 The gateway walks the list in order and takes the first upstream that it may use.
 It skips an upstream that is unhealthy, over its `until`, without the proof the route asks for, or outside the residency the request needs, and records the reason.
-That record is the decision trace of today, with the rule's place in the policy added to it.
-A running session stays where it started, as today, and moves along the same pipeline when its upstream fails.
+That record is the decision trace, and it carries the rule's place in the policy.
+A running session stays where it started, and moves along the same pipeline when its upstream fails.
 
 Evaluating a policy is work in memory without I/O, so the separation of deciding and acting holds, and so does shadow mode.
 Sigil's documentation gives about 2 µs for a realistic policy and about 25 µs for 64 matching rules.
@@ -197,19 +202,19 @@ Who may use a server is part of `GatewayAccess` above.
 What a server gets is a route with one step and no translation, of the kind `GatewayServerRoute`:
 
 ```sigil
-policy gateway.mcp: GatewayServerRoute@1
-
-when server.name == "github" {
-  via(reason: own_sign_in, auth: user)
-}
+policy gateway.server: GatewayServerRoute@1
 
 when server.name == "deploy" and "sre" in user.groups {
-  via(reason: on_behalf, auth: exchange, audience: "api://deploy")
+  via(reason: on_behalf, auth: "exchange", audience: "api://deploy")
 }
 ```
 
 The address of a server and its credentials stay in YAML.
-Rules for single tools stay in `policies/tool`.
+A rule can only name the sign-in the server is configured for, because the gateway has no other credentials for it, and can give the token of a server with `auth: exchange` another audience.
+A rule that names another sign-in refuses the call, and `aigw config validate` reports it.
+Rules for single tools are of the kind `GatewayTool`.
+Without a rule, the server's configured `auth` applies.
+Without `mcp.groups`, everyone who can sign in may use every server.
 
 ## Budgets
 
@@ -228,12 +233,13 @@ when "ci" in user.groups {
 }
 ```
 
-The highest limit a person gets wins, as today.
+A row of the limits file for a person wins, then the highest limit the rules give, where `unlimited` is above any number, then the `default`.
+`dollars: 0` closes the models of the budget.
 
 ## Changes to Sigil
 
 These policies need a Sigil that is ahead of version 0.8.
-All ten changes are agreed, and they ship in one minor version of Sigil before the gateway builds on them.
+All ten changes are in Sigil 0.9.0.
 Order still never wins between rules or files.
 A `match` is its own block next to `when`, and it states its order where a reader sees it.
 
@@ -242,27 +248,29 @@ A `match` is its own block next to `when`, and it states its order where a reade
 | 1 | The Go loader takes one bundle with policies of several kinds, as the command line tool does | One `policies` tree instead of a folder and a loader call per kind |
 | 2 | A host can ask for every policy of a kind that no other policy invokes | No `main.sigil` that only lists other files. A new file takes part by being there |
 | 3 | A module that holds constants only has no kind | Group names and model patterns are written once and used by every kind |
-| 4 | Record and list literals in payloads | A step can carry `until` next to its upstream |
-| 5 | A list built from a list, such as the names of all upstreams in a region | A pipeline can say "every upstream in the EU" |
+| 4 | A policy builds a value of a struct type of the kind, `Step(upstream: "bedrock", until: 80)` | A step can carry `until` next to its upstream |
+| 5 | A list built from a list, `collect u in upstreams: Step(upstream: u)` | A pipeline can say "every upstream in the EU" |
 | 6 | Tests can expect the results of a collecting kind in order | Tests of collected requirements |
-| 7 | A broken document stops the kinds that reach it, not all of them | A typo in a pipeline does not take down secret detection |
+| 7 | A broken document stops the kinds that reach it, not all of them | The gateway can name the kind that is broken. It still publishes a tree only when every kind compiles, so every replica keeps the whole last version until then |
 | 8 | A `match` block with ordered arms. The first arm that fits wins, inside the block only | Specific before general without rules that list their exceptions |
-| 9 | A policy declares the reasons it uses, where the kind allows it | Reasons that say why a rule exists, such as `must_not_be_stored`, without a list in the kind that grows with every deployment |
+| 9 | A decision can take reasons that policies name, `reason: no_route \| any` in the kind | Reasons that say why a rule exists, such as `must_not_be_stored`, without a list in the kind that grows with every deployment |
 | 10 | A lint warns about a reason that every rule of a policy uses | No labels that exist to fill a slot |
 
 ## No migration
 
 Release 0.1 is the first release, and nobody runs an earlier form of the configuration.
-So the YAML keys for decisions are removed without a period in which both forms work, and without a command that converts one into the other.
+So there are no YAML keys for decisions, no period in which two forms work, and no command that converts one into the other.
 
-`aigw policy check`, `aigw policy test` and `aigw usage explain` work for the new kinds as they do for the present ones.
+`aigw policy check`, `aigw policy test` and `aigw usage explain` work for every kind in the same way.
 
 ## Steps
 
+All five steps are done.
+
 | | Delivers | Done when |
 |---|---|---|
-| P0 | The changes to Sigil, in a release of Sigil | The gateway's present policies load from one tree without a `main.sigil` |
-| P1 | `GatewayAccess` for models and MCP servers. `modelAccess` and `mcp.access` are removed | Every access test of today passes against the policy |
-| P2 | `GatewayModel` and `GatewayTranslation`, the check of format pairs, the trace with rule positions | Every routing, failover and retention test of today passes against the policies. `routes`, `dataPolicies`, `aliases` and `dropParams` are removed |
+| P0 | The changes to Sigil, in release 0.9.0 | The gateway's policies load from one tree without a `main.sigil` that lists other files |
+| P1 | `GatewayAccess` for models and MCP servers | The access tests pass against the policy |
+| P2 | `GatewayModel` and `GatewayTranslation`, the cross-checks of `aigw config validate`, the trace with rule positions | The routing, failover and retention tests pass against the policies |
 | P3 | `GatewayServerRoute` and `GatewayBudget` | The tests for MCP sign-in and for limits pass against the policies |
-| P4 | The guides, the example configuration and the deployment files are written for policies | No guide mentions a removed key, and the end-to-end suite runs on the example policies |
+| P4 | The guides, the example configuration and the deployment files are written for policies | Every guide describes policies, and the end-to-end suite runs on the example policies |

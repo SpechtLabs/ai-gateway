@@ -7,6 +7,9 @@ icon: mdi:file-cog
 The gateway reads one YAML file, named by `--config` or `AIGW_CONFIG`, or `aigw.yaml` in the working directory.
 The value is a path, or `gs://bucket/object#generation` for an object in Cloud Storage.
 
+The file names what exists: issuers, upstreams, models, groups, MCP servers and budgets.
+Who gets which of them and where a request goes is decided by [policies](policies.md), in the directory the key `policies` names.
+
 This page lists every key in the order of [`config.example.yaml`](../config.example.yaml).
 `aigw config schema` prints the same structure as a JSON Schema; where this page and the schema disagree, the schema is right, because it comes from the code.
 [Write the configuration](../guides/configure.md) builds a file step by step.
@@ -268,7 +271,7 @@ A map from a name of your choice to a place where models run.
 | `workspace` | string | anthropic | The workspace whose retention setting is the proof |
 | `compartment`, `project` | string | oracle | OCIDs of the compartment and the Generative AI project |
 | `signing` | object | oracle | The API signing key of a user, in place of `apiKey`: `tenancy`, `user`, `fingerprint` and `privateKey` (a reference to the PEM) |
-| `residency` | string | all | Where the upstream processes data, such as `global`, `us` or `eu`. Data policies compare against it |
+| `residency` | string | all | Where the upstream processes data, such as `global`, `us` or `eu`. A `require` rule with `residency` compares against it |
 | `discount` | share | all | A negotiated rate for every model here. It lowers the rates from the lock file, and never a `price` written in this file |
 | `failover` | string | all | `off` sends this upstream's errors straight to the client, without a retry and without ever pausing the upstream. Default: `on` |
 | `betas` | string | all | Where the provider reads Anthropic's betas: `header` or `body`. Default: `body` for Bedrock's `runtime` endpoint, `header` otherwise. [What happens to them](api.md#betas) |
@@ -277,7 +280,6 @@ A map from a name of your choice to a place where models run.
 | `firstByteTimeout` | duration | all | Longest wait for the response headers. Default: `failover.timeout`, and `10m` if that isn't set either |
 | `idleTimeout` | duration | all | Longest silence within a response. Default: `2m` |
 | `quota` | object | all | Turns on routing by quota, below |
-| `dropParams` | list | all | Parameters the provider rejects, below |
 | `models` | list | all | The models this upstream runs, below |
 
 ### `upstreams.<name>.quota`
@@ -285,23 +287,13 @@ A map from a name of your choice to a place where models run.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `source` | string | empty | `auto` follows the provider's numbers. Empty turns routing by quota off |
-| `newSessionsUntil` | share | `80%` | How full a pool may be for new sessions |
+| `newSessionsUntil` | share | `80%` | How full a pool may be for new sessions. A step of a route that sets [`until`](policy-gateway-model.md#types) replaces it for that route |
 | `runningSessionsUntil` | share | `95%` | How full it may be before running sessions move away |
 | `counting` | string | by type | How the provider counts: `bedrock` or `foundry` |
 
-### `upstreams.<name>.dropParams[]`
-
-| Key | Type | Meaning |
-|---|---|---|
-| `params` | list | Top-level request fields, or paths such as `reasoning.effort`. Required |
-| `models` | list | Limits the rule to these patterns |
-| `clients` | list | Limits the rule to these programs, such as `codex` |
-
-Each dropped parameter is named on the trace and in the usage event, without its value.
-
 ### `upstreams.<name>.models[]`
 
-Every model has to be listed at an upstream of its route.
+Every model has to be listed at each upstream its route names.
 Most entries are one line, because `aigw config resolve` writes the rest to the lock file.
 
 | Key | Type | Meaning |
@@ -319,17 +311,6 @@ Most entries are one line, because `aigw config resolve` writes the rest to the 
 | `capabilities.vision`, `capabilities.pdf`, `capabilities.tools` | boolean | Whether the model takes images, PDF files and tools. They only change what the model lists say. Default: what `aigw config resolve` found at the providers and wrote into the lock file, and nothing for a model no provider describes |
 | `promptCache.inject` | boolean | The same as on the upstream, for this model. It wins over the upstream's |
 | `capabilities.reasoning` | boolean | Whether the model takes a reasoning effort. With `false` the gateway leaves `reasoning`, `reasoning_effort`, `thinking` and `output_config.effort` out of requests to it and lists them in the usage event as `dropped`. Empty uses what `aigw config resolve` found at the providers. A model no provider describes gets the effort as it came, and the provider answers |
-
-## `routes`
-
-A list; the first entry that matches a model and a person wins.
-A route uses only the upstreams it names, so an EU route never falls back to a global one.
-
-| Key | Type | Meaning |
-|---|---|---|
-| `models` | list | Patterns of model names. Required |
-| `groups` | list | Limits the route to people in one of these groups |
-| `upstreams` | list | In order of preference. Required |
 
 ## `failover`
 
@@ -399,44 +380,30 @@ A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
 | `servers.<key>.private` | boolean | `false` | Allows an address inside a private network. Without it the gateway refuses private, loopback and link-local addresses |
 | `servers.<key>.timeout` | duration | `5m` | The longest one call may take |
 | `servers.<key>.callsPerMinute` | int | `mcp.callsPerMinute` | The same limit for this server. 0 takes the limit off |
-| `groups` | map | empty | Names for lists of patterns over the keys |
-| `access.restricted` | list | empty | Groups that only a grant by name opens |
-| `access.default` | list | empty | Groups of people that no grant matches |
-| `access.grants[].group`, `.user` | string | none | Whom the grant is for, as in `modelAccess` |
-| `access.grants[].servers` | list | none | Names of groups. Grants add up |
+| `groups` | map | empty | Names for lists of patterns over the keys. A rule of the kind [`GatewayAccess`](policy-gateway-access.md) gives a group to people |
+| `restrictedGroups` | list | empty | Groups that are left out of wider groups. Only a rule that names one gives its servers |
 
 A key has 1 to 16 characters of `a-z`, `0-9` and `-`.
 Clients put it in front of every tool name, and Cursor allows 60 characters for both.
 
 Without `groups`, everyone who can sign in may use every server.
+With them, a person may use a server when a rule of the access policy gives them a group that contains it.
+For a single person or group, a rule of the kind [`GatewayServerRoute`](policy-gateway-server-route.md) can name another audience for the token of a server with `auth: exchange`.
 
-## `dataPolicies`
-
-A list of rules about where data may go.
-Every rule that matches applies, and the strictest wins.
-
-| Key | Type | Meaning |
-|---|---|---|
-| `models` | list | Patterns. Empty means every model |
-| `groups` | list | Limits the rule to people in one of these groups |
-| `retention` | string | The most a provider may keep: `none`, `efs` or `any` |
-| `residency` | string | Where data has to stay. Only upstreams with the same `residency` qualify |
-| `allow` | list | Request fields and tool types you have checked to work with zero data retention, in addition to the ones the gateway knows. Patterns such as `web_search_*` work |
-
-A rule needs `retention` or `residency`.
-No upstream qualifies for `efs` yet, so such a rule refuses every request it matches.
-
-## `modelGroups` and `modelAccess`
-
-`modelGroups` maps a name to a list of patterns.
+## `modelGroups` and `restrictedModelGroups`
 
 | Key | Type | Meaning |
 |---|---|---|
-| `modelAccess.restricted` | list | Model groups that only a grant by name opens, whatever else matches |
-| `modelAccess.default` | list | Model groups of people that no grant matches |
-| `modelAccess.grants[].group` | string | A group from the token, or a SCIM group by its display name or its ID at the identity provider |
-| `modelAccess.grants[].user` | string | A user's ID or sign-in name, in place of a group. With several issuers write the whole ID, such as `entra:<object ID>`: anything else means the user of every issuer with this ID or name, and `aigw config validate` warns about it |
-| `modelAccess.grants[].models` | list | Names of model groups. Grants add up |
+| `modelGroups` | map | From a name to a list of patterns over the names of models. Rules of the kind [`GatewayAccess`](policy-gateway-access.md) give a group to people, and a budget can count one |
+| `restrictedModelGroups` | list | Model groups that are left out of wider groups. A model of a restricted group belongs to a person only when a rule names that group, whatever other pattern matches the model |
+
+```yaml
+modelGroups:
+  fable: ["claude-fable-*"]
+  general: ["*"]                 # without the models of `fable`
+
+restrictedModelGroups: [fable]
+```
 
 ## `budgets`
 
@@ -452,12 +419,13 @@ Every budget that matches a request has to have room; [How budgets are counted](
 | `window.start` | string | The weekday a week starts on |
 | `window.timezone` | string | An IANA name, such as `Europe/Berlin` |
 | `window.duration` | duration | Length of a session window |
-| `default` | amount | Limit of everyone without another one: dollars, or `unlimited`. Without it, the budget applies only to the users and groups it lists |
-| `limits[]` | list | `{ group, limit }` or `{ user, limit }` |
+| `default` | amount | Limit of everyone without another one: dollars, or `unlimited`. Without it, the budget applies only to the people a rule or the limits file names |
+
+A rule of the kind [`GatewayBudget`](policy-gateway-budget.md) gives a person or a group another limit.
 
 `userLimits` is a path or `gs://bucket/object` of a CSV file with the columns `user,budget,limit`.
-A row means the same as a `user` entry under `limits`, and the same user and budget in both places is an error.
-A `user` in either place is an ID or a sign-in name, with the same advice for several issuers as in [`modelAccess.grants[].user`](#modelgroups-and-modelaccess).
+A `user` there is an ID or a sign-in name.
+With several issuers write the whole ID, such as `entra:<object ID>`: anything else means the user of every issuer with this ID or name.
 
 ## `spendAlerts`
 
@@ -476,40 +444,19 @@ They raise the metric `aigw_spend_alert` and refuse nobody.
 | `secrets.mode` | string | `flag` | `off` doesn't search prompts for secrets, `flag` reports them and changes nothing, `enforce` does what the policy decides |
 | `secrets.disable` | list | empty | Detectors that stay off |
 | `telemetry.content` | string | `none` | What traces may contain: `none`, `redacted` or `full`. See [What is logged](../understanding/data.md) |
-| `policies` | string | empty | A directory or zip file of Sigil policies, or `gs://bucket/object.zip` |
+| `policies` | string | empty | A directory or zip file of Sigil policies, or `gs://bucket/object.zip`. Without it the gateway starts, and nobody has access to a model |
 
-The policies lie in one directory per kind.
-A directory that is missing means the default of its kind.
+The policies lie in one tree, in any layout.
+The header of each `.sigil` file names its kind, and every policy of a kind counts.
+[Policies](policies.md) describes the tree, the eight kinds, what each decides without a rule, and how a new version loads while the gateway runs.
 
-| Directory | Policy | Kind | Decides | Default |
-|---|---|---|---|---|
-| `request` | `gateway.request` | `GatewayRequest@1` | Whether a request goes ahead: `deny`, `flag` or `allow` | `allow` |
-| `secrets` | `gateway.secrets` | `SecretFinding@1` | What happens to a secret in a prompt: `block`, `allow`, `flag` or `redact` | `flag` |
-| `tool` | `gateway.tool` | `GatewayTool@1` | Whether a person sees and calls a tool of an MCP server: `deny`, `flag` or `allow` | `allow` |
-
-The repository's `policies` directory holds a default for each kind, with examples, and `policies/kinds` holds the inputs, decisions and reasons of each kind as a file.
-[Write rules for tools](../guides/mcp-servers.md#write-rules-for-tools) describes the third kind.
+The repository's `policies` directory holds an example for each kind, and `policies/kinds` holds the inputs, decisions and reasons of each kind as a file.
 A request policy also sees which MCP servers a client has that don't go through the gateway, see [Find servers that go around the gateway](../guides/mcp-servers.md#find-servers-that-go-around-the-gateway).
 
-## `aliases`, `models` and `clients`
-
-`aliases` maps a name clients may send to the name of a model, such as `claude-opus-5: claude-opus-5-5`.
-Access, budgets and data policies see the model behind it.
-
-An alias can also be an object with `model`, `displayName` and `metadata`.
-With a `displayName` or `metadata` it appears in `/v1/models`, `/model/info` and the model hub, marked as an alias of its model, for the people who may use that model.
-An alias in the short form works and isn't listed.
-
-```yaml
-aliases:
-  claude-opus-5: claude-opus-5-5
-  opus:
-    model: claude-opus-5-5
-    displayName: Opus (latest)
-    metadata: { tier: large }
-```
+## `models` and `clients`
 
 Only models under `models` exist.
+A short name, a name that moves with each release, or the name of a retired model is an arm of the models policy that answers with [`serve`](policy-gateway-model.md#chains-of-names).
 
 | Key | Type | Meaning |
 |---|---|---|

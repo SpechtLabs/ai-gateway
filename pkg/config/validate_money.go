@@ -36,16 +36,6 @@ func (config *Config) checkBudget(found *problems, budget Budget) {
 		found.addf("Budget %q counts the model group %q, which is not in `modelGroups`.", budget.Name, budget.Models)
 	}
 
-	if budget.Default == nil && len(budget.Limits) == 0 {
-		found.addf("Budget %q limits nobody. Set `default` or `limits`.", budget.Name)
-	}
-
-	for _, limit := range budget.Limits {
-		if (limit.Group == "") == (limit.User == "") {
-			found.addf("Give every entry in `limits` of budget %q either a `group` or a `user`.", budget.Name)
-		}
-	}
-
 	checkWindow(found, budget)
 }
 
@@ -172,18 +162,6 @@ func (config *Config) checkSealing(found *problems) {
 
 	if len(config.Sealing.Keys) > 0 && !active {
 		found.addf("`sealing.active` names %q, which is not in `sealing.keys`.", config.Sealing.Active)
-	}
-
-	if len(config.Sealing.Keys) > 0 || config.Development {
-		return
-	}
-
-	for _, route := range config.Routes {
-		if len(route.Upstreams) > 1 {
-			found.addf("Add a key to `sealing.keys`. Routes with more than one upstream need it, because providers can't read each other's encrypted content.")
-
-			return
-		}
 	}
 }
 

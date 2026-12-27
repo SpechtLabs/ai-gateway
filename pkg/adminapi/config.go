@@ -11,7 +11,6 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
-	"github.com/spechtlabs/ai-gateway/pkg/config"
 )
 
 const (
@@ -31,9 +30,19 @@ type ConfigView struct {
 	// NamedUsers. It is asked every time, because the limits file changes.
 	People func() map[string]string
 
-	// Groups are the groups the rules name, each with the places that name
-	// it. See NamedGroups.
+	// Groups are the groups the configuration names, each with the places
+	// that name it. See NamedGroups.
 	Groups map[string][]string
+
+	// Rules returns the rules of the current policies that give the people
+	// of a group something a person without groups doesn't get, each as
+	// its kind and place, such as `access access/main.sigil:21`. Without
+	// it, nothing is said about rules.
+	Rules func(ctx context.Context, group string) []string
+
+	// Tested returns the groups the current policies test a person for.
+	// See policy.Set.Groups. Without it, no rule is warned about.
+	Tested func() []string
 
 	// KnownGroup reports whether an identity provider sent a group with
 	// this name or ID. Without it, rules for groups nobody has aren't
@@ -103,26 +112,13 @@ func isReference(value string) bool {
 }
 
 // NamedUsers returns the single users a configuration mentions, with the
-// place. Those of the limits file come on top.
-func NamedUsers(configuration *config.Config, limitsFile []string) map[string]string {
+// place: the ones of the limits file. A rule of the policies can name a
+// user as well, which nothing can list.
+func NamedUsers(limitsFile []string) map[string]string {
 	named := map[string]string{}
 
 	for _, name := range limitsFile {
 		named[name] = "userLimits"
-	}
-
-	for _, grant := range configuration.ModelAccess.Grants {
-		if grant.User != "" {
-			named[grant.User] = "modelAccess.grants"
-		}
-	}
-
-	for _, one := range configuration.Budgets {
-		for _, limit := range one.Limits {
-			if limit.User != "" {
-				named[limit.User] = "budgets." + one.Name
-			}
-		}
 	}
 
 	return named

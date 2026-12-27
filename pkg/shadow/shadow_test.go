@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +24,8 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/endpoint"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/policytest"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	identitymocks "github.com/spechtlabs/ai-gateway/pkg/identity/mocks"
@@ -66,9 +69,7 @@ func settings(change func(settings *config.Config)) *config.Config {
 		Upstreams: map[string]config.Upstream{"main": {Models: []config.UpstreamModel{{Model: "opus", ID: "vendor-opus", Price: config.Price{Rates: config.Rates{
 			Input: &one, Output: &two, CacheRead: &one, CacheWrite: &one, CacheWrite1h: &one,
 		}}}}}},
-		Routes:      []config.Route{{Models: []string{"*"}, Upstreams: []string{"main"}}},
 		ModelGroups: map[string][]string{"all": {"*"}},
-		ModelAccess: config.ModelAccess{Default: []string{"all"}},
 		Budgets:     []config.Budget{{Name: "weekly", Window: config.Window{Type: config.WindowSession, Duration: time.Hour}, Default: &config.Limit{Dollars: 40}}},
 		Models:      []config.Model{{Name: "opus"}},
 	}
@@ -82,14 +83,32 @@ func settings(change func(settings *config.Config)) *config.Config {
 
 var verifier = &identitymocks.Verifier{Principals: map[string]identity.Principal{"eva": {ID: "test:eva"}, "live": {ID: "google:live"}}} //nolint:gochecknoglobals // Never changes.
 
-func handler(configured *config.Config, store state.Store, caller provider.Provider, clock func() time.Time, options ...execute.Option) http.Handler {
+// rules are the policies of a gateway: everybody may use every model, at
+// the one upstream. A test replaces a kind with its own.
+func rules(t *testing.T, own ...string) *policy.Engine {
+	t.Helper()
+
+	sources := slices.Clone(own)
+
+	for kind, source := range map[string]string{"GatewayAccess@1": policytest.Everyone, "GatewayModel@1": policytest.Route("main"), "GatewayTranslation@1": policytest.AnyFormat} {
+		if !slices.ContainsFunc(own, func(given string) bool { return strings.Contains(given, kind) }) {
+			sources = append(sources, source)
+		}
+	}
+
+	slices.Sort(sources)
+
+	return policytest.Engine(t, sources...)
+}
+
+func handler(configured *config.Config, engine *policy.Engine, store state.Store, caller provider.Provider, clock func() time.Time, options ...execute.Option) http.Handler {
 	gate := retention.NewGate(nil)
 	logger := otelzap.New(zap.NewNop())
 	executor := execute.New(store, map[string]provider.Provider{"main": provider.NewGuarded("main", caller, gate)}, "replica",
 		append([]execute.Option{execute.WithBudgets(budget.New(configured.Budgets, configured.ModelGroups)), execute.WithClock(clock)}, options...)...)
 
 	mux := http.NewServeMux()
-	endpoint.New(verifier, decide.New(configured, gate, nil), executor, logger, noop.NewTracerProvider().Tracer(""), endpoint.WithClock(clock)).Register(mux)
+	endpoint.New(verifier, decide.New(configured, engine, gate, nil), executor, logger, noop.NewTracerProvider().Tracer(""), endpoint.WithClock(clock)).Register(mux)
 
 	return mux
 }
@@ -100,18 +119,18 @@ func TestShadow(t *testing.T) {
 	cases := []struct {
 		name     string
 		change   func(settings *config.Config)
+		rules    []string
 		wantType string
 		want     string
 	}{
 		{name: "the same version"},
 		{name: "a cost bug", change: func(settings *config.Config) { *settings.Upstreams["main"].Models[0].Price.Output = 3 }, wantType: "cost", want: "opus, +33.3%"},
 		{name: "another model string", change: func(settings *config.Config) { settings.Upstreams["main"].Models[0].ID = "other" }, wantType: "route", want: "opus vendor-opus -> opus other"},
-		{name: "a lost access", change: func(settings *config.Config) { settings.ModelAccess = config.ModelAccess{} }, wantType: "policy", want: "allow -> 403 permission_error"},
+		{name: "a lost access", rules: []string{"policy test.access: GatewayAccess@1\n\nwhen \"staff\" in user.groups {\n  models(reason: staff, groups: [\"all\"])\n}\n"}, wantType: "policy", want: "allow -> 403 permission_error"},
 		{name: "another budget", change: func(settings *config.Config) { settings.Budgets[0].Default = &config.Limit{Dollars: 50} }, wantType: "budget", want: "other budgets or limits for opus"},
 		{name: "a missing upstream", change: func(settings *config.Config) {
 			settings.Upstreams = map[string]config.Upstream{"next": settings.Upstreams["main"]}
-			settings.Routes[0].Upstreams = []string{"next"}
-		}, wantType: "route", want: "main is no candidate for opus anymore"},
+		}, rules: []string{policytest.Route("next")}, wantType: "route", want: "main is no candidate for opus anymore"},
 	}
 
 	for _, tc := range cases {
@@ -122,7 +141,7 @@ func TestShadow(t *testing.T) {
 			logger := otelzap.New(zap.NewNop())
 
 			candidate := httptest.NewServer(shadow.NewReplay(verifier, []string{"google:live"}, func(store state.Store, caller provider.Provider, clock func() time.Time) http.Handler {
-				return handler(settings(tc.change), store, caller, clock)
+				return handler(settings(tc.change), rules(t, tc.rules...), store, caller, clock)
 			}, numbers, shadow.WithReplayLogger(logger)))
 			t.Cleanup(candidate.Close)
 
@@ -142,7 +161,7 @@ func TestShadow(t *testing.T) {
 			request.Header.Set("Authorization", "Bearer eva")
 
 			recorder := httptest.NewRecorder()
-			handler(settings(nil), store, upstream, time.Now, execute.WithMirror(mirror)).ServeHTTP(recorder, request)
+			handler(settings(nil), rules(t), store, upstream, time.Now, execute.WithMirror(mirror)).ServeHTTP(recorder, request)
 
 			if recorder.Code != 200 {
 				t.Fatalf("live answer = %d %s", recorder.Code, recorder.Body)

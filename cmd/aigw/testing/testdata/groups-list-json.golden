@@ -15,8 +15,8 @@
     "members": 2,
     "lastSync": "2026-12-01T08:00:00Z",
     "usedBy": [
-      "budgets.weekly",
-      "modelAccess.grants"
+      "access access/main.sigil:13",
+      "budget budget/main.sigil:4"
     ]
   },
   {

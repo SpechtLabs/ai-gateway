@@ -1,0 +1,44 @@
+kind GatewayModel version 1
+
+enum Retention: none | efs | standard
+
+type User {
+  id: string
+  name: string
+  issuer: string
+  groups: list<string>
+}
+
+type Model {
+  name: string
+  requested: string
+  groups: list<string>
+}
+
+type Step {
+  upstream: string
+  until: ?int
+}
+
+input user: User
+input model: Model
+
+decision route {
+  reason: any
+  via: list<Step>
+  retention: Retention = standard
+}
+
+decision serve {
+  reason: any
+  as: string
+}
+
+decision require {
+  reason: any
+  retention: Retention = standard
+  residency: string = ""
+  allow: list<string> = []
+}
+
+collect all

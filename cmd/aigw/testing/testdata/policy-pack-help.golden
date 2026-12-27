@@ -1,0 +1,21 @@
+Compile every policy of a directory, and write them as one zip file for the
+setting `policies`. The same policies always give the same file. Tests and
+everything that is no `.sigil` file stay out. A tree in which any kind doesn't
+compile is not packed.
+
+Usage:
+  aigw policy pack <directory> [flags]
+
+Examples:
+  aigw policy pack policies
+  aigw policy pack policies --out build/policies.zip
+
+Flags:
+  -h, --help[=true|false]   help for pack
+      --out string          the file to write (default "policies.zip")
+
+Global Flags:
+      --config string   configuration file, or
+                        gs://bucket/object#generation (AIGW_CONFIG, or
+                        aigw.yaml)
+  -o, --output string   output format: text or json (default "text")

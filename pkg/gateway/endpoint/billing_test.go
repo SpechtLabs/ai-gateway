@@ -19,8 +19,16 @@ func dear(settings *config.Config) {
 	}
 
 	settings.Models = append(settings.Models, config.Model{Name: "fable"})
-	settings.Aliases = map[string]config.Alias{"cheap": {Model: "opus"}}
 }
+
+// cheapIsOpus answers the name `cheap` with `opus`.
+const cheapIsOpus = `policy test.models: GatewayModel@1
+
+match model.name {
+  "cheap" => serve(reason: short_name, as: "opus")
+  like "*" => route(reason: every_model, via: [Step(upstream: "a"), Step(upstream: "b")])
+}
+`
 
 // Anthropic can answer with another model than the one asked for: a fallback
 // after a refusal, or an advisor next to the main model. It then lists every
@@ -93,7 +101,7 @@ func TestAnswerOfAnotherModel(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			fleet := newFleet(respond(200, "application/json", tc.answer), nil, dear)
+			fleet := newRuledFleet(respond(200, "application/json", tc.answer), nil, dear, []string{cheapIsOpus})
 
 			if got := fleet.post(t.Context(), "/v1/messages", prompt(tc.model, tc.more)); got.Code != 200 {
 				t.Fatalf("answer = %d %s", got.Code, got.Body)
@@ -122,7 +130,7 @@ func TestStreamOfAnotherModel(t *testing.T) {
 		`{"type":"message","model":"a-fable","input_tokens":100,"output_tokens":10},{"type":"fallback_message","model":"opus","input_tokens":100,"output_tokens":50}]}}` + "\n\n" +
 		`data: {"type":"message_stop"}` + "\n\n"
 
-	fleet := newFleet(respond(200, "text/event-stream", stream), nil, dear)
+	fleet := newRuledFleet(respond(200, "text/event-stream", stream), nil, dear, []string{cheapIsOpus})
 	fleet.post(t.Context(), "/v1/messages", prompt("fable", `,"stream":true,"fallbacks":[{"model":"opus"}]`))
 
 	charged := fleet.store.Settlements()[0].Event

@@ -66,7 +66,7 @@ Your dates, IDs and remaining amounts differ.
 Three things in this answer come from the gateway and not from the provider:
 
 - `X-Aigw-Request-Id` names the request in the logs, the traces and the web UI.
-- Each `X-Aigw-Budget` line is one budget that applies to Eva: $25 per five-hour session and $600 a week, because `deploy/local/aigw.yaml` gives the group `engineering` that weekly limit.
+- Each `X-Aigw-Budget` line is one budget that applies to Eva: $25 per five-hour session and $600 a week, because a rule of the budget policy in `deploy/local/policies` gives the group `engineering` that weekly limit.
 - The `model` in the body is the name Eva asked for, whatever the provider calls it.
 
 The same model answers in OpenAI's formats, and the gateway translates:

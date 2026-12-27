@@ -23,7 +23,7 @@ Start with the metric, and then read the logs of the role it belongs to.
 | No worker reports | The same | Check that the workers run |
 | An upstream lost its proof of zero data retention | These models answer with 403 if no other upstream qualifies | Find out who changed the provider's setting, then restore it. The gateway notices within a minute |
 | A policy fails to evaluate | Requests are refused | Upload the last good policy file again |
-| The file with user limits or policies is invalid | Nothing, the previous version stays active | The label `document` says which one. Fix what the log of the worker names, and upload the file |
+| The file with user limits or policies is invalid | Nothing, the previous version stays active. For policies that is the whole tree, also when only one kind doesn't compile | The label `document` says which one. Fix what the log of the worker names, and upload the file |
 | Total spend passed its warning or alert level | Nothing | Compare the spend by user and by model. Many users and a wrong price look the same in the total |
 | Requests are decided without Valkey | Nothing for 5 minutes, then every request is refused | Restore Valkey within those 5 minutes. [When Redis is away](../understanding/budgets.md#when-redis-is-away) describes what the replicas do meanwhile |
 | Somebody else read a secret | Nothing | The audit log of Secret Manager names who read it. If you don't know them, replace the secret at its provider |

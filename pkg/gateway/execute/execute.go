@@ -28,6 +28,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/convert"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/refused"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/budget"
@@ -85,6 +86,11 @@ type Job struct {
 
 	// Decision says where the request can go.
 	Decision decide.Decision
+
+	// Policies are the policies the decision was made with. What is asked
+	// about the request later, such as about a secret in it, asks the same
+	// version. Nil asks the current ones.
+	Policies *policy.Set
 
 	// Renamed says how the name the client sent became the model.
 	Renamed state.Reason

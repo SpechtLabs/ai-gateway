@@ -8,7 +8,7 @@ import (
 // denied says why the shared state let a request not start, with the
 // numbers the answer was decided on.
 func (run *run) denied(started state.Started, failure *protocol.Failure) *state.Trace {
-	trace := &state.Trace{Renamed: run.job.Renamed, Allowed: run.job.Decision.Allowed}
+	trace := &state.Trace{Renamed: run.job.Renamed, Allowed: run.job.Decision.Allowed, Routed: run.job.Decision.Routed}
 
 	switch failure.Code {
 	case protocol.CodeBlocked:

@@ -1,2 +1,3 @@
-Error: No upstream offers "gpt-0".
+Error: No upstream that a rule routes "gpt-0" to offers it.
   - Run `aigw models get --config ../../../deploy/local/aigw.yaml` for the list.
+  - Run `aigw config validate --config ../../../deploy/local/aigw.yaml` to see what the rules and the configuration disagree about.

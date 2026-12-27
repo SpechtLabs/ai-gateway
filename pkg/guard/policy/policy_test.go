@@ -14,6 +14,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/spechtlabs/sigil/pkg/policytest"
 
 	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
@@ -31,25 +32,32 @@ const (
 func TestKindFiles(t *testing.T) {
 	t.Parallel()
 
-	requestFile := filepath.Join(defaults, "kinds", "gateway_request.sigil")
-	secretFile := filepath.Join(defaults, "kinds", "secret_finding.sigil")
-	toolFile := filepath.Join(defaults, "kinds", "gateway_tool.sigil")
+	kinds := map[string]interface {
+		Schema() string
+	}{
+		"gateway_request.sigil": policy.GatewayRequest, "secret_finding.sigil": policy.SecretFinding, "gateway_tool.sigil": policy.GatewayTool,
+		"gateway_access.sigil": policy.GatewayAccess, "gateway_model.sigil": policy.GatewayModel, "gateway_translation.sigil": policy.GatewayTranslation,
+		"gateway_server_route.sigil": policy.GatewayServerRoute, "gateway_budget.sigil": policy.GatewayBudget,
+	}
 
-	if *update {
-		schemas := map[string]string{
-			requestFile: policy.GatewayRequest.Schema(), secretFile: policy.SecretFinding.Schema(), toolFile: policy.GatewayTool.Schema(),
-		}
+	for name, kind := range kinds {
+		file := filepath.Join(defaults, "kinds", name)
 
-		for file, schema := range schemas {
-			if writeErr := os.WriteFile(file, []byte(schema), 0o600); writeErr != nil {
+		if *update {
+			if writeErr := os.WriteFile(file, []byte(kind.Schema()), 0o600); writeErr != nil {
 				t.Fatal(writeErr)
 			}
 		}
-	}
 
-	policytest.Schema(t, policy.GatewayRequest, requestFile)
-	policytest.Schema(t, policy.SecretFinding, secretFile)
-	policytest.Schema(t, policy.GatewayTool, toolFile)
+		exported, readErr := os.ReadFile(file)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+
+		if string(exported) != kind.Schema() {
+			t.Errorf("%s is not current. Run `go test ./pkg/guard/policy -update`.", file)
+		}
+	}
 }
 
 func TestPolicyFiles(t *testing.T) {
@@ -393,14 +401,17 @@ func TestCompile(t *testing.T) {
 		{name: "only tools", files: map[string]string{"tool/a.sigil": tool}},
 		{name: "a broken tool policy", files: map[string]string{"request/a.sigil": request, "tool/a.sigil": tool + "when true"}, want: "about tools don't compile"},
 		{name: "an unknown field of a tool", files: map[string]string{"tool/a.sigil": tool + `when tool.readonly { deny(reason: not_allowed, message: "m") }`}, want: "about tools don't compile"},
-		{name: "a request policy among the tools", files: map[string]string{"tool/a.sigil": request}, want: "about tools don't compile"},
+		{name: "any layout", files: map[string]string{"tool/a.sigil": request, "b.sigil": tool, "deep/er/c.sigil": secrets}},
 		{name: "one kind", files: map[string]string{"secrets/a.sigil": secrets}},
-		{name: "other files and hidden ones", files: map[string]string{"request/a.sigil": request, "request/a_test.yaml": "x", "request/..data/a.sigil": request, "kinds/a.sigil": "x"}},
-		{name: "wrong directory", files: map[string]string{"policies/request/a.sigil": request}, want: "There are no policies."},
+		{name: "other files and hidden ones", files: map[string]string{"request/a.sigil": request, "request/a_test.yaml": "x", "request/..data/a.sigil": request + "when true", "kinds/a.sigil": policy.GatewayRequest.Schema()}},
+		{name: "no policies", files: map[string]string{"request/a_test.yaml": "x", "README.md": "x"}, want: "There are no policies."},
+		{name: "a kind the gateway doesn't have", files: map[string]string{"request/a.sigil": request, "b.sigil": "policy b: GatewayRequests@1\n"}, want: "a kind that the gateway doesn't have"},
+		{name: "two policies of one kind", files: map[string]string{"a.sigil": request, "b.sigil": "policy other: GatewayRequest@1\n"}},
+		{name: "every kind", files: map[string]string{"a.sigil": request + "---\n" + secrets + "---\n" + tool, "b.sigil": "policy a: GatewayAccess@1\n---\npolicy m: GatewayModel@1\n---\npolicy t: GatewayTranslation@1\n---\npolicy s: GatewayServerRoute@1\n---\npolicy b: GatewayBudget@1\n"}},
+		{name: "a module without a kind", files: map[string]string{"names.sigil": "module names\npub let fable = \"claude-fable-*\"\n", "a.sigil": "policy m: GatewayModel@1\nuse names.{fable}\nmatch model.name {\n  like \"claude-fable-*\" if fable != \"\" => route(reason: must_not_be_stored, via: [Step(upstream: \"bedrock-zdr\")], retention: none)\n}\n"}},
 		{name: "one of two is broken", files: map[string]string{"request/a.sigil": request, "secrets/a.sigil": secrets + "when true"}, want: "about secrets don't compile"},
 		{name: "unknown field", files: map[string]string{"request/a.sigil": request + `when client.nme == "x" { deny(reason: not_allowed, message: "m") }`}, want: "don't compile"},
-		{name: "wrong name", files: map[string]string{"request/a.sigil": "policy other: GatewayRequest@1\n"}, want: "don't compile"},
-		{name: "kinds mixed", files: map[string]string{"request/a.sigil": request + secrets}, want: "don't compile"},
+		{name: "kinds in one file", files: map[string]string{"request/a.sigil": request + "---\n" + secrets}},
 		{name: "too large", files: map[string]string{"request/a.sigil": request + strings.Repeat("// x\n", 2<<20)}, want: "can't be read"},
 	}
 
@@ -650,5 +661,139 @@ func BenchmarkArguments(b *testing.B) {
 		if len(policy.Arguments(arguments)) != 5 {
 			b.Fatal("arguments are missing")
 		}
+	}
+}
+
+// pack returns the files as the zip file replicas get.
+func pack(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+
+	var packed bytes.Buffer
+
+	archive := zip.NewWriter(&packed)
+
+	for name, content := range files {
+		writer, createErr := archive.Create(name)
+		if createErr != nil {
+			t.Fatal(createErr)
+		}
+
+		_, _ = writer.Write([]byte(content))
+	}
+
+	if closeErr := archive.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+
+	return packed.Bytes()
+}
+
+// A worker never shares a tree of which a kind doesn't compile. A replica
+// that gets one all the same keeps what it has of that kind and takes the
+// rest. One that starts has nothing to keep, so it takes nothing and says
+// why.
+func TestPackedPolicies(t *testing.T) {
+	t.Parallel()
+
+	const (
+		access   = "policy a: GatewayAccess@1\n\nwhen true {\n  models(reason: everyone, groups: [\"general\"])\n}\n"
+		narrower = "policy a: GatewayAccess@1\n\nwhen \"engineering\" in user.groups {\n  models(reason: engineers, groups: [\"general\"])\n}\n"
+		models   = "policy m: GatewayModel@1\n\nwhen true {\n  route(reason: first, via: [Step(upstream: \"one\")])\n}\n"
+		moved    = "policy m: GatewayModel@1\n\nwhen true {\n  route(reason: second, via: [Step(upstream: \"two\")])\n}\n"
+	)
+
+	good := pack(t, map[string]string{"access.sigil": access, "models.sigil": models})
+	half := pack(t, map[string]string{"access.sigil": narrower + "when true", "models.sigil": moved})
+
+	// A worker shares a tree only when all of it compiles.
+	if _, unpackErr := policy.Unpack(half); unpackErr == nil || !strings.Contains(unpackErr.Error(), "about access don't compile") {
+		t.Errorf("Unpack of a half broken tree = %v", unpackErr)
+	}
+
+	if _, unpackErr := policy.Unpack([]byte("policy a: GatewayAccess@1")); unpackErr == nil || !strings.Contains(unpackErr.Display(), "zip") {
+		t.Errorf("Unpack of something else than a zip file = %v", unpackErr)
+	}
+
+	upstream := func(engine *policy.Engine) string {
+		plan, planErr := engine.Current().Model(t.Context(), policy.User{}, "m", func(string) []string { return nil })
+		if planErr != nil || len(plan.Steps) != 1 {
+			return ""
+		}
+
+		return plan.Steps[0].Upstream
+	}
+
+	granted := func(engine *policy.Engine) int {
+		access, accessErr := engine.Current().Access(t.Context(), policy.AccessInput{})
+		if accessErr != nil {
+			t.Fatal(accessErr)
+		}
+
+		return len(access.Models)
+	}
+
+	running := policy.New()
+	if loadErr := running.LoadPacked(good); loadErr != nil {
+		t.Fatal(loadErr.Display())
+	}
+
+	if loadErr := running.LoadPacked(half); loadErr == nil || !strings.Contains(loadErr.Error(), "about access don't compile") {
+		t.Fatalf("LoadPacked of a half broken tree = %v", loadErr)
+	}
+
+	// The rules about models are the new ones, the ones about access the
+	// last that compiled.
+	if upstream(running) != "two" || granted(running) != 1 {
+		t.Errorf("a running replica routes to %q and grants %d groups, want the new route and the old grant", upstream(running), granted(running))
+	}
+
+	// Whoever remembers versions hears that the half broken tree was
+	// taken, and what is wrong with it. Then the tree before it is a new
+	// version again, and comes back.
+	var kept []string
+
+	follow := running.Follow(func(problem humane.Error) { kept = append(kept, problem.Error()) })
+	if followErr := follow(half); followErr != nil || len(kept) != 1 || !strings.Contains(kept[0], "about access don't compile") {
+		t.Errorf("Follow of a half broken tree = %v, told %q", followErr, kept)
+	}
+
+	if followErr := follow(good); followErr != nil || upstream(running) != "one" || len(kept) != 1 {
+		t.Errorf("Follow of the tree before = %v, routes to %q, told %q", followErr, upstream(running), kept)
+	}
+
+	if followErr := policy.New().Follow(nil)(half); followErr == nil {
+		t.Error("a starting replica counts a half broken tree as loaded")
+	}
+
+	starting := policy.New()
+	if loadErr := starting.LoadPacked(half); loadErr == nil {
+		t.Fatal("a starting replica took a half broken tree without a word")
+	}
+
+	if upstream(starting) != "" || len(starting.Current().Kinds()) != 0 {
+		t.Errorf("a starting replica routes to %q with the kinds %v, want nothing", upstream(starting), starting.Current().Kinds())
+	}
+}
+
+// The groups a tree tests are read from its text, so that a check can ask
+// the rules for each of them.
+func TestGroupsOfATree(t *testing.T) {
+	t.Parallel()
+
+	set, compileErr := policy.Compile(fstest.MapFS{
+		"a.sigil": &fstest.MapFile{Data: []byte("policy a: GatewayAccess@1\n\nwhen \"sales\" not in user.groups {\n  models(reason: everyone, groups: [\"general\"])\n}\n\n" +
+			"when \"engineering\" in user.groups or \"sre\"  in  user.groups {\n  models(reason: builders, groups: [\"fable\"])\n}\n")},
+		"b.sigil": &fstest.MapFile{Data: []byte("policy b: GatewayBudget@1\n\nwhen \"engineering\" in user.groups {\n  limit(reason: plan, budget: \"weekly\", dollars: 600)\n}\n")},
+	})
+	if compileErr != nil {
+		t.Fatal(compileErr.Display())
+	}
+
+	if got := strings.Join(set.Groups(), " "); got != "engineering sales sre" {
+		t.Errorf("groups = %q", got)
+	}
+
+	if got := (&policy.Set{}).Groups(); len(got) != 0 {
+		t.Errorf("groups of no policies = %v", got)
 	}
 }

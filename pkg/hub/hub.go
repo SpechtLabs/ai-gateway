@@ -1,18 +1,25 @@
 // Package hub describes the models on offer for people: what a model can do,
 // what it costs, who may use it and where a request for it would run.
 //
-// Everything comes from the configuration. Live facts such as health are
-// added by whoever serves the list.
+// What exists comes from the configuration, and what is decided from the
+// policies: who may use a model, which upstreams it takes, and which name
+// stands for another model. Live facts such as health are added by whoever
+// serves the list.
 package hub
 
 import (
+	"context"
 	"maps"
 	"slices"
 	"strings"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/access"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/survey"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/match"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/catalog/known"
@@ -32,24 +39,56 @@ type Entry struct {
 // Catalog answers what the hub shows.
 type Catalog struct {
 	settings *config.Config
-	access   *access.Policy
-	routes   *route.Table
+	groups   *access.Groups
+	decider  *decide.Decider
+	engine   *policy.Engine
+	people   func() []string
 }
 
-// New reads the configuration.
-func New(settings *config.Config) *Catalog {
-	return &Catalog{
-		settings: settings,
-		access:   access.New(settings.ModelGroups, settings.ModelAccess),
-		routes:   route.New(settings.Routes, settings.Upstreams),
+// Option configures a Catalog.
+type Option func(*Catalog)
+
+// WithGroups names the groups of people the hub asks the rules about, to
+// say who may use a model. Without it the hub asks about the groups the
+// configuration names.
+func WithGroups(people func() []string) Option {
+	return func(catalog *Catalog) { catalog.people = people }
+}
+
+// New reads the configuration. The engine has the policies, which can
+// change at any time: every list asks the ones that are current.
+func New(settings *config.Config, engine *policy.Engine, options ...Option) *Catalog {
+	if engine == nil {
+		engine = policy.New()
 	}
+
+	catalog := &Catalog{
+		settings: settings,
+		groups:   access.New(settings.ModelGroups, settings.RestrictedModelGroups),
+		decider:  decide.New(settings, engine, retention.NewGate(nil), nil),
+		engine:   engine,
+		people:   func() []string { return nil },
+	}
+
+	for _, option := range options {
+		option(catalog)
+	}
+
+	return catalog
 }
 
 // Models returns the models in the configured order. With everything it
 // includes models the person may not use, so that they can ask for them.
-// Models of a restricted group stay hidden from people outside of it.
-func (catalog *Catalog) Models(principal identity.Principal, everything bool) []Entry {
+// Models of a restricted group stay hidden from people outside of it. A
+// name that a rule answers with another model is that model's entry under
+// the name, with the name's own display name, description and metadata.
+func (catalog *Catalog) Models(ctx context.Context, principal identity.Principal, everything bool) []Entry {
+	set := catalog.engine.Current()
+	view := catalog.decider.Under(ctx, set, principal)
+	audience := survey.New(catalog.settings, set, catalog.people()).Audience(ctx)
+
 	entries := make([]Entry, 0, len(catalog.settings.Models))
+	names := map[string][]string{}
 
 	for _, model := range catalog.settings.Models {
 		served := model.Name
@@ -57,66 +96,65 @@ func (catalog *Catalog) Models(principal identity.Principal, everything bool) []
 			served = model.Auto.Default
 		}
 
-		allowed := catalog.access.Allows(principal, served)
-		if !allowed && (!everything || catalog.access.Restricted(served)) {
+		// A name whose rules can't be evaluated is left out.
+		plan, planErr := view.Plan(ctx, served)
+		if planErr != nil || !view.Known(plan.Model) {
 			continue
 		}
 
-		entries = append(entries, catalog.entry(principal, model, served, allowed))
-	}
-
-	return append(entries, catalog.listedAliases(entries)...)
-}
-
-// listedAliases returns an entry for each alias that has a display name or
-// metadata and whose model is among the entries. It is that model's entry
-// under the alias's name.
-func (catalog *Catalog) listedAliases(entries []Entry) []Entry {
-	var listed []Entry
-
-	for _, name := range slices.Sorted(maps.Keys(catalog.settings.Aliases)) {
-		alias := catalog.settings.Aliases[name]
-
-		at := slices.IndexFunc(entries, func(entry Entry) bool { return entry.Model.Name == alias.Model })
-		if at < 0 || !alias.Listed() {
+		allowed := view.Allows(ctx, served)
+		if !allowed && (!everything || catalog.groups.Restricted(plan.Model)) {
 			continue
 		}
 
-		entry := entries[at]
-		entry.Model.Name, entry.Model.AliasOf, entry.Model.Aliases, entry.Model.Metadata = name, alias.Model, nil, alias.Metadata
-
-		if alias.DisplayName != "" {
-			entry.Model.DisplayName = alias.DisplayName
+		entry := catalog.entry(ctx, view, audience, model, plan, allowed)
+		if entry.Model.AliasOf != "" {
+			names[plan.Model] = append(names[plan.Model], model.Name)
 		}
 
-		listed = append(listed, entry)
+		entries = append(entries, entry)
 	}
 
-	return listed
+	for index, entry := range entries {
+		if entry.Model.AliasOf == "" {
+			entries[index].Model.Aliases = names[entry.Model.Name]
+		}
+	}
+
+	return entries
 }
 
-func (catalog *Catalog) entry(principal identity.Principal, model config.Model, served string, allowed bool) Entry {
-	everyone, groups := catalog.access.Audience(served)
+func (catalog *Catalog) entry(ctx context.Context, view *decide.View, audience *survey.Audience, model config.Model, plan policy.Plan, allowed bool) Entry {
+	served := plan.Model
+	everyone, groups := audience.Of(served)
+
+	// What a name of its own doesn't say, the model behind it does.
+	behind := catalog.described(model, served)
 
 	entry := Entry{Model: v1alpha1.Model{
 		Name:        model.Name,
-		DisplayName: model.DisplayName,
-		Description: model.Description,
-		Vendor:      model.Vendor,
-		Aliases:     catalog.aliases(model.Name),
-		Groups:      catalog.groups(served),
+		DisplayName: behind.DisplayName,
+		Description: behind.Description,
+		Vendor:      behind.Vendor,
+		Groups:      catalog.shownGroups(served),
 		Allowed:     allowed,
 		Everyone:    everyone,
 		GrantedTo:   groups,
 		Auto:        auto(model.Auto),
 		Metadata:    model.Metadata,
+		RouteRule:   plan.Rule,
+		RouteReason: plan.Reason,
 	}}
+
+	if model.Auto == nil && served != model.Name {
+		entry.Model.AliasOf = served
+	}
 
 	if entry.Model.Vendor == "" {
 		entry.Model.Vendor = known.Vendor(served)
 	}
 
-	entry.Targets = catalog.routes.Candidates(principal, served)
+	entry.Targets, _ = view.Targets(ctx, served)
 
 	for index, target := range entry.Targets {
 		upstream := catalog.settings.Upstreams[target.Upstream]
@@ -141,23 +179,54 @@ func (catalog *Catalog) entry(principal identity.Principal, model config.Model, 
 	}
 
 	if model.Auto != nil {
-		catalog.narrow(principal, &entry, model.Auto)
+		catalog.narrow(ctx, view, &entry, model.Auto)
 	}
 
 	return entry
+}
+
+// described returns the entry of the inventory with the display name, the
+// description and the vendor a name shows: its own, and the ones of the
+// model that answers it where it has none.
+func (catalog *Catalog) described(model config.Model, served string) config.Model {
+	if model.Auto != nil || served == model.Name {
+		return model
+	}
+
+	at := slices.IndexFunc(catalog.settings.Models, func(listed config.Model) bool { return listed.Name == served })
+	if at < 0 {
+		return model
+	}
+
+	behind := catalog.settings.Models[at]
+	if model.DisplayName != "" {
+		behind.DisplayName = model.DisplayName
+	}
+
+	if model.Description != "" {
+		behind.Description = model.Description
+	}
+
+	if model.Vendor != "" {
+		behind.Vendor = model.Vendor
+	}
+
+	return behind
 }
 
 // narrow makes the entry of an auto model say what holds for every model
 // the name can stand for: the smallest limits, and web search only if all
 // of them have it. A rule for a model the person may not use never picks
 // it, so it doesn't count.
-func (catalog *Catalog) narrow(principal identity.Principal, entry *Entry, auto *config.AutoModel) {
+func (catalog *Catalog) narrow(ctx context.Context, view *decide.View, entry *Entry, auto *config.AutoModel) {
 	for _, rule := range auto.Rules {
-		if !catalog.access.Allows(principal, rule.Model) {
+		if !view.Allows(ctx, rule.Model) {
 			continue
 		}
 
-		for index, target := range catalog.routes.Candidates(principal, rule.Model) {
+		targets, _ := view.Targets(ctx, rule.Model)
+
+		for index, target := range targets {
 			entry.Model.ContextWindow = smaller(entry.Model.ContextWindow, target.ContextWindow)
 			entry.Model.MaxOutput = smaller(entry.Model.MaxOutput, target.MaxOutput)
 
@@ -178,25 +247,12 @@ func (catalog *Catalog) configured(upstream, model string) config.UpstreamModel 
 	return config.UpstreamModel{}
 }
 
-func (catalog *Catalog) aliases(model string) []string {
-	var names []string
-
-	for alias, target := range catalog.settings.Aliases {
-		if target.Model == model {
-			names = append(names, alias)
-		}
-	}
-
-	slices.Sort(names)
-
-	return names
-}
-
-func (catalog *Catalog) groups(model string) []string {
+// shownGroups returns the model groups a model is in, without the groups
+// of everything, which say nothing about a model.
+func (catalog *Catalog) shownGroups(model string) []string {
 	var names []string
 
 	for _, name := range slices.Sorted(maps.Keys(catalog.settings.ModelGroups)) {
-		// A group of everything says nothing about a model.
 		patterns := catalog.settings.ModelGroups[name]
 		if match.Any(patterns, model) && !slices.Contains(patterns, "*") {
 			names = append(names, name)
@@ -279,8 +335,9 @@ func smaller(left, right int64) int64 {
 	return min(left, right)
 }
 
-// Find returns the entry of one model, by name or alias, without regard to
-// case. An alias that is listed is found as its own entry.
+// Find returns the entry of one model, by its name or by a name a rule
+// answers with it, without regard to case. A name that is listed is found
+// as its own entry.
 func Find(entries []Entry, name string) (Entry, bool) {
 	for _, entry := range entries {
 		if strings.EqualFold(entry.Model.Name, name) {

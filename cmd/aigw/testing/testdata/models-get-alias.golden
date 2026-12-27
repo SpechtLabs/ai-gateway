@@ -1,0 +1,2 @@
+MODEL  UPSTREAMS                                     ACCESS
+haiku  as claude-haiku-5-5, anthropic, vercel, mock  everyone

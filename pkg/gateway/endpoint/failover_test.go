@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -25,6 +28,8 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/endpoint"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/refused"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/policytest"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	identitymocks "github.com/spechtlabs/ai-gateway/pkg/identity/mocks"
@@ -53,13 +58,51 @@ type fleet struct {
 
 	// verifier knows the people. `eva` is in no group.
 	verifier *identitymocks.Verifier
+
+	// rules are the policies. A test replaces them to change a rule while
+	// the gateway runs.
+	rules *policy.Engine
+}
+
+// sessions remembers the model a name stood for in a session, as the
+// shared state does.
+type sessions struct {
+	mutex  sync.Mutex
+	models map[string]string
+}
+
+// AutoModel implements endpoint.AutoModels.
+func (sessions *sessions) AutoModel(_ context.Context, session, name, proposed string) (string, humane.Error) {
+	sessions.mutex.Lock()
+	defer sessions.mutex.Unlock()
+
+	if session == "" {
+		return proposed, nil
+	}
+
+	if kept, known := sessions.models[session+" "+name]; known {
+		return kept, nil
+	}
+
+	sessions.models[session+" "+name] = proposed
+
+	return proposed, nil
 }
 
 func principalOf(id string, groups ...string) identity.Principal {
 	return identity.Principal{ID: id, Groups: groups}
 }
 
+// newFleet builds a gateway where everybody may use every model, every
+// model takes the upstreams in the order of their names, and every format
+// may be translated.
 func newFleet(a, b answerFunc, change func(settings *config.Config), options ...execute.Option) *fleet {
+	return newRuledFleet(a, b, change, nil, options...)
+}
+
+// newRuledFleet is newFleet with policies of the test's own. A kind the
+// sources leave out has the rules of newFleet.
+func newRuledFleet(a, b answerFunc, change func(settings *config.Config), sources []string, options ...execute.Option) *fleet {
 	entries := func(name string) []config.UpstreamModel {
 		gpt := priced("gpt", name+"-gpt")
 		gpt.Formats = []string{"responses", "chat"}
@@ -68,9 +111,7 @@ func newFleet(a, b answerFunc, change func(settings *config.Config), options ...
 	}
 	settings := &config.Config{
 		Upstreams:   map[string]config.Upstream{"a": {Models: entries("a")}, "b": {Models: entries("b")}},
-		Routes:      []config.Route{{Models: []string{"*"}, Upstreams: []string{"a", "b"}}},
 		ModelGroups: map[string][]string{"all": {"*"}},
-		ModelAccess: config.ModelAccess{Default: []string{"all"}},
 		Budgets:     []config.Budget{{Name: "weekly", Window: config.Window{Type: config.WindowFixed, Every: "week", Start: "monday", Timezone: "UTC"}, Default: &config.Limit{Dollars: 40}}},
 		Models:      []config.Model{{Name: "gpt"}, {Name: "opus"}},
 		Failover:    config.Failover{Retries: config.FailureCounts{RateLimit: 1}, OpenAfter: config.FailureCounts{ServerError: 3}},
@@ -92,8 +133,9 @@ func newFleet(a, b answerFunc, change func(settings *config.Config), options ...
 
 	mux := http.NewServeMux()
 	fleet.verifier = &identitymocks.Verifier{Principals: map[string]identity.Principal{"eva": {ID: "test:eva"}}}
-	endpoint.New(fleet.verifier, decide.New(settings, gate, nil), executor, logger, tracer,
-		endpoint.WithRefusals(fleet.refusals)).Register(mux)
+	fleet.rules = rulesOf(settings, sources)
+	endpoint.New(fleet.verifier, decide.New(settings, fleet.rules, gate, nil), executor, logger, tracer,
+		endpoint.WithRefusals(fleet.refusals), endpoint.WithAutoModels(&sessions{models: map[string]string{}})).Register(mux)
 	fleet.handler = mux
 
 	return fleet
@@ -436,4 +478,29 @@ func TestChatUsage(t *testing.T) {
 	if !gjson.GetBytes(fleet.a.Calls()[0].Body, "stream_options.include_usage").Bool() || fleet.store.Settlements()[0].Event.Cost != 15 {
 		t.Errorf("sent %s, charged %d", fleet.a.Calls()[0].Body, fleet.store.Settlements()[0].Event.Cost)
 	}
+}
+
+// rulesOf compiles the sources, with the rules of newFleet for every kind
+// they leave out.
+func rulesOf(settings *config.Config, sources []string) *policy.Engine {
+	defaults := map[string]string{
+		"GatewayAccess@1":      policytest.Everyone,
+		"GatewayModel@1":       policytest.Route(slices.Sorted(maps.Keys(settings.Upstreams))...),
+		"GatewayTranslation@1": policytest.AnyFormat,
+	}
+
+	all := slices.Clone(sources)
+
+	for _, kind := range slices.Sorted(maps.Keys(defaults)) {
+		if !slices.ContainsFunc(sources, func(source string) bool { return strings.Contains(source, kind) }) {
+			all = append(all, defaults[kind])
+		}
+	}
+
+	engine, compileErr := policytest.Compiled(all...)
+	if compileErr != nil {
+		panic(compileErr.Display())
+	}
+
+	return engine
 }

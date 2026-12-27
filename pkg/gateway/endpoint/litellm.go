@@ -27,7 +27,7 @@ func (handler *Handler) offers(writer http.ResponseWriter, request *http.Request
 		return nil, false
 	}
 
-	return handler.decider.Offers(principal), true
+	return handler.decider.For(request.Context(), principal).Offers(request.Context()), true
 }
 
 // modelInfo answers LiteLLM's `GET /model/info`. The keys of a model's

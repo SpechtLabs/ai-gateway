@@ -322,19 +322,34 @@ No test of ours has run this against Entra ID or another real authorization serv
 ## Decide who may use it
 
 Without `mcp.groups`, everyone who can sign in may use every server.
-Groups work as they do for models:
+With groups, servers are grouped in the configuration, as models are, and a rule of the access policy gives a group to people:
 
 ```yaml
 mcp:
   groups:
-    common: [docs, git*]
+    common: [docs, "git*"]
     production: [deploy]
-  access:
-    default: [common]
-    restricted: [production]
-    grants:
-      - { group: sre, servers: [common, production] }
+  restrictedGroups: [production]
 ```
+
+```sigil
+policy gateway.access: GatewayAccess@1
+
+when "ci" not in user.groups {
+  servers(reason: everyone, groups: ["common"])
+}
+
+when "sre" in user.groups {
+  servers(reason: on_call, groups: ["production"])
+}
+```
+
+Every rule that applies adds its groups, and a person without a rule gets no server.
+A group under `restrictedGroups` is left out of wider groups, so a pattern such as `*` in `common` doesn't hand out `deploy`, and only a rule that names `production` does.
+[Give a group MCP servers](policies.md#give-a-group-mcp-servers) has the rest.
+
+For a server with `auth: exchange`, a rule can also name another audience for the token of some people, such as the group `sre`.
+That is a policy of the kind `GatewayServerRoute`, described under [Give a group another token audience at an MCP server](policies.md#give-a-group-another-token-audience-at-an-mcp-server).
 
 A person who may not use a server gets the same answer as for a server that doesn't exist.
 Blocking a user blocks their MCP requests on every replica within the two seconds it takes for inference.
@@ -343,7 +358,7 @@ Blocking a user blocks their MCP requests on every replica within the two second
 
 Groups decide who may use a server.
 A [Sigil](https://github.com/spechtlabs/sigil) policy of the kind `GatewayTool` decides about every single tool of it: who sees it, who may call it, and with which arguments.
-It lies in the directory `tool` of [`policies`](../reference/configuration.md#secrets-telemetry-and-policies), next to `request` and `secrets`.
+It lies in the tree of [`policies`](../reference/policies.md), in the repository's example as `policies/tool/main.sigil`.
 
 A policy is evaluated for every tool of a list, and again for every call.
 A tool that a rule denies for a list is left out of it, so a person doesn't see what they can't call.
@@ -419,10 +434,10 @@ aigw policy check policies
 aigw policy test policies
 ```
 
-`aigw policy eval --policy gateway.tool --input call.json policies/tool` shows which conditions led to a decision.
+`aigw policy eval --policy gateway.tool --input call.json policies` shows which conditions led to a decision.
 The input is a JSON object with the keys of the table, such as `{"server": {"name": "github"}, "tool": {"name": "merge_pull_request"}, "call": {"arguments": {"base": "main"}}}`.
 
-The default policy in `policies/tool` allows every tool and flags the calls of tools that are marked as destructive.
+The example policy in `policies/tool/main.sigil` allows every tool and flags the calls of tools that are marked as destructive.
 
 ## Limit how often tools are called
 

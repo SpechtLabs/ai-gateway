@@ -5,8 +5,21 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/policytest"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 )
+
+// smallForSales gives everybody every model, and sales the small ones only.
+const smallForSales = `policy test.access: GatewayAccess@1
+
+when "sales" not in user.groups {
+  models(reason: everyone, groups: ["all"])
+}
+
+when "sales" in user.groups {
+  models(reason: sales_plan, groups: ["small"])
+}
+`
 
 func TestAuto(t *testing.T) {
 	t.Parallel()
@@ -14,7 +27,6 @@ func TestAuto(t *testing.T) {
 	without := false
 	settings := &config.Config{
 		ModelGroups: map[string][]string{"all": {"*"}, "small": {"haiku", "sonnet", "auto"}},
-		ModelAccess: config.ModelAccess{Default: []string{"all"}, Grants: []config.Grant{{Group: "sales", Models: []string{"small"}}}},
 		Models: []config.Model{{Name: "opus"}, {Name: "sonnet"}, {Name: "haiku"}, {Name: "auto", Auto: &config.AutoModel{
 			Default: "sonnet",
 			Rules: []config.AutoRule{
@@ -23,7 +35,7 @@ func TestAuto(t *testing.T) {
 			},
 		}}},
 	}
-	decider := decide.New(settings, nil, nil)
+	decider := decide.New(settings, policytest.Engine(t, smallForSales, policytest.Route("main")), nil, nil)
 
 	cases := []struct {
 		name  string
@@ -49,13 +61,13 @@ func TestAuto(t *testing.T) {
 				principal.Groups = []string{tc.group}
 			}
 
-			if got, isAuto := decider.Auto(principal, "auto", tc.facts); !isAuto || got != tc.want {
+			if got, isAuto := decider.For(t.Context(), principal).Auto(t.Context(), "auto", tc.facts); !isAuto || got != tc.want {
 				t.Errorf("Auto() = %q, %v, want %q", got, isAuto, tc.want)
 			}
 		})
 	}
 
-	if _, isAuto := decider.Auto(identity.Principal{}, "opus", decide.Facts{}); isAuto {
+	if _, isAuto := decider.For(t.Context(), identity.Principal{}).Auto(t.Context(), "opus", decide.Facts{}); isAuto {
 		t.Error("a real model counts as an auto model")
 	}
 }

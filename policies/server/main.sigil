@@ -1,0 +1,12 @@
+// What an MCP server gets from the gateway.
+//
+// Without a rule, the server's `auth` setting from the configuration applies
+// to everyone. A rule names that same `auth` and can give some people another
+// token audience at a server with `auth: exchange`. A rule that names another
+// sign-in than the configured one refuses the call, and `aigw config validate`
+// reports it.
+//
+// when server.name == "deploy" and "sre" in user.groups {
+//   via(reason: act_as_the_person, auth: "exchange", audience: "api://deploy")
+// }
+policy gateway.server: GatewayServerRoute@1

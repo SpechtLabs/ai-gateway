@@ -6,10 +6,13 @@
 //	check.go    `aigw policy check`
 //	test.go     `aigw policy test`
 //	eval.go     `aigw policy eval`
+//	explain.go  `aigw policy explain`
+//	pack.go     `aigw policy pack`
 //
-// The verbs are those of the Sigil CLI, linked with the kinds and host
-// functions of the gateway. A policy therefore behaves here exactly as it
-// does in the server.
+// All verbs but `pack` are those of the Sigil CLI, linked with the kinds
+// and host functions of the gateway. A policy therefore behaves here
+// exactly as it does in the server. One tree holds the policies of every
+// kind, and each file says in its header which kind it is for.
 package policy
 
 import (
@@ -24,10 +27,10 @@ func NewCommand(optionFunctions ...Option) *cobra.Command {
 
 	cmd := support.Structural(&cobra.Command{
 		Use:   "policy",
-		Short: "Check, test and evaluate Sigil policies",
+		Short: "Check, test, explain and pack Sigil policies",
 	})
 
-	cmd.AddCommand(newCheckCommand(opts), newTestCommand(opts), newEvalCommand(opts))
+	cmd.AddCommand(newCheckCommand(opts), newTestCommand(opts), newEvalCommand(opts), newExplainCommand(opts), newPackCommand())
 
 	return cmd
 }

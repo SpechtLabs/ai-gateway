@@ -1,6 +1,7 @@
 package models
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,8 +13,8 @@ import (
 	"github.com/spechtlabs/ai-gateway/cmd/aigw/internal/support"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/config/explain"
-	"github.com/spechtlabs/ai-gateway/pkg/identity"
-	"github.com/spechtlabs/ai-gateway/pkg/routing/route"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/survey"
 )
 
 // listed is a row of the list of a configuration file.
@@ -69,7 +70,12 @@ func runGet(cmd *cobra.Command, opts *options, names []string) error {
 		return loadErr
 	}
 
-	rows := list(settings, names)
+	policies, policyErr := opts.application.Policies(cmd.Context(), settings)
+	if policyErr != nil {
+		return policyErr
+	}
+
+	rows := list(cmd.Context(), settings, policies, names)
 	if len(rows) == 0 {
 		return humane.New(fmt.Sprintf("%s has no model %q.", path, strings.Join(names, " ")), "Run `aigw models get --config "+path+"` for the list.")
 	}
@@ -146,8 +152,10 @@ func runOffered(cmd *cobra.Command, opts *options, named string, names []string)
 	return nil
 }
 
-func list(settings *config.Config, names []string) []listed {
-	routes := route.New(settings.Routes, settings.Upstreams)
+// list asks the rules about every model for a person without groups and
+// for the groups the configuration names.
+func list(ctx context.Context, settings *config.Config, policies *policy.Set, names []string) []listed {
+	asked := survey.New(settings, policies, nil)
 
 	var rows []listed
 
@@ -156,9 +164,19 @@ func list(settings *config.Config, names []string) []listed {
 			continue
 		}
 
-		row := listed{Name: model.Name, Upstreams: []string{}, Access: explain.Access(settings, model.Name).Value}
-		for _, target := range routes.Candidates(identity.Principal{}, model.Name) {
-			row.Upstreams = append(row.Upstreams, target.Upstream)
+		row := listed{Name: model.Name, Upstreams: []string{}, Access: explain.Access(ctx, settings, policies, model.Name, nil).Value}
+
+		plan, planErr := asked.Plan(ctx, policy.User{}, model.Name)
+		if planErr != nil {
+			row.Upstreams = append(row.Upstreams, "the rules can't be evaluated")
+		}
+
+		if plan.Model != model.Name {
+			row.Upstreams = append(row.Upstreams, "as "+plan.Model)
+		}
+
+		for _, step := range plan.Steps {
+			row.Upstreams = append(row.Upstreams, step.Upstream)
 		}
 
 		rows = append(rows, row)

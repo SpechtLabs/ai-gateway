@@ -153,13 +153,13 @@ These read the file and need no running gateway.
 
 | Command | Does |
 |---|---|
-| `aigw config validate` | Reports every problem in the file, and lists the groups its rules use. `--online` also asks the providers whether each model exists and where it runs |
+| `aigw config validate` | Reports every problem in the file, asks the policies the file names about every model, MCP server and budget, and lists the groups it asked for. A rule that names a model group, a group of MCP servers, an upstream or a budget the file doesn't have is an error, and so are a `serve` that ends in a name `models` doesn't have, a loop of names or a chain of more than four that starts at a name under `models`, and a rule for an MCP server that names another sign-in than the configured one. A model that no rule routes and a pair of formats that no rule names are warnings. It exits with 1 on an error. `--group` names a further group to ask for. `--online` also asks the providers whether each model exists and where it runs |
 | `aigw config resolve` | Asks the providers for model strings, prices and sizes, and writes the lock file next to the configuration. `--public` uses public price lists only, without a login. `--force` writes the file although something is missing |
 | `aigw config bundle` | Checks the configuration and prints it with its lock file as one file, for a gateway that reads its configuration from a bucket |
-| `aigw config diff <old configuration>` | Shows who gains or loses models, whose budget changes, and what runs elsewhere, compared with the configuration `--config` names |
-| `aigw config schema` | Prints a JSON Schema of the file, for editors. Every key has its description, its default if it has one, and its allowed values if they are fixed, all taken from the code. A value with a short form, such as an alias that is a name or a block and a limit that is an amount or `unlimited`, is described in each form, and `${NAME}` is accepted wherever a value is no text |
-| `aigw models get [model]` | Without a configuration file, lists the models the gateway offers you; `--gateway` picks another gateway. With `--config`, lists the models of the file, where they run and who may use them. Also `aigw models list` |
-| `aigw models explain <model>` | Shows where every value of a model comes from. `--upstream <name>` narrows it to one upstream |
+| `aigw config diff <old configuration>` | Shows who gains or loses models, whose budget changes, and what runs elsewhere, under another retention or at another price, compared with the configuration `--config` names and its policies. `--old-policies` names the older policies if the older configuration doesn't, and `--group` adds a group to compare for |
+| `aigw config schema` | Prints a JSON Schema of the file, for editors. Every key has its description, its default if it has one, and its allowed values if they are fixed, all taken from the code. A value with a short form, such as a limit that is an amount or `unlimited`, is described in each form, and `${NAME}` is accepted wherever a value is no text |
+| `aigw models get [model]` | Without a configuration file, lists the models the gateway offers you; `--gateway` picks another gateway. With `--config`, lists the models of the file, where they run and who may use them by the rules of its policies. Also `aigw models list` |
+| `aigw models explain <model>` | Shows where every value of a model comes from. The lines `route` and `access` name the rule as `policies (file:line, reason)`. `--upstream <name>` narrows it to one upstream |
 
 An editor with the YAML language server shows the descriptions and marks unknown keys once the file names the schema in its first line:
 
@@ -175,19 +175,28 @@ development: false
 ## Work with policies
 
 `aigw policy` is the [Sigil](https://github.com/spechtlabs/sigil) command line with the gateway's kinds and functions built in, so a policy behaves here as it does in the server.
-It knows the three kinds `GatewayRequest`, `SecretFinding` and `GatewayTool`, which lie in the directories `request`, `secrets` and `tool` of the path you give it.
+It knows the [eight kinds](policies.md#the-kinds) and reads every `.sigil` file below the paths you give it, whatever the layout.
+The flags of `aigw` don't apply to these commands: `--config` is Sigil's own configuration file here.
 
 | Command | Does |
 |---|---|
-| `aigw policy check [path...]` | Parses and type-checks the policies |
+| `aigw policy check [path...]` | Parses and type-checks every policy and module, compiles them, and reports lints. `--roots <kind>` narrows it to one kind |
 | `aigw policy test [path...]` | Runs the cases in the `*_test.yaml` files next to the policies. `--run <expression>` picks cases by name, `-v` lists every case |
-| `aigw policy eval [path...]` | Evaluates one policy against an input from `--input` or stdin, and prints the decision with the conditions that led to it. `--policy <name>` picks the policy |
+| `aigw policy eval [path...]` | Evaluates a policy against an input from `--input` or stdin, and prints every decision with the conditions that led to it. `--policy <name>` picks one policy, and `--roots <kind>` evaluates all policies of a kind together, as the gateway does |
+| `aigw policy explain [path...]` | Lists the decisions a policy can make, each with its conditions, with every invoked policy written out. `--policy <name>` picks one |
+| `aigw policy pack <directory>` | Compiles every policy of a directory and writes them as one zip file for the setting `policies`. The same policies always give the same file, and test files stay out. `--out <file>` names it, `policies.zip` by default |
 
 ```bash
 aigw policy check policies
 aigw policy test policies
-aigw policy eval --policy gateway.tool --input call.json policies/tool
+aigw policy eval --policy gateway.models --input model.json policies
+aigw policy eval --roots GatewayAccess --input person.json policies
+aigw policy pack policies --out build/policies.zip
 ```
+
+The input of `eval` is a JSON or YAML object with one key per input of the kind, such as `{"user": {"groups": ["engineering"]}, "model": {"name": "claude-fable-5-2"}}`.
+A key the kind doesn't have is an error, and a missing one reads as empty.
+[Decide with policies](../guides/policies.md#explain-a-decision) shows the output.
 
 ## Look at usage
 
@@ -300,7 +309,7 @@ Prints the gateway's Grafana dashboard, to import or to provision from a file.
 |---|---|
 | `aigw users list` | Lists the people the gateway knows: who sent a request, and who the identity provider sent by SCIM. `--search` narrows it down by name, ID, user name, external ID or email |
 | `aigw users show <id>` | Shows one person: whether they are active and blocked, their groups, and when the identity provider last changed them |
-| `aigw groups list` | Lists the groups rules can name, with their source, their members and the places in the configuration that name them |
+| `aigw groups list` | Lists the groups rules can name, with their source, their members, and the places that name them: keys of the configuration, and rules of the policies as kind and `file:line` |
 | `aigw groups show <group>` | Shows one group and the people in it. Name it by its ID, by the ID the identity provider has for it, or by its name |
 
 The verb is `get` as for the other commands, and `list`, `ls` and `show` are other names for it.

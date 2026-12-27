@@ -119,7 +119,7 @@ func (watcher *Watcher) load(ctx context.Context, name string, load Load) humane
 	if loadErr := load(document.Content); loadErr != nil {
 		// Trying the same version again would fail again.
 		watcher.failed[name] = document.Version
-		watcher.logger.Ctx(ctx).Error("a published document can't be used, the previous version stays", zap.String("document", name),
+		watcher.logger.Ctx(ctx).Error("a published document can't be used: the replica decides with the version it had, and one that has none stays not ready", zap.String("document", name),
 			zap.String("version", document.Version), zap.Error(loadErr))
 
 		return nil

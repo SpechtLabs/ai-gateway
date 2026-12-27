@@ -1870,7 +1870,7 @@ components:
           type: string
           format: date-time
         usedBy:
-          description: "UsedBy are the places in the configuration that name the group, such as `modelAccess.grants`."
+          description: "UsedBy are the places that name the group: keys of the configuration such as `auth.adminGroups`, and rules of the policies by their kind, file and line, such as `access access/main.sigil:13`."
           type: array
           items:
             type: string
@@ -2629,6 +2629,8 @@ components:
           $ref: '#/components/schemas/DecisionReason'
         allowed:
           $ref: '#/components/schemas/DecisionReason'
+        routed:
+          $ref: '#/components/schemas/DecisionReason'
         candidates:
           description: "Candidates are the providers of the model in the order of its route. The list is empty for a request from before the gateway kept this."
           type: array
@@ -2920,12 +2922,12 @@ components:
           description: "Vendor is who made the model, such as `Anthropic`."
           type: string
         aliases:
-          description: "Aliases are other names that reach this model."
+          description: "Aliases are other names of the model list that a rule answers with this model for the caller."
           type: array
           items:
             type: string
         aliasOf:
-          description: "AliasOf is set for an alias that is listed as an entry of its own, and names the model behind it. Access, limits, price and route are those of that model."
+          description: "AliasOf is set for a name that a rule answers with another model for the caller, and names that model. Access, limits, price and route are those of that model."
           type: string
         groups:
           description: "Groups are the model groups it is in. Budgets and access name them."
@@ -2975,6 +2977,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ModelRoute'
+        routeRule:
+          description: "RouteRule is the place of the rule that routes the model for the caller, as `file:line`, and RouteReason the reason it states. Both are empty when no rule routes it."
+          type: string
+        routeReason:
+          description: "RouteReason is the reason the rule states."
+          type: string
         metadata:
           description: "Metadata is passed on from the configuration."
           type: object

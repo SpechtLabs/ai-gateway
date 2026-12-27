@@ -1,0 +1,12 @@
+claude-opus-5-5 at mock
+  price.input         4                                           config
+  price.output        20                                          config
+  price.cacheRead     0.2                                         config
+  price.cacheWrite    5                                           config
+  price.cacheWrite1h  8                                           config
+  residency           global                                      config
+  serve               claude-opus-5 is answered by another model  policies (models/main.sigil:6, short_name)
+  model               claude-opus-5-5                             policies (models/main.sigil:6)
+  route               anthropic, then vercel, then mock           policies (models/main.sigil:11, anthropic_first)
+  retention           no rule                                     default
+  access              everyone but sales                          policies

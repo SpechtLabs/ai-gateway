@@ -1,0 +1,7 @@
+roots: GatewayServerRoute
+cases:
+  - name: without a rule the configured sign-in of the server applies
+    input:
+      user: { id: "entra:eva", groups: [sre] }
+      server: { name: deploy, groups: [production], auth: user }
+    expect: { decision: configured, reason: no_rule_matched }

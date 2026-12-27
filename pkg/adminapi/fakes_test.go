@@ -171,7 +171,7 @@ func (fakeCallers) Authenticate(request *http.Request) (session.Caller, humane.E
 
 type fakeCatalog struct{}
 
-func (fakeCatalog) Models(_ identity.Principal, everything bool) []hub.Entry {
+func (fakeCatalog) Models(_ context.Context, _ identity.Principal, everything bool) []hub.Entry {
 	entries := []hub.Entry{{
 		Model: v1alpha1.Model{Name: "opus", Allowed: true, Route: []v1alpha1.ModelRoute{{Upstream: "bedrock", Type: "bedrock", ModelID: "o"}, {Upstream: "foundry", Type: "foundry", ModelID: "g"}}},
 		Targets: []routing.Target{
@@ -206,12 +206,12 @@ type world struct {
 	stored  memory
 }
 
-func newBook() *budget.Book {
-	return budget.New([]config.Budget{
+func newBook() *budget.Ruled {
+	return budget.NewRuled(budget.New([]config.Budget{
 		{Name: "weekly", Window: config.Window{Type: config.WindowFixed, Every: "week", Start: "monday", Timezone: "UTC"}, Default: &config.Limit{Dollars: 100}},
 		{Name: "session", Window: config.Window{Type: config.WindowSession, Duration: 5 * time.Hour}, Default: &config.Limit{Dollars: 10}},
 		{Name: "free", Window: config.Window{Type: config.WindowFixed, Every: "day", Timezone: "UTC"}, Default: &config.Limit{Unlimited: true}},
-	}, nil)
+	}, nil), nil)
 }
 
 func newWorld(options ...Option) *world {

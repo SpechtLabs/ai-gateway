@@ -34,20 +34,32 @@ The name is historical: it is a window per person, and not one per conversation.
 
 For each budget, the gateway takes the first of these that exists:
 
-1. The person's own limit, from `limits` or from the limits file, whether it is higher or lower than their group's.
-1. The highest limit among the person's groups.
+1. The person's own limit from the limits file, whether it is higher or lower than what a rule gives.
+1. The highest limit among the rules of the [budget policy](../reference/policy-gateway-budget.md) that apply to the person, where `unlimited` is higher than every amount.
 1. `default`.
 
-A budget without a `default` applies only to the people and groups it lists.
+A budget without a `default` applies only to the people a rule or the limits file names.
 `unlimited` switches a budget off for someone, and `0` closes the models it covers.
 
 That gives you the unusual cases without new concepts.
-To put one person on a monthly window, set them to `unlimited` in the weekly budget and list them in a monthly budget that has no default.
+To put one person on a monthly window, set them to `unlimited` in the weekly budget and give them a limit in a monthly budget that has no default.
+The example policy does this for pipelines:
 
-A limit can name a person by sign-in name or by the ID from `userClaim`.
-Spend is stored under the ID, so a changed name doesn't reset it; a limit written with the old name stops matching, though, so use IDs for limits that matter.
+```sigil
+when "ci" in user.groups {
+  unlimited(reason: pipelines_have_a_monthly_budget, budget: "session")
+  unlimited(reason: pipelines_have_a_monthly_budget, budget: "weekly")
+}
 
-**Temporary grants** are the one budget action outside the configuration.
+when user.id == "github-actions:example-org/code-review" {
+  limit(reason: review_pipeline, budget: "pipelines", dollars: 2000)
+}
+```
+
+A rule can name a person by `user.name` or by `user.id`, the ID from `userClaim`.
+Spend is stored under the ID, so a changed name doesn't reset it; a rule written with the old name stops matching, though, so use IDs for limits that matter.
+
+Temporary grants are the one budget action outside the configuration and the policies.
 An admin adds dollars to one person's budget until the current window ends, with a reason, and the audit log keeps who did it.
 
 ## What a request costs

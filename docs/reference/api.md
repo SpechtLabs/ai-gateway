@@ -97,7 +97,7 @@ Fields, content block types, tool types and events it has never heard of therefo
 
 | Part | Passed on | Changed |
 |---|---|---|
-| Request body | Every byte, including spacing and unknown fields | `model` gets the provider's name. Parameters listed in `dropParams` are removed, and [the reasoning effort for a model that doesn't reason](../understanding/failover.md#parameters-a-model-refuses). Requests to OpenAI formats get `store: false` |
+| Request body | Every byte, including spacing and unknown fields | `model` gets the provider's name. Parameters that a [`drop` rule](policy-gateway-translation.md) names are removed, and [the reasoning effort for a model that doesn't reason](../understanding/failover.md#parameters-a-model-refuses). Requests to OpenAI formats get `store: false` |
 | Request headers | `Anthropic-Version` and every `Anthropic-Beta` | Everything else stays at the gateway, your token above all. On Bedrock the betas move into the body, [below](#betas) |
 | Answer headers | All of them | `Content-Length` |
 | Stream | Every event, comment and line end, sent on as it arrives | Encrypted reasoning is sealed if `sealing` is on, so that it can move to another provider |
@@ -146,7 +146,7 @@ When a search finds new tools, the tool list grows, and the provider's cache sta
 A request in another format than its provider's is translated, which keeps what both formats can say and reports the rest in the usage event.
 
 Models under `retention: none` are the exception to passing unknown fields on: there the gateway refuses request fields and tool types it doesn't know to work with zero data retention.
-After you have checked a new one with the provider, name it in `allow` of the data policy.
+After you have checked a new one with the provider, name it in `allow` of a [`require` rule](policy-gateway-model.md#decisions).
 
 ## Usage and administration
 

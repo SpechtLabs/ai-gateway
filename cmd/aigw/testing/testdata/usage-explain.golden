@@ -1,7 +1,8 @@
 Model:      claude-opus-5-5
 Asked for:  opus
-Renamed:    `opus` is an alias of claude-opus-5-5.
-Allowed:    The group engineering may use the model group general.
+Renamed:    The rule at models/main.sigil:6 (short_name) answers the name with "claude-opus-5-5".
+Allowed:    The rule at access/main.sigil:6 (everyone) grants the models of "general".
+Routed:     The rule at models/main.sigil:11 (anthropic_first) says where the model runs, and in which order.
 Stored:     Nothing. A rule said that nobody may store this request, so only providers that keep nothing could run it.
 
 Providers, in the order of the route:

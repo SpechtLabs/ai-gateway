@@ -26,6 +26,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/endpoint"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/policytest"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/secret"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
@@ -65,6 +66,41 @@ func priced(model, identifier string) config.UpstreamModel {
 	return config.UpstreamModel{Model: model, ID: identifier, Price: config.Price{Rates: config.Rates{Input: &one, Output: &one, CacheRead: &one, CacheWrite: &one, CacheWrite1h: &one}}}
 }
 
+// The rules of the gateway of these tests: everybody but sellers has the
+// group `all`, engineers also the restricted model, `best` stands for it, it must not be
+// stored, and the small model takes fewer parameters.
+const (
+	gatewayAccess = `policy test.access: GatewayAccess@1
+
+when "sales" not in user.groups {
+  models(reason: everyone, groups: ["all"])
+}
+
+when "engineering" in user.groups {
+  models(reason: engineers, groups: ["fable"])
+}
+
+when "sales" in user.groups {
+  models(reason: sellers, groups: ["haiku"])
+}
+`
+
+	gatewayModels = `policy test.models: GatewayModel@1
+
+match model.name {
+  "best" => serve(reason: short_name, as: "fable")
+  "fable" => route(reason: must_not_be_stored, via: [Step(upstream: "main")], retention: none)
+  like "*" => route(reason: every_model, via: [Step(upstream: "main")])
+}
+`
+
+	gatewayTranslation = policytest.AnyFormat + `
+when model.name == "haiku" {
+  drop(reason: the_model_rejects_it, params: ["temperature", "output_config.effort", "thinking.display"])
+}
+`
+)
+
 func newGateway(t *testing.T, answer func(ctx context.Context, call provider.Call) (*provider.Response, humane.Error), options ...endpoint.Option) *gateway {
 	t.Helper()
 
@@ -73,16 +109,10 @@ func newGateway(t *testing.T, answer func(ctx context.Context, call provider.Cal
 
 	settings := &config.Config{
 		Upstreams: map[string]config.Upstream{"main": {
-			Models:     []config.UpstreamModel{opus, priced("fable", ""), priced("haiku", "")},
-			DropParams: []config.DropRule{{Models: []string{"haiku"}, Params: []string{"temperature", "output_config.effort", "thinking.display"}}},
+			Models: []config.UpstreamModel{opus, priced("fable", ""), priced("haiku", "")},
 		}},
-		Routes:       []config.Route{{Models: []string{"*"}, Upstreams: []string{"main"}}},
-		DataPolicies: []config.DataPolicy{{Models: []string{"fable"}, Retention: "none"}},
-		ModelGroups:  map[string][]string{"all": {"*"}, "fable": {"fable"}, "haiku": {"haiku"}},
-		ModelAccess: config.ModelAccess{Default: []string{"all"}, Restricted: []string{"fable"}, Grants: []config.Grant{
-			{Group: "engineering", Models: []string{"all", "fable"}}, {Group: "sales", Models: []string{"haiku"}},
-		}},
-		Aliases: map[string]config.Alias{"best": {Model: "fable"}},
+		ModelGroups:           map[string][]string{"all": {"*"}, "fable": {"fable"}, "haiku": {"haiku"}},
+		RestrictedModelGroups: []string{"fable"},
 		Models: []config.Model{
 			{Name: "fable"},
 			{Name: "opus", DisplayName: "Opus", Description: "For hard problems.", Metadata: map[string]any{"setup": map[string]any{"priority": 5}, "priority": 300, "codex": map[string]any{"responses_lite": true}}},
@@ -105,7 +135,7 @@ func newGateway(t *testing.T, answer func(ctx context.Context, call provider.Cal
 	executor := execute.New(stateotel.New(gateway.store, tracer), providers, "replica", execute.WithLogger(logger))
 
 	mux := http.NewServeMux()
-	endpoint.New(gateway.verifier, decide.New(settings, gateway.gate, nil), executor, logger, tracer, append(options, endpoint.WithBodyLimits(4096, 4096))...).Register(mux)
+	endpoint.New(gateway.verifier, decide.New(settings, policytest.Engine(t, gatewayAccess, gatewayModels, gatewayTranslation), gateway.gate, nil), executor, logger, tracer, append(options, endpoint.WithBodyLimits(4096, 4096))...).Register(mux)
 	gateway.handler = mux
 
 	return gateway

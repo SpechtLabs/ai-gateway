@@ -24,7 +24,7 @@ export function GroupsView() {
     <>
       <PageHeader
         title="Groups"
-        description="The groups a rule in the configuration can name. The identity provider sends some, the others are roles in the tokens people sign in with."
+        description="The groups a rule can name. The identity provider sends some, the others are roles in the tokens people sign in with."
       />
       <Result from={groups} rows={8}>
         {({ items }) =>
@@ -102,7 +102,10 @@ function GroupTable({ groups, now }: { groups: Group[]; now: number }) {
   );
 }
 
-/** The places in the configuration that name a group, each a link to its line. */
+/** A rule of a policy, as the API names it: the kind, then `file:line`. A key of the configuration has no space. */
+const isRule = (place: string) => place.includes(" ");
+
+/** The places that name a group. A key of the configuration links to its line, and a rule of a policy is text. */
 export function UsedBy({ places }: { places: string[] }) {
   if (places.length === 0) return <span className="text-muted-foreground">No rule</span>;
   return (
@@ -110,9 +113,13 @@ export function UsedBy({ places }: { places: string[] }) {
       {places.map((place, index) => (
         <Fragment key={place}>
           {index > 0 && ", "}
-          <Link href={configHref(place)} className="link font-mono text-sm break-words">
-            {place}
-          </Link>
+          {isRule(place) ? (
+            <span className="font-mono text-sm break-words">{place}</span>
+          ) : (
+            <Link href={configHref(place)} className="link font-mono text-sm break-words">
+              {place}
+            </Link>
+          )}
         </Fragment>
       ))}
     </span>

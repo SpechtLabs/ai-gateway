@@ -86,9 +86,9 @@ class Failure extends Error {
 /** Where the mock's configuration names each group. */
 const usedBy: Record<string, string[]> = {
   admin: ["auth.adminGroups"],
-  engineering: ["budgets.weekly", "modelAccess.grants"],
-  platform: ["modelAccess.grants"],
-  security: ["modelAccess.grants"],
+  engineering: ["access access/main.sigil:21", "budget budget/main.sigil:10"],
+  platform: ["access access/main.sigil:29"],
+  security: ["access access/main.sigil:25"],
 };
 
 /** Every group with its people: the ones the identity provider sent, then the roles only tokens name. */
@@ -306,7 +306,7 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
 
   // Whether this gateway keeps prompts and answers, and whether the caller may read them.
   const keeps = cookies.mock_content !== "off";
-  // A request under a data policy that keeps nothing is never stored. Of the rest, only an admin among the content readers may read; the person who sent a request may not read it back here either.
+  // A request that a rule puts under `retention: none` is never stored. Of the rest, only an admin among the content readers may read; the person who sent a request may not read it back here either.
   const flagged = (event: UsageEvent): UsageEvent => {
     if (!keeps) return event;
     // The states a person rarely meets can be asked for: mock_content=expired, pending or lost.
@@ -704,8 +704,7 @@ function route(data: MockData, request: MockRequest, now: number): unknown {
       const warnings = empty
         ? []
         : [
-            "budgets.weekly: user-a@example.com never signed in. Check the name, or use the object ID.",
-            "modelAccess.grants: nobody has the group platform. Check the name, or assign people to it at the identity provider.",
+            "auth.viewerGroups: nobody has the group viewer. The identity provider sent no group with this name or ID, and nobody who sent a request has it as a role. Check the name, or use the ID the identity provider has for the group.",
           ];
       return { yaml: configYAML, warnings } satisfies Config;
     }

@@ -90,23 +90,16 @@ upstreams:
     quota: { source: auto, newSessionsUntil: 80%, runningSessionsUntil: 95% }
     models:
       - { model: minimax-m2.5, id: minimax.minimax-m2.5 }   # has no global profile
-    dropParams:
-      - { models: ["gpt-5*", "gpt-6*"], params: [tool_choice] }
-      - { models: ["claude-*", glm-5.3, minimax-m2.5], clients: [codex], params: [parallel_tool_calls] }
   bedrock-zdr:                           # own AWS account, retention mode none
     type: bedrock
     region: us-east-1
     role: "arn:aws:iam::<zdr-account>:role/aigw"
     profileScope: global
     residency: global
-    dropParams:
-      - { clients: [codex], params: [parallel_tool_calls] }
   foundry-claude:
     type: foundry
     resource: "<claude-resource>"
     residency: global
-    dropParams:
-      - { clients: [codex], params: [parallel_tool_calls] }
   foundry-gpt: { type: foundry, resource: "<gpt-resource>", residency: global, quota: { source: auto } }
   foundry-decision: { type: foundry, resource: "<decision-resource>", residency: global, failover: off }
   foundry-models:
@@ -132,8 +125,6 @@ upstreams:
       user: "ocid1.user.oc1..<id>"
       fingerprint: "12:34:56:78:90:ab:cd:ef:12:34:56:78:90:ab:cd:ef"
       privateKey: "gcp-sm://<project>/aigw-oci-key"   # PEM, without a passphrase
-    dropParams:
-      - { params: [reasoning_effort, reasoning.effort] }
     models:
       - model: grok-4.7
         id: xai.grok-4.7
@@ -147,26 +138,12 @@ upstreams:
     project: "ocid1.generativeaiproject.oc1.iad.<id>"
     residency: us
     signing: *oracle-signing
-    dropParams:
-      - { params: [reasoning_effort, reasoning.effort] }
     models:
       - model: qwen3.8-27b
         id: "ocid1.generativeaiendpoint.oc1.iad.<id>"   # the endpoint on the cluster
         formats: [responses]             # Oracle documents dedicated endpoints for Responses only
         price: free                      # the cluster is paid by the hour
         limits: { contextWindow: 262144, maxOutput: 131072 }
-
-routes:                                  # first match wins, upstreams in order of preference
-  - { models: ["claude-fable-*"], upstreams: [bedrock-zdr] }
-  - { models: ["claude-*"], upstreams: [bedrock, foundry-claude] }
-  - { models: [gpt-6.1-sol], upstreams: [bedrock, foundry-gpt] }   # Azure takes what Bedrock's quota can't
-  - { models: [gpt-5.6-luna], upstreams: [foundry-gpt] }
-  - { models: ["gpt-*"], upstreams: [bedrock] }      # add foundry-gpt here for failover
-  - { models: [ergo-1.0, kimi-k3, glm-5.3, minimax-m2.5], upstreams: [bedrock] }
-  - { models: ["grok-*"], upstreams: [oracle, foundry-models] }
-  - { models: ["deepseek-*", kimi-k3.1-pro], upstreams: [foundry-models] }
-  - { models: [qwen3.8-27b], upstreams: [oracle-dedicated] }
-  - { models: [decision-1], upstreams: [foundry-decision] }
 
 failover:                                # the thresholds used today
   retries: { rateLimit: 1, serverError: 1, timeout: 0, auth: 0 }
@@ -207,21 +184,9 @@ mcp:                                     # MCP servers behind the gateway's sign
   groups:
     common: [docs, github]
     # production: [deploy]
-  access:                                # works like `modelAccess` below
-    default: [common]
-    # restricted: [production]           # only for a group that names it
-    # grants:
-    #   - { group: sre, servers: [common, production] }
-
-# --- Rules about data -------------------------------------------------------
-
-dataPolicies:                            # every matching rule applies, the strictest wins
-  - { models: ["claude-fable-*"], retention: none }
-  # Under `retention: none` the gateway refuses request fields and tool types
-  # it doesn't know to work with zero data retention. Once you have checked a
-  # new one with the provider, allow it here. No new release is needed.
-  # - { models: ["claude-fable-*"], retention: none, allow: [future_field, "new_tool_*"] }
-  # - { groups: [eu-only], residency: eu }
+  # restrictedGroups: [production]       # a pattern such as `*` doesn't give these; only a rule that names the group does
+  # Who may use which group of servers is a rule in ../policies/access, and a
+  # rule in ../policies/server can pick how one person signs in to a server.
 
 # --- Who may use what -------------------------------------------------------
 
@@ -232,38 +197,29 @@ modelGroups:
   daybreak: ["gpt-daybreak-*"]
   general: ["*"]                         # restricted groups stay out, see below
 
-modelAccess:
-  restricted: [fable, daybreak]          # only for a group that names them
-  default: [general]                     # people that no grant below matches
-  grants:
-    - { group: engineering, models: [general, fable] }
-    - { group: security, models: [general, daybreak] }
-    - { group: sales, models: [sonnet, haiku] }
-    # Pipelines and applications: every token of the organisation is in the
-    # group `ci`, which gets nothing. Only the ones named here get models.
-    - { group: ci, models: [] }
-    # With several issuers, a user is written with the name of theirs.
-    - { user: "github-actions:example-org/code-review", models: [sonnet] }
-    - { user: "github-actions:example-org/release-notes", models: [haiku] }
+# A group such as `general` covers every model by its pattern. The models of
+# a restricted group are left out of it: only a rule that names the
+# restricted group itself gives them.
+restrictedModelGroups: [fable, daybreak]
 
-budgets:                                 # US dollars per user
+# What a person may spend, in US dollars per user. The budgets, their windows
+# and their defaults are here. Who gets another limit is a rule in
+# ../policies/budget. For one person and budget, the first of these counts:
+#
+#   1. their row in the `userLimits` file
+#   2. the highest limit a rule gives them, where `unlimited` beats any amount
+#   3. the `default` here
+#
+# A budget without any of the three doesn't apply to the person.
+budgets:
   - name: session
     window: { type: session, duration: 5h }
     default: 25
-    limits:
-      - { group: ci, limit: unlimited }  # pipelines have the monthly budget below
   - name: weekly
     window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
     default: 150
-    limits:
-      - { group: engineering, limit: 600 }
-      - { user: "entra:<object-id>", limit: 5000 }
-      - { group: ci, limit: unlimited }
-  - name: pipelines                      # no default: only for the ones listed
+  - name: pipelines                      # no default: only for the ones a rule names
     window: { type: fixed, every: month, timezone: Europe/Berlin }
-    limits:
-      - { user: "github-actions:example-org/code-review", limit: 2000 }
-      - { user: "github-actions:example-org/release-notes", limit: 100 }
   - name: fable-weekly
     models: fable
     window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
@@ -274,22 +230,22 @@ spendAlerts:                             # everyone together
 
 secrets: { mode: flag }                  # flag | enforce. Start with flag
 telemetry: { content: none }
-policies: ./policies
+
+# The rules of the gateway: a directory or a zip file of `.sigil` files. They
+# decide who may use which models and MCP servers (access), where a model
+# runs, which name stands for another model and what has to be proven about
+# data (models), which format may reach which upstream and what is left out
+# (translation), what a person may spend (budget), and how a person signs in
+# to an MCP server (server). This file says what exists; the rules name it.
+# `aigw config validate` asks the rules about everything in this file and
+# reports what they name that isn't here. The path is relative to this file:
+# here it names the examples in `policies/` of the repository, which belong
+# to this configuration.
+policies: ../policies
 
 # --- The models on offer ----------------------------------------------------
 # Only models listed here exist. Names, prices and context windows of the
 # providers are looked up. `metadata` is for client tools.
-
-aliases:
-  claude-opus-5: claude-opus-5-5
-  # An alias with a name for people or metadata of its own is listed like a
-  # model, marked as an alias of its target:
-  #
-  #   opus:
-  #     model: claude-opus-5-5
-  #     displayName: Opus (latest)
-  #     metadata: { tier: large }
-  deepseek-v4.1-flash: deepseek-v4.1-flash-1017
 
 # What the gateway tells Claude Code, Codex and `aigw setup` about itself.
 clients:
@@ -305,6 +261,18 @@ models:
   # `description` and `vendor` show up in the model hub and in the pickers
   # of Claude Code and Codex. In `metadata`, `priority` orders the list of
   # Codex and `defaultFor: [codex]` makes a model its default.
+  #
+  # A name that a rule answers with another model (`serve` in
+  # ../policies/models) works without an entry here. Give it one, with nothing
+  # but what it should show, and it is listed like a model, marked as a name
+  # of the model that answers:
+  #
+  #   - name: opus
+  #     displayName: Opus (latest)
+  #     metadata: { tier: large }
+  #
+  # Access, price, limits and budgets are always those of the model that
+  # answers, and a session keeps the model its name stood for when it started.
   - name: claude-fable-5-2
     displayName: Claude Fable 5.2
     description: For the hardest reasoning and long agentic work.

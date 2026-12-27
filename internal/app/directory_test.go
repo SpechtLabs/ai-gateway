@@ -14,13 +14,11 @@ const inferenceBody = `{"model":"claude-haiku-5-5","max_tokens":64,"messages":[{
 func provisioned(t *testing.T, create string) *gateway {
 	t.Helper()
 
-	return startWith(t, func(content string) string {
-		content = strings.Replace(content, `modelAccess: { default: [general] }`,
-			`modelAccess: { default: [], restricted: [general], grants: [{ group: engineers, models: [general] }] }`, 1)
+	return startRuled(t, func(content string) string {
 		content = strings.Replace(content, "auth:\n", "auth:\n  users: { create: "+create+", serviceAccounts: [robot] }\n", 1)
 
 		return content + "scim: { issuer: mock, tokens: [\"env://TEST_SCIM_TOKEN\"] }\n"
-	})
+	}, onlyEngineers)
 }
 
 // scim sends one SCIM request and returns the status and the decoded answer.
@@ -148,13 +146,11 @@ func TestAllLetsInOnlyTheProvisioned(t *testing.T) { //nolint:paralleltest // It
 // sign in, which groups there are and which rules name them, and it refuses
 // a disabled account with the code the inference API uses.
 func TestAllShowsWhoWasProvisioned(t *testing.T) { //nolint:paralleltest // It starts a gateway on the shared test Valkey.
-	running := startWith(t, func(content string) string {
-		content = strings.Replace(content, `modelAccess: { default: [general] }`,
-			`modelAccess: { default: [], restricted: [general], grants: [{ group: engineers, models: [general] }, { group: nobody-has-this, models: [general] }] }`, 1)
+	running := startRuled(t, func(content string) string {
 		content = strings.Replace(content, "auth:\n", "auth:\n  adminGroups: [admins]\n", 1)
 
 		return content + "scim: { issuer: mock, tokens: [\"env://TEST_SCIM_TOKEN\"] }\n"
-	})
+	}, onlyEngineers)
 
 	status, admin := running.send(t, http.MethodGet, running.mock+"/token?user=root&name=root&groups=admins", "", "", "")
 	if status != http.StatusOK {
@@ -231,9 +227,9 @@ func TestAllShowsWhoWasProvisioned(t *testing.T) { //nolint:paralleltest // It s
 
 	sees("someone who never signed in can be read", "/api/v1/users/scim:"+grace, `"source":"scim"`)
 	sees("the group says who uses it", "/api/v1/groups",
-		`"id":"`+group+`","externalId":"9f6c1b1e-0000-4000-8000-000000000001","name":"engineers","source":"scim","members":1`, `"usedBy":["modelAccess.grants"]`)
+		`"id":"`+group+`","externalId":"9f6c1b1e-0000-4000-8000-000000000001","name":"engineers","source":"scim","members":1`, `"usedBy":["access access.sigil:4"]`)
 	sees("the group lists its people", "/api/v1/groups/engineers", `"people":[{"id":"mock:eva","name":"eva@example.com","active":true}]`)
-	sees("the rule for a group nobody has is a warning", "/api/v1/config", "modelAccess.grants: nobody has the group nobody-has-this.")
+	sees("the rule for a group nobody has is a warning", "/api/v1/config", "policies: nobody has the group nobody-has-this.")
 
 	if strings.Contains(last, "the group engineers") || strings.Contains(last, "the group admins") {
 		t.Errorf("a group somebody has is a warning: %s", last)

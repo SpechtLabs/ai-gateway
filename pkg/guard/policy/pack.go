@@ -15,14 +15,14 @@ import (
 // same policies always give the same bytes, so the result only changes when
 // a policy does. Tests and other files stay out. Nothing is compiled.
 func Pack(directory string) ([]byte, humane.Error) {
-	found, readErr := readAll(os.DirFS(directory))
+	all, readErr := read(os.DirFS(directory))
 	if readErr != nil {
 		return nil, readErr
 	}
 
-	all := maps.Clone(found.requests)
-	maps.Copy(all, found.secrets)
-	maps.Copy(all, found.tools)
+	if len(all) == 0 {
+		return nil, humane.New("There are no policies.", "Name the directory with the `.sigil` files.")
+	}
 
 	var packed bytes.Buffer
 

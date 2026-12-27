@@ -133,7 +133,7 @@ export interface Group {
   members: number;
   /** LastSync is the last time the identity provider changed the group or its members. It is missing for a group from tokens. */
   lastSync?: string;
-  /** UsedBy are the places in the configuration that name the group, such as `modelAccess.grants`. */
+  /** UsedBy are the places that name the group: keys of the configuration such as `auth.adminGroups`, and rules of the policies by their kind, file and line, such as `access access/main.sigil:13`. */
   usedBy: string[];
 }
 
@@ -269,9 +269,9 @@ export interface Model {
   description?: string;
   /** Vendor is who made the model, such as `Anthropic`. */
   vendor?: string;
-  /** Aliases are other names that reach this model. */
+  /** Aliases are other names of the model list that a rule answers with this model for the caller. */
   aliases?: string[];
-  /** AliasOf is set for an alias that is listed as an entry of its own, and names the model behind it. Access, limits, price and route are those of that model. */
+  /** AliasOf is set for a name that a rule answers with another model for the caller, and names that model. Access, limits, price and route are those of that model. */
   aliasOf?: string;
   /** Groups are the model groups it is in. Budgets and access name them. */
   groups?: string[];
@@ -297,6 +297,10 @@ export interface Model {
   retires?: string;
   /** Route are the upstreams the caller's requests would try, in order. */
   route?: ModelRoute[];
+  /** RouteRule is the place of the rule that routes the model for the caller, as `file:line`, and RouteReason the reason it states. Both are empty when no rule routes it. */
+  routeRule?: string;
+  /** RouteReason is the reason the rule states. */
+  routeReason?: string;
   /** Metadata is passed on from the configuration. */
   metadata?: Record<string, unknown>;
 }
@@ -513,6 +517,8 @@ export interface Decision {
   renamed?: DecisionReason;
   /** Allowed says what let the person use the model. */
   allowed?: DecisionReason;
+  /** Routed says which rule gave the providers and their order. It is missing when no rule routes the model, and for a request from before the gateway kept this. */
+  routed?: DecisionReason;
   /** Candidates are the providers of the model in the order of its route. The list is empty for a request from before the gateway kept this. */
   candidates: DecisionCandidate[];
   /** Attempts are the calls to providers in order. */

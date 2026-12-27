@@ -1,21 +1,22 @@
-// Package diff says what a change of the configuration means in practice:
-// who gains or loses which models, and which models run elsewhere or cost
-// something else.
+// Package diff says what a change of the configuration or of the policies
+// means in practice: who gains or loses which models, and which models run
+// elsewhere or cost something else.
 package diff
 
 import (
+	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/survey"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/budget"
-	"github.com/spechtlabs/ai-gateway/pkg/routing/route"
 )
 
 // Change is one difference.
@@ -31,23 +32,45 @@ type Change struct {
 	After  string `json:"after"`
 }
 
+// Side is a configuration with the policies that decide for it.
+type Side struct {
+	// Settings is the configuration.
+	Settings *config.Config
+
+	// Policies are its policies. Nil means none.
+	Policies *policy.Set
+}
+
 // side is one configuration with everything that answers questions about it.
 type side struct {
 	settings *config.Config
+	set      *policy.Set
 	decider  *decide.Decider
-	routes   *route.Table
 	budgets  *budget.Book
 }
 
-func newSide(settings *config.Config) side {
+func newSide(given Side) side {
+	engine := policy.New()
+	engine.Use(given.Policies)
+
 	return side{
-		settings: settings, decider: decide.New(settings, retention.NewGate(nil), nil),
-		routes: route.New(settings.Routes, settings.Upstreams), budgets: budget.New(settings.Budgets, settings.ModelGroups),
+		settings: given.Settings, set: engine.Current(), decider: decide.New(given.Settings, engine, retention.NewGate(nil), nil),
+		budgets: budget.New(given.Settings.Budgets, given.Settings.ModelGroups),
 	}
 }
 
-// Compare returns the changes from one configuration to another.
-func Compare(before, after *config.Config) []Change {
+// view returns what one person sees of a side.
+func (side side) view(ctx context.Context, person identity.Principal) *decide.View {
+	return side.decider.For(ctx, person)
+}
+
+// Compare returns the changes from one configuration and its policies to
+// another. Rules can't be listed, so both sides are asked for a person
+// without groups and for a person in each of the groups alone: the given
+// ones, those the configurations name, and those the text of the policies
+// tests a person for. A change for anybody else, such
+// as a single user, is not found. See survey.Note.
+func Compare(ctx context.Context, before, after Side, groups []string) []Change {
 	old, next := newSide(before), newSide(after)
 
 	var changes []Change
@@ -58,53 +81,36 @@ func Compare(before, after *config.Config) []Change {
 		}
 	}
 
-	people := audience(before, after)
-	for _, name := range slices.Sorted(maps.Keys(people)) {
-		gained, lost := access(old, next, people[name])
+	nobody := identity.Principal{ID: "diff:nobody"}
+	asked := survey.Groups(before.Settings, slices.Concat(survey.Groups(after.Settings), groups, old.set.Groups(), next.set.Groups())...)
+	people := make([]identity.Principal, 0, len(asked)+1)
+	people = append(people, nobody)
+
+	for _, group := range asked {
+		people = append(people, identity.Principal{ID: "diff:member", Groups: []string{group}})
+	}
+
+	for _, person := range people {
+		name := "everyone else"
+		if len(person.Groups) > 0 {
+			name = "group " + person.Groups[0]
+		}
+
+		gained, lost := access(ctx, old, next, person)
 		if gained != "" || lost != "" {
 			changes = append(changes, Change{Kind: "access", Subject: name, Before: lost, After: gained})
 		}
 
-		add("budget", name, limits(old, people[name]), limits(next, people[name]))
+		add("budget", name, limits(ctx, old, person), limits(ctx, next, person))
 	}
 
-	for _, model := range models(before, after) {
-		add("route", model, old.upstreams(model), next.upstreams(model))
-		add("price", model, old.price(model), next.price(model))
-		add("retention", model, old.retention(model), next.retention(model))
+	for _, model := range models(before.Settings, after.Settings) {
+		add("route", model, old.upstreams(ctx, nobody, model), next.upstreams(ctx, nobody, model))
+		add("price", model, old.price(ctx, nobody, model), next.price(ctx, nobody, model))
+		add("retention", model, old.retention(ctx, nobody, model), next.retention(ctx, nobody, model))
 	}
 
 	return changes
-}
-
-// audience returns one person for every group and user that a rule names,
-// and one without any.
-func audience(settings ...*config.Config) map[string]identity.Principal {
-	people := map[string]identity.Principal{"everyone else": {ID: "diff:nobody"}}
-
-	add := func(group, user string) {
-		if group != "" {
-			people["group "+group] = identity.Principal{ID: "diff:member", Groups: []string{group}}
-		}
-
-		if user != "" {
-			people["user "+user] = identity.Principal{ID: user, Name: user}
-		}
-	}
-
-	for _, configured := range settings {
-		for _, grant := range configured.ModelAccess.Grants {
-			add(grant.Group, grant.User)
-		}
-
-		for _, limited := range configured.Budgets {
-			for _, limit := range limited.Limits {
-				add(limit.Group, limit.User)
-			}
-		}
-	}
-
-	return people
 }
 
 func models(settings ...*config.Config) []string {
@@ -121,9 +127,9 @@ func models(settings ...*config.Config) []string {
 	return slices.Compact(names)
 }
 
-func access(before, after side, person identity.Principal) (string, string) {
+func access(ctx context.Context, before, after side, person identity.Principal) (string, string) {
 	names := func(side side) []string {
-		granted := side.decider.Models(person)
+		granted := side.view(ctx, person).Models(ctx)
 		found := make([]string, 0, len(granted))
 
 		for _, model := range granted {
@@ -140,8 +146,10 @@ func access(before, after side, person identity.Principal) (string, string) {
 	return without(next, old), without(old, next)
 }
 
-func limits(side side, person identity.Principal) string {
-	budgets := side.budgets.All(person, time.Unix(0, 0))
+func limits(ctx context.Context, side side, person identity.Principal) string {
+	// Rules that can't be evaluated give nobody a limit.
+	ruled, _ := side.set.Budgets(ctx, policy.BudgetInput{User: policy.UserOf(person)})
+	budgets := side.budgets.All(person, ruled, time.Unix(0, 0))
 	parts := make([]string, 0, len(budgets))
 
 	for _, applied := range budgets {
@@ -156,24 +164,32 @@ func limits(side side, person identity.Principal) string {
 	return strings.Join(parts, ", ")
 }
 
-// upstreams describes where a model runs, per route that can apply.
-func (side side) upstreams(model string) string {
-	targets := side.routes.Candidates(identity.Principal{}, model)
+// upstreams describes where a model runs for a person. A name that a rule
+// answers with another model says so.
+func (side side) upstreams(ctx context.Context, person identity.Principal, model string) string {
+	targets, answering := side.view(ctx, person).Targets(ctx, model)
 	parts := make([]string, 0, len(targets))
 
 	for _, target := range targets {
 		parts = append(parts, target.Upstream+" ("+target.ModelID+")")
 	}
 
-	return strings.Join(parts, ", then ")
+	described := strings.Join(parts, ", then ")
+	if answering != model {
+		return "as " + answering + ": " + described
+	}
+
+	return described
 }
 
-func (side side) price(model string) string {
+func (side side) price(ctx context.Context, person identity.Principal, model string) string {
 	var parts []string
 
-	for _, target := range side.routes.Candidates(identity.Principal{}, model) {
+	targets, answering := side.view(ctx, person).Targets(ctx, model)
+
+	for _, target := range targets {
 		for _, entry := range side.settings.Upstreams[target.Upstream].Models {
-			if entry.Model == model {
+			if entry.Model == answering {
 				parts = append(parts, target.Upstream+" "+Rates(entry.Price))
 			}
 		}
@@ -199,10 +215,17 @@ func Rates(price config.Price) string {
 	return "$" + text(price.Input) + " in / $" + text(price.Output) + " out"
 }
 
-func (side side) retention(model string) string {
-	if retention.Require(side.settings.DataPolicies, identity.Principal{}, []string{model}).Retention == retention.LevelNone {
-		return "zero retention"
-	}
+func (side side) retention(ctx context.Context, person identity.Principal, model string) string {
+	plan, planErr := side.view(ctx, person).Plan(ctx, model)
 
-	return "no rule"
+	switch {
+	case planErr != nil:
+		return "the rules can't be evaluated"
+	case plan.Retention() == policy.RetentionNone:
+		return "zero retention"
+	case plan.Retention() == policy.RetentionEFS:
+		return "encrypted storage only"
+	default:
+		return "no rule"
+	}
 }

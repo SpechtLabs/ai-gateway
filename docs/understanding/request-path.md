@@ -42,7 +42,7 @@ sequenceDiagram
   participant R as Redis
   participant P as Provider
   C->>S: POST /v1/messages
-  Note over S: 1 verify the token<br/>2 read and scan the body<br/>3 resolve alias or auto model<br/>4 request policy<br/>5 model access<br/>6 retention and residency
+  Note over S: 1 verify the token<br/>2 read and scan the body<br/>3 resolve the model<br/>4 request policy<br/>5 model access<br/>6 route, retention, formats
   S->>R: 7 start
   R-->>S: budgets, upstream, slot
   Note over S: 8 secret scan<br/>9 translate, drop, convert
@@ -54,17 +54,17 @@ sequenceDiagram
 
 1. **Verify the token.** Signature, issuer, audience, expiry and age are checked against keys the replica holds in memory. A request under another host name than `server.publicURL` is refused before that, with status 421.
 1. **Read the body.** The gateway finds the fields it needs, such as `model`, `stream` and the tools, without decoding the whole JSON document. A replica bounds the bodies it holds at once and answers 503 above that.
-1. **Resolve the model.** An alias becomes the model behind it. An auto model becomes a real one, chosen by the first request of the session and kept for all later ones, because another model would lose the cache and the reasoning.
-1. **Evaluate the request policy.** A [Sigil](https://github.com/spechtlabs/sigil) policy sees the user's groups, the client and its version, the model, and the headers that can't carry a credential. It never sees the prompt. If the policy fails to evaluate, the request is refused: a broken rule must not open the gateway. Policies of two other kinds lie next to it: one decides about each secret the scan below finds, and one about the tools of MCP servers, which are not on this path.
-1. **Check model access,** for the model and for every other model the request names, such as an advisor or a fallback.
-1. **Rule out upstreams.** Of the upstreams in the model's route, those that break a retention or residency rule are dropped, and so are those that can't take the request's format where no translation exists. If none is left, the request ends here with a message that says why.
+1. **Resolve the model.** A name that the models policy answers with `serve` becomes the model that answers. An auto model becomes a real one, chosen by the first request of the session and kept for all later ones, because another model would lose the cache and the reasoning.
+1. **Evaluate the request policy.** A [Sigil](https://github.com/spechtlabs/sigil) policy sees the user's groups, the client and its version, the model, and the headers that can't carry a credential. It never sees the prompt. If the policy fails to evaluate, the request is refused: a broken rule must not open the gateway. The steps below ask policies of other kinds, and [the reference](../reference/policies.md#the-kinds) lists all eight.
+1. **Check model access,** for the model and for every other model the request names, such as an advisor or a fallback. The access policy says which model groups the person has.
+1. **Rule out upstreams.** The models policy names the upstreams of the model in order, with the requirements about retention and residency. Those that break a requirement are dropped, and so are those whose format the translation policy doesn't let the client's format reach. If none is left, the request ends here with a message that says why.
 1. **Start.** One script in Redis checks whether the user is blocked, whether every matching budget has room and whether the user has a free slot, picks the upstream (the session's own first, then by order and free quota), reserves the quota and records the request as in flight. One round trip.
 1. **Scan for secrets.** Only blocks of the conversation that weren't scanned before are searched, since a coding agent sends the whole history on every turn.
-1. **Prepare the body.** If the upstream speaks the client's format, the original bytes go out with the model name replaced and the configured parameters dropped. Otherwise the request is translated. Encrypted content the upstream can't read is converted, as described under [failover](failover.md#what-moves-and-what-is-lost).
+1. **Prepare the body.** If the upstream speaks the client's format, the original bytes go out with the model name replaced and the parameters dropped that a `drop` rule names. Otherwise the request is translated. Encrypted content the upstream can't read is converted, as described under [failover](failover.md#what-moves-and-what-is-lost).
 1. **Call and stream.** The provider's bytes go to the client as they arrive. If the call fails before the first byte reached the client, the next upstream of the route is tried.
 1. **Settle.** After the last byte, a second script charges the cost, frees the slot and appends the usage event, all at once.
 
-Steps 1 to 6 touch nothing but memory, with one exception: a request for an auto model asks Redis which real model its session got.
+Steps 1 to 6 touch nothing but memory, the evaluation of the policies included, with one exception: a request for an auto model asks Redis which real model its session got.
 The gateway never asks Postgres or a provider's catalog while a request waits.
 Prices, proofs, limits and blocked users reach each replica as one snapshot that the workers publish to Redis.
 
@@ -78,7 +78,7 @@ A candidate version gets a copy of a request with the facts the live version use
 
 ## What the gateway changes on the way
 
-For a request in the format of its provider, close to nothing: the `model` field, the parameters under `dropParams`, and `store: false` for OpenAI's formats.
+For a request in the format of its provider, close to nothing: the `model` field, the parameters a `drop` rule names, and `store: false` for OpenAI's formats.
 The body is edited in place and never decoded and written again, so unknown fields, new beta features and the exact bytes of a cached prefix survive.
 [The API reference](../reference/api.md#what-the-gateway-changes) has the full table.
 
@@ -87,7 +87,7 @@ A lost optimisation, such as a cache hint, is dropped and named in the usage eve
 
 ## Why a request went where it went
 
-Every request that started keeps a trace of its way, next to its usage event: how the name the program sent became a model, what let the person use it, each provider of the model in the order of its route with the reason it was called or left out, every call with what followed it, what the gateway changed, and the budgets it was held against.
+Every request that started keeps a trace of its way, next to its usage event: how the name the program sent became a model, what let the person use it, which rule routed it, each provider of the model in the order of its route with the reason it was called or left out, the reason and the file and line of each rule that decided, every call with what followed it, what the gateway changed, and the budgets it was held against.
 The trace has names, numbers and codes, and nothing of the prompt or the answer.
 It is bounded: 12 providers, 16 calls, 24 changes and 8 budgets.
 
@@ -113,7 +113,8 @@ The tables show each sentence in its general form.
 
 | Code | What it says |
 | --- | --- |
-| `alias` | The name is an alias. |
+| `alias` | A rule answers the name with another model. |
+| `alias_session` | The session keeps the model its name stood for when it started. |
 | `auto_rule` | A rule of the automatic model picked the model, from the size of the request, its tools and its effort. |
 | `auto_default` | No rule of the automatic model fit, so its default ran. |
 | `auto_session` | The session keeps the model the automatic model picked for it earlier. |
@@ -122,9 +123,13 @@ The tables show each sentence in its general form.
 
 | Code | What it says |
 | --- | --- |
-| `grant_group` | A grant to one of the person's groups covers the model. |
-| `grant_user` | A grant to the person covers the model. |
-| `grant_default` | No grant names the person, and the default covers the model. |
+| `grant_rule` | A rule of the policy about access grants a model group that covers the model. |
+
+### Which rule routed it
+
+| Code | Sentence |
+|---|---|
+| `route_rule` | A rule of the policy about models says where the model runs, and in which order. |
 
 ### Why a provider was left out
 
@@ -134,6 +139,7 @@ The tables show each sentence in its general form.
 | `residency` | The data has to stay in a region, and this upstream is somewhere else. |
 | `retention_unproven` | Nothing proves the retention the request needs for this upstream right now. |
 | `format_not_offered` | It can't take a request in this format. |
+| `translation_not_allowed` | No rule of the policy about translation lets the request's format reach it. |
 | `model_not_offered` | It doesn't offer a further model the request names. |
 | `quota_full` | Its quota is used up to the mark at which it takes no more. |
 | `breaker_open` | It is out after errors. |
@@ -188,7 +194,7 @@ The tables show each sentence in its general form.
 
 | Code | What it says |
 | --- | --- |
-| `refused_model_access` | No grant lets the person use the model. |
+| `refused_model_access` | No rule of the policy about access grants the person a model group with the model. |
 | `refused_policy` | A rule of the request policy refused it. |
 | `refused_budget` | A budget is used up. |
 | `refused_budget_model` | A budget has nothing for this model. |

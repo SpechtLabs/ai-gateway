@@ -17,8 +17,21 @@ If you haven't run it yet, the [quickstart](getting-started/quickstart.md) gets 
 | `postgres` | `localhost:5433` | Usage, sessions, grants and the audit log |
 | `traces` | `http://localhost:3001` | Grafana with the gateway's dashboard, and Loki, Tempo and Prometheus behind it |
 
-The configuration is `deploy/local/aigw.yaml`.
-After a change, check it with `mise run config:check` and restart `serve`, `candidate`, `worker` and `admin`.
+The configuration is `deploy/local/aigw.yaml`, and the rules are the policies in `deploy/local/policies`:
+
+| File | Says |
+|---|---|
+| `access/main.sigil` | `sales` gets Sonnet and Haiku, everyone else the group `general`, and `engineering` also Fable |
+| `models/main.sigil` | Claude runs at Anthropic, then Vercel, then the mock, and Fable only where nothing is stored. GPT runs at `mock-bedrock`, then `mock-foundry`. `claude-opus-5` and `haiku` are names that stand for a model |
+| `translation/main.sigil` | Every pair of formats is allowed, except Messages for `gpt-6-luna` |
+| `budget/main.sigil` | `engineering` has $600 a week |
+| `request/main.sigil` | Claude Code older than 2.1.300 is refused |
+| `secrets/main.sigil` | A private key blocks the request, and a GitHub token is replaced |
+| `tool/main.sigil` | A call of a destructive tool is flagged |
+
+After a change to the configuration, check it with `mise run config:check` and restart `serve`, `candidate`, `worker` and `admin`.
+A change to a policy needs no restart: the workers pick it up within about a minute.
+`aigw config validate --config deploy/local/aigw.yaml` prints one warning, that a Messages request for `gpt-6-luna` reaches no upstream, which is the pair the translation policy leaves out on purpose.
 
 ## Use the mock issuer
 
@@ -226,22 +239,51 @@ upstreams:
       - model: claude-sonnet-5-5
         price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 }
 
-routes:
-  - { models: ["*"], upstreams: [mock] }
-
 modelGroups:
   general: ["*"]
-
-modelAccess:
-  default: [general]
 
 budgets:
   - name: weekly
     window: { type: fixed, every: week }
     default: 50
 
+policies: ./local-policies
+
 models:
   - name: claude-sonnet-5-5
+```
+
+A model needs three policies: one gives people the model group, one sends the model to the upstream, and one lets the request's format through.
+Save them in the directory `local-policies`.
+
+`local-policies/access.sigil`:
+
+```sigil
+policy local.access: GatewayAccess@1
+
+when true {
+  models(reason: everyone, groups: ["general"])
+}
+```
+
+`local-policies/models.sigil`:
+
+```sigil
+policy local.models: GatewayModel@1
+
+match model.name {
+  like "*" => route(reason: only_provider, via: [Step(upstream: "mock")])
+}
+```
+
+`local-policies/translation.sigil`:
+
+```sigil
+policy local.translation: GatewayTranslation@1
+
+when from == to {
+  pass(reason: same_format)
+}
 ```
 
 Save it as `aigw.yaml` and start the gateway in a second terminal:
@@ -253,7 +295,8 @@ bin/aigw all --migrate --config aigw.yaml
 
 `--migrate` creates the tables before the process answers.
 The token and the request are the ones of the [quickstart](getting-started/quickstart.md#send-a-request), and the web UI is at `http://localhost:8080/ui/`.
-This configuration passes `aigw config validate`; it has no secret detection, no policies and one model, so add what your change needs from `deploy/local/aigw.yaml`.
+This configuration passes `aigw config validate`, with one warning: requests in the formats Responses and Chat Completions reach no upstream, because the translation policy has the one rule.
+It has no secret detection, one model and the three policies a model needs, so add what your change needs from `deploy/local/aigw.yaml` and `deploy/local/policies`.
 
 ## Add real providers
 

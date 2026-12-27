@@ -10,7 +10,6 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
-	"github.com/spechtlabs/ai-gateway/pkg/match"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/catalog/known"
 )
 
@@ -38,18 +37,26 @@ func New(sources []Source, options ...Option) *Resolver {
 	return resolver
 }
 
+// Routed reports whether a rule of the policies can send a model to an
+// upstream. See pkg/guard/policy/survey, which asks the rules.
+type Routed func(ctx context.Context, model, upstream string) bool
+
 // Resolve is New and Resolver.Resolve in one call.
-func Resolve(ctx context.Context, settings *config.Config, sources ...Source) ([]Entry, []Warning, humane.Error) {
-	return New(sources).Resolve(ctx, settings)
+func Resolve(ctx context.Context, settings *config.Config, routed Routed, sources ...Source) ([]Entry, []Warning, humane.Error) {
+	return New(sources).Resolve(ctx, settings, routed)
 }
 
-// Resolve returns an entry for every model at every upstream that a route can
-// send it to, sorted by upstream and in the order of `models`. A source that
-// doesn't answer becomes a warning, so that the others still count. Don't
-// write a lock file while a warning is blocking.
-func (resolver *Resolver) Resolve(ctx context.Context, settings *config.Config) ([]Entry, []Warning, humane.Error) {
+// Resolve returns an entry for every model at every upstream that a rule
+// can send it to, sorted by upstream and in the order of `models`. A source
+// that doesn't answer becomes a warning, so that the others still count.
+// Don't write a lock file while a warning is blocking.
+func (resolver *Resolver) Resolve(ctx context.Context, settings *config.Config, routed Routed) ([]Entry, []Warning, humane.Error) {
 	if settings == nil {
 		return nil, nil, humane.New("There is no configuration to resolve.", "Load the configuration first.")
+	}
+
+	if routed == nil {
+		return nil, nil, humane.New("Nothing says which model runs at which upstream.", "Set `policies` to the directory with the policies, which route the models.")
 	}
 
 	var (
@@ -61,7 +68,7 @@ func (resolver *Resolver) Resolve(ctx context.Context, settings *config.Config) 
 		upstream := settings.Upstreams[name]
 
 		for _, model := range settings.Models {
-			if model.Auto != nil || !routed(settings.Routes, model.Name, name) {
+			if model.Auto != nil || !routed(ctx, model.Name, name) {
 				continue
 			}
 
@@ -76,26 +83,6 @@ func (resolver *Resolver) Resolve(ctx context.Context, settings *config.Config) 
 	}
 
 	return entries, warnings, nil
-}
-
-// routed reports whether a route can send the model to the upstream. The
-// first route without groups is the last one that counts.
-func routed(routes []config.Route, model, upstream string) bool {
-	for _, route := range routes {
-		if !match.Any(route.Models, model) {
-			continue
-		}
-
-		if slices.Contains(route.Upstreams, upstream) {
-			return true
-		}
-
-		if len(route.Groups) == 0 {
-			return false
-		}
-	}
-
-	return false
 }
 
 func configured(upstream config.Upstream, model string) config.UpstreamModel {

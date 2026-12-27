@@ -51,6 +51,7 @@ func TestVerbs(t *testing.T) {
 
 	broken := write("broken.sigil", "policy gateway.request: GatewayRequest@1\nwhen client.nme == \"x\" { deny(reason: not_allowed, message: \"m\") }\n")
 	input := write("input.json", `{"client":{"name":"claude-code","version":"2.1.99"},"request":{"format":"messages"}}`)
+	person := write("person.json", `{"user":{"id":"entra:eva","groups":["engineering"]}}`)
 	request := filepath.Join(planned, "request")
 	brokenTool := write("tool.sigil", "policy gateway.tool: GatewayTool@1\nwhen tool.readonly { deny(reason: not_allowed, message: \"m\") }\n")
 	call := write("call.json", `{"server":{"name":"github"},"tool":{"name":"merge_pull_request"},"call":{"arguments":{"base":"main"}}}`)
@@ -64,7 +65,12 @@ func TestVerbs(t *testing.T) {
 	}{
 		{name: "check the defaults", args: []string{"check", defaults}},
 		{name: "check a typo", args: []string{"check", broken}, fails: "nme"},
-		{name: "test the defaults", args: []string{"test", defaults}, want: "6 cases passed in 3 files"},
+		{name: "test the defaults", args: []string{"test", defaults}, want: "46 cases passed in 8 files"},
+		{name: "explain a policy of the one tree", args: []string{"explain", "--policy", "gateway.budget", defaults}, want: "engineering_plan"},
+		{name: "eval a policy of the one tree", args: []string{"eval", "--policy", "gateway.access", "--input", person, defaults}, want: "engineering_builds_with_it"},
+		{name: "pack the defaults", args: []string{"pack", defaults, "--out", filepath.Join(directory, "policies.zip")}, want: "with policies of GatewayAccess, GatewayBudget, GatewayModel, GatewayRequest, GatewayServerRoute, GatewayTool, GatewayTranslation, SecretFinding."},
+		{name: "pack a tree with a typo", args: []string{"pack", directory}, fails: "don't compile"},
+		{name: "pack without a directory", args: []string{"pack"}, fails: "directory"},
 		{name: "test with the real host function", args: []string{"test", planned}, want: "24 cases passed in 3 files"},
 		{name: "eval", args: []string{"eval", "--policy", "gateway.request", "--input", input, request}, want: "client_too_old"},
 		{name: "eval as JSON", args: []string{"eval", "--policy", "gateway.request", "--input", input, "--output", "json", request}, want: `"deny"`},

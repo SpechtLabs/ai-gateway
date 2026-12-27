@@ -82,10 +82,6 @@ func (limits *Limits) add(row []string, budgets []config.Budget) humane.Error {
 		return humane.New(fmt.Sprintf("There is no budget %q, or the user is empty.", name), "Use a name from `budgets`.")
 	}
 
-	if slices.ContainsFunc(budgets[position].Limits, func(limit config.BudgetLimit) bool { return strings.EqualFold(limit.User, user) }) {
-		return humane.New(fmt.Sprintf("The budget %q of this user is also limited in the configuration.", name), "Keep one of the two.")
-	}
-
 	if _, exists := limits.byUser[user][name]; exists {
 		return humane.New(fmt.Sprintf("The budget %q of this user is limited twice.", name), "Keep one row.")
 	}

@@ -1,0 +1,29 @@
+// The limits of people, in whole US dollars.
+//
+// The windows of a budget and its default stay under `budgets` in the
+// configuration. A rule here gives a person another limit for one budget.
+// When several rules apply, the highest limit wins, and `unlimited` wins over
+// every limit.
+policy gateway.budget: GatewayBudget@1
+
+when "engineering" in user.groups {
+  limit(reason: engineering_plan, budget: "weekly", dollars: 600)
+}
+
+// Pipelines have the monthly budget below instead.
+when "ci" in user.groups {
+  unlimited(reason: pipelines_have_a_monthly_budget, budget: "session")
+  unlimited(reason: pipelines_have_a_monthly_budget, budget: "weekly")
+}
+
+when user.id == "github-actions:example-org/code-review" {
+  limit(reason: review_pipeline, budget: "pipelines", dollars: 2000)
+}
+
+when user.id == "github-actions:example-org/release-notes" {
+  limit(reason: release_notes_pipeline, budget: "pipelines", dollars: 100)
+}
+
+// when user.id == "entra:<object-id>" {
+//   limit(reason: research_project, budget: "weekly", dollars: 5000)
+// }

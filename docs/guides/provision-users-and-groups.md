@@ -16,7 +16,7 @@ The SCIM server follows Microsoft's documentation and RFC 7643 and 7644, and [Co
 ## What you get
 
 - A user in the gateway for every person Entra assigns, before they sign in for the first time.
-- A gateway group for every Entra group you assign, with its direct members. `modelAccess`, budgets and policies see these groups next to the roles of the token.
+- A gateway group for every Entra group you assign, with its direct members. Every policy sees these groups in `user.groups`, next to the roles of the token.
 - An account that is disabled or deleted in Entra stops working at the gateway within seconds of Entra's request, also in sessions that are signed in.
 
 Signing in stays as it is.
@@ -190,11 +190,15 @@ The **Configuration** page of the web UI, and `GET /api/v1/config`, warn about a
 A member of a SCIM group has the group's display name and its Entra object ID among their groups.
 A rule can use either:
 
-```yaml
-modelAccess:
-  grants:
-    - { group: engineering, models: [general] }
-    - { group: "9f6c1b1e-52d0-4a6e-8d6a-0c2f6f0f6e11", models: [restricted] }   # stays right when the group is renamed
+```sigil
+when "engineering" in user.groups {
+  models(reason: engineering_builds_with_it, groups: ["general"])
+}
+
+// The object ID stays right when the group is renamed.
+when "9f6c1b1e-52d0-4a6e-8d6a-0c2f6f0f6e11" in user.groups {
+  models(reason: research_evaluates_it, groups: ["fable"])
+}
 ```
 
 A token role and a SCIM group of the same name are the same group for these rules.

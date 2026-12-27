@@ -8,7 +8,6 @@ import (
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
-	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/provider"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
@@ -43,10 +42,13 @@ func TestTrace(t *testing.T) {
 		code     state.ReasonCode
 	}
 
+	// Who may use a model is a rule of the policy about access.
+	everyone := state.Reason{Code: state.ReasonGrantRule, Name: "all", Detail: "a.sigil:4 (everyone)"}
+
 	cases := []struct {
 		name        string
 		a, b        answerFunc
-		change      func(settings *config.Config)
+		rules       []string
 		start       func(start state.Start) (state.Started, humane.Error)
 		path, body  string
 		wantRenamed state.ReasonCode
@@ -58,16 +60,14 @@ func TestTrace(t *testing.T) {
 	}{
 		{
 			name: "the first upstream answers", a: good, path: "/v1/messages", body: prompt("opus", ""),
-			wantAllowed: state.Reason{Code: state.ReasonGrantDefault, Name: "all"},
+			wantAllowed: everyone,
 			want:        []candidate{{"a", state.OutcomeCalled, state.ReasonFirst}, {"b", state.OutcomeUnused, state.ReasonNotNeeded}},
 			wantNext:    []state.ReasonCode{""}, wantChanges: []state.ReasonCode{state.ReasonSealed},
 		},
 		{
 			name: "an alias, and a request that moves after a failure", a: dead, b: good, path: "/v1/messages", body: prompt("best", ""),
-			change: func(settings *config.Config) {
-				settings.Aliases = map[string]config.Alias{"best": {Model: "opus"}}
-			},
-			wantRenamed: state.ReasonAlias, wantAllowed: state.Reason{Code: state.ReasonGrantDefault, Name: "all"},
+			rules:       []string{"policy test.models: GatewayModel@1\n\nmatch model.name {\n  \"best\" => serve(reason: short_name, as: \"opus\")\n  like \"*\" => route(reason: every_model, via: [Step(upstream: \"a\"), Step(upstream: \"b\")])\n}\n"},
+			wantRenamed: state.ReasonAlias, wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "all", Detail: "b.sigil:4 (everyone)"},
 			want:     []candidate{{"a", state.OutcomeCalled, state.ReasonFirst}, {"b", state.OutcomeCalled, state.ReasonFailover}},
 			wantNext: []state.ReasonCode{state.ReasonMoved, ""}, wantChanges: []state.ReasonCode{state.ReasonSealed},
 		},
@@ -76,7 +76,7 @@ func TestTrace(t *testing.T) {
 			start: func(state.Start) (state.Started, humane.Error) {
 				return state.Started{Verdict: state.VerdictOK, Candidate: 1, Why: map[string]state.Reason{"a": {Code: state.ReasonQuota, Used: 95, Limit: 100, Percent: 90}}}, nil
 			},
-			wantAllowed: state.Reason{Code: state.ReasonGrantDefault, Name: "all"},
+			wantAllowed: everyone,
 			want:        []candidate{{"a", state.OutcomeSkipped, state.ReasonQuota}, {"b", state.OutcomeCalled, state.ReasonOverflow}},
 			wantNext:    []state.ReasonCode{""}, wantChanges: []state.ReasonCode{state.ReasonSealed},
 		},
@@ -85,22 +85,20 @@ func TestTrace(t *testing.T) {
 			start: func(state.Start) (state.Started, humane.Error) {
 				return state.Started{Verdict: state.VerdictOK, Candidate: 1, Home: "b"}, nil
 			},
-			wantAllowed: state.Reason{Code: state.ReasonGrantDefault, Name: "all"},
+			wantAllowed: everyone,
 			want:        []candidate{{"a", state.OutcomeUnused, state.ReasonSessionElsewhere}, {"b", state.OutcomeCalled, state.ReasonSession}},
 			wantNext:    []state.ReasonCode{""}, wantChanges: []state.ReasonCode{state.ReasonSealed},
 		},
 		{
 			name: "a request the provider refuses ends there", a: refusing, path: "/v1/messages", body: prompt("opus", ""),
-			wantAllowed: state.Reason{Code: state.ReasonGrantDefault, Name: "all"},
+			wantAllowed: everyone,
 			want:        []candidate{{"a", state.OutcomeCalled, state.ReasonFirst}, {"b", state.OutcomeUnused, state.ReasonNotNeeded}},
 			wantNext:    []state.ReasonCode{state.ReasonStoppedFinal},
 		},
 		{
 			name: "a grant to the person and a translation", a: good, path: "/v1/responses", body: ask("opus", ""),
-			change: func(settings *config.Config) {
-				settings.ModelAccess = config.ModelAccess{Grants: []config.Grant{{User: "test:eva", Models: []string{"all"}}}}
-			},
-			wantAllowed: state.Reason{Code: state.ReasonGrantUser, Name: "all"},
+			rules:       []string{"policy test.access: GatewayAccess@1\n\nwhen user.id == \"test:eva\" {\n  models(reason: her_own, groups: [\"all\"])\n}\n"},
+			wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "all", Detail: "a.sigil:4 (her_own)"},
 			want:        []candidate{{"a", state.OutcomeCalled, state.ReasonFirst}, {"b", state.OutcomeUnused, state.ReasonNotNeeded}},
 			wantNext:    []state.ReasonCode{""}, wantChanges: []state.ReasonCode{state.ReasonTranslated, state.ReasonMaxOutput, state.ReasonSealed},
 		},
@@ -110,7 +108,7 @@ func TestTrace(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			fleet := newFleet(tc.a, tc.b, tc.change)
+			fleet := newRuledFleet(tc.a, tc.b, nil, tc.rules)
 			fleet.store.StartFunc = tc.start
 			fleet.post(t.Context(), tc.path, tc.body)
 

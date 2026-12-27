@@ -59,7 +59,7 @@ function About({ group, now }: { group: GroupDetail; now: number }) {
         {group.usedBy.length ? (
           <UsedBy places={group.usedBy} />
         ) : (
-          "No rule in the configuration, so being in this group changes nothing."
+          "No rule names this group, so being in it changes nothing."
         )}
       </dd>
       {group.externalId && (

@@ -11,13 +11,36 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 )
 
+// listingRules give engineers the large model, and answer three names with
+// another model.
+var listingRules = []string{
+	`policy test.access: GatewayAccess@1
+
+when true {
+  models(reason: everyone, groups: ["all"])
+}
+
+when "engineering" in user.groups {
+  models(reason: engineers, groups: ["large"])
+}
+`,
+	`policy test.models: GatewayModel@1
+
+match model.name {
+  in ["opus", "opus-long"] => serve(reason: short_name, as: "claude-opus-5-5")
+  "tiny" => serve(reason: short_name, as: "small")
+  like "*" => route(reason: every_model, via: [Step(upstream: "a")])
+}
+`,
+}
+
 // listing is a gateway whose lists have everything in them: a model with
-// tiers, an alias that is listed and one that isn't, and an auto model
-// over a large and a small model.
+// tiers, a name for another model that is listed and one that isn't, and
+// an auto model over a large and a small model.
 func listing() *fleet {
 	yes, no, cheap, dear := true, false, 1.0, 2.0
 
-	return newFleet(nil, nil, func(settings *config.Config) {
+	return newRuledFleet(nil, nil, func(settings *config.Config) {
 		large := priced("claude-opus-5-5", "vendor/opus")
 		large.Limits = config.Limits{ContextWindow: 1_000_000, MaxOutput: 128_000}
 		// What the catalog found at the provider, as the lock file has it.
@@ -31,21 +54,19 @@ func listing() *fleet {
 		unknown := priced("mystery", "vendor/mystery")
 
 		settings.Upstreams = map[string]config.Upstream{"a": {Models: []config.UpstreamModel{large, small, unknown}}}
-		settings.Routes = []config.Route{{Models: []string{"*"}, Upstreams: []string{"a"}}}
 		settings.ModelGroups = map[string][]string{"all": {"*"}, "large": {"claude-opus-5-5"}}
-		settings.ModelAccess = config.ModelAccess{Default: []string{"all"}, Restricted: []string{"large"}, Grants: []config.Grant{{Group: "engineering", Models: []string{"all", "large"}}}}
+		settings.RestrictedModelGroups = []string{"large"}
 		settings.Models = []config.Model{
 			{Name: "claude-opus-5-5", DisplayName: "Opus", Metadata: map[string]any{"tool": map[string]any{"tier": "best"}}},
 			{Name: "small"}, {Name: "mystery"},
 			{Name: "auto", Auto: &config.AutoModel{Default: "claude-opus-5-5", Rules: []config.AutoRule{{Model: "small", MaxPromptBytes: 4000}}}},
 			{Name: "auto-small", Auto: &config.AutoModel{Default: "small", Rules: []config.AutoRule{{Model: "claude-opus-5-5", Effort: []string{"max"}}}}},
+			// Names a rule answers with another model. `opus` works as
+			// well and is in no list, because it has no entry here.
+			{Name: "opus-long", DisplayName: "Opus for long sessions", Metadata: map[string]any{"tool": map[string]any{"context": "1m"}}},
+			{Name: "tiny", Metadata: map[string]any{"note": "for commit messages"}},
 		}
-		settings.Aliases = map[string]config.Alias{
-			"opus":      {Model: "claude-opus-5-5"},
-			"opus-long": {Model: "claude-opus-5-5", DisplayName: "Opus for long sessions", Metadata: map[string]any{"tool": map[string]any{"context": "1m"}}},
-			"tiny":      {Model: "small", Metadata: map[string]any{"note": "for commit messages"}},
-		}
-	})
+	}, listingRules)
 }
 
 func (fleet *fleet) list(t *testing.T, path string, header map[string]string) string {
@@ -68,10 +89,11 @@ func (fleet *fleet) list(t *testing.T, path string, header map[string]string) st
 	return recorder.Body.String()
 }
 
-// An alias with a display name or metadata is a line of its own in every
-// list, marked as an alias, with the numbers of the model behind it. One
-// without stays a name that works and nothing more. Nobody sees the alias
-// of a model they may not use.
+// A name that a rule answers with another model, and that the model list
+// has, is a line of its own in every list, marked as an alias, with the
+// numbers of the model behind it. One the list doesn't have stays a name
+// that works and nothing more. Nobody sees the name of a model they may
+// not use.
 func TestAliasesAreListed(t *testing.T) {
 	t.Parallel()
 

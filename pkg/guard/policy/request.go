@@ -1,8 +1,11 @@
 package policy
 
 import (
+	"strings"
+
 	"github.com/spechtlabs/sigil/pkg/policy"
 
+	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 )
 
@@ -49,6 +52,10 @@ type MCP struct {
 type User struct {
 	// ID identifies the user for good, as `issuer:user`.
 	ID string `policy:"id"`
+
+	// Name is the sign-in name of a person, in lower case. It is empty for
+	// a machine, and it can change.
+	Name string `policy:"name"`
 
 	// Issuer is the configured name of the issuer.
 	Issuer string `policy:"issuer"`
@@ -157,4 +164,9 @@ func reasons(decision ranked) []policy.Outcome {
 	}
 
 	return outcomes
+}
+
+// UserOf returns a caller as policies see them.
+func UserOf(principal identity.Principal) User {
+	return User{ID: principal.ID, Name: strings.ToLower(principal.Name), Issuer: principal.Issuer, Groups: principal.Groups}
 }

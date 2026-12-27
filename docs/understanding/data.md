@@ -66,7 +66,7 @@ A switch an administrator pulled on MCP is kept with who pulled it and why until
 With `none`, the code that could read content for a trace is never asked for it, which is a stronger position than filtering it out afterwards.
 Redaction is a safety net and not a promise: it can't know the names of other people in a prompt, for example.
 
-For requests under a data policy with `retention: none`, the setting is ignored and nothing is recorded.
+For requests that a rule puts under `retention: none`, the setting is ignored and nothing is recorded.
 
 ## Stored content is a setting
 
@@ -97,7 +97,7 @@ A provider that keeps nothing doesn't change this: zero data retention is a prom
 
 Six things limit the damage.
 
-- A request under a data policy with `retention: none` is never stored, whatever the setting says. Neither is a call that only counts tokens.
+- A request that a rule puts under `retention: none` is never stored, whatever the setting says. Neither is a call that only counts tokens.
 - Reading needs two memberships: an admin group and one of the groups in `auth.contentReaders`. Nobody can read while that list is empty, and `full` without it is refused when the gateway starts. The owner of a request can't read its stored content through the gateway either; they have it already.
 - Every read is written to the audit log as `content.read`, with the reader and the request ID, in the same transaction as the read. A read that can't be logged returns nothing.
 - The bodies and the headers are sealed with the gateway's [sealing keys](../reference/configuration.md) before they leave the replica, with XChaCha20-Poly1305. Redis, Postgres and every backup of them hold the request ID, the user, the time and one sealed text. The worker that copies content has no key and needs none. The admin API opens content for a reader and for nobody else, so the `admin` role needs the same `sealing.keys` as the replicas while content is kept. Without keys the configuration is refused, and a replica that can't seal keeps nothing. Somebody who can read the database and not the keys learns who sent a request when, and how long its content is.
@@ -136,7 +136,7 @@ If yours are kept for longer than `store.keepContent`, so is the content in them
 Some models are served under terms that let the provider keep prompts for weeks unless the account has an exception.
 Nothing in an answer reveals which case applied, so the gateway has to rule the bad case out before it sends the prompt.
 
-A data policy with `retention: none` allows only upstreams that prove they store nothing.
+A rule of the [models policy](../reference/policy-gateway-model.md) with `retention: none`, on a route or in a `require`, allows only upstreams that prove they store nothing.
 The proof comes from the provider's own API, and a worker fetches it for each upstream once a minute:
 
 | Upstream | What counts as proof |
@@ -150,9 +150,9 @@ The rules that follow from "no proof means no":
 
 - If a provider reports another mode, its upstream is out at once. If the provider can't be asked, the last proof stays good for 10 minutes. A long outage of the workers therefore stops these models, which is the safe direction.
 - Every call passes the same gate: retries, failover, summaries at compaction and web search continuations. The code that calls a provider takes the retention decision as an argument and can't be called without one.
-- The rule follows the real model. An alias doesn't get around it, and neither does a second model that a request names as an advisor or a fallback.
+- The rule follows the model that answers. A name that stands for it doesn't get around it, and neither does a second model that a request names as an advisor or a fallback.
 - Nothing is substituted. If no upstream qualifies, the client gets a 403 that says the prompt was not sent, and the gateway never picks another model by itself.
-- Request fields and tool types that the gateway doesn't know to work without storage are refused, because a new server-side tool may store what it sees. Once you have checked one with the provider, name it under `allow` of the data policy.
+- Request fields and tool types that the gateway doesn't know to work without storage are refused, because a new server-side tool may store what it sees. Once you have checked one with the provider, name it under `allow` of a `require` rule.
 - `store` is `false` in every request to OpenAI's formats, and stored responses are refused, for all models.
 
 Each usage event records the retention level of the upstream that served it and how that was proven.
@@ -168,7 +168,7 @@ No upstream can prove it yet, so a rule with `efs` refuses every request it matc
 
 ## Residency
 
-`dataPolicies` with `residency: eu` allow only upstreams marked `residency: eu`, for every call of the matching people or models.
+A `require` rule with `residency: "eu"` allows only upstreams marked `residency: eu`, for every call of the people or models it applies to.
 The mark is your statement about the upstream.
 `aigw config validate --online` checks it against the provider where it can: for a Bedrock inference profile it reads the regions the profile can route to, since the prefix of a profile ID is not a promise.
 
@@ -182,7 +182,7 @@ A copy is accepted only from the gateway's own identity, and the candidate gets 
 ## What the gateway can't promise
 
 A policy steers honest users.
-Client names and versions come from headers that anyone can set, so a rule about them is a guardrail and no security boundary; model access, budgets and data policies depend on the signed token alone.
+Client names and versions come from headers that anyone can set, so a rule about them is a guardrail and no security boundary; model access, budgets and the requirements about data depend on the signed token alone.
 
 Secret detection searches for known shapes of keys.
 It finds an AWS key and misses a password in a sentence.

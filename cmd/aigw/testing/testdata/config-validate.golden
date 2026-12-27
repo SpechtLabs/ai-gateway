@@ -1,2 +1,4 @@
-Groups the rules use: admin, engineering, sales, viewer. Compare them with the app roles of your identity provider.
-../../../deploy/local/aigw.yaml is valid: 8 models at 5 upstreams.
+warning  A request for "gpt-6-luna" in the format messages reaches no upstream of the rule at models/main.sigil:15: no rule of the policy about translation names the pair.
+The rules were asked for every model, MCP server and budget of the configuration, for a person without groups and for each known group alone. Rules that depend on anything else, such as a single user, several groups together or the client, are not covered.
+Groups the rules were asked for: admin, engineering, sales, viewer. Name the others with `--group`.
+../../../deploy/local/aigw.yaml is valid: 9 models at 5 upstreams.

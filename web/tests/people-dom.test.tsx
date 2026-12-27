@@ -110,11 +110,13 @@ test("the list of groups says where each comes from and links each place in the 
   render(<GroupsView />);
   const row = (await screen.findByRole("link", { name: "engineering" })).closest("tr") as HTMLElement;
   expect(within(row).getByText("Identity provider")).toBeTruthy();
-  expect(within(row).getByRole("link", { name: "budgets.weekly" }).getAttribute("href")).toBe(
-    "/admin/config?at=budgets.weekly",
-  );
+  // A rule of a policy is no line of the configuration, so it is text.
+  expect(within(row).getByText("budget budget/main.sigil:10").closest("a")).toBeNull();
   const admin = screen.getByRole("link", { name: "admin" }).closest("tr") as HTMLElement;
   expect(within(admin).getByText("Sign-in tokens")).toBeTruthy();
+  expect(within(admin).getByRole("link", { name: "auth.adminGroups" }).getAttribute("href")).toBe(
+    "/admin/config?at=auth.adminGroups",
+  );
   expect(screen.getByRole("link", { name: "admin" }).getAttribute("href")).toBe("/admin/groups/view?id=token%3Aadmin");
   // design, sales and the role of the build pipeline.
   expect(screen.getByText(/No rule names 3 of them/)).toBeTruthy();
@@ -174,8 +176,8 @@ test("a place in the configuration is found by key and by the name of a list ent
   const line = (place: string) => configYAML.split("\n")[lineOfPlace(configYAML, place) ?? -1];
   expect(line("auth.adminGroups")).toBe("  adminGroups: [admin]");
   expect(line("budgets.weekly")).toBe("  - name: weekly");
-  expect(line("modelAccess.grants")).toBe("  grants:");
-  expect(line("routes")).toBe("routes:");
+  expect(line("upstreams.bedrock")).toBe("  bedrock:");
+  expect(line("restrictedModelGroups")).toBe("restrictedModelGroups: [fable]");
   // A part that isn't there leaves the last one that is.
   expect(line("budgets.monthly")).toBe("budgets:");
   expect(lineOfPlace(configYAML, "scim.issuer")).toBeUndefined();

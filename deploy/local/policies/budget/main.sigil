@@ -1,0 +1,7 @@
+// What a person may spend. The budgets and their defaults are in aigw.yaml,
+// and a row of limits.csv comes before any rule.
+policy gateway.budget: GatewayBudget@1
+
+when "engineering" in user.groups {
+  limit(reason: engineering_plan, budget: "weekly", dollars: 600)
+}

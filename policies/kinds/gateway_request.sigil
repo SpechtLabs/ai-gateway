@@ -4,6 +4,7 @@ enum Format: messages | responses | chat | systemone
 
 type User {
   id: string
+  name: string
   issuer: string
   groups: list<string>
 }

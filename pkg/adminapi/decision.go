@@ -77,7 +77,7 @@ func newDecision(found store.Decision) v1alpha1.Decision {
 	}
 
 	trace := found.Trace
-	decision.Renamed, decision.Allowed = reasonOf(trace.Renamed), reasonOf(trace.Allowed)
+	decision.Renamed, decision.Allowed, decision.Routed = reasonOf(trace.Renamed), reasonOf(trace.Allowed), reasonOf(trace.Routed)
 
 	for _, candidate := range trace.Candidates {
 		decision.Candidates = append(decision.Candidates, v1alpha1.DecisionCandidate{

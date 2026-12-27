@@ -19,18 +19,22 @@ export function hashOf(text: string): number {
 
 const reason = (code: string, sentence: string): DecisionReason => ({ code, sentence });
 
+/** The rule of the policy about models that routed a request. */
+const routedBy = (rule: string) =>
+  reason("route_rule", `The rule at ${rule} says where the model runs, and in which order.`);
+
 /** The name a model has at a provider. */
 const modelIdAt = (upstream: string, model: string) =>
   upstream.startsWith("bedrock") && model.startsWith("claude") ? `eu.anthropic.${model}-v1:0` : model;
 
 const clock = (time: number) => new Date(time).toISOString().slice(11, 16);
 
-const failed: Record<string, [number, string, string]> = {
-  rate_limit: [429, "provider_busy", "The provider was too busy"],
-  server_error: [500, "provider_error", "The provider answered with an error"],
-  timeout: [0, "provider_timeout", "The provider sent no first words within 10 seconds"],
-  auth: [401, "provider_auth", "The provider refused the gateway's login"],
-  stream: [200, "provider_broke_off", "The answer broke off before any of it reached the program"],
+const failed: Record<string, [number, string]> = {
+  rate_limit: [429, "rate_limit"],
+  server_error: [500, "server_error"],
+  timeout: [0, "timeout"],
+  auth: [401, "auth"],
+  stream: [200, "stream"],
 };
 
 /** The provider a model goes to when its first one can't take it. */
@@ -54,38 +58,39 @@ export const refusedRequests: Record<string, Decision> = {
   "019b76da-a800-79dd-84e4-61268c8034f5": {
     requestedModel: "opus",
     model: "claude-opus-5-5",
-    renamed: reason("alias", "opus is another name for claude-opus-5-5."),
-    allowed: reason("open_to_everyone", "Everyone who can sign in may use the model."),
+    renamed: reason("alias", 'The rule at models/main.sigil:18 (short_name) answers the name with "claude-opus-5-5".'),
+    allowed: reason("grant_rule", 'The rule at access/main.sigil:16 (everyone) grants the models of "general".'),
     candidates: [],
     attempts: [],
-    refused: reason(
-      "refused_budget",
-      "The budget weekly is used up: $150.00 of $150.00. It starts again on Monday at 00:00.",
-    ),
+    refused: reason("refused_budget", 'The budget "weekly" is used up: $150.00 of $150.00.'),
     status: 429,
     error: "budget_exceeded",
   },
   "019b76da-b1c4-7a02-9c11-3fd27e5a9b60": {
     requestedModel: "claude-fable-5-2",
     model: "claude-fable-5-2",
-    allowed: reason("granted_to_group", "The group research may use the model."),
+    allowed: reason(
+      "grant_rule",
+      'The rule at access/main.sigil:21 (engineering_builds_with_it) grants the models of "fable".',
+    ),
+    routed: routedBy("models/main.sigil:21 (must_not_be_stored)"),
     candidates: [
       {
         upstream: "bedrock-zdr",
         outcome: "skipped",
-        reason: reason("breaker_open", "It has been passed over since 14:02, after 5 calls in a row failed there."),
+        reason: reason("breaker_open", "It is out after errors since 14:02:00 UTC."),
       },
       {
         upstream: "foundry-models",
         outcome: "skipped",
         reason: reason(
           "retention_unproven",
-          "It keeps prompts for 30 days, and nothing proves otherwise. This model may only run where no prompt is kept.",
+          'The request needs retention "none", and nothing proves it for this upstream right now.',
         ),
       },
     ],
     attempts: [],
-    refused: reason("refused_no_upstream", "No provider may serve this request."),
+    refused: reason("refused_no_upstream", "No upstream may serve this request, and each one says why."),
     status: 503,
     error: "no_upstream",
   },
@@ -118,7 +123,7 @@ export function decisionOf(event: UsageEvent): Decision {
         providerRequestId: id,
       };
     }
-    const [status, code, sentence] = failed[attempt.kind];
+    const [status, sentence] = failed[attempt.kind];
     const next = tried[index + 1];
     return {
       upstream: attempt.upstream,
@@ -129,9 +134,9 @@ export function decisionOf(event: UsageEvent): Decision {
       providerRequestId: attempt.kind === "timeout" ? undefined : id,
       next: next
         ? next.upstream === attempt.upstream
-          ? reason(`${code}_retry`, `${sentence}, so the gateway tried the same provider once more.`)
-          : reason(`${code}_failover`, `${sentence}, so the gateway went to the next provider.`)
-        : reason("stopped_nowhere", `${sentence}, and no provider was left to try.`),
+          ? reason("retry", `The same upstream was called again after this failure (${sentence}).`)
+          : reason("moved", `The request moved to another upstream after this failure (${sentence}).`)
+        : reason("stopped_nowhere", "No other upstream was left."),
     };
   });
 
@@ -142,8 +147,8 @@ export function decisionOf(event: UsageEvent): Decision {
     outcome: "called",
     reason:
       index === 0
-        ? reason("first_in_route", "It is the first provider of the model.")
-        : reason("next_in_route", "It is the next provider that could take the request."),
+        ? reason("first_in_order", "It is the first upstream in order.")
+        : reason("next_in_order", "It is the first upstream in order that isn't out."),
   }));
   // Now and then a provider further up was ruled out before anything was sent.
   const ruledOut: Record<number, DecisionCandidate> = {
@@ -151,24 +156,21 @@ export function decisionOf(event: UsageEvent): Decision {
       upstream: "bedrock-zdr",
       outcome: "skipped",
       reason: reason(
-        "quota_near_limit",
-        "Its quota for the model was at 96% of the 95% the gateway fills it to, so the request went on to keep room for requests that can only run there.",
+        "quota_full",
+        "Its quota is at 384000 of 400000 tokens a minute, and with this request it would pass the mark of 95%.",
       ),
     },
     1: {
       upstream: "bedrock-zdr",
       outcome: "skipped",
-      reason: reason(
-        "breaker_open",
-        `It has been passed over since ${clock(started - 9 * 60_000)}, after 5 calls in a row failed there.`,
-      ),
+      reason: reason("breaker_open", `It is out after errors since ${clock(started - 9 * 60_000)}:00 UTC.`),
     },
     2: {
       upstream: "foundry-models",
       outcome: "skipped",
       reason: reason(
         "retention_unproven",
-        "It keeps prompts for 30 days, and nothing proves otherwise. This model may only run where no prompt is kept.",
+        'The request needs retention "none", and nothing proves it for this upstream right now.',
       ),
     },
   };
@@ -176,7 +178,7 @@ export function decisionOf(event: UsageEvent): Decision {
   if (skipped && !names.includes(skipped.upstream)) {
     candidates.unshift(skipped);
     const first = candidates[1];
-    first.reason = reason("next_in_route", "It is the next provider that could take the request.");
+    first.reason = reason("next_in_order", "It is the first upstream in order that isn't out.");
   }
   const spare = spareOf(event);
   if (spare && !candidates.some(({ upstream }) => upstream === spare)) {
@@ -187,45 +189,40 @@ export function decisionOf(event: UsageEvent): Decision {
   const format = formatOf(event);
   if (translated(event)) {
     const [from, to] =
-      format === "messages"
-        ? ["Messages", "Responses"]
-        : [format === "chat" ? "Chat completions" : "Responses", "Messages"];
-    changes.push(reason(`translated_${format}`, `Translated the request from ${from} to ${to}, and the answer back.`));
+      format === "messages" ? ["messages", "responses"] : [format === "chat" ? "chat" : "responses", "messages"];
+    changes.push(reason("translated", `The request was translated from "${from}" to "${to}", and the answer back.`));
     if (format !== "messages") {
       changes.push(
-        reason("dropped_parallel_tool_calls", "Left out parallel_tool_calls, which the provider doesn't know."),
+        reason(
+          "parameter_dropped",
+          'The parameter "parallel_tool_calls" was left out, because the upstream rejects it.',
+        ),
       );
     }
   }
   if (event.model.startsWith("claude") && hash % 5 === 0) {
-    changes.push(
-      reason(
-        "cache_points_added",
-        "Added two cache points, so that the provider reuses the start of the conversation.",
-      ),
-    );
+    changes.push(reason("cache_points_added", "2 cache points were added."));
   }
   if (event.model.startsWith("claude") && event.upstream.startsWith("bedrock") && hash % 7 === 0) {
     changes.push(
       reason(
-        "betas_moved_to_body",
-        "Moved the beta features from a header into the body, where this provider reads them.",
+        "betas_moved",
+        "These betas went into the body, where the upstream reads them: context-management-2025-06-27.",
       ),
     );
   }
   if (event.model.startsWith("gpt") && hash % 6 === 0) {
-    changes.push(reason("web_search_by_gateway", "Answered a web search itself, because the provider has none."));
+    changes.push(
+      reason("web_search_intercepted", "Web searches the gateway ran itself, because the upstream has none: 1."),
+    );
   }
 
   const renamed =
     event.requestedModel === event.model
       ? undefined
       : event.requestedModel === "auto"
-        ? reason(
-            "auto_rule_long_input",
-            `auto picked ${event.model} by its rule "long input": the first request of the conversation had more than 200,000 tokens.`,
-          )
-        : reason("alias", `${event.requestedModel} is another name for ${event.model}.`);
+        ? reason("auto_rule", `Rule 1 of the automatic model picked "${event.model}": the request has 812340 bytes.`)
+        : reason("alias", `The rule at models/main.sigil:18 (short_name) answers the name with "${event.model}".`);
 
   const reserved = Math.max(event.costMicros * 3, 250_000);
   return {
@@ -233,8 +230,20 @@ export function decisionOf(event: UsageEvent): Decision {
     model: event.model,
     renamed,
     allowed: event.model.startsWith("claude-fable")
-      ? reason("granted_to_group", "The group research may use the model.")
-      : reason("open_to_everyone", "Everyone who can sign in may use the model."),
+      ? reason(
+          "grant_rule",
+          'The rule at access/main.sigil:21 (engineering_builds_with_it) grants the models of "fable".',
+        )
+      : reason("grant_rule", 'The rule at access/main.sigil:16 (everyone) grants the models of "general".'),
+    routed: routedBy(
+      event.model.startsWith("claude-fable")
+        ? "models/main.sigil:21 (must_not_be_stored)"
+        : event.model.startsWith("claude")
+          ? "models/main.sigil:22 (bedrock_first)"
+          : event.model === "gpt-6.1-sol"
+            ? "models/main.sigil:26 (fill_bedrock_quota)"
+            : "models/main.sigil:28 (only_on_bedrock)",
+    ),
     candidates,
     attempts,
     changes,
@@ -243,7 +252,7 @@ export function decisionOf(event: UsageEvent): Decision {
     // A secret found after the request began: the request keeps its event, and the decision says what stopped it.
     refused:
       event.error === "refused_403"
-        ? reason("refused_secret", "The request held an AWS access key, and the gateway is set to refuse those.")
+        ? reason("refused_secret", "The request held a secret, and the gateway is set to refuse those.")
         : undefined,
     budgets:
       event.status === 200

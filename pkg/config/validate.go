@@ -21,9 +21,6 @@ const (
 	// RetentionNone allows only upstreams proven to keep nothing.
 	RetentionNone = "none"
 
-	// RetentionEFS also allows upstreams proven to store encrypted only.
-	RetentionEFS = "efs"
-
 	// RetentionAny allows every upstream.
 	RetentionAny = "any"
 )
@@ -49,8 +46,7 @@ func (config *Config) Validate() humane.Error {
 	config.checkProvisioning(found)
 	config.checkModels(found)
 	config.checkUpstreams(found)
-	config.checkRoutes(found)
-	config.checkDataPolicies(found)
+	config.checkAutos(found)
 	config.checkAccess(found)
 	config.checkBudgets(found)
 	config.checkServices(found)
@@ -323,16 +319,6 @@ func (config *Config) checkModels(found *problems) {
 
 		seen[model.Name] = true
 	}
-
-	for _, alias := range slices.Sorted(maps.Keys(config.Aliases)) {
-		if seen[alias] {
-			found.addf("Alias %q is also the name of a model. Rename the alias.", alias)
-		}
-
-		if !seen[config.Aliases[alias].Model] {
-			found.addf("Alias %q points to %q, which is not in `models`.", alias, config.Aliases[alias].Model)
-		}
-	}
 }
 
 func (config *Config) checkUpstreams(found *problems) {
@@ -341,15 +327,6 @@ func (config *Config) checkUpstreams(found *problems) {
 
 		config.checkUpstreamType(found, name, upstream)
 		checkQuota(found, name, upstream)
-
-		for index, rule := range upstream.DropParams {
-			checkPatterns(found, fmt.Sprintf("`dropParams` of upstream %q", name), rule.Models)
-
-			if len(rule.Params) == 0 {
-				found.addf("Give rule %d in `dropParams` of upstream %q some `params`.", index+1, name)
-			}
-		}
-
 		config.checkUpstreamModels(found, name, upstream)
 	}
 }
@@ -481,30 +458,13 @@ func (config *Config) checkUpstreamModels(found *problems, name string, upstream
 	}
 }
 
-func (config *Config) checkRoutes(found *problems) {
-	for index, route := range config.Routes {
-		if len(route.Models) == 0 || len(route.Upstreams) == 0 {
-			found.addf("Give route %d both `models` and `upstreams`.", index+1)
-		}
-
-		checkPatterns(found, fmt.Sprintf("route %d", index+1), route.Models)
-
-		for _, name := range route.Upstreams {
-			if _, known := config.Upstreams[name]; !known {
-				found.addf("Route %d names the unknown upstream %q.", index+1, name)
-			}
-		}
-	}
-
+// checkAutos checks the models that stand for one of several. Whether a
+// rule of the policies routes a model is checked with the policies, see
+// pkg/guard/policy/fit.
+func (config *Config) checkAutos(found *problems) {
 	for _, model := range config.Models {
 		if model.Auto != nil {
 			config.checkAuto(found, model)
-
-			continue
-		}
-
-		if !config.canServe(model.Name) {
-			found.addf("No route leads %q to an upstream that lists it.", model.Name)
 		}
 	}
 }
@@ -524,52 +484,14 @@ func (config *Config) checkAuto(found *problems, auto Model) {
 	}
 }
 
-// canServe reports whether some route leads to an upstream with the model.
-func (config *Config) canServe(model string) bool {
-	offers := func(name string) bool {
-		return slices.ContainsFunc(config.Upstreams[name].Models, func(entry UpstreamModel) bool { return entry.Model == model })
-	}
-
-	return slices.ContainsFunc(config.Routes, func(route Route) bool {
-		return match.Any(route.Models, model) && slices.ContainsFunc(route.Upstreams, offers)
-	})
-}
-
-func (config *Config) checkDataPolicies(found *problems) {
-	levels := []string{"", RetentionNone, RetentionEFS, RetentionAny}
-
-	for index, policy := range config.DataPolicies {
-		if !slices.Contains(levels, policy.Retention) {
-			found.addf("Data policy %d has the unknown retention %q. Use `none`, `efs` or `any`.", index+1, policy.Retention)
-		}
-
-		if policy.Retention == "" && policy.Residency == "" {
-			found.addf("Data policy %d has no effect. Set `retention` or `residency`.", index+1)
-		}
-
-		checkPatterns(found, fmt.Sprintf("data policy %d", index+1), policy.Models)
-	}
-}
-
 func (config *Config) checkAccess(found *problems) {
 	for _, name := range slices.Sorted(maps.Keys(config.ModelGroups)) {
 		checkPatterns(found, fmt.Sprintf("model group %q", name), config.ModelGroups[name])
 	}
 
-	named := slices.Concat(config.ModelAccess.Restricted, config.ModelAccess.Default)
-	for _, grant := range config.ModelAccess.Grants {
-		if (grant.Group == "") == (grant.User == "") {
-			found.addf("Give every entry in `modelAccess.grants` either a `group` or a `user`.")
-		}
-
-		named = append(named, grant.Models...)
-	}
-
-	slices.Sort(named)
-
-	for _, name := range slices.Compact(named) {
+	for _, name := range config.RestrictedModelGroups {
 		if _, known := config.ModelGroups[name]; !known {
-			found.addf("`modelAccess` names the model group %q, which is not in `modelGroups`.", name)
+			found.addf("`restrictedModelGroups` names the model group %q, which is not in `modelGroups`.", name)
 		}
 	}
 }
@@ -604,20 +526,9 @@ func (config *Config) checkMCP(found *problems) {
 		checkPatterns(found, fmt.Sprintf("the group %q of `mcp.groups`", name), config.MCP.Groups[name])
 	}
 
-	named := slices.Concat(config.MCP.Access.Restricted, config.MCP.Access.Default)
-	for _, grant := range config.MCP.Access.Grants {
-		if (grant.Group == "") == (grant.User == "") {
-			found.addf("Give every entry in `mcp.access.grants` either a `group` or a `user`.")
-		}
-
-		named = append(named, grant.Servers...)
-	}
-
-	slices.Sort(named)
-
-	for _, name := range slices.Compact(named) {
+	for _, name := range config.MCP.RestrictedGroups {
 		if _, known := config.MCP.Groups[name]; !known {
-			found.addf("`mcp.access` names the group %q, which is not in `mcp.groups`.", name)
+			found.addf("`mcp.restrictedGroups` names the group %q, which is not in `mcp.groups`.", name)
 		}
 	}
 }

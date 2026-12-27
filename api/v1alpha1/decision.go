@@ -91,6 +91,11 @@ type Decision struct {
 	// Allowed says what let the person use the model.
 	Allowed *DecisionReason `json:"allowed,omitempty"`
 
+	// Routed says which rule gave the providers and their order. It is
+	// missing when no rule routes the model, and for a request from
+	// before the gateway kept this.
+	Routed *DecisionReason `json:"routed,omitempty"`
+
 	// Candidates are the providers of the model in the order of its route.
 	// The list is empty for a request from before the gateway kept this.
 	Candidates []DecisionCandidate `json:"candidates"`

@@ -25,10 +25,14 @@ func TestMCPSettings(t *testing.T) {
 		{name: "nothing"},
 		{name: "a server", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": good}}},
 		{name: "a shared credential", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Auth: "service", Credential: "gcp-sm://mcp-docs", Header: "X-Api-Key"}}}},
-		{name: "groups and grants", mcp: config.MCP{
+		{name: "groups, one of them restricted", mcp: config.MCP{
 			Servers: map[string]config.MCPServer{"docs": good}, Groups: map[string][]string{"common": {"doc*"}},
-			Access: config.MCPAccess{Default: []string{"common"}, Grants: []config.MCPGrant{{Group: "sre", Servers: []string{"common"}}}},
+			RestrictedGroups: []string{"common"},
 		}},
+		{name: "a restricted group nobody defines", mcp: config.MCP{
+			Servers: map[string]config.MCPServer{"docs": good}, Groups: map[string][]string{"common": {"doc*"}},
+			RestrictedGroups: []string{"production"},
+		}, want: "production"},
 		{name: "a private server over http", mcp: config.MCP{Servers: map[string]config.MCPServer{"inner": {URL: "http://mcp.internal:8080/mcp", Private: true}}}},
 		{name: "http in development", development: true, mcp: config.MCP{Servers: map[string]config.MCPServer{"mock": {URL: "http://mock:9000/mcp/modern"}}}},
 
@@ -83,8 +87,6 @@ func TestMCPSettings(t *testing.T) {
 		{name: "a script as registrable address", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": good}, Clients: config.MCPClients{SignIn: true, Registration: config.MCPRegistration{Enabled: true, Redirects: []string{"javascript:alert(1)"}}}}, want: "`mcp.clients.registration.redirects` has"},
 		{name: "a negative time to keep calls", mcp: config.MCP{KeepCalls: -time.Hour}, want: "Set `mcp.keepCalls`"},
 		{name: "a negative timeout", mcp: config.MCP{Servers: map[string]config.MCPServer{"docs": {URL: good.URL, Timeout: -time.Second}}}, want: "Set `mcp.servers.docs`.timeout"},
-		{name: "a grant for nobody", mcp: config.MCP{Access: config.MCPAccess{Grants: []config.MCPGrant{{}}}}, want: "Give every entry in `mcp.access.grants`"},
-		{name: "a group that doesn't exist", mcp: config.MCP{Access: config.MCPAccess{Default: []string{"common"}}}, want: "`mcp.access` names the group \"common\""},
 		{name: "a malformed pattern", mcp: config.MCP{Groups: map[string][]string{"common": {"a**b["}}}, want: "the group \"common\" of `mcp.groups`"},
 	}
 

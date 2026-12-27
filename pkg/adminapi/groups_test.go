@@ -63,11 +63,19 @@ func groupRules() *config.Config {
 	return &config.Config{
 		Auth: config.Auth{AdminGroups: []string{"admin", "group-1"}, ViewerGroups: []string{"viewer", "Engineering"},
 			ContentReaders: []string{"admin", "Engineering"}},
-		Routes:       []config.Route{{Groups: []string{"Engineering"}}},
-		DataPolicies: []config.DataPolicy{{Groups: []string{"group-1", "sales"}}},
-		ModelAccess:  config.ModelAccess{Grants: []config.Grant{{Group: "Engineering"}, {Group: "group-1"}, {Group: "design-id"}, {Group: "11111111-0000-4000-8000-000000000001"}, {User: "eva@example.com"}}},
-		Budgets:      []config.Budget{{Name: "weekly", Limits: []config.BudgetLimit{{Group: "sales"}, {Group: "role.reader"}, {User: "eva@example.com"}}}},
 	}
+}
+
+// ruled is what the rules of the policies give the people of a group, as
+// survey.Gives says it.
+func ruled(_ context.Context, group string) []string {
+	return map[string][]string{
+		"Engineering": {"access access/main.sigil:9", "models models/main.sigil:4"},
+		"group-1":     {"access access/main.sigil:9"},
+		"design-id":   {"access access/main.sigil:13"},
+		"sales":       {"budget budget/main.sigil:3"},
+		"role.reader": {"budget budget/main.sigil:7"},
+	}[group]
 }
 
 func TestNamedGroups(t *testing.T) {
@@ -76,13 +84,8 @@ func TestNamedGroups(t *testing.T) {
 	want := map[string][]string{
 		"admin":       {"auth.adminGroups", "auth.contentReaders"},
 		"viewer":      {"auth.viewerGroups"},
-		"Engineering": {"auth.contentReaders", "auth.viewerGroups", "modelAccess.grants", "routes"},
-		"group-1":     {"auth.adminGroups", "dataPolicies", "modelAccess.grants"},
-		"design-id":   {"modelAccess.grants"},
-
-		"11111111-0000-4000-8000-000000000001": {"modelAccess.grants"},
-		"sales":                                {"budgets.weekly", "dataPolicies"},
-		"role.reader":                          {"budgets.weekly"},
+		"Engineering": {"auth.contentReaders", "auth.viewerGroups"},
+		"group-1":     {"auth.adminGroups"},
 	}
 
 	got := NamedGroups(groupRules())
@@ -98,7 +101,7 @@ func TestNamedGroups(t *testing.T) {
 }
 
 func groupWorld(known func(string) bool) *world {
-	view := ConfigView{YAML: "a: 1\n", Groups: NamedGroups(groupRules()), KnownGroup: known}
+	view := ConfigView{YAML: "a: 1\n", Groups: NamedGroups(groupRules()), Rules: ruled, Tested: func() []string { return []string{"Engineering", "design-id", "sales"} }, KnownGroup: known}
 	if known != nil {
 		view.OnlyNamed = func(group string) bool { return group == "Engineering" }
 	}
@@ -129,10 +132,11 @@ func TestGroups(t *testing.T) {
 	var list v1alpha1.GroupList
 	decodeInto(t, body, &list)
 
-	// A provisioned group is used by the rules that name it and by those
-	// that name its ID, but only the ID gives a role: nothing says that it
-	// is used by the viewers. A token group has only its name.
-	want := [][]string{{}, {"auth.adminGroups", "dataPolicies", "modelAccess.grants", "routes"}, {"budgets.weekly"}, {"auth.adminGroups", "dataPolicies", "modelAccess.grants"}, {}}
+	// A provisioned group is used by the rules that give its name or its
+	// ID something, but only the ID gives a role: nothing says that it is
+	// used by the viewers. A token group has only its name.
+	engineering := []string{"access access/main.sigil:9", "auth.adminGroups", "models models/main.sigil:4"}
+	want := [][]string{{}, engineering, {"budget budget/main.sigil:7"}, {"access access/main.sigil:9", "auth.adminGroups"}, {}}
 
 	for place, group := range list.Items {
 		if !slices.Equal(group.UsedBy, want[place]) || group.UsedBy == nil {
@@ -148,10 +152,10 @@ func TestGroups(t *testing.T) {
 		want       []string
 	}{
 		{name: "one group with its people", user: "viewer-1", path: "/api/v1/groups/0191", wantStatus: http.StatusOK,
-			want: []string{`"id":"0191","externalId":"group-1","name":"Engineering","source":"scim","members":2`, `"usedBy":["auth.adminGroups","dataPolicies","modelAccess.grants","routes"]`,
+			want: []string{`"id":"0191","externalId":"group-1","name":"Engineering","source":"scim","members":2`, `"usedBy":["access access/main.sigil:9","auth.adminGroups","models models/main.sigil:4"]`,
 				`"people":[{"id":"entra:ada","name":"Ada","active":true},{"id":"scim:0192","name":"Grace","active":false}]`}},
 		{name: "a group nobody is in has an empty list", user: "admin-1", path: "/api/v1/groups/0190", wantStatus: http.StatusOK, want: []string{`"people":[]`, `"usedBy":[]`}},
-		{name: "a group of tokens", user: "viewer-1", path: "/api/v1/groups/token:role.reader", wantStatus: http.StatusOK, want: []string{`"source":"token"`, `"usedBy":["budgets.weekly"]`}},
+		{name: "a group of tokens", user: "viewer-1", path: "/api/v1/groups/token:role.reader", wantStatus: http.StatusOK, want: []string{`"source":"token"`, `"usedBy":["budget budget/main.sigil:7"]`}},
 		{name: "no such group", user: "viewer-1", path: "/api/v1/groups/nothing", wantStatus: http.StatusNotFound, want: []string{"There is no such group."}},
 		{name: "a user may not list groups", user: "user-1", path: "/api/v1/groups", wantStatus: http.StatusForbidden, want: []string{"viewer or admin"}},
 		{name: "a user may not read a group", user: "user-1", path: "/api/v1/groups/0191", wantStatus: http.StatusForbidden, want: []string{"viewer or admin"}},
@@ -187,12 +191,12 @@ func TestGroupWarnings(t *testing.T) {
 		{name: "the directory knows some, and tokens some of the rest", known: func(group string) bool { return group == "Engineering" },
 			want: []string{
 				"auth.viewerGroups: Engineering is the display name of a provisioned group", "auth.contentReaders: Engineering is the display name",
-				"auth.adminGroups: nobody has the group admin.", "modelAccess.grants: nobody has the group design-id.",
-				"budgets.weekly: nobody has the group sales.", "dataPolicies: nobody has the group sales. The identity provider sent no group with this name or ID",
+				"auth.adminGroups: nobody has the group admin. The identity provider sent no group with this name or ID",
+				"policies: nobody has the group design-id.", "policies: nobody has the group sales.",
 				"Check the name, or use the ID the identity provider has for the group.",
 			},
 			// The caller is a viewer, so somebody has that group.
-			wantNone: []string{"the group Engineering", "the group group-1", "the group role.reader", "the group viewer", "routes: Engineering", "modelAccess.grants: Engineering"}},
+			wantNone: []string{"the group Engineering", "the group group-1", "the group role.reader", "the group viewer"}},
 		{name: "a directory that isn't loaded leaves it to the store", known: func(string) bool { return false }, wantNone: []string{"the group Engineering", "the group group-1"}},
 	}
 

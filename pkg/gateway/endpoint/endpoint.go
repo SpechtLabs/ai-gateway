@@ -30,6 +30,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/fallback"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/keep"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/refused"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
 	"github.com/spechtlabs/ai-gateway/pkg/id"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
@@ -77,6 +78,10 @@ type Facts struct {
 	// Header holds the headers, also those with credentials. No policy may
 	// see them.
 	Header http.Header
+
+	// Policies are the policies that decide about this request. They are
+	// one version for all questions about it. Nil asks the current ones.
+	Policies *policy.Set
 }
 
 // Rules evaluates the request policy.

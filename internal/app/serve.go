@@ -370,9 +370,9 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 		return nil, keysErr
 	}
 
-	decider := decide.New(settings, serving.gate, unavailable)
-	budgets := budget.New(settings.Budgets, settings.ModelGroups)
 	engine := policy.New()
+	decider := decide.New(settings, engine, serving.gate, unavailable)
+	budgets := budget.New(settings.Budgets, settings.ModelGroups)
 
 	scanner := newScanner(settings.Secrets, keys)
 	screening := serving.screening(engine, scanner, decider.Groups)
@@ -555,16 +555,7 @@ func (serving *serving) watch(decider *decide.Decider, budgets *budget.Book, eng
 	}
 
 	if serving.settings.Policies != "" {
-		serving.watcher.Require(state.DocumentPolicies, func(content []byte) humane.Error {
-			set, unpackErr := policy.Unpack(content)
-			if unpackErr != nil {
-				return unpackErr
-			}
-
-			engine.Use(set)
-
-			return nil
-		})
+		serving.watcher.Require(state.DocumentPolicies, engine.Follow(keptRules(serving.signals)))
 	}
 }
 

@@ -2,12 +2,9 @@
 package route
 
 import (
-	"slices"
-
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/envelope"
-	"github.com/spechtlabs/ai-gateway/pkg/identity"
-	"github.com/spechtlabs/ai-gateway/pkg/match"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/catalog/known"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/cost"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
@@ -17,6 +14,9 @@ import (
 const (
 	defaultNewUntil     = 80
 	defaultRunningUntil = 95
+
+	// percent is the whole of a quota.
+	percent = 100
 )
 
 // Target is a model at an upstream.
@@ -102,8 +102,6 @@ type Target struct {
 
 	// NoFailover sends errors straight to the client.
 	NoFailover bool
-
-	drops []config.DropRule
 }
 
 // Quota is the token quota of a model at an upstream.
@@ -144,36 +142,29 @@ func effortFields(format protocol.Format) []string {
 	}
 }
 
-// Drops returns the parameters to remove for a client from a request in the
-// given format: what the configuration lists, and the reasoning effort for
-// a model that doesn't reason. LiteLLM's `drop_params` did the same, so a
-// client that sends an effort with every request keeps working when its
-// model changes.
-func (target Target) Drops(client string, format protocol.Format) []string {
-	var params []string
-
-	if target.NoReasoning {
-		params = effortFields(format)
+// Drops returns the parameters to remove from a request in the given
+// format whatever the rules say: the reasoning effort for a model that
+// doesn't reason. LiteLLM's `drop_params` did the same, so a client that
+// sends an effort with every request keeps working when its model changes.
+// What an operator wants removed besides is a `drop` rule of the policy
+// about translation.
+func (target Target) Drops(format protocol.Format) []string {
+	if !target.NoReasoning {
+		return nil
 	}
 
-	for _, rule := range target.drops {
-		if len(rule.Clients) == 0 || slices.Contains(rule.Clients, client) {
-			params = append(params, rule.Params...)
-		}
-	}
-
-	return params
+	return effortFields(format)
 }
 
-// Table holds the routes and the models of every upstream.
+// Table holds the models of every upstream. Which upstreams a model takes,
+// and in which order, is what the policy about models says.
 type Table struct {
-	routes  []config.Route
 	targets map[string]map[string]Target
 }
 
-// New returns the routing table of the configuration.
-func New(routes []config.Route, upstreams map[string]config.Upstream) *Table {
-	table := &Table{routes: routes, targets: map[string]map[string]Target{}}
+// New returns the models of the configured upstreams.
+func New(upstreams map[string]config.Upstream) *Table {
+	table := &Table{targets: map[string]map[string]Target{}}
 
 	for name, upstream := range upstreams {
 		table.targets[name] = map[string]Target{}
@@ -241,12 +232,6 @@ func newTarget(name string, upstream config.Upstream, entry config.UpstreamModel
 		target.Formats = []protocol.Format{protocol.FormatMessages}
 	}
 
-	for _, rule := range upstream.DropParams {
-		if len(rule.Models) == 0 || match.Any(rule.Models, entry.Model) {
-			target.drops = append(target.drops, rule)
-		}
-	}
-
 	if upstream.Quota.Source != "" && entry.Quota.TokensPerMinute > 0 {
 		target.Quota = newQuota(upstream, entry.Quota)
 	}
@@ -300,30 +285,31 @@ func (table *Table) Get(upstream, model string) (Target, bool) {
 	return target, exists
 }
 
-// Candidates returns the model's upstreams in order of preference, from the
-// first route that matches.
-func (table *Table) Candidates(principal identity.Principal, model string) []Target {
-	for _, candidate := range table.routes {
-		if !match.Any(candidate.Models, model) {
+// Candidates returns the model at the upstreams of a route, in the order
+// of the steps. An upstream that doesn't list the model is left out. A
+// step with `until` replaces the share of the quota that new sessions may
+// fill there, and without it the upstream's own setting stays.
+func (table *Table) Candidates(model string, steps []policy.Step) []Target {
+	targets := make([]Target, 0, len(steps))
+
+	for _, step := range steps {
+		target, offered := table.targets[step.Upstream][model]
+		if !offered {
 			continue
 		}
 
-		if len(candidate.Groups) > 0 && !principal.InAny(candidate.Groups) {
-			continue
+		if step.Until != nil && target.Quota != nil {
+			quota := *target.Quota
+			quota.NewUntil = float64(min(max(*step.Until, 0), percent)) / percent
+			// Running sessions never get less room than new ones.
+			quota.RunningUntil = max(quota.RunningUntil, quota.NewUntil)
+			target.Quota = &quota
 		}
 
-		var targets []Target
-
-		for _, name := range candidate.Upstreams {
-			if target, offered := table.targets[name][model]; offered {
-				targets = append(targets, target)
-			}
-		}
-
-		return targets
+		targets = append(targets, target)
 	}
 
-	return nil
+	return targets
 }
 
 // searches reports whether the provider runs web searches itself. If nobody

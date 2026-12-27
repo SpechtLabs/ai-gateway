@@ -110,7 +110,7 @@ func explained(decision v1alpha1.Decision) string {
 
 	for _, line := range [][2]string{
 		{"Model", decision.Model}, {"Asked for", asked},
-		{"Renamed", sentence(decision.Renamed)}, {"Allowed", sentence(decision.Allowed)}, {"Refused", refusal(decision)}, {"Stored", stored(decision)},
+		{"Renamed", sentence(decision.Renamed)}, {"Allowed", sentence(decision.Allowed)}, {"Routed", sentence(decision.Routed)}, {"Refused", refusal(decision)}, {"Stored", stored(decision)},
 	} {
 		if line[1] != "" {
 			_, _ = fmt.Fprintf(head, "%s:\t%s\n", line[0], line[1])

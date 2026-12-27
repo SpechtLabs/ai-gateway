@@ -17,6 +17,8 @@ const displayName = "aigw policy"
 func newSigil() *cobra.Command {
 	root := command.NewCommand(
 		command.WithKind(policy.GatewayRequest), command.WithKind(policy.SecretFinding), command.WithKind(policy.GatewayTool),
+		command.WithKind(policy.GatewayAccess), command.WithKind(policy.GatewayModel), command.WithKind(policy.GatewayTranslation),
+		command.WithKind(policy.GatewayServerRoute), command.WithKind(policy.GatewayBudget),
 	)
 	root.Annotations = map[string]string{cobra.CommandDisplayNameAnnotation: displayName}
 
@@ -31,7 +33,7 @@ func newSigil() *cobra.Command {
 // renamed makes a help text of the Sigil CLI speak of the commands as a
 // person types them here: `aigw policy eval` for `sigil eval`.
 func renamed(text string) string {
-	for _, verb := range []string{"check", "eval", "test"} {
+	for _, verb := range []string{"check", "eval", "explain", "test"} {
 		text = strings.ReplaceAll(text, "sigil "+verb, displayName+" "+verb)
 	}
 

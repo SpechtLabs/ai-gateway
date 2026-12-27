@@ -1,0 +1,23 @@
+kind GatewayBudget version 1
+
+type User {
+  id: string
+  name: string
+  issuer: string
+  groups: list<string>
+}
+
+input user: User
+
+decision limit {
+  reason: any
+  budget: string
+  dollars: int
+}
+
+decision unlimited {
+  reason: any
+  budget: string
+}
+
+collect all

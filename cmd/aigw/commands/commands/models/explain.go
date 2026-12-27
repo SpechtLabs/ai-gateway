@@ -19,7 +19,10 @@ func newExplainCommand(opts *options) *cobra.Command {
 		Use:   "explain <model>",
 		Short: "Show where every value of a model comes from",
 		Long: "Show every value the gateway uses for a model, and where it comes from: the\n" +
-			"configuration, the lock file, or a default. It reads the configuration file.",
+			"configuration, the lock file, a default, or a rule of the policies, named by its\n" +
+			"file and line. It reads the configuration file and the policies it names. The\n" +
+			"rules are asked for a person without groups, so a rule for some people only\n" +
+			"doesn't show.",
 		Example: "  aigw models explain gpt-5.6-sol --config aigw.yaml\n  aigw models explain gpt-5.6-sol --upstream foundry-se",
 		Args:    support.Args(1, 1, "the name of a model"),
 		ValidArgsFunction: func(cmd *cobra.Command, arguments []string, _ string) ([]string, cobra.ShellCompDirective) {
@@ -48,13 +51,15 @@ func runExplain(cmd *cobra.Command, opts *options, model, upstream string) error
 		return readErr
 	}
 
-	if alias, isAlias := effective.Aliases[model]; isAlias {
-		model = alias.Model
+	policies, policyErr := opts.application.Policies(cmd.Context(), effective)
+	if policyErr != nil {
+		return policyErr
 	}
 
-	described := explain.Explain(written, locked, effective, model, upstream)
+	described := explain.Explain(cmd.Context(), written, locked, effective, policies, model, upstream)
 	if len(described) == 0 {
-		return humane.New(fmt.Sprintf("No upstream offers %q.", model), "Run `aigw models get --config "+path+"` for the list.")
+		return humane.New(fmt.Sprintf("No upstream that a rule routes %q to offers it.", model),
+			"Run `aigw models get --config "+path+"` for the list.", "Run `aigw config validate --config "+path+"` to see what the rules and the configuration disagree about.")
 	}
 
 	var text strings.Builder

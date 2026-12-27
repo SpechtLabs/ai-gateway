@@ -1,0 +1,16 @@
+// Who may use which models and MCP servers. The groups are the ones of
+// `modelGroups` in aigw.yaml. Every rule that matches adds its groups.
+policy gateway.access: GatewayAccess@1
+
+when "sales" not in user.groups {
+  models(reason: everyone, groups: ["general"])
+}
+
+// `fable` is a restricted group, so `general` doesn't give it.
+when "engineering" in user.groups {
+  models(reason: engineering_builds_with_it, groups: ["fable"])
+}
+
+when "sales" in user.groups {
+  models(reason: sales_plan, groups: ["sonnet", "haiku"])
+}

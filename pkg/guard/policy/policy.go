@@ -6,16 +6,23 @@
 //	request.go  the kind GatewayRequest
 //	secrets.go  the kind SecretFinding
 //	tool.go     the kind GatewayTool, and which arguments a policy may see
+//	access.go   the kind GatewayAccess: who may use which models and servers
+//	model.go    the kind GatewayModel: where a model runs, and names that
+//	            stand for another model
+//	translation.go  the kind GatewayTranslation: which formats reach an upstream
+//	server.go   the kind GatewayServerRoute: what an MCP server gets
+//	budget.go   the kind GatewayBudget: the limits of people
 //	set.go      compiles policies from a directory or a zip file
 //	pack.go     turns a directory into a zip file
 //	facts.go    which headers a policy may see
 //	version.go  the host function older_than
 //
-// The policies lie in one directory per kind, because Sigil refuses a bundle
-// that mixes kinds: `request/` with the policy `gateway.request`,
-// `secrets/` with `gateway.secrets`, and `tool/` with `gateway.tool`. A
-// missing directory means the default of its kind, which lets everything
-// through.
+// The policies lie in one tree in any layout. The header of a file says which
+// kind it is for, and every policy of a kind that no other policy invokes
+// takes part, so a new file counts by being there. A kind without policies
+// has its default: requests and tools are allowed, secrets are flagged,
+// nobody has access to a model or a server, no model has a route, and no
+// format reaches an upstream.
 //
 // A policy sees who is asking, with which client, for which model or tool.
 // It never sees a prompt or a secret. A policy about tools also sees the
@@ -24,6 +31,7 @@ package policy
 
 import (
 	"context"
+	"io/fs"
 	"sync/atomic"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
@@ -94,16 +102,81 @@ func New() *Engine {
 }
 
 // Load compiles the policies of a directory or zip file and then replaces
-// the current ones. After an error the current ones stay.
+// the current ones. Each kind compiles on its own: when one doesn't, its
+// current policies stay, the other kinds are replaced, and the error says
+// what is wrong. If there are no current policies of the broken kind,
+// nothing is replaced.
 func (engine *Engine) Load(path string) humane.Error {
-	set, openErr := Open(path)
+	files, openErr := open(path)
 	if openErr != nil {
 		return openErr
 	}
 
-	engine.Use(set)
+	return engine.load(files)
+}
 
-	return nil
+// LoadPacked is Load for a zip file in memory, as replicas get it.
+func (engine *Engine) LoadPacked(packed []byte) humane.Error {
+	files, zipErr := unzip(packed)
+	if zipErr != nil {
+		return zipErr
+	}
+
+	return engine.load(files)
+}
+
+// Follow returns LoadPacked for whoever remembers which version of the
+// policies a replica has. A tree of which one kind doesn't compile counts
+// as loaded when the engine took the rest of it: `kept` is told what is
+// wrong, and the result is no error. Otherwise the replica would believe
+// that it still has the version before, and skip that version when it is
+// published again. The result is an error when the engine took nothing.
+func (engine *Engine) Follow(kept func(problem humane.Error)) func(packed []byte) humane.Error {
+	return func(packed []byte) humane.Error {
+		files, zipErr := unzip(packed)
+		if zipErr != nil {
+			return zipErr
+		}
+
+		taken, problem := engine.take(files)
+		if !taken {
+			return problem
+		}
+
+		if problem != nil && kept != nil {
+			kept(problem)
+		}
+
+		return nil
+	}
+}
+
+func (engine *Engine) load(files fs.FS) humane.Error {
+	_, problem := engine.take(files)
+
+	return problem
+}
+
+// take replaces the current policies and reports whether it did. With a
+// kind that doesn't compile there is a problem either way.
+func (engine *Engine) take(files fs.FS) (bool, humane.Error) {
+	set, failed, compileErr := compile(files)
+	if compileErr != nil {
+		return false, compileErr
+	}
+
+	if len(failed) == 0 {
+		engine.Use(set)
+
+		return true, nil
+	}
+
+	taken := set.keep(engine.current.Load(), failed)
+	if taken {
+		engine.Use(set)
+	}
+
+	return taken, failed[0].problem
 }
 
 // Use replaces the current policies. Without a set, the defaults apply.
@@ -133,4 +206,10 @@ func (engine *Engine) Secret(ctx context.Context, input SecretInput) (Verdict, h
 // Tool decides about one tool of an MCP server, see Set.Tool.
 func (engine *Engine) Tool(ctx context.Context, input ToolInput) (Verdict, humane.Error) {
 	return engine.current.Load().Tool(ctx, input)
+}
+
+// Current returns the current policies. They never change, so a caller that
+// asks several questions about one request asks the same version each time.
+func (engine *Engine) Current() *Set {
+	return engine.current.Load()
 }

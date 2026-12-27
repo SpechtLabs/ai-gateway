@@ -5,7 +5,9 @@ Every PATH is a file, a directory, or "-" for stdin, and a file may hold several
 documents; with no PATH, eval reads the current directory. A directory
 contributes every .sigil file below it. All documents from all paths form one
 bundle, indexed by the names in their headers. If the bundle holds exactly one policy,
-that policy is evaluated; otherwise --policy names the one to evaluate.
+that policy is evaluated; otherwise --policy names the one to evaluate, or
+--roots the kind whose roots are evaluated together, as a host's LoadRoots loads
+them. A root's param needs a default, since eval binds none.
 
 Each document's header names its kind, and the kind is found among the
 inputs: a kind file among the paths, or a kind document in the same file as the
@@ -47,6 +49,9 @@ aigw policy eval --kind deploy_approval.sigil --input release.json gate.sigil
 # Pick the root policy from the documents in two directories and the kind file
 aigw policy eval --input release.json --policy payments.production deploy_approval.sigil deploy/ payments/
 
+# Evaluate every root of a kind together, as a host that loads them with LoadRoots does
+aigw policy eval --input release.json --roots DeployApproval
+
 # Pipe the input in, as JSON or YAML, and read the policies from the current directory
 yq '.release' request.yaml | aigw policy eval --policy payments.production
 
@@ -62,6 +67,7 @@ Flags:
   -i, --input string        Input document (JSON or YAML) to evaluate the policy against, or "-" for stdin; stdin when omitted and it isn't a terminal
   -k, --kind strings        Kind file the paths don't hold; the policy's kind is found among the paths and the kinds linked in (repeatable)
   -p, --policy string       Name of the policy to evaluate; required when the bundle holds more than one
+      --roots string        Kind whose roots are evaluated together, as a host's LoadRoots loads them: every policy of the kind that no other policy invokes
       --stub stringArray    NAME=VALUE: host function NAME returns VALUE, JSON or YAML, whatever the args; applied after --stubs (repeatable)
       --stubs string        YAML or JSON file of host function stubs, keyed by function name, as a test file's stubs:
 

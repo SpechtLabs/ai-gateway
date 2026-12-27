@@ -1,0 +1,165 @@
+roots: GatewayTranslation
+cases:
+  - name: a request in the upstream's format passes
+    input:
+      from: messages
+      to: messages
+      client: { name: claude-code }
+      model: { name: claude-sonnet-5-5 }
+      upstream: bedrock
+    expect:
+      outcome_in_order:
+        - decision: pass
+          reason: same_format
+  - name: Claude Code reaches a GPT model
+    input:
+      from: messages
+      to: responses
+      client: { name: claude-code }
+      model: { name: gpt-5.6-luna }
+      upstream: foundry-gpt
+    expect:
+      outcome_in_order:
+        - decision: translate
+          reason: claude_code_on_gpt
+          payload: { with: messages_to_responses }
+  - name: Claude Code reaches an open model
+    input:
+      from: messages
+      to: chat
+      client: { name: claude-code }
+      model: { name: deepseek-v4.1-flash-1017 }
+      upstream: foundry-models
+    expect:
+      outcome_in_order:
+        - decision: translate
+          reason: claude_code_on_open_models
+          payload: { with: messages_to_chat }
+  - name: Codex reaches Claude with one tool call at a time
+    input:
+      from: responses
+      to: messages
+      client: { name: codex }
+      model: { name: claude-sonnet-5-5 }
+      upstream: bedrock
+    expect:
+      outcome_in_order:
+        - decision: translate
+          reason: codex_on_claude
+          payload: { with: responses_to_messages }
+        - decision: drop
+          reason: one_tool_call_at_a_time
+          payload: { params: [parallel_tool_calls] }
+  - name: Codex reaches an open model with one tool call at a time
+    input:
+      from: responses
+      to: chat
+      client: { name: codex }
+      model: { name: glm-5.3 }
+      upstream: bedrock
+    expect:
+      outcome_in_order:
+        - decision: translate
+          reason: codex_on_open_models
+          payload: { with: responses_to_chat }
+        - decision: drop
+          reason: one_tool_call_at_a_time
+          payload: { params: [parallel_tool_calls] }
+  - name: Codex keeps parallel tool calls on other models
+    input:
+      from: responses
+      to: chat
+      client: { name: codex }
+      model: { name: kimi-k3 }
+      upstream: bedrock
+    expect:
+      outcome_in_order:
+        - decision: translate
+          reason: codex_on_open_models
+          payload: { with: responses_to_chat }
+  - name: a Chat Completions client reaches Claude
+    input:
+      from: chat
+      to: messages
+      client: { name: openai-python }
+      model: { name: claude-sonnet-5-5 }
+      upstream: foundry-claude
+    expect:
+      outcome_in_order:
+        - decision: translate
+          reason: chat_clients_on_claude
+          payload: { with: chat_to_messages }
+  - name: a Chat Completions client reaches a GPT model
+    input:
+      from: chat
+      to: responses
+      client: { name: openai-python }
+      model: { name: gpt-5.6-luna }
+      upstream: foundry-gpt
+    expect:
+      outcome_in_order:
+        - decision: translate
+          reason: chat_clients_on_gpt
+          payload: { with: chat_to_responses }
+  - name: Bedrock gets no tool_choice for GPT
+    input:
+      from: responses
+      to: responses
+      client: { name: codex }
+      model: { name: gpt-6.1-sol }
+      upstream: bedrock
+    expect:
+      outcome_in_order:
+        - decision: pass
+          reason: same_format
+        - decision: drop
+          reason: bedrock_rejects_it
+          payload: { params: [tool_choice] }
+  - name: Azure keeps tool_choice for GPT
+    input:
+      from: responses
+      to: responses
+      client: { name: codex }
+      model: { name: gpt-6.1-sol }
+      upstream: foundry-gpt
+    expect:
+      outcome_in_order:
+        - decision: pass
+          reason: same_format
+  - name: Oracle gets no reasoning effort
+    input:
+      from: chat
+      to: chat
+      client: { name: openai-python }
+      model: { name: grok-5 }
+      upstream: oracle
+    expect:
+      outcome_in_order:
+        - decision: pass
+          reason: same_format
+        - decision: drop
+          reason: oracle_rejects_it
+          payload: { params: [reasoning_effort, reasoning.effort] }
+  - name: the dedicated Oracle cluster gets no reasoning effort either
+    input:
+      from: chat
+      to: chat
+      client: { name: openai-python }
+      model: { name: qwen3.8-27b }
+      upstream: oracle-dedicated
+    expect:
+      outcome_in_order:
+        - decision: pass
+          reason: same_format
+        - decision: drop
+          reason: oracle_rejects_it
+          payload: { params: [reasoning_effort, reasoning.effort] }
+  - name: a pair without a rule is refused
+    input:
+      from: systemone
+      to: messages
+      client: { name: curl }
+      model: { name: claude-sonnet-5-5 }
+      upstream: bedrock
+    expect:
+      outcome_in_order: []

@@ -1,0 +1,47 @@
+// How the format a client speaks reaches the format an upstream speaks.
+//
+// A request that already has the upstream's format is forwarded byte for
+// byte. For every other pair a rule has to name the translation, and a pair
+// without a rule is refused, so the upstream is skipped. `drop` removes
+// parameters that an upstream rejects.
+policy gateway.translation: GatewayTranslation@1
+
+when from == to {
+  pass(reason: same_format)
+}
+
+when from == messages and to == responses {
+  translate(reason: claude_code_on_gpt, with: messages_to_responses)
+}
+
+when from == messages and to == chat {
+  translate(reason: claude_code_on_open_models, with: messages_to_chat)
+}
+
+when from == responses and to == messages {
+  translate(reason: codex_on_claude, with: responses_to_messages)
+}
+
+when from == responses and to == chat {
+  translate(reason: codex_on_open_models, with: responses_to_chat)
+}
+
+when from == chat and to == messages {
+  translate(reason: chat_clients_on_claude, with: chat_to_messages)
+}
+
+when from == chat and to == responses {
+  translate(reason: chat_clients_on_gpt, with: chat_to_responses)
+}
+
+when upstream == "bedrock" and (model.name like "gpt-5*" or model.name like "gpt-6*") {
+  drop(reason: bedrock_rejects_it, params: ["tool_choice"])
+}
+
+when client.name == "codex" and (model.name like "claude-*" or model.name in ["glm-5.3", "minimax-m2.5"]) {
+  drop(reason: one_tool_call_at_a_time, params: ["parallel_tool_calls"])
+}
+
+when upstream in ["oracle", "oracle-dedicated"] {
+  drop(reason: oracle_rejects_it, params: ["reasoning_effort", "reasoning.effort"])
+}

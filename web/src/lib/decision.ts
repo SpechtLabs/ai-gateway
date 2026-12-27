@@ -70,6 +70,7 @@ export function decisionText(decision: Decision): string {
   }
   reason("Name", decision.renamed);
   reason("Allowed", decision.allowed);
+  reason("Routed", decision.routed);
   if (decision.zeroRetention) lines.push("Kept nowhere: a rule says that nobody may store this request.");
   decision.candidates.forEach((candidate, index) => {
     const why = candidate.reason ? `: ${candidate.reason.sentence} [${candidate.reason.code}]` : "";

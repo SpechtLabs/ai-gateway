@@ -17,7 +17,6 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/secret"
-	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/identity/client"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol/scan"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
@@ -102,15 +101,25 @@ func (screen *Screen) Try(candidate *policy.Set) {
 	screen.candidate.Store(candidate)
 }
 
+// policies returns the policies of a request, or the current ones when
+// the request brings none.
+func (screen *Screen) policies(decided *policy.Set) *policy.Set {
+	if decided != nil {
+		return decided
+	}
+
+	return screen.engine.Current()
+}
+
 // Check implements endpoint.Rules.
 func (screen *Screen) Check(ctx context.Context, facts endpoint.Facts) ([]state.Finding, humane.Error, humane.Error) {
 	input := policy.RequestInput{
-		User: userOf(facts.Principal), Client: clientOf(facts.Client), Setup: policy.Setup{Tool: facts.Client.SetupTool, Version: facts.Client.SetupVersion},
+		User: policy.UserOf(facts.Principal), Client: clientOf(facts.Client), Setup: policy.Setup{Tool: facts.Client.SetupTool, Version: facts.Client.SetupVersion},
 		Model:   policy.Model{Name: facts.Model, Requested: facts.RequestedModel, Groups: facts.ModelGroups},
 		Request: policy.Request{Format: facts.Format, Models: facts.Models, Headers: policy.Headers(facts.Header)},
 		MCP:     screen.mcpOf(facts.MCP),
 	}
-	verdict, evaluateErr := screen.engine.Request(ctx, input)
+	verdict, evaluateErr := screen.policies(facts.Policies).Request(ctx, input)
 
 	if candidate := screen.candidate.Load(); candidate != nil && screen.report != nil && screen.comparing() {
 		screen.report(facts.RequestID, compare(ctx, candidate, input, verdict, evaluateErr))
@@ -204,8 +213,8 @@ func (screen *Screen) Inspect(ctx context.Context, job *execute.Job) execute.Ins
 }
 
 func (screen *Screen) decide(ctx context.Context, job *execute.Job, found secret.Finding) policy.Verdict {
-	verdict, evaluateErr := screen.engine.Secret(ctx, policy.SecretInput{
-		User: userOf(job.Principal), Client: clientOf(job.Client),
+	verdict, evaluateErr := screen.policies(job.Policies).Secret(ctx, policy.SecretInput{
+		User: policy.UserOf(job.Principal), Client: clientOf(job.Client),
 		Model:   policy.Model{Name: job.Decision.Model, Requested: job.Request.Model, Groups: screen.groups(job.Decision.Model)},
 		Finding: policy.Finding{Detector: found.Detector, Fingerprint: found.Fingerprint, Field: found.Location.Field},
 	})
@@ -289,10 +298,6 @@ func (screen *Screen) approved(server scan.MCPServer) bool {
 	key, atGateway := strings.CutPrefix(strings.TrimSuffix(server.URL, "/"), screen.address)
 
 	return atGateway && screen.address != "" && slices.Contains(screen.servers, key)
-}
-
-func userOf(principal identity.Principal) policy.User {
-	return policy.User{ID: principal.ID, Issuer: principal.Issuer, Groups: principal.Groups}
 }
 
 func clientOf(info client.Info) policy.Client {

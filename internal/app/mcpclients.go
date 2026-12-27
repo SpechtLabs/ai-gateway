@@ -12,6 +12,7 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/pkg/adminapi"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
+	rules "github.com/spechtlabs/ai-gateway/pkg/guard/policy"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/access"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/dial"
@@ -80,7 +81,7 @@ func unfollowed(client *http.Client) *http.Client {
 // clientIssuer builds the authorization server for programs, with its
 // routes below /auth/ and what the web UI needs of it. It returns nothing
 // where the sign-in is off.
-func (connections *connections) clientIssuer(settings *config.Config, values issuer.Values, grants issuer.Grants, known provisioned, blocked func() map[string]string, signals *signals, audit store.Writer) (*issuer.Handler, adminapi.Option) {
+func (connections *connections) clientIssuer(settings *config.Config, values issuer.Values, grants issuer.Grants, known provisioned, blocked func() map[string]string, signals *signals, audit store.Writer, engine *rules.Engine) (*issuer.Handler, adminapi.Option) {
 	if !settings.MCP.Clients.SignIn {
 		return nil, func(*adminapi.Handler) {}
 	}
@@ -99,7 +100,7 @@ func (connections *connections) clientIssuer(settings *config.Config, values iss
 			issuer.WithInsecureDocuments(settings.Development))
 	}
 
-	policy, keys, keep := access.New(settings.MCP), slices.Sorted(maps.Keys(settings.MCP.Servers)), clientKeep(settings)
+	policy, keys, keep := access.New(settings.MCP, engine), slices.Sorted(maps.Keys(settings.MCP.Servers)), clientKeep(settings)
 
 	serverOptions := []issuer.Option{
 		issuer.WithKeep(keep), issuer.WithDirectory(known.apply), issuer.WithAccess(policy.Allows), issuer.WithBlocked(blocked),

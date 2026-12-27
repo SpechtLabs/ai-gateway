@@ -40,7 +40,7 @@ flowchart LR
 
 ```text
  1  verify JWT                          in memory
- 2  resolve alias or auto model         in memory, auto choice comes from the session record
+ 2  resolve the model name              in memory, auto choice comes from the session record
  3  collect every model the request names, such as advisors and fallbacks
  4  request policy (Sigil)              in memory
  5  model access, for every model       in memory
@@ -227,12 +227,12 @@ The full example is [config.example.yaml](config.example.yaml). It was written f
 | | LiteLLM | Here |
 |---|---|---|
 | Lines | Thousands, generated | about 350, written by hand |
-| Deployments | One per model, provider and client quirk | 32 models, 8 upstreams, 10 routes |
+| Deployments | One per model, provider and client quirk | 32 models and 8 upstreams, and one `match` block with their routes |
 | Add GPT failover to a model | A second deployment with all its details, and it breaks on encrypted content | One more upstream in a route |
-| Change a drop rule for Codex | A duplicate deployment per model | One line per upstream |
+| Change a drop rule for Codex | A duplicate deployment per model | One `drop` rule |
 | A typo in a key | Ignored | The gateway doesn't start |
 
-The sections are `server`, `auth`, `upstreams`, `routes`, `failover`, `dataPolicies`, `modelGroups`, `modelAccess`, `budgets`, `spendAlerts`, `secrets`, `telemetry`, `policies`, `aliases` and `models`. Three rules protect against surprises:
+The sections are `server`, `auth`, `upstreams`, `failover`, `modelGroups`, `restrictedModelGroups`, `budgets`, `spendAlerts`, `secrets`, `telemetry`, `policies` and `models`. They name what exists, and the decisions about it are Sigil policies, as [Design of pipelines](pipelines-plan.md) describes. Three rules protect against surprises:
 
 - **Only models listed under `models` exist.** Without this, a pattern such as `gpt-6*` would give people every new model on the day a provider releases it. Adding a model takes one line.
 - **Lookups happen at deploy time.** `aigw config resolve` asks the providers once and writes the exact model string, price source and context window of every model to a lock file, which is reviewed and deployed with the config. The running gateway never discovers anything, so a new Azure deployment can't change traffic. Only price values are refreshed while it runs.
@@ -306,7 +306,7 @@ The numbers are examples. `cacheWrite1h` is the fifth price, for Anthropic's one
 
 - **Overrides are merged.** Fields you leave out come from the catalog. If a price the model needs is then still missing, validation fails. It never becomes 0.
 - **Negotiated rates** rarely need single prices. `discount: 12%` on an upstream applies to all its models.
-- **Short names** go in a top-level `aliases` map, for example `fast: claude-sonnet-5-5`. They are resolved first, so access, budgets, retention and Sigil policies all see the real model. Policies can also read the name the client sent.
+- **Short names** are arms of the models policy, for example `"fast" => serve(reason: short_name, as: "claude-sonnet-5-5")`. They are resolved first, so access, budgets, retention and the other policies all see the model that answers. Policies can also read the name the client sent.
 - **Every value can be explained.** `aigw models explain` and the admin page show where each one came from:
 
 ```text
@@ -335,19 +335,23 @@ models:
 
 `metadata` is the one place where any key is allowed. It exists for tools that configure clients from the gateway's model list, and `GET /api/v1/models` returns it. The gateway itself reads three keys when it builds the model list for Codex: `priority` orders the list, `defaultFor: [codex]` puts a model first, and `codex` replaces fields of the entry.
 
-An upstream can carry `dropParams`, for parameters a provider rejects. A rule can be limited to models or clients:
+The translation policy can `drop` parameters a provider rejects. A rule can depend on the upstream, the model and the client:
 
-```yaml
-dropParams:
-  - { models: ["gpt-5*", "gpt-6*"], params: [tool_choice] }
-  - { params: [parallel_tool_calls], clients: [codex] }
+```sigil
+when upstream == "bedrock" and (model.name like "gpt-5*" or model.name like "gpt-6*") {
+  drop(reason: bedrock_rejects_it, params: ["tool_choice"])
+}
+
+when client.name == "codex" and (model.name like "claude-*" or model.name in ["glm-5.3", "minimax-m2.5"]) {
+  drop(reason: one_tool_call_at_a_time, params: ["parallel_tool_calls"])
+}
 ```
 
 Each drop is recorded on the trace. This is the only way a meaningful parameter disappears without an error.
 
 ### Global and EU inference
 
-**Residency is a rule, not a route.** `dataPolicies` can say `{ groups: [eu-only], residency: eu }`. Then only upstreams marked `residency: eu` qualify for those people, for every model and for every call, including web search and summaries. A route alone can't guarantee this, because an earlier route for Fable or GPT would win.
+**Residency is a rule, not a route.** A `require` rule can say `when "eu-only" in user.groups { require(reason: eu_contract, residency: "eu") }`. Then only upstreams marked `residency: eu` qualify for those people, for every model and for every call, including web search and summaries. A route alone can't guarantee this, because an earlier arm for Fable or GPT would win.
 
 Global profiles are the default, as you asked. An EU profile or an EU Data Zone deployment is a separate upstream, and a route sends chosen models or groups to it. A route only uses the upstreams it lists, so an EU route never falls back to a global one.
 
@@ -461,7 +465,7 @@ Rules in the gateway:
 
 1. **No proof means no.** If the provider reports another mode, the upstream is out at once. If it doesn't answer, the last proof stays valid for at most 10 minutes. A long worker outage therefore stops Fable, which is the safe direction.
 2. **One gate for every call.** The provider client can't be called without a retention check for that exact upstream and model. Retries, failover, compaction summaries, web search continuations and `full` shadow runs all pass through it.
-3. **The real model counts.** The rule is matched against the client's model name and against the model behind the configured string, so an alias can't get around it. The same goes for every other model the request names, such as an advisor or a fallback. Each needs access, budget and a permitted upstream of its own. A field that could name a model but that the gateway doesn't know is refused.
+3. **The real model counts.** The rule is matched against the client's model name and against the model behind the configured string, so a name that stands for the model can't get around it. The same goes for every other model the request names, such as an advisor or a fallback. Each needs access, budget and a permitted upstream of its own. A field that could name a model but that the gateway doesn't know is refused.
 4. **No substitute.** If no upstream qualifies, the gateway sends nothing and never switches to another model. The client gets a 403, which it won't retry: "claude-fable-5-2 requires zero data retention, and no provider confirms it right now. Your prompt was not sent. claude-opus-5-5 is available."
 5. **Features that store data are refused.** Examples are code execution, message threads and the newer `web_search` versions with dynamic filtering. The gateway keeps a list of eligible features, and unknown ones are refused. `store` is always `false`.
 6. **The gateway doesn't store it either.** For these models `telemetry.content` is always `none`.
@@ -564,8 +568,10 @@ upstreams:
     quota: { source: auto, newSessionsUntil: 80%, runningSessionsUntil: 95% }
     models:
       - { model: gpt-6.1-sol, quota: { tokensPerMinute: 2000000 } }   # optional, overrides the value from AWS
-routes:
-  - { models: [gpt-6.1-sol], upstreams: [bedrock, foundry-gpt] }
+```
+
+```sigil
+"gpt-6.1-sol" => route(reason: fill_bedrock_quota, via: [Step(upstream: "bedrock", until: 80), Step(upstream: "foundry-gpt")])
 ```
 
 The output weight comes from the model cards and is kept in the lock file. `aigw config resolve` fails if it is missing for a model with a quota.
@@ -631,20 +637,20 @@ Nothing here was run against a real tenant yet.
 
 ### Model access
 
-`modelAccess` decides which models a user may call. It maps the roles in the token to the model groups in the config. A grant can also name a single user or a workload such as `ci`.
+The access policy decides which models a user may call. Its rules give the model groups of the config to the roles in the token. A rule can also name a single user or a workload such as `ci`.
 
-- **Grants add up.** Someone in both sales and security gets the models of both. `default` applies only to people that no grant matches, so sales can have fewer models than everyone else. To take a model away from a person, remove the role or write a Sigil rule, which can always deny more.
-- **Restricted groups need an explicit grant.** Without this, a broad pattern leaks: `gpt-6*` in `frontier` also matches GPT-6 Cyber. A model in a restricted group is only available to users granted that group by name, whatever else matches. If it is in two restricted groups, one grant is enough.
+- **Rules add up.** Someone in both sales and security gets the models of both. Nobody gets a model without a rule. To take a model away from a person, remove the role, narrow the condition of the rule, or write a rule of the request policy, which can always deny more.
+- **Restricted groups need a rule that names them.** Without this, a broad pattern leaks: `gpt-6*` in `frontier` also matches GPT-6 Cyber. A model in a group under `restrictedModelGroups` is only available to users a rule gives that group by name, whatever else matches. If it is in two restricted groups, one rule is enough.
 - **Every model in the request is checked.** Anthropic requests can name further models, as a fallback after a refusal or as an advisor. Those need access too, and so does the real model behind a configured string.
 - **The model list is filtered.** `GET /v1/models` shows each user only what they may call, so model pickers don't offer the rest.
 - **A refusal is a clear 403:** "Your account doesn't have access to claude-fable-5-2. You can use claude-sonnet-5-5." Refusals appear in the request log.
-- **Changes to the grants** need a new revision, like other config.
+- **Changes to the rules** reload within about a minute, like every policy.
 
-**A role nobody has** grants nothing, so a typo in the config can't open a model. `aigw config validate` lists every role the config uses, to compare with the app's roles in Entra.
+**A role nobody has** gives nothing, so a typo in a rule can't open a model. `aigw config validate` lists every role the config uses, to compare with the app's roles in Entra.
 
-Access, budgets and retention are separate checks, and a request must pass all three. A grant for Fable doesn't help when the Fable budget is empty or ZDR can't be proven.
+Access, budgets and retention are separate checks, and a request must pass all three. A rule that gives Fable doesn't help when the Fable budget is empty or ZDR can't be proven.
 
-**Mythos and Daybreak also need approval from the provider.** A grant here only decides who may use what you already have.
+**Mythos and Daybreak also need approval from the provider.** A rule here only decides who may use what you already have.
 
 | Models | Needs | ZDR on Bedrock |
 |---|---|---|
@@ -797,12 +803,12 @@ I compiled and ran policies like these against Sigil 0.8.3. I also ported three 
 - **Client facts** are parsed in Go: name, version, entry point such as CLI or editor extension, and the tool that configured the client, with its version, from a request tag.
 - **Versions** need a host function, `older_than`, because Sigil has no version type yet. A version it can't parse counts as older.
 - **Errors block.** When an evaluation fails, Sigil returns the kind's default, which is `allow` for requests. The gateway checks the error first, rejects the request and raises an alert metric.
-- **Loading.** The policies are one zip file, so an update is never half applied. They reload like the user limits: checked every minute, compiled in full, and replaced only if everything compiles. The last valid version is kept in Postgres. Each kind has its own directory, because Sigil rejects a bundle that mixes kinds.
+- **Loading.** The policies are one tree, uploaded as one zip file, so an update is never half read. They reload like the user limits, checked every minute. A tree is published only when every kind compiles, and until then every replica keeps the whole last version. The last valid version is kept in Postgres. The files lie in any layout, because the header of each names its kind.
 - **Testing.** `aigw policy` embeds the Sigil CLI with our kinds and host functions, so `aigw policy check`, `test` and `eval` behave exactly like the server. CI runs them before uploading the zip.
 
 These rules steer honest users. Anyone can fake a header. Claude Code also puts its version in the system prompt, which serves as a second source.
 
-Budgets, routes and user limits stay in YAML and CSV. They are data, and budgets depend on running totals that a policy should not manage (D13).
+The windows of budgets, their defaults and the limits of single users stay in YAML and CSV, and the gateway counts the running totals itself. Who gets which limit, which model and which route is a policy, as [Design of pipelines](pipelines-plan.md) describes (D13).
 
 **Secret detection** runs in Go before anything leaves the gateway.
 
@@ -957,7 +963,7 @@ You settled D16, D20 and D23 yourself and accepted the rest of D1 to D25 as reco
 | D10 | Static Next.js export in the Go binary? | Yes |
 | D11 | Binary name `aigw`? | Yes |
 | D12 | Region and data residency? | Global inference by default, EU profiles and deployments for chosen routes. The Google Cloud region is decided before M9 |
-| D13 | Sigil for request and secret rules only? | Yes. Budgets, routes and limits stay as data |
+| D13 | Sigil for request and secret rules only? | No. Access, routes, translation, MCP sign-in and limits are policies too. What exists stays as data: upstreams, models, groups and the windows of budgets |
 | D14 | Shadow without provider calls by default? | Yes. `full` mode only with a dollar cap |
 | D15 | Require a clean shadow report before a canary? | Yes in production, with a manual override for emergencies that is audited |
 | D16 | Does EFS count as ZDR? | No. It is supported as its own level, `retention: efs` |
@@ -1055,12 +1061,12 @@ The example config was written from one. What changes when such a config moves o
 
 | In LiteLLM | Here |
 |---|---|
-| Deployments that exist only to drop one parameter for Codex | One `dropParams` line |
+| Deployments that exist only to drop one parameter for Codex | One `drop` rule |
 | Display name, access groups and client hints repeated on every deployment | Once per model |
-| Deprecated model names as separate deployments | `aliases` |
+| Deprecated model names as separate deployments | Arms of the models policy that answer with `serve` |
 | Prices typed in by hand | Fetched. The host matters: Azure sells Kimi K3.1 Pro from two hosts at different prices, so the catalog matches on the host too |
 | EU addresses combined with `global.` profiles | `validate --online` reports that these can run outside the EU |
 | Every GPT model at one provider only, because failover breaks on encrypted content | Two upstreams per GPT model, see [Failover and encrypted content](#failover-and-encrypted-content). The second deployment has to exist at the other provider |
-| A "restricted" group whose models are also in the general group | Restricted models need a grant by name |
+| A "restricted" group whose models are also in the general group | Restricted models need a rule that names their group |
 | Response cache off, prompt logging off | Same |
 | A content filter and a check for unknown MCP servers that are not on by default | Left out until someone needs them |

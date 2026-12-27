@@ -20,7 +20,7 @@ func TestDecision(t *testing.T) {
 
 	trace := &state.Trace{
 		Renamed:    state.Reason{Code: state.ReasonAlias, Name: "claude-opus-5-5"},
-		Allowed:    state.Reason{Code: state.ReasonGrantGroup, Name: "everyday", Detail: "engineering"},
+		Allowed:    state.Reason{Code: state.ReasonGrantRule, Name: "everyday", Detail: "access/main.sigil:9 (engineering)"},
 		Candidates: []state.TraceCandidate{{Upstream: "bedrock", ModelID: "x", Outcome: state.OutcomeCalled, Reason: state.Reason{Code: state.ReasonFirst}}},
 		Calls:      []state.TraceCall{{Upstream: "bedrock", ModelID: "x", Endpoint: "runtime", Format: "messages", Status: 200, FirstByteMillis: 300, DurationMillis: 900, RequestID: "req_1"}},
 		Changes:    []state.Reason{{Code: state.ReasonCachePoints}},

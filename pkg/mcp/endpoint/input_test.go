@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/policytest"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	identitymocks "github.com/spechtlabs/ai-gateway/pkg/identity/mocks"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/access"
@@ -52,7 +53,7 @@ func newReplicas(t *testing.T, count int, wait time.Duration) *replicas {
 	t.Cleanup(legacy.Close)
 
 	shared, mail := &statemocks.Shared{}, built.mail
-	policy := access.New(config.MCP{Groups: map[string][]string{"open": {"modern", "legacy"}}, Access: config.MCPAccess{Default: []string{"open"}}})
+	policy := access.New(config.MCP{Groups: map[string][]string{"open": {"modern", "legacy"}}}, policytest.Engine(t, "policy test.access: GatewayAccess@1\n\nwhen true {\n  servers(reason: everyone, groups: [\"open\"])\n}\n"))
 	verifier := &identitymocks.Verifier{Principals: map[string]identity.Principal{evaToken: {ID: "mock:eva"}, benToken: {ID: "mock:ben"}}}
 
 	for range count {

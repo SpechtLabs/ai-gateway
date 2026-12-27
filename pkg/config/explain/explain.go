@@ -1,9 +1,11 @@
 // Package explain says for every value of a model where it comes from: the
-// configuration, or the lock file and the provider's list behind it.
+// configuration, the lock file and the provider's list behind it, or a rule
+// of the policies.
 package explain
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -12,9 +14,8 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/config/lock"
-	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
-	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
-	"github.com/spechtlabs/ai-gateway/pkg/identity"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/survey"
 )
 
 // fromConfig is the origin of values the configuration sets.
@@ -45,26 +46,35 @@ type Model struct {
 }
 
 // Explain compares the configuration as written with the lock file and with
-// the result of both. An empty upstream means all that have the model.
-func Explain(written *config.Config, locked *lock.File, effective *config.Config, model, upstream string) []Model {
+// the result of both, and adds what the rules of the policies decide about
+// the model for a person without groups. A name that a rule answers with
+// another model is explained as that model. An empty upstream means all
+// that have the model.
+func Explain(ctx context.Context, written *config.Config, locked *lock.File, effective *config.Config, set *policy.Set, model, upstream string) []Model {
 	var found []Model
+
+	decided := Decided(ctx, effective, set, model)
+	access := Access(ctx, effective, set, model, nil)
+
+	answering := model
+	if plan, planErr := survey.New(effective, set, nil).Plan(ctx, policy.User{}, model); planErr == nil {
+		answering = plan.Model
+	}
 
 	for _, name := range slices.Sorted(maps.Keys(effective.Upstreams)) {
 		if upstream != "" && upstream != name {
 			continue
 		}
 
-		used, listed := entryOf(effective.Upstreams[name].Models, model)
+		used, listed := entryOf(effective.Upstreams[name].Models, answering)
 		if !listed {
 			continue
 		}
 
-		own, _ := entryOf(written.Upstreams[name].Models, model)
-		described := Model{Model: model, Upstream: name, Values: values(own, lockedOf(locked, name, model), used, effective.Upstreams[name].Discount)}
-		described.Values = append(described.Values,
-			Value{Name: "residency", Value: cmp.Or(effective.Upstreams[name].Residency, "unknown"), Origin: fromConfig},
-			required(effective, model), Access(effective, model),
-		)
+		own, _ := entryOf(written.Upstreams[name].Models, answering)
+		described := Model{Model: answering, Upstream: name, Values: values(own, lockedOf(locked, name, answering), used, effective.Upstreams[name].Discount)}
+		described.Values = append(described.Values, Value{Name: "residency", Value: cmp.Or(effective.Upstreams[name].Residency, "unknown"), Origin: fromConfig})
+		described.Values = append(append(described.Values, decided...), access)
 		found = append(found, described)
 	}
 
@@ -182,41 +192,112 @@ func tiers(price config.Price) string {
 	return strings.Join(parts, "; ")
 }
 
-func required(settings *config.Config, model string) Value {
-	rule := retention.Require(settings.DataPolicies, identity.Principal{}, []string{model})
-	if rule.Retention != retention.LevelNone {
-		return Value{Name: "retention", Value: "no rule", Origin: "default"}
+// fromPolicies is the origin of what a rule decides.
+const fromPolicies = "policies"
+
+// origin names a rule as the origin of a value.
+func origin(rule, reason string) string {
+	if rule == "" {
+		return fromPolicies
 	}
 
-	return Value{Name: "retention", Value: "zero, needs a current proof", Origin: fromConfig + " (dataPolicies)"}
+	if reason == "" {
+		return fromPolicies + " (" + rule + ")"
+	}
+
+	return fromPolicies + " (" + rule + ", " + reason + ")"
 }
 
-// Access says who may use a model. It asks the same code that decides about
-// requests.
-func Access(settings *config.Config, model string) Value {
-	decider := decide.New(settings, retention.NewGate(nil), nil)
-	allowed := func(principal identity.Principal) bool {
-		return slices.ContainsFunc(decider.Models(principal), func(offered config.Model) bool { return offered.Name == model })
+// Decided says what the rules decide about a model for a person without
+// groups: the model that answers the name, the upstreams in order, and
+// what has to be proven about data. Each value names the rule it comes
+// from.
+func Decided(ctx context.Context, settings *config.Config, set *policy.Set, model string) []Value {
+	plan, planErr := survey.New(settings, set, nil).Plan(ctx, policy.User{}, model)
+	if planErr != nil {
+		return []Value{{Name: "route", Value: "the rules can't be evaluated: " + planErr.Error(), Origin: fromPolicies}}
 	}
 
-	var people []string
+	var values []Value
 
-	if allowed(identity.Principal{ID: "explain:nobody"}) {
-		people = append(people, "everyone without a grant")
+	for _, hop := range plan.Chain {
+		values = append(values, Value{Name: "serve", Value: hop.Name + " is answered by another model", Origin: origin(hop.Rule, hop.Reason)})
 	}
 
-	for _, grant := range settings.ModelAccess.Grants {
-		principal := identity.Principal{ID: cmp.Or(grant.User, "explain:member"), Name: grant.User}
-		if grant.Group != "" {
-			principal.Groups = []string{grant.Group}
+	if len(plan.Chain) > 0 {
+		values = append(values, Value{Name: "model", Value: plan.Model, Origin: origin(plan.Chain[len(plan.Chain)-1].Rule, "")})
+	}
+
+	steps := make([]string, 0, len(plan.Steps))
+
+	for _, step := range plan.Steps {
+		if step.Until != nil {
+			steps = append(steps, fmt.Sprintf("%s until %d%% of its quota", step.Upstream, *step.Until))
+
+			continue
 		}
 
-		if allowed(principal) {
-			people = append(people, cmp.Or(grant.Group, grant.User))
-		}
+		steps = append(steps, step.Upstream)
 	}
 
-	slices.Sort(people)
+	values = append(values, Value{Name: "route", Value: cmp.Or(strings.Join(steps, ", then "), "no rule routes it"), Origin: origin(plan.Rule, plan.Reason)})
 
-	return Value{Name: "access", Value: cmp.Or(strings.Join(slices.Compact(people), ", "), "nobody"), Origin: fromConfig + " (modelAccess)"}
+	if len(plan.Requirements) == 0 {
+		return append(values, Value{Name: "retention", Value: "no rule", Origin: "default"})
+	}
+
+	for _, requirement := range plan.Requirements {
+		values = append(values, Value{Name: "require", Value: describe(requirement), Origin: origin(requirement.Rule, requirement.Reason)})
+	}
+
+	return values
+}
+
+// describe says what a requirement about data asks for.
+func describe(requirement policy.Requirement) string {
+	var parts []string
+
+	switch requirement.Retention {
+	case policy.RetentionNone:
+		parts = append(parts, "zero retention, needs a current proof")
+	case policy.RetentionEFS:
+		parts = append(parts, "encrypted storage only, needs a current proof")
+	case policy.RetentionStandard:
+	}
+
+	if requirement.Residency != "" {
+		parts = append(parts, "data stays in "+requirement.Residency)
+	}
+
+	if len(requirement.Allow) > 0 {
+		parts = append(parts, "allows "+strings.Join(requirement.Allow, ", "))
+	}
+
+	return strings.Join(parts, "; ")
+}
+
+// Access says who may use a model: whether a person without groups may,
+// and the groups whose people may, of the given ones and those the
+// configuration names. Rules for single users are not found.
+func Access(ctx context.Context, settings *config.Config, set *policy.Set, model string, groups []string) Value {
+	asked := survey.New(settings, set, groups)
+
+	// Access is that of the model that answers the name.
+	answering := model
+	if plan, planErr := asked.Plan(ctx, policy.User{}, model); planErr == nil {
+		answering = plan.Model
+	}
+
+	everyone, granted := asked.Audience(ctx).Of(answering)
+	if !everyone {
+		return Value{Name: "access", Value: cmp.Or(strings.Join(granted, ", "), "nobody who was asked for"), Origin: fromPolicies}
+	}
+
+	// A rule can leave a group out of what everybody else gets.
+	without := slices.DeleteFunc(asked.Groups(), func(group string) bool { return slices.Contains(granted, group) })
+	if len(without) > 0 {
+		return Value{Name: "access", Value: "everyone but " + strings.Join(without, ", "), Origin: fromPolicies}
+	}
+
+	return Value{Name: "access", Value: "everyone", Origin: fromPolicies}
 }

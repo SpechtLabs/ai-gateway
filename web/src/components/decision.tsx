@@ -171,7 +171,7 @@ export function Story({ decision }: { decision: Decision }) {
 }
 
 function Steps({ decision }: { decision: Decision }) {
-  const { renamed, allowed, candidates, attempts, changes, budgets } = decision;
+  const { renamed, allowed, routed, candidates, attempts, changes, budgets } = decision;
   return (
     <dl className="mt-2 grid max-w-5xl gap-x-4 gap-y-3 sm:grid-cols-[7.5rem_minmax(0,1fr)]">
       {decision.refused && (
@@ -206,6 +206,11 @@ function Steps({ decision }: { decision: Decision }) {
       {allowed && (
         <Step name="Allowed">
           <Because reason={allowed} />
+        </Step>
+      )}
+      {routed && (
+        <Step name="Routed">
+          <Because reason={routed} />
         </Step>
       )}
       {decision.zeroRetention && (

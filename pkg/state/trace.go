@@ -27,8 +27,8 @@ type ReasonCode string
 // The codes. docs/understanding/request-path.md lists them, and a test compares
 // the two.
 const (
-	// ReasonAlias means that the name the client sent is another name of
-	// the model.
+	// ReasonAlias means that a rule answers the name the client sent with
+	// another model.
 	ReasonAlias ReasonCode = "alias"
 
 	// ReasonAutoRule means that a rule of an automatic model picked.
@@ -41,15 +41,18 @@ const (
 	// model picked for it earlier.
 	ReasonAutoSession ReasonCode = "auto_session"
 
-	// ReasonGrantGroup is access through a grant to a group of the person.
-	ReasonGrantGroup ReasonCode = "grant_group"
+	// ReasonAliasSession means that the session keeps the model its name
+	// stood for when it started, although the rules now answer the name
+	// with another one.
+	ReasonAliasSession ReasonCode = "alias_session"
 
-	// ReasonGrantUser is access through a grant to the person.
-	ReasonGrantUser ReasonCode = "grant_user"
+	// ReasonGrantRule is access through a rule of the policy about access:
+	// it grants a model group that covers the model.
+	ReasonGrantRule ReasonCode = "grant_rule"
 
-	// ReasonGrantDefault is access through the default, because no grant
-	// names the person.
-	ReasonGrantDefault ReasonCode = "grant_default"
+	// ReasonRouteRule is the rule of the policy about models that says
+	// where the model runs, and in which order.
+	ReasonRouteRule ReasonCode = "route_rule"
 
 	// ReasonUnavailable is an upstream the gateway can't use at all.
 	ReasonUnavailable ReasonCode = "upstream_unavailable"
@@ -64,6 +67,10 @@ const (
 
 	// ReasonFormat is an upstream that can't take the request's format.
 	ReasonFormat ReasonCode = "format_not_offered"
+
+	// ReasonTranslation is an upstream that speaks another format than the
+	// request has, and no rule allows the translation.
+	ReasonTranslation ReasonCode = "translation_not_allowed"
 
 	// ReasonOtherModel is an upstream without a further model the request
 	// names.
@@ -336,6 +343,10 @@ type Trace struct {
 	// Allowed says what let the person use the model.
 	Allowed Reason `json:"allowed,omitzero"`
 
+	// Routed says which rule gave the upstreams and their order. It is
+	// empty when no rule routes the model.
+	Routed Reason `json:"routed,omitzero"`
+
 	// Candidates are the upstreams of the model in route order.
 	Candidates []TraceCandidate `json:"candidates,omitempty"`
 
@@ -411,7 +422,17 @@ func clock(seconds int64) string {
 
 // sentences is fixed. Nothing writes to it.
 var sentences = map[ReasonCode]func(Reason) string{
-	ReasonAlias: named("The name is an alias of %q.", "The name is an alias."),
+	ReasonAlias: func(reason Reason) string {
+		switch {
+		case reason.Name == "":
+			return "A rule answers the name with another model."
+		case reason.Detail == "":
+			return fmt.Sprintf("A rule answers the name with %q.", reason.Name)
+		default:
+			return fmt.Sprintf("The rule at %s answers the name with %q.", reason.Detail, reason.Name)
+		}
+	},
+	ReasonAliasSession: named("The session keeps %q, which its name stood for when it started.", "The session keeps the model its name stood for when it started."),
 	ReasonAutoRule: func(reason Reason) string {
 		if reason.Name == "" {
 			return "A rule of the automatic model picked the model, from the size of the request, its tools and its effort."
@@ -426,20 +447,29 @@ var sentences = map[ReasonCode]func(Reason) string{
 	},
 	ReasonAutoDefault: named("No rule of the automatic model fit, so its default %q ran.", "No rule of the automatic model fit, so its default ran."),
 	ReasonAutoSession: named("The session keeps %q, which the automatic model picked for it earlier.", "The session keeps the model the automatic model picked for it earlier."),
-	ReasonGrantGroup: func(reason Reason) string {
-		if reason.Name == "" {
-			return "A grant to one of the person's groups covers the model."
+	ReasonGrantRule: func(reason Reason) string {
+		switch {
+		case reason.Name == "":
+			return "A rule of the policy about access grants a model group that covers the model."
+		case reason.Detail == "":
+			return fmt.Sprintf("A rule of the policy about access grants the models of %q.", reason.Name)
+		default:
+			return fmt.Sprintf("The rule at %s grants the models of %q.", reason.Detail, reason.Name)
+		}
+	},
+	ReasonRouteRule: func(reason Reason) string {
+		if reason.Detail == "" {
+			return "A rule of the policy about models says where the model runs, and in which order."
 		}
 
-		return fmt.Sprintf("The group %q is granted the models of %q.", reason.Detail, reason.Name)
+		return fmt.Sprintf("The rule at %s says where the model runs, and in which order.", reason.Detail)
 	},
-	ReasonGrantUser:    named("A grant to the person covers the models of %q.", "A grant to the person covers the model."),
-	ReasonGrantDefault: named("No grant names the person, and the default covers the models of %q.", "No grant names the person, and the default covers the model."),
-	ReasonUnavailable:  fixed("The gateway can't use this upstream right now: it has no credential or no client for it."),
-	ReasonResidency:    named("The data has to stay in %q, and this upstream is somewhere else.", "The data has to stay in a region, and this upstream is somewhere else."),
-	ReasonRetention:    named("The request needs retention %q, and nothing proves it for this upstream right now.", "Nothing proves the retention the request needs for this upstream right now."),
-	ReasonFormat:       named("It can't take a request in the format %q.", "It can't take a request in this format."),
-	ReasonOtherModel:   named("It doesn't offer %q, which the request names as well.", "It doesn't offer a further model the request names."),
+	ReasonUnavailable: fixed("The gateway can't use this upstream right now: it has no credential or no client for it."),
+	ReasonResidency:   named("The data has to stay in %q, and this upstream is somewhere else.", "The data has to stay in a region, and this upstream is somewhere else."),
+	ReasonRetention:   named("The request needs retention %q, and nothing proves it for this upstream right now.", "Nothing proves the retention the request needs for this upstream right now."),
+	ReasonFormat:      named("It can't take a request in the format %q.", "It can't take a request in this format."),
+	ReasonTranslation: named("No rule of the policy about translation lets a request in the format %q reach it.", "No rule of the policy about translation lets the request's format reach it."),
+	ReasonOtherModel:  named("It doesn't offer %q, which the request names as well.", "It doesn't offer a further model the request names."),
 	ReasonBreaker: func(reason Reason) string {
 		if reason.Since == 0 {
 			return "It is out after errors."
@@ -500,7 +530,7 @@ var sentences = map[ReasonCode]func(Reason) string{
 	ReasonRedacted:         fixed("A secret in the request was replaced before it left."),
 	ReasonDegraded:         fixed("The shared state did not answer, so this replica decided by itself."),
 
-	ReasonRefusedAccess:         named("No grant lets the person use %q.", "No grant lets the person use the model."),
+	ReasonRefusedAccess:         named("No rule of the policy about access grants the person a model group with %q.", "No rule of the policy about access grants the person a model group with the model."),
 	ReasonRefusedPolicy:         named("A rule of the request policy refused it: %s", "A rule of the request policy refused it."),
 	ReasonRefusedBudget:         spent,
 	ReasonRefusedBudgetModel:    named("The budget %q has nothing for this model.", "A budget has nothing for this model."),

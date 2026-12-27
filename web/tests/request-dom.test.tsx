@@ -78,6 +78,27 @@ test("a request that went the usual way gets one line, and one that didn't gets 
   expect(decisionText(moved)).toContain(`[${first.next?.code}]`);
 });
 
+test("the rule that routed a request follows the one that allowed it, and is left out when there is none", () => {
+  const routed = events("status == 200")
+    .map(({ requestId }) => decisionOf(requestId))
+    .find((decision) => decision.allowed && decision.routed) as Decision;
+  render(<Story decision={routed} />);
+  const allowed = screen.getByText("Allowed").parentElement as HTMLElement;
+  const step = screen.getByText("Routed").parentElement as HTMLElement;
+  expect(step.textContent).toContain(routed.routed?.sentence);
+  expect(step.textContent).toContain("route_rule");
+  expect(step.className).toBe(allowed.className);
+  expect(allowed.nextElementSibling).toBe(step);
+  expect(decisionText(routed)).toContain(`Routed: ${routed.routed?.sentence} [route_rule]`);
+  cleanup();
+
+  render(<Story decision={{ ...routed, routed: undefined }} />);
+  expect(screen.getByText("Allowed")).toBeTruthy();
+  expect(screen.queryByText("Routed")).toBeNull();
+  expect(decisionText({ ...routed, routed: undefined })).not.toContain("Routed: ");
+  cleanup();
+});
+
 test("skipped providers, a renamed model and changes are each told with their reason", () => {
   const decisions = events("status == 200").map(({ requestId }) => decisionOf(requestId));
   const skipped = decisions.find(({ candidates }) => candidates[0].outcome === "skipped") as Decision;
@@ -88,7 +109,7 @@ test("skipped providers, a renamed model and changes are each told with their re
   expect(lines[0].textContent).toContain(
     `${skipped.candidates[0].upstream} Skipped. ${skipped.candidates[0].reason?.sentence}`,
   );
-  expect(lines[1].textContent).toContain("Called. It is the next provider that could take the request.");
+  expect(lines[1].textContent).toContain("Called. It is the first upstream in order that isn't out.");
   cleanup();
 
   const renamed = decisions.find((decision) => decision.renamed) as Decision;
@@ -96,9 +117,11 @@ test("skipped providers, a renamed model and changes are each told with their re
   expect(screen.getByText("Asked for").parentElement?.textContent).toContain(renamed.renamed?.sentence);
   cleanup();
 
-  const changed = decisions.find(({ changes }) => changes?.some(({ code }) => code.startsWith("translated_")));
+  const changed = decisions.find(({ changes }) => changes?.some(({ code }) => code === "translated"));
   render(<Story decision={changed as Decision} />);
-  expect(screen.getByText("Changed").parentElement?.textContent).toMatch(/Translated the request from \w+ to \w+/);
+  expect(screen.getByText("Changed").parentElement?.textContent).toMatch(
+    /The request was translated from "\w+" to "\w+"/,
+  );
   cleanup();
 
   const plain = decisions.find(isPlain) as Decision;
@@ -397,7 +420,7 @@ test("a refused request leads with why, and says that nothing was called or bill
   expect(isPlain(refused)).toBe(false);
   render(<Story decision={refused} />);
   const why = screen.getByText("Refused").parentElement as HTMLElement;
-  expect(why.textContent).toContain("The gateway refused it. The budget weekly is used up");
+  expect(why.textContent).toContain('The gateway refused it. The budget "weekly" is used up');
   expect(why.textContent).toContain("refused_budget");
   expect(why.textContent).toContain("The program got status 429 with the error budget_exceeded.");
   expect(screen.getByText("The calls").parentElement?.textContent).toContain(
@@ -406,7 +429,7 @@ test("a refused request leads with why, and says that nothing was called or bill
   expect(screen.getByText("Why it went nowhere")).toBeTruthy();
   expect(screen.queryByText("Changed")).toBeNull();
   expect(decisionText(refused).split("\n")[1]).toMatch(
-    /^Refused: The budget weekly is used up.* \[refused_budget\] Answered with status 429, budget_exceeded\.$/,
+    /^Refused: The budget "weekly" is used up.* \[refused_budget\] Answered with status 429, budget_exceeded\.$/,
   );
   cleanup();
 

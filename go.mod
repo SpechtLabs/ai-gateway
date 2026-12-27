@@ -23,7 +23,7 @@ require (
 	github.com/spechtlabs/filtrs-go v1.1.4-0.20261219125402-7a8c1cbd2e8d
 	github.com/spechtlabs/go-otel-utils/otelprovider v0.2.3
 	github.com/spechtlabs/go-otel-utils/otelzap v0.2.3
-	github.com/spechtlabs/sigil v0.8.3
+	github.com/spechtlabs/sigil v0.9.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	github.com/spf13/viper v1.21.0

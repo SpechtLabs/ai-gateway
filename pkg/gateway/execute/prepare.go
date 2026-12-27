@@ -238,22 +238,32 @@ func chatFields(run *run, candidate decide.Candidate, object scan.Object, result
 // `include` to get the reasoning back.
 const encryptedReasoning = "reasoning.encrypted_content"
 
-// drop removes what the upstream rejects: the parameters the configuration
-// lists, metadata it has no place for, and the reasoning effort for a model
-// that doesn't reason. The
-// event says what went, since the client isn't told.
+// drop removes what the upstream rejects: the parameters a `drop` rule of
+// the policy about translation names, metadata it has no place for, and
+// the reasoning effort for a model that doesn't reason. The event says
+// what went, since the client isn't told.
 func drop(run *run, candidate decide.Candidate, object scan.Object) []scan.Change {
 	var changes []scan.Change
 
-	for _, name := range candidate.Target.Drops(run.job.Client.Name, candidate.Format) {
+	remove := func(name string) {
 		change, found := object.Removal(name)
 		// Two paths into the same field would undo each other.
 		if !found || slices.ContainsFunc(changes, func(other scan.Change) bool { return other.Name == change.Name }) {
-			continue
+			return
 		}
 
 		changes = append(changes, change)
 		run.drop(name)
+	}
+
+	for _, name := range candidate.Target.Drops(candidate.Format) {
+		remove(name)
+	}
+
+	for _, dropped := range candidate.Translation.Dropped {
+		for _, name := range dropped.Params {
+			remove(name)
+		}
 	}
 
 	if candidate.Target.LimitsMetadata && candidate.Format == protocol.FormatMessages && unfit(object.Get("metadata")) &&

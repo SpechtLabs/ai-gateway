@@ -64,9 +64,6 @@ type Config struct {
 	// Upstreams are the places models run, by name.
 	Upstreams map[string]Upstream `mapstructure:"upstreams"`
 
-	// Routes pick the upstreams of a model. The first match wins.
-	Routes []Route `mapstructure:"routes"`
-
 	// Failover says when a request moves to the next upstream.
 	Failover Failover `mapstructure:"failover"`
 
@@ -74,14 +71,13 @@ type Config struct {
 	// clients.
 	Sealing Sealing `mapstructure:"sealing"`
 
-	// DataPolicies restrict where data may go. Every matching rule applies.
-	DataPolicies []DataPolicy `mapstructure:"dataPolicies"`
-
 	// ModelGroups name sets of models, as patterns.
 	ModelGroups map[string][]string `mapstructure:"modelGroups"`
 
-	// ModelAccess decides who may use which model groups.
-	ModelAccess ModelAccess `mapstructure:"modelAccess"`
+	// RestrictedModelGroups are model groups that are only open to people
+	// a rule grants them to by name. Their models are left out of wider
+	// groups such as one with the pattern `*`.
+	RestrictedModelGroups []string `mapstructure:"restrictedModelGroups"`
 
 	// Budgets limit what each user can spend. Every one that matches a
 	// request has to have room.
@@ -100,8 +96,11 @@ type Config struct {
 	// Telemetry says what traces may contain.
 	Telemetry Telemetry `mapstructure:"telemetry"`
 
-	// Policies is an optional directory or zip file with Sigil policies, or
-	// `gs://bucket/object.zip`.
+	// Policies is a directory or zip file with Sigil policies, or
+	// `gs://bucket/object.zip`. The policies decide who may use which
+	// models and MCP servers, where a model runs, which formats reach an
+	// upstream, and what people may spend. Without them nobody may use
+	// anything.
 	Policies string `mapstructure:"policies"`
 
 	// WebSearch runs the web searches of clients where the upstream has none.
@@ -113,10 +112,10 @@ type Config struct {
 	// Shadow says who may send copies of requests to this gateway.
 	Shadow Shadow `mapstructure:"shadow"`
 
-	// Aliases map a name clients may use to a model's name.
-	Aliases map[string]Alias `mapstructure:"aliases"`
-
-	// Models lists every model on offer. Others don't exist.
+	// Models lists every model on offer. Others don't exist. An entry can
+	// also be a name that a `serve` rule of the policies answers with
+	// another model: then no upstream lists it, and the model lists show
+	// it with its own display name, description and metadata.
 	Models []Model `mapstructure:"models"`
 
 	// Clients configures what the gateway tells coding agents.
@@ -476,9 +475,6 @@ type Upstream struct {
 	// Quota turns on routing by quota.
 	Quota Quota `mapstructure:"quota"`
 
-	// DropParams lists parameters the provider rejects.
-	DropParams []DropRule `mapstructure:"dropParams"`
-
 	// Failover can be `off`, so that errors of this upstream go straight to
 	// the client.
 	Failover string `mapstructure:"failover"`
@@ -633,19 +629,6 @@ type ModelQuota struct {
 	OutputWeight int64 `mapstructure:"outputWeight" yaml:"outputWeight,omitempty"`
 }
 
-// DropRule removes parameters a provider rejects.
-type DropRule struct {
-	// Params are names of top-level fields, or paths into them such as
-	// `reasoning.effort`.
-	Params []string `mapstructure:"params"`
-
-	// Models limits the rule to these patterns.
-	Models []string `mapstructure:"models"`
-
-	// Clients limits the rule to these client programs.
-	Clients []string `mapstructure:"clients"`
-}
-
 // Percent is a share between 0 and 100, written as `80%`.
 type Percent float64
 
@@ -687,63 +670,6 @@ type Tier struct {
 	AboveInputTokens int64 `mapstructure:"aboveInputTokens" yaml:"aboveInputTokens"`
 }
 
-// Route picks the upstreams of a model.
-type Route struct {
-	// Models are patterns of model names.
-	Models []string `mapstructure:"models"`
-
-	// Groups limits the route to people in one of these groups.
-	Groups []string `mapstructure:"groups"`
-
-	// Upstreams are in order of preference.
-	Upstreams []string `mapstructure:"upstreams"`
-}
-
-// DataPolicy restricts where data may go.
-type DataPolicy struct {
-	// Models limits the rule to these patterns. Empty means every model.
-	Models []string `mapstructure:"models"`
-
-	// Groups limits the rule to people in one of these groups.
-	Groups []string `mapstructure:"groups"`
-
-	// Retention is the most a provider may keep: `none`, `efs` or `any`.
-	Retention string `mapstructure:"retention"`
-
-	// Residency is where data has to stay, such as `eu`.
-	Residency string `mapstructure:"residency"`
-
-	// Allow names request fields and tool types that you have checked to
-	// work with zero data retention, in addition to the ones the gateway
-	// knows. Patterns such as `web_search_*` work. With it, a new feature
-	// of a provider needs a line of configuration and no new release.
-	Allow []string `mapstructure:"allow"`
-}
-
-// ModelAccess decides who may use which model groups.
-type ModelAccess struct {
-	// Restricted groups are only open to people granted them by name.
-	Restricted []string `mapstructure:"restricted"`
-
-	// Default applies to people no grant matches.
-	Default []string `mapstructure:"default"`
-
-	// Grants add up.
-	Grants []Grant `mapstructure:"grants"`
-}
-
-// Grant gives a group of people some model groups.
-type Grant struct {
-	// Group is a group from the user's token.
-	Group string `mapstructure:"group"`
-
-	// User is a user's ID or sign-in name, instead of a group.
-	User string `mapstructure:"user"`
-
-	// Models are names of model groups.
-	Models []string `mapstructure:"models"`
-}
-
 // Model is a model on offer.
 type Model struct {
 	// Name is what clients send.
@@ -769,28 +695,6 @@ type Model struct {
 
 	// Metadata is for tools that read the model list. The gateway ignores it.
 	Metadata map[string]any `mapstructure:"metadata"`
-}
-
-// Alias is another name for a model. In the file it is the model's name,
-// as in `opus: claude-opus-5-5`, or a block with `model` and what the model
-// lists show for the alias.
-//
-// An alias with a display name or metadata is listed like a model, marked
-// as an alias. One without is only a name that works.
-type Alias struct {
-	// Model is the name of the model it stands for.
-	Model string `mapstructure:"model"`
-
-	// DisplayName is what people see in a list.
-	DisplayName string `mapstructure:"displayName"`
-
-	// Metadata is for tools that read the model list. The gateway ignores it.
-	Metadata map[string]any `mapstructure:"metadata"`
-}
-
-// Listed says whether the model lists show the alias as an entry of its own.
-func (alias Alias) Listed() bool {
-	return alias.DisplayName != "" || len(alias.Metadata) > 0
 }
 
 // AutoModel picks a real model once per session. The first rule that matches
@@ -1005,11 +909,9 @@ type Budget struct {
 	Window Window `mapstructure:"window"`
 
 	// Default is the limit of everyone without another one. Without it, the
-	// budget applies only to the users and groups it lists.
+	// budget applies only to the people a rule of the policies or a row of
+	// the limits file gives a limit.
 	Default *Limit `mapstructure:"default"`
-
-	// Limits are for groups and single users.
-	Limits []BudgetLimit `mapstructure:"limits"`
 }
 
 // Limit is an amount of US dollars, or `unlimited`.
@@ -1049,18 +951,6 @@ type Window struct {
 
 	// Duration is the length of a session window.
 	Duration time.Duration `mapstructure:"duration"`
-}
-
-// BudgetLimit is the limit of a group or a user.
-type BudgetLimit struct {
-	// Group is a group from the user's token.
-	Group string `mapstructure:"group"`
-
-	// User is a user's ID or sign-in name.
-	User string `mapstructure:"user"`
-
-	// Limit is the amount.
-	Limit Limit `mapstructure:"limit"`
 }
 
 // SpendAlert watches the total of all users.
@@ -1213,9 +1103,10 @@ type MCP struct {
 	// using somebody's sign-in are two different secrets.
 	Vault Sealing `mapstructure:"vault"`
 
-	// Access decides who may use which groups of servers. Without any
-	// group, everyone who can sign in may use every server.
-	Access MCPAccess `mapstructure:"access"`
+	// RestrictedGroups are groups of servers that are only open to people
+	// a rule grants them to by name. Their servers are left out of wider
+	// groups.
+	RestrictedGroups []string `mapstructure:"restrictedGroups"`
 
 	// Clients lets programs sign in with OAuth that can't get a token
 	// from `aigw`, such as Cursor, VS Code and Gemini CLI.
@@ -1451,30 +1342,6 @@ type MCPExchange struct {
 
 // MCPResourceNone leaves the resource out of the sign-in at a server.
 const MCPResourceNone = "none"
-
-// MCPAccess decides who may use which groups of servers.
-type MCPAccess struct {
-	// Restricted groups are only open to people granted them by name.
-	Restricted []string `mapstructure:"restricted"`
-
-	// Default applies to people no grant matches.
-	Default []string `mapstructure:"default"`
-
-	// Grants add up.
-	Grants []MCPGrant `mapstructure:"grants"`
-}
-
-// MCPGrant gives a group of people some groups of servers.
-type MCPGrant struct {
-	// Group is a group from the user's token.
-	Group string `mapstructure:"group"`
-
-	// User is a user's ID or sign-in name, instead of a group.
-	User string `mapstructure:"user"`
-
-	// Servers are names of server groups.
-	Servers []string `mapstructure:"servers"`
-}
 
 // Shadow says who may send copies of requests.
 type Shadow struct {

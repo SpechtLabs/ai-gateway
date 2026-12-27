@@ -1,0 +1,79 @@
+roots: GatewayAccess
+cases:
+  - name: a person gets the general models and the common servers
+    input:
+      user: { id: "entra:eva", groups: [sales] }
+    expect:
+      outcome_in_order:
+        - decision: models
+          reason: everyone
+          payload: { groups: [general] }
+        - decision: servers
+          reason: everyone
+          payload: { groups: [common] }
+  - name: engineering also gets Fable
+    input:
+      user: { id: "entra:eva", groups: [engineering] }
+    expect:
+      outcome_in_order:
+        - decision: models
+          reason: everyone
+          payload: { groups: [general] }
+        - decision: models
+          reason: engineering_builds_with_it
+          payload: { groups: [fable] }
+        - decision: servers
+          reason: everyone
+          payload: { groups: [common] }
+  - name: security also gets Daybreak
+    input:
+      user: { id: "entra:eva", groups: [security] }
+    expect:
+      outcome_in_order:
+        - decision: models
+          reason: everyone
+          payload: { groups: [general] }
+        - decision: models
+          reason: security_research
+          payload: { groups: [daybreak] }
+        - decision: servers
+          reason: everyone
+          payload: { groups: [common] }
+  - name: the grants of two groups add up
+    input:
+      user: { id: "entra:eva", groups: [engineering, security] }
+    expect:
+      outcome_in_order:
+        - decision: models
+          reason: everyone
+          payload: { groups: [general] }
+        - decision: models
+          reason: engineering_builds_with_it
+          payload: { groups: [fable] }
+        - decision: models
+          reason: security_research
+          payload: { groups: [daybreak] }
+        - decision: servers
+          reason: everyone
+          payload: { groups: [common] }
+  - name: a pipeline without a rule of its own gets nothing
+    input:
+      user: { id: "github-actions:example-org/other", groups: [ci] }
+    expect:
+      outcome_in_order: []
+  - name: the review pipeline gets Sonnet and nothing else
+    input:
+      user: { id: "github-actions:example-org/code-review", groups: [ci] }
+    expect:
+      outcome_in_order:
+        - decision: models
+          reason: review_pipeline
+          payload: { groups: [sonnet] }
+  - name: the release notes pipeline gets Haiku and nothing else
+    input:
+      user: { id: "github-actions:example-org/release-notes", groups: [ci] }
+    expect:
+      outcome_in_order:
+        - decision: models
+          reason: release_notes_pipeline
+          payload: { groups: [haiku] }
