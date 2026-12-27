@@ -110,12 +110,16 @@ milestones:
     description: Who may use what and where a request goes become Sigil policies, and the YAML keeps what exists. A pipeline names the upstreams of a request in order, with the translation and the data retention of each.
     reference: https://aigw.specht-labs.de/pipelines-plan.html
     deliverables:
+      - title: Sigil loads one tree of policies of several kinds
+        description: Seven changes to Sigil, among them one bundle for several kinds, policies that take part without a root file, modules without a kind, and record literals.
+        state: TODO
+        requirement: MUST
       - title: Access to models and MCP servers as one policy
         description: The kind `GatewayAccess`, and `aigw config migrate` for the access rules of today.
         state: TODO
         requirement: MUST
-      - title: Routes with explicit translation and retention
-        description: The kind `GatewayRoute`. A step names its upstream, its translation and what the upstream must prove.
+      - title: Routes as three small policies
+        description: '`GatewayModel` names the pipeline of a model and what must be proven about data, `GatewayPipeline` lists the upstreams of a pipeline in order, and `GatewayTranslation` states once which formats are translated into which.'
         state: TODO
         requirement: MUST
       - title: Routes for MCP servers and limits of budgets
