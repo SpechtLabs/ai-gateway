@@ -20,11 +20,10 @@ export const destinations: readonly Destination[] = [
   {
     href: "/sessions",
     label: "Sessions",
-    about: "Conversations and what each cost",
+    about: "Conversations, their requests, and what each cost",
     key: "s",
     group: "You",
   },
-  { href: "/search", label: "Requests", about: "Every request, with a filter", key: "f", group: "You" },
   {
     href: "/models",
     label: "Models",
@@ -145,8 +144,14 @@ export function configHref(place: string): string {
 export const provisioningGuide =
   "https://github.com/SpechtLabs/ai-gateway/blob/main/docs/guides/provision-users-and-groups.md";
 
+/** Single requests that match a filter, which the Sessions page lists. */
 export function searchHref(filter: string, scope?: string): string {
-  return `/search?q=${encodeURIComponent(filter)}${scope === "all" ? "&scope=all" : ""}`;
+  return `/sessions?show=requests&q=${encodeURIComponent(filter)}${scope === "all" ? "&scope=all" : ""}`;
+}
+
+/** One request by its ID. */
+export function requestHref(id: string, scope?: string): string {
+  return searchHref(`request == "${id}"`, scope);
 }
 
 export function sessionsHref(filter: string, scope?: string): string {

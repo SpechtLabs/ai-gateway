@@ -291,7 +291,7 @@ test("the verdict names the side, and the timetable leads from a column to its r
   expect(refused.textContent).toBe(
     "On top of that, the gateway refused 10 requests before they started: 9 because a budget was used up, 1 because the model doesn't exist. Read why, one by one. The gateway writes down the first six of a person in a minute and counts the rest.",
   );
-  expect(within(refused).getByRole("link").getAttribute("href")).toBe("/search?show=refused&scope=all");
+  expect(within(refused).getByRole("link").getAttribute("href")).toBe("/sessions?show=refused&scope=all");
   cleanup();
 
   render(<SideLegend report={report} />);
@@ -342,7 +342,7 @@ test("the verdict names the side, and the timetable leads from a column to its r
   expect(slider.getAttribute("aria-valuetext")).toBe("12:30 to 13:00: 3 requests, 3 failed");
   const link = within(readout()).getByRole("link", { name: "1 inside the gateway" });
   expect(decodeURIComponent(link.getAttribute("href") ?? "")).toBe(
-    '/search?q=side == "gateway" && started >= datetime("2026-12-17T11:30:00.000Z") && started < datetime("2026-12-17T12:00:00.000Z")&scope=all',
+    '/sessions?show=requests&q=side == "gateway" && started >= datetime("2026-12-17T11:30:00.000Z") && started < datetime("2026-12-17T12:00:00.000Z")&scope=all',
   );
   fireEvent.keyDown(slider, { key: "Escape" });
   expect(picked).toBeUndefined();

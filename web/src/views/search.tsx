@@ -6,11 +6,9 @@ import { RefusedById } from "@/components/decision";
 import { FilterBar, filterProblem } from "@/components/filter-bar";
 import { More } from "@/components/more";
 import { RequestTable } from "@/components/request-table";
-import { ScopePicker } from "@/components/scope-picker";
-import { Segmented } from "@/components/segmented";
 import { useScope } from "@/components/session-context";
 import { RangePicker } from "@/components/spend";
-import { Empty, PageHeader, Result } from "@/components/states";
+import { Empty, Result } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { withParams } from "@/lib/api/client";
 import { usePages } from "@/lib/api/hooks";
@@ -32,12 +30,11 @@ const examples = [
   { label: "In the last hour", filter: "started > ago(1h)" },
 ];
 
-const lists = [
-  { value: "ran", label: "Requests that ran" },
-  { value: "refused", label: "Refused before they started" },
-] as const;
-
-export function SearchView() {
+/**
+ * Single requests, as a list of the Sessions page: the ones that ran, with a
+ * filter, or the ones the gateway refused before they started.
+ */
+export function RequestList({ refused }: { refused: boolean }) {
   const now = useNow();
   const { everyone, param } = useScope();
   const [filter, setUrlFilter] = useUrlState("q");
@@ -48,8 +45,6 @@ export function SearchView() {
   };
   // A link that wants to show one example, such as a failover on the Providers page, asks for the first row open.
   const [wanted] = useUrlState("open");
-  const [show, setShow] = useUrlState("show", "ran");
-  const refused = show === "refused";
   // Requests that ran are narrowed by the filter. Refused ones have no filter, so they get the time picker of the other lists.
   const [rangeValue, setRange] = useUrlState("range", "7");
   const [chosen, setChosen] = useState<{ id?: string }>();
@@ -62,17 +57,11 @@ export function SearchView() {
 
   return (
     <>
-      <PageHeader
-        title="Requests"
-        description="Every single request that went through the gateway, newest first. Open one to see where it ran and what it was charged."
-      >
-        <ScopePicker />
-      </PageHeader>
-      {/* The page stacks its parts at full width, and the choice is only as wide as its words. */}
-      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
-        <Segmented label="Which requests" value={refused ? "refused" : "ran"} options={lists} onChange={setShow} />
-        {refused && <RangePicker value={rangeValue} onChange={setRange} />}
-      </div>
+      {refused && (
+        <div className="flex justify-end">
+          <RangePicker value={rangeValue} onChange={setRange} />
+        </div>
+      )}
       {refused && <Refusals everyone={everyone} now={now} range={rangeOf(rangeValue, now)} />}
       <div className={cn("space-y-3", refused && "hidden")}>
         <FilterBar value={filter} onChange={setFilter} problem={problem} />

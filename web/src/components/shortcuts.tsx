@@ -51,7 +51,7 @@ export function Shortcuts() {
         const input = document.querySelector<HTMLInputElement>("[data-filter-input]");
         event.preventDefault();
         if (input) input.focus();
-        else router.push("/search");
+        else router.push("/sessions");
       } else if (event.key === "j" || event.key === "k") {
         moveRow(event.key === "j" ? 1 : -1);
       }
