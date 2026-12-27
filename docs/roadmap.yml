@@ -61,7 +61,7 @@ milestones:
         requirement: SHOULD
   - title: MCP gateway
     description: MCP servers behind the gateway, with the same sign-in as the models.
-    reference: https://aigw.specht-labs.de/guides/mcp-servers.html
+    reference: https://aigw.specht-labs.de/guides/mcp/add-a-server.html
     deliverables:
       - title: Servers over streamable HTTP and SSE, for clients of every revision
         description: One address per server and one for all of them, with sessions shared between replicas.
@@ -93,7 +93,7 @@ milestones:
         requirement: SHOULD
   - title: Pipelines in Sigil
     description: Who may use what and where a request goes are Sigil policies, and the YAML names what exists. A pipeline names the upstreams of a request in order, with the translation and the data retention of each.
-    reference: https://aigw.specht-labs.de/pipelines-plan.html
+    reference: https://aigw.specht-labs.de/project/design-policies.html
     deliverables:
       - title: Sigil loads one tree of policies of several kinds
         description: Ten changes to Sigil in one minor version, among them one bundle for several kinds, policies that take part without a root file, modules without a kind, struct values and a `match` block with ordered arms.
