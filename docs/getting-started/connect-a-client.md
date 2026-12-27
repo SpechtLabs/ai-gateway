@@ -10,19 +10,47 @@ Two commands do the rest, and you never see an API key.
 
 ## Get `aigw`
 
-A release will carry one archive per system, named `aigw_<version>_<os>_<arch>`, on the [releases page](https://github.com/SpechtLabs/ai-gateway/releases).
-No release has been published yet, so build the binary from the repository, which needs [mise](https://mise.jdx.dev):
+Every release has one archive per system, for macOS and Linux on Intel and ARM.
+Choose yours, unpack it, and put `aigw` on your `PATH`:
+
+<Releases repo="SpechtLabs/ai-gateway" />
+
+The same archives are on the [releases page](https://github.com/SpechtLabs/ai-gateway/releases), named `aigw_<version>_<os>_<arch>.tar.gz`:
+
+```bash
+tar -xzf aigw_*_darwin_arm64.tar.gz aigw
+sudo mv aigw /usr/local/bin/
+aigw version
+```
+
+Each release also has `checksums.txt`, signed in the release workflow without a stored key.
+To check a download, verify the signature of the list and then the archive against it:
+
+```bash
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/SpechtLabs/ai-gateway/\.github/workflows/release\.yaml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --check --ignore-missing checksums.txt
+```
+
+The container image `ghcr.io/spechtlabs/ai-gateway` has the same binary and is what a deployment runs.
+A client needs the binary only.
+
+### Build it yourself
+
+With [mise](https://mise.jdx.dev), the repository builds the same binary:
 
 ```bash
 git clone https://github.com/SpechtLabs/ai-gateway.git
 cd ai-gateway
 mise install
+mise run web:build
 mise run build
 ```
 
 The result is `bin/aigw`.
-That is all a client needs.
-A binary built this way has no web UI in it: if you also run a gateway from it with `aigw all` or `aigw admin`, `/ui/` answers 503 until you run `mise run web:build` and then `mise run build` again.
+Without `mise run web:build` the binary has no web UI in it, which a client doesn't need: a gateway started from it answers `/ui/` with 503.
+
 Put it somewhere on your `PATH` and leave it there: the coding agents call it by its absolute path every time they need a token.
 
 ## Sign in and set up

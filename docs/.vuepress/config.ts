@@ -28,7 +28,11 @@ export default defineUserConfig({
   plugins: [
     // The shared SpechtLabs components and the `::: terminal` container.
     // The road map is a file in the format of roadmap.sierrasoftworks.com.
-    docsKitPlugin({ roadmaps: { roadmap: "roadmap.yml" } }),
+    docsKitPlugin({
+      // The releases the download buttons offer, read when the site is built.
+      github: { repos: ["SpechtLabs/ai-gateway"] },
+      roadmaps: { roadmap: "roadmap.yml" },
+    }),
   ],
 
   // The design decisions link to this file, which is not a page.

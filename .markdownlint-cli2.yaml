@@ -25,6 +25,7 @@ config:
       - img
       - kbd
       # Components of @spechtlabs/docs-kit
+      - Releases
       - Roadmap
       - SwaggerUI
 

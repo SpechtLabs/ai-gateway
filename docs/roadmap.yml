@@ -59,10 +59,6 @@ milestones:
         description: A new version or configuration answers copies of live requests, and a report says what would differ.
         state: DONE
         requirement: SHOULD
-      - title: Full shadow mode
-        description: A shadow that calls providers itself, for changes the comparison of decisions can't show.
-        state: TODO
-        requirement: MAY
   - title: MCP gateway
     description: MCP servers behind the gateway, with the same sign-in as the models.
     reference: https://aigw.specht-labs.de/guides/mcp-servers.html
@@ -95,6 +91,24 @@ milestones:
         description: A token the gateway signs, or one it exchanges for the person's own.
         state: DONE
         requirement: SHOULD
+  - title: Release 0.1
+    description: The first tagged release.
+    deliverables:
+      - title: Binaries and a container image with every release
+        description: Archives for Linux and macOS with signed checksums, and the signed image `ghcr.io/spechtlabs/ai-gateway`.
+        state: DOING
+        requirement: MUST
+      - title: Install from a release
+        description: The documentation offers the download for the visitor's system and says how to verify it.
+        state: DONE
+        requirement: MUST
+      - title: Automated dependency updates
+        description: Renovate opens the updates, and they merge once the checks pass.
+        state: DONE
+        requirement: SHOULD
+  - title: After 0.1
+    description: What is planned for the releases that follow.
+    deliverables:
       - title: Tool lists that differ per person
         description: For servers whose tools depend on who asks, the list is read with the person's token and checked against the approved names.
         state: TODO
@@ -107,17 +121,10 @@ milestones:
         description: What a server asks a person passes the same rules as a tool call.
         state: TODO
         requirement: MAY
-  - title: Release 0.1
-    description: The first tagged release.
-    deliverables:
-      - title: Binaries and a container image with every release
-        description: Signed binaries for Linux and macOS and the image `ghcr.io/spechtlabs/ai-gateway`.
-        state: DOING
-        requirement: MUST
-      - title: Automated dependency updates
-        description: Renovate opens the updates, and they merge once the checks pass.
-        state: DONE
-        requirement: SHOULD
+      - title: Full shadow mode
+        description: A shadow that calls providers itself, for changes the comparison of decisions can't show.
+        state: TODO
+        requirement: MAY
   - title: Wider verification
     description: Entries that are conformance-tested today move to verified. The [compatibility page](/reference/compatibility.html) has the current levels.
     deliverables:
