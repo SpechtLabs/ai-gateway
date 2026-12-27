@@ -14,11 +14,11 @@ const (
 	access = `policy test.access: GatewayAccess@1
 
 when "ci" not in user.groups {
-  models(reason: everyone, groups: ["general"])
+  models(reason: everyone, names: ["*"], except: ["claude-fable-*"])
 }
 
 when "engineering" in user.groups {
-  models(reason: engineers, groups: ["fable"])
+  models(reason: engineers, names: ["claude-fable-*"])
 }
 `
 
@@ -51,11 +51,9 @@ func settings() *config.Config {
 			"bedrock": {Models: listed, Quota: config.Quota{Source: "auto", NewSessionsUntil: 80, RunningSessionsUntil: 95}},
 			"foundry": {Models: listed},
 		},
-		Sealing:               config.Sealing{Keys: []config.SealingKey{{ID: "k1"}}},
-		ModelGroups:           map[string][]string{"general": {"*"}, "fable": {"claude-fable-*"}},
-		RestrictedModelGroups: []string{"fable"},
-		Models:                []config.Model{{Name: "claude-opus-5-5"}, {Name: "claude-fable-5-2"}, {Name: "gpt-6.1-sol"}, {Name: "best"}},
-		Budgets:               []config.Budget{{Name: "weekly"}},
+		Sealing: config.Sealing{Keys: []config.SealingKey{{ID: "k1"}}},
+		Models:  []config.Model{{Name: "claude-opus-5-5"}, {Name: "claude-fable-5-2"}, {Name: "gpt-6.1-sol"}, {Name: "best"}},
+		Budgets: []config.Budget{{Name: "weekly"}},
 	}
 }
 
@@ -92,8 +90,21 @@ func TestCheck(t *testing.T) {
 		problem, warning string
 	}{
 		{
-			name: "a rule grants a model group nobody defined", problem: "a.sigil:8 grants the model group \"fabel\", which is not in `modelGroups`",
-			sources: []string{replace(access, `["fable"]`, `["fabel"]`), models, budgets, policytest.AnyFormat},
+			name: "a rule grants a name that fits no model", warning: "a.sigil:8 names \"claude-fabel-*\", which fits no model of the configuration",
+			sources: []string{replace(access, `names: ["claude-fable-*"])`, `names: ["claude-fabel-*"])`), models, budgets, policytest.AnyFormat},
+		},
+		{
+			name: "a rule leaves out a name that fits no model", warning: "a.sigil:4 names \"claude-fabel-*\", which fits no model of the configuration",
+			sources: []string{replace(access, `except: ["claude-fable-*"]`, `except: ["claude-fabel-*"]`), models, budgets, policytest.AnyFormat},
+		},
+		{
+			name: "a rule grants a malformed pattern", problem: "a.sigil:8 names the malformed pattern \"claude-**-[\"",
+			sources: []string{replace(access, `names: ["claude-fable-*"])`, `names: ["claude-**-["])`), models, budgets, policytest.AnyFormat},
+		},
+		{
+			name: "a rule grants an MCP server nobody configured", warning: "a.sigil:5 names \"dcos\", which fits no MCP server of the configuration",
+			sources: []string{replace(access, "except: [\"claude-fable-*\"])", "except: [\"claude-fable-*\"])\n  servers(reason: everyone, names: [\"docs\", \"dcos\"])"), models, budgets, policytest.AnyFormat},
+			change:  func(settings *config.Config) { settings.MCP.Servers = map[string]config.MCPServer{"docs": {}} },
 		},
 		{
 			name: "a rule routes to an upstream nobody configured", problem: "b.sigil:5 routes \"claude-opus-5-5\" to the upstream \"bedrok\", which is not in `upstreams`",
@@ -154,6 +165,13 @@ func TestCheck(t *testing.T) {
 		{
 			name: "a format that reaches no upstream", warning: "A request for \"claude-opus-5-5\" in the format messages or responses or chat reaches no upstream of the rule at b.sigil:5",
 			sources: []string{access, models, budgets, "policy test.translation: GatewayTranslation@1\n\nwhen from == to and model.name like \"gpt-*\" {\n  pass(reason: same_format)\n}\n"},
+		},
+		{
+			name: "a server no rule grants to anybody", warning: "No rule grants the MCP server \"deploy\" to anybody who was asked for, so they can't use it.",
+			sources: []string{replace(access, "except: [\"claude-fable-*\"])", "except: [\"claude-fable-*\"])\n  servers(reason: everyone, names: [\"docs\"])"), models, budgets, policytest.AnyFormat},
+			change: func(settings *config.Config) {
+				settings.MCP.Servers = map[string]config.MCPServer{"docs": {}, "deploy": {}}
+			},
 		},
 		{
 			name: "a rule for a server that signs in another way", problem: "configured for `auth: service`. Calls of the group sre to it would be refused",

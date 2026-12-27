@@ -66,22 +66,22 @@ func priced(model, identifier string) config.UpstreamModel {
 	return config.UpstreamModel{Model: model, ID: identifier, Price: config.Price{Rates: config.Rates{Input: &one, Output: &one, CacheRead: &one, CacheWrite: &one, CacheWrite1h: &one}}}
 }
 
-// The rules of the gateway of these tests: everybody but sellers has the
-// group `all`, engineers also the restricted model, `best` stands for it, it must not be
-// stored, and the small model takes fewer parameters.
+// The rules of the gateway of these tests: everybody but sellers has every
+// model except `fable`, engineers have that one too, `best` stands for it,
+// it must not be stored, and the small model takes fewer parameters.
 const (
 	gatewayAccess = `policy test.access: GatewayAccess@1
 
 when "sales" not in user.groups {
-  models(reason: everyone, groups: ["all"])
+  models(reason: everyone, names: ["*"], except: ["fable"])
 }
 
 when "engineering" in user.groups {
-  models(reason: engineers, groups: ["fable"])
+  models(reason: engineers, names: ["fable"])
 }
 
 when "sales" in user.groups {
-  models(reason: sellers, groups: ["haiku"])
+  models(reason: sellers, names: ["haiku"])
 }
 `
 
@@ -111,8 +111,6 @@ func newGateway(t *testing.T, answer func(ctx context.Context, call provider.Cal
 		Upstreams: map[string]config.Upstream{"main": {
 			Models: []config.UpstreamModel{opus, priced("fable", ""), priced("haiku", "")},
 		}},
-		ModelGroups:           map[string][]string{"all": {"*"}, "fable": {"fable"}, "haiku": {"haiku"}},
-		RestrictedModelGroups: []string{"fable"},
 		Models: []config.Model{
 			{Name: "fable"},
 			{Name: "opus", DisplayName: "Opus", Description: "For hard problems.", Metadata: map[string]any{"setup": map[string]any{"priority": 5}, "priority": 300, "codex": map[string]any{"responses_lite": true}}},

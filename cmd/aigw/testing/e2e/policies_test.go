@@ -56,9 +56,9 @@ var _ = Describe("the policies", func() {
 	})
 
 	It("give a model to the people a rule about access names, and say which rule", func() {
-		// access/main.sigil: everybody but sales gets `general`, which
-		// doesn't cover the restricted group `fable`. Engineering gets it,
-		// and sales gets two groups instead of `general`.
+		// access/main.sigil: everybody but sales gets every model except
+		// Fable. Engineering gets Fable, and sales gets Sonnet and Haiku
+		// only.
 		user := unique("access")
 
 		refused := ask(token(user, ""), "/v1/messages", prompt("claude-fable-5-2", ""))
@@ -71,7 +71,7 @@ var _ = Describe("the policies", func() {
 
 		general := decided(user, "claude-sonnet-5-5")
 		Expect(general.get("allowed.code")).To(Equal("grant_rule"), general.body)
-		Expect(general.get("allowed.sentence")).To(And(ContainSubstring("access/main.sigil:"), ContainSubstring("sales_plan"), ContainSubstring(`"sonnet"`)))
+		Expect(general.get("allowed.sentence")).To(And(ContainSubstring("access/main.sigil:"), ContainSubstring("sales_plan"), ContainSubstring(`"claude-sonnet-*"`)))
 
 		Eventually(func() int {
 			return ask(token(user, "engineering"), "/v1/messages", prompt("claude-fable-5-2", "")).status
@@ -79,7 +79,7 @@ var _ = Describe("the policies", func() {
 
 		fable := decided(user, "claude-fable-5-2")
 		Expect(fable.get("model")).To(Equal("claude-fable-5-2"), fable.body)
-		Expect(fable.get("allowed.sentence")).To(And(ContainSubstring("engineering_builds_with_it"), ContainSubstring(`"fable"`)))
+		Expect(fable.get("allowed.sentence")).To(And(ContainSubstring("engineering_builds_with_it"), ContainSubstring(`"claude-fable-*"`)))
 	})
 
 	It("answer a name with the model a `serve` rule names, and bill it under both", func() {
@@ -238,7 +238,7 @@ var _ = Describe("the policies", func() {
 		// part of such a tree, so the rule about access doesn't arrive
 		// either, for longer than the worker takes to read the tree.
 		Expect(os.WriteFile(filepath.Join(directory, "access.sigil"), []byte("policy e2e.access: GatewayAccess@1\n\n"+
-			"when \"e2e-reload\" in user.groups {\n  models(reason: e2e_reload, groups: [\"general\"])\n}\n"), 0o644)).To(Succeed())
+			"when \"e2e-reload\" in user.groups {\n  models(reason: e2e_reload, names: [\"*\"])\n}\n"), 0o644)).To(Succeed())
 		budget(`"a lot"`)
 
 		Consistently(opus).WithContext(ctx).WithTimeout(80 * time.Second).WithPolling(2 * time.Second).Should(Equal(http.StatusForbidden))

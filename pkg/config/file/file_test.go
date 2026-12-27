@@ -30,13 +30,12 @@ func TestLoad(t *testing.T) {
 		wantError string
 	}{
 		{name: "the local configuration"},
-		{name: "unknown key", old: "modelGroups:", new: "modelGroup:", wantError: "Did you mean `modelGroups`?"},
-		{name: "a key that became a policy", old: "modelGroups:", new: "routes: []\nmodelGroups:", wantError: "`routes` in line"},
+		{name: "unknown key", old: "budgets:", new: "budgts:", wantError: "Did you mean `budgets`?"},
+		{name: "a key that became a policy", old: "budgets:", new: "routes: []\nbudgets:", wantError: "`routes` in line"},
 		{name: "unknown nested key", old: "reapInterval:", new: "reapIntervall:", wantError: "`reapIntervall` in line"},
 		{name: "a value of the wrong kind is no unknown key", old: "development: true", new: "development: [1]", wantError: "doesn't understand"},
 		{name: "a missing price", old: "input: 8,", new: "", wantError: "is incomplete"},
 		{name: "a mock in production", old: "development: true", new: "development: false", wantError: "Remove the mock upstream"},
-		{name: "an unknown restricted group of models", old: "restrictedModelGroups: [fable]", new: "restrictedModelGroups: [fabel]", wantError: `"fabel"`},
 		{name: "an unknown retention", old: "retention: none", new: "retention: zero", wantError: `"zero"`},
 		{name: "no audience", old: `audiences: [aigw-local, aigw-admin, "http://candidate:8080"]`, new: "audiences: []", wantError: "Set `audiences`"},
 		{name: "a variable without a value", old: "redis:6379", new: "${REDIS}", wantError: "REDIS"},
@@ -80,8 +79,7 @@ func TestLoad(t *testing.T) {
 // Model names contain dots, which viper splits by default.
 func TestLoadKeepsDots(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "aigw.yaml")
-	content := strings.Replace(localConfig(t), "  sonnet: [\"claude-sonnet-*\"]", "  sonnet-5.5: [\"claude-sonnet-*\"]", 1)
-	content = strings.Replace(content, "metadata: { priority: 365 }", "metadata: { promptCache: { short: 300 } }", 1)
+	content := strings.Replace(localConfig(t), "metadata: { priority: 365 }", "metadata: { promptCache: { short: 300 }, \"sonnet-5.5\": 1 }", 1)
 
 	if writeErr := os.WriteFile(path, []byte(content), 0o600); writeErr != nil {
 		t.Fatal(writeErr)
@@ -94,8 +92,8 @@ func TestLoadKeepsDots(t *testing.T) {
 		t.Fatal(loadErr.Display())
 	}
 
-	if len(loaded.ModelGroups["sonnet-5.5"]) != 1 {
-		t.Errorf("model groups = %v, want the key with its dot", loaded.ModelGroups)
+	if _, kept := loaded.Models[0].Metadata["sonnet-5.5"]; !kept {
+		t.Errorf("metadata = %v, want the key with its dot", loaded.Models[0].Metadata)
 	}
 
 	if _, kept := loaded.Models[0].Metadata["promptCache"]; !kept {
@@ -125,6 +123,10 @@ func TestUnknownKeys(t *testing.T) {
 			want: []string{"has 2 keys the gateway doesn't know.", "`sever` in line 1. Did you mean `server`?", "`vendr` in line 5, under `models[1]`. Did you mean `vendor`?"}},
 		{name: "one in an entry of a map", content: "upstreams:\n  mine:\n    typ: mock\n",
 			want: []string{"`typ` in line 3, under `upstreams.mine`.", "Did you mean `type`?"}},
+		{name: "groups of models, which the rules name now", content: "modelGroups:\n  general: [\"*\"]\nrestrictedModelGroups: [fable]\n",
+			want: []string{"`modelGroups` in line 1. The gateway has no groups of models anymore.", "`restrictedModelGroups` in line 3.", "`models(reason: ..., names: [...], except: [...])`"}},
+		{name: "groups of MCP servers, which the rules name now", content: "mcp:\n  groups:\n    common: [docs]\n  restrictedGroups: [common]\n",
+			want: []string{"`groups` in line 2, under `mcp`. The gateway has no groups of MCP servers anymore.", "`restrictedGroups` in line 4, under `mcp`.", "`servers(reason: ..., names: [...], except: [...])`"}},
 	}
 
 	for _, tc := range cases {

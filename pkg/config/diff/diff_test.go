@@ -21,9 +21,7 @@ func settings() *config.Config {
 			"bedrock": {Models: []config.UpstreamModel{{Model: "opus", ID: "b-opus", Price: price(5)}, {Model: "fable", ID: "b-fable", Price: price(9)}}},
 			"foundry": {Models: []config.UpstreamModel{{Model: "opus", ID: "f-opus", Price: price(5)}}},
 		},
-		ModelGroups:           map[string][]string{"all": {"*"}, "fable": {"fable"}},
-		RestrictedModelGroups: []string{"fable"},
-		Budgets:               []config.Budget{{Name: "weekly", Default: &config.Limit{Dollars: 40}}},
+		Budgets: []config.Budget{{Name: "weekly", Default: &config.Limit{Dollars: 40}}},
 	}
 }
 
@@ -31,11 +29,11 @@ const (
 	access = `policy test.access: GatewayAccess@1
 
 when true {
-  models(reason: everyone, groups: ["all"])
+  models(reason: everyone, names: ["*"], except: ["fable"])
 }
 
 when "engineering" in user.groups {
-  models(reason: engineers, groups: ["fable"])
+  models(reason: engineers, names: ["fable"])
 }
 `
 
@@ -101,7 +99,7 @@ func TestCompare(t *testing.T) {
 		},
 		{
 			name:   "a group the configuration names is asked for",
-			rules:  [3]string{"policy test.access: GatewayAccess@1\n\nwhen true {\n  models(reason: everyone, groups: [\"all\", \"fable\"])\n}\n", models, budgets},
+			rules:  [3]string{"policy test.access: GatewayAccess@1\n\nwhen true {\n  models(reason: everyone, names: [\"*\"])\n}\n", models, budgets},
 			change: func(settings *config.Config) { settings.Auth.ViewerGroups = []string{"readers"} },
 			want: []diff.Change{
 				{Kind: "access", Subject: "everyone else", After: "fable"},

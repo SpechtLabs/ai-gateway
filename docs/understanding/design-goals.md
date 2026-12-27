@@ -74,7 +74,7 @@ In a YAML rule engine, every question about who or where becomes a key, and ever
 The LiteLLM configuration this gateway replaces had thousands of generated lines, with a deployment per model, provider and client quirk.
 When a request then goes somewhere unexpected, the answer is in the logs, if it is anywhere.
 
-Here the YAML file names what exists: upstreams, models, groups, the windows of budgets.
+Here the YAML file names what exists: upstreams, models, MCP servers, the windows of budgets.
 What is decided about them is a [Sigil](https://github.com/spechtlabs/sigil) policy, typed against a contract, so a typo in a field or a decision fails when the policy loads.
 Every decision carries a reason, and the gateway records the reason with the file and line of the rule, which is what the [trace of a request](request-path.md#why-a-request-went-where-it-went) and every refusal are built from.
 [Rules and inventory](policies.md) explains the split and why each question has a kind of its own.

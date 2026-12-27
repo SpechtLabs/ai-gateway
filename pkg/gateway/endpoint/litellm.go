@@ -45,7 +45,7 @@ func (handler *Handler) modelInfo(writer http.ResponseWriter, request *http.Requ
 	for _, offer := range offers {
 		info := facts(offer)
 		info["id"] = offer.Model.Name
-		info["access_groups"] = offer.Groups
+		info["access_groups"] = []string{}
 
 		if offer.Model.DisplayName != "" {
 			info["display_name"] = offer.Model.DisplayName

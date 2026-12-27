@@ -197,12 +197,12 @@ A rule can use either:
 
 ```sigil
 when "engineering" in user.groups {
-  models(reason: engineering_builds_with_it, groups: ["general"])
+  models(reason: engineering_builds_with_it, names: ["*"], except: ["claude-fable-*"])
 }
 
 // The object ID stays right when the group is renamed.
 when "9f6c1b1e-52d0-4a6e-8d6a-0c2f6f0f6e11" in user.groups {
-  models(reason: research_evaluates_it, groups: ["fable"])
+  models(reason: research_evaluates_it, names: ["claude-fable-*"])
 }
 ```
 

@@ -50,7 +50,7 @@ It also finds a key in your shell that a program sends in place of your sign-in.
 ```console
 $ aigw usage refusals
 AT                   REQUEST                               MODEL             STATUS  ERROR              REASON
-2026-12-27 11:32:44  01a2b746-3fea-7e43-9ed2-cf8d81c41041  claude-fable-5-2  403     model_not_allowed  No rule of the policy about access grants the person a model group with "claude-fable-5-2".
+2026-12-27 11:32:44  01a2b746-3fea-7e43-9ed2-cf8d81c41041  claude-fable-5-2  403     model_not_allowed  No rule of the policy about access grants the person "claude-fable-5-2".
 ```
 
 `--since 7d` looks further back.
@@ -64,7 +64,7 @@ Every answer of the gateway has the header `X-Aigw-Request-Id`, and the list abo
 ```console
 $ aigw usage explain 01a2b746-3fea-7e43-9ed2-cf8d81c41041
 Model:    claude-fable-5-2
-Refused:  No rule of the policy about access grants the person a model group with "claude-fable-5-2". (status 403, model_not_allowed)
+Refused:  No rule of the policy about access grants the person "claude-fable-5-2". (status 403, model_not_allowed)
 ```
 
 The status and the code in brackets are the ones your program got.

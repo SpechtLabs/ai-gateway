@@ -28,7 +28,7 @@ Four things, each of which a separate proxy for MCP would also do, and a fifth t
 A person signs in once.
 The gateway accepts the same token for MCP as for models, so a server entry in a coding agent holds an address and no secret, as [Sign-in without API keys](sign-in.md) describes.
 
-An administrator decides which servers and which tools people get, with the same groups and the same kind of rule as for models.
+An administrator decides which servers and which tools people get, with the same kind of rule as for models.
 
 A tool reaches a model only in the form somebody approved.
 
@@ -195,7 +195,7 @@ A server can be set to `tools: open` to skip approval, and rules then know only 
 
 ## Rules for tools
 
-Groups decide who may use a server, with rules of the same access policy that grants models.
+The access policy that grants models also says who may use a server, and nobody may without a rule.
 A policy of the kind `GatewayTool` decides about every single tool: who sees it, who may call it, and with which arguments.
 
 ```sigil

@@ -1,16 +1,16 @@
 roots: GatewayAccess
 cases:
-  - name: a person gets the general models and the common servers
+  - name: a person gets every model but the restricted ones, and the common servers
     input:
       user: { id: "entra:eva", groups: [sales] }
     expect:
       outcome_in_order:
         - decision: models
           reason: everyone
-          payload: { groups: [general] }
+          payload: { names: ["*"], except: ["claude-fable-*", "gpt-daybreak-*"] }
         - decision: servers
           reason: everyone
-          payload: { groups: [common] }
+          payload: { names: [docs, github] }
   - name: engineering also gets Fable
     input:
       user: { id: "entra:eva", groups: [engineering] }
@@ -18,13 +18,13 @@ cases:
       outcome_in_order:
         - decision: models
           reason: everyone
-          payload: { groups: [general] }
+          payload: { names: ["*"], except: ["claude-fable-*", "gpt-daybreak-*"] }
         - decision: models
           reason: engineering_builds_with_it
-          payload: { groups: [fable] }
+          payload: { names: ["claude-fable-*"] }
         - decision: servers
           reason: everyone
-          payload: { groups: [common] }
+          payload: { names: [docs, github] }
   - name: security also gets Daybreak
     input:
       user: { id: "entra:eva", groups: [security] }
@@ -32,13 +32,13 @@ cases:
       outcome_in_order:
         - decision: models
           reason: everyone
-          payload: { groups: [general] }
+          payload: { names: ["*"], except: ["claude-fable-*", "gpt-daybreak-*"] }
         - decision: models
           reason: security_research
-          payload: { groups: [daybreak] }
+          payload: { names: ["gpt-daybreak-*"] }
         - decision: servers
           reason: everyone
-          payload: { groups: [common] }
+          payload: { names: [docs, github] }
   - name: the grants of two groups add up
     input:
       user: { id: "entra:eva", groups: [engineering, security] }
@@ -46,16 +46,16 @@ cases:
       outcome_in_order:
         - decision: models
           reason: everyone
-          payload: { groups: [general] }
+          payload: { names: ["*"], except: ["claude-fable-*", "gpt-daybreak-*"] }
         - decision: models
           reason: engineering_builds_with_it
-          payload: { groups: [fable] }
+          payload: { names: ["claude-fable-*"] }
         - decision: models
           reason: security_research
-          payload: { groups: [daybreak] }
+          payload: { names: ["gpt-daybreak-*"] }
         - decision: servers
           reason: everyone
-          payload: { groups: [common] }
+          payload: { names: [docs, github] }
   - name: a pipeline without a rule of its own gets nothing
     input:
       user: { id: "github-actions:example-org/other", groups: [ci] }
@@ -68,7 +68,7 @@ cases:
       outcome_in_order:
         - decision: models
           reason: review_pipeline
-          payload: { groups: [sonnet] }
+          payload: { names: ["claude-sonnet-*"] }
   - name: the release notes pipeline gets Haiku and nothing else
     input:
       user: { id: "github-actions:example-org/release-notes", groups: [ci] }
@@ -76,4 +76,4 @@ cases:
       outcome_in_order:
         - decision: models
           reason: release_notes_pipeline
-          payload: { groups: [haiku] }
+          payload: { names: ["claude-haiku-*"] }

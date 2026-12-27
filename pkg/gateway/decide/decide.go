@@ -155,7 +155,6 @@ type Refusal struct {
 type Decider struct {
 	settings    *config.Config
 	models      map[string]config.Model
-	groups      *access.Groups
 	engine      *policy.Engine
 	routes      atomic.Pointer[route.Table]
 	gate        *retention.Gate
@@ -177,7 +176,6 @@ func New(settings *config.Config, engine *policy.Engine, gate *retention.Gate, u
 	decider := &Decider{
 		settings:    settings,
 		models:      models,
-		groups:      access.New(settings.ModelGroups, settings.RestrictedModelGroups),
 		engine:      engine,
 		gate:        gate,
 		unavailable: unavailable,
@@ -205,11 +203,6 @@ func (decider *Decider) SetPrices(prices map[string]map[string]config.Price) {
 	}
 
 	decider.routes.Store(route.New(upstreams))
-}
-
-// Groups returns the model groups a model is in, for policies.
-func (decider *Decider) Groups(model string) []string {
-	return decider.groups.Of(model)
 }
 
 // Decide finds the upstreams for a request.
@@ -279,7 +272,7 @@ func (view *View) rule(ctx context.Context, request Request, requirement retenti
 	var ruled ruledOut
 
 	decider, model := view.decider, decision.Model
-	asked := policy.Model{Name: model, Requested: request.Model, Groups: decider.groups.Of(model)}
+	asked := policy.Model{Name: model, Requested: request.Model}
 
 	for position, target := range decider.routes.Load().Candidates(model, decision.Plan.Steps) {
 		clearance, reason, why := decider.clear(target, requirement)
@@ -434,7 +427,7 @@ func (decider *Decider) clear(target route.Target, requirement retention.Require
 func (view *View) allowed(model string) state.Reason {
 	grant, _ := view.granted.Grant(model)
 
-	return state.Reason{Code: state.ReasonGrantRule, Name: grant.Group, Detail: ruleWith(grant.Rule, grant.Reason)}
+	return state.Reason{Code: state.ReasonGrantRule, Name: access.Pattern(grant, model), Detail: ruleWith(grant.Rule, grant.Reason)}
 }
 
 // ruleWith names a rule by its place and the reason it states, as the

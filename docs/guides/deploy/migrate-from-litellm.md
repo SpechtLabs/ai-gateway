@@ -52,7 +52,7 @@ match model.name {
 | `input_cost_per_token_above_200k_tokens` and its siblings | The rates of a price tier, named after the tier's threshold |
 | `supports_vision`, `supports_pdf_input`, `supports_function_calling`, `supports_reasoning` | What the model takes. Set `capabilities` of the upstream model when the gateway has it wrong |
 | `input_modalities` | `text`, plus `image` and `pdf` where they apply |
-| `mode`, `display_name`, `access_groups`, `alias_of` | `chat` or `responses`, the name for people, the model groups the model belongs to, and the model behind a name that a rule answers with `serve` |
+| `mode`, `display_name`, `access_groups`, `alias_of` | `chat` or `responses`, the name for people, an empty list because the gateway has no groups of models, and the model behind a name that a rule answers with `serve` |
 
 ## What clients lose
 
@@ -77,7 +77,7 @@ List the paths your tool calls before the switch, and try it against a test gate
 | `tag_regex` to treat a client differently | `client.name` in the condition of a `drop` rule |
 | prices in `model_info` | looked up from the providers' price lists and pinned in the lock file; `price` overrides |
 | `cost_discount_config` | `discount` of the upstream |
-| `access_groups` | `modelGroups`, and rules of the access policy |
+| `access_groups` | Rules of the access policy, which name the models or a pattern over their names. A list that several rules use is a `let` |
 | `auto_router/complexity_router` | Nothing. A `serve` rule can answer the old name with one model |
 | `router_settings` | `failover` |
 | `litellm_jwtauth` | `auth.issuers` |
@@ -103,7 +103,7 @@ policy gateway.access: GatewayAccess@1
 
 // Nobody gets a model without a role, because no rule applies to them.
 when "internal_user" in user.groups {
-  models(reason: internal_users, groups: ["general"])
+  models(reason: internal_users, names: ["*"])
 }
 ```
 
@@ -167,16 +167,16 @@ budgets:
     window: { type: fixed, every: month }
 ```
 
-The access policy gives the group `ci` nothing, and the one pipeline a model group:
+The access policy gives the group `ci` nothing, and the one pipeline its models:
 
 ```sigil
 when "ci" not in user.groups {
-  models(reason: everyone, groups: ["general"])
-  servers(reason: everyone, groups: ["common"])
+  models(reason: everyone, names: ["*"], except: ["claude-fable-*", "gpt-daybreak-*"])
+  servers(reason: everyone, names: ["docs", "github"])
 }
 
 when user.id == "github-actions:example-org/code-review" {
-  models(reason: review_pipeline, groups: ["sonnet"])
+  models(reason: review_pipeline, names: ["claude-sonnet-*"])
 }
 ```
 

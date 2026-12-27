@@ -27,8 +27,8 @@ when server.name == "tracker" and tool.name == "merge" and call.arguments["base"
   deny(reason: argument_not_allowed, message: "Merging to main goes through the merge queue.")
 }
 
-when "internal" in server.groups and not tool.read_only {
-  flag(reason: write_access, message: "A write to an internal server.")
+when server.auth == "user" and not tool.read_only {
+  flag(reason: write_access, message: "A write in the name of the person.")
 }
 `
 
@@ -79,7 +79,7 @@ func newGate(t testing.TB, enforce bool) *gate.Gate {
 	}
 
 	servers := map[string]gate.Server{
-		"tracker": {Title: "Tracker", Pinned: true, Groups: []string{"internal"}, Auth: "user"},
+		"tracker": {Title: "Tracker", Pinned: true, Auth: "user"},
 		"open":    {Auth: "none"},
 	}
 

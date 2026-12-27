@@ -13,9 +13,6 @@ type Offer struct {
 	// Model is the configured model.
 	Model config.Model
 
-	// Groups are the model groups it is in.
-	Groups []string
-
 	// Target is the first upstream that serves it. It is empty if no route
 	// leads anywhere.
 	Target route.Target
@@ -36,13 +33,13 @@ func (view *View) Offers(ctx context.Context) []Offer {
 	for _, model := range allowed {
 		answering := view.Resolve(ctx, model.Name)
 		if answering == model.Name {
-			offers = append(offers, Offer{Model: model, Groups: view.decider.Groups(model.Name), Target: view.shown(ctx, model)})
+			offers = append(offers, Offer{Model: model, Target: view.shown(ctx, model)})
 
 			continue
 		}
 
 		behind := view.decider.models[answering]
-		offer := Offer{Model: behind, Groups: view.decider.Groups(answering), Target: view.shown(ctx, behind), AliasOf: answering}
+		offer := Offer{Model: behind, Target: view.shown(ctx, behind), AliasOf: answering}
 		offer.Model.Name, offer.Model.Metadata = model.Name, model.Metadata
 
 		if model.DisplayName != "" {

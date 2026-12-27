@@ -170,20 +170,15 @@ Three things carry the takeover:
 
 Leave `admin.publicURL` out: one process serves everything on one address.
 
-The rest of the file, `models`, `modelGroups` and `budgets`, is yours to write, and so are the policies.
+The rest of the file, `models` and `budgets`, is yours to write, and so are the policies.
 [Write your first configuration](../../getting-started/first-configuration.md) and [Write your first rule](../../getting-started/first-rule.md) build both up, and [Move over from LiteLLM](migrate-from-litellm.md#where-each-setting-goes) maps each LiteLLM setting to its key or its rule, so that the trial offers the model names your clients already use.
 For a first trial, give the models to one group and write no rule for everyone, so that nobody outside that group spends anything:
-
-```yaml
-modelGroups:
-  general: ["*"]
-```
 
 ```sigil
 policy gateway.access: GatewayAccess@1
 
 when "engineering" in user.groups {
-  models(reason: trial_group, groups: ["general"])
+  models(reason: trial_group, names: ["*"])
 }
 ```
 

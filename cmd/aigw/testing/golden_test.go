@@ -93,7 +93,7 @@ func adminRole(t *testing.T) string {
 		"GET /api/v1/usage/events/019b76da-a800-7a1a-8000-0000000000a1/decision": v1alpha1.Decision{
 			RequestedModel: "opus", Model: "claude-opus-5-5", ZeroRetention: true,
 			Renamed: &v1alpha1.DecisionReason{Code: "alias", Sentence: "The rule at models/main.sigil:6 (short_name) answers the name with \"claude-opus-5-5\"."},
-			Allowed: &v1alpha1.DecisionReason{Code: "grant_rule", Sentence: "The rule at access/main.sigil:6 (everyone) grants the models of \"general\"."},
+			Allowed: &v1alpha1.DecisionReason{Code: "grant_rule", Sentence: "The rule at access/main.sigil:6 (everyone) grants \"*\", which covers the model."},
 			Routed:  &v1alpha1.DecisionReason{Code: "route_rule", Sentence: "The rule at models/main.sigil:11 (anthropic_first) says where the model runs, and in which order."},
 			Candidates: []v1alpha1.DecisionCandidate{
 				{Upstream: "bedrock", RunsAs: "eu.anthropic.claude-opus-5-5", Outcome: "called", Reason: &v1alpha1.DecisionReason{Code: "first", Sentence: "It is first in the route and had 40% of its quota left."}},
@@ -112,14 +112,14 @@ func adminRole(t *testing.T) string {
 		"GET /api/v1/usage/events/019b76da-a800-7a1a-8000-0000000000c3/decision": v1alpha1.Decision{
 			RequestedModel: "opus", Model: "claude-opus-5-5", Status: 403, Error: "model_not_allowed",
 			Renamed: &v1alpha1.DecisionReason{Code: "alias", Sentence: "The rule at models/main.sigil:6 (short_name) answers the name with \"claude-opus-5-5\"."},
-			Refused: &v1alpha1.DecisionReason{Code: "refused_model_access", Sentence: `No rule of the policy about access grants the person a model group with "claude-opus-5-5".`},
+			Refused: &v1alpha1.DecisionReason{Code: "refused_model_access", Sentence: `No rule of the policy about access grants the person "claude-opus-5-5".`},
 		},
 		"GET /api/v1/refusals": v1alpha1.RefusedRequestList{
 			NotListed: 14,
 			Items: []v1alpha1.RefusedRequest{
 				{RequestID: "019b76da-a800-7a1a-8000-0000000000c3", At: time.Date(2026, 12, 1, 9, 30, 12, 0, time.UTC), User: "entra:0f6c2a", UserName: "Ada Example",
 					Endpoint: "/v1/messages", RequestedModel: "opus", Model: "claude-opus-5-5", Status: 403, Error: "model_not_allowed",
-					Reason: v1alpha1.DecisionReason{Code: "refused_model_access", Sentence: `No rule of the policy about access grants the person a model group with "claude-opus-5-5".`}},
+					Reason: v1alpha1.DecisionReason{Code: "refused_model_access", Sentence: `No rule of the policy about access grants the person "claude-opus-5-5".`}},
 				{RequestID: "019b76da-a800-7a1a-8000-0000000000c2", At: time.Date(2026, 12, 1, 9, 12, 40, 0, time.UTC), User: "entra:77b1d0",
 					Endpoint: "/v1/responses", RequestedModel: "gpt-6.2-sol", Model: "gpt-6.2-sol", Status: 429, Error: "budget_exhausted", More: 14,
 					Reason: v1alpha1.DecisionReason{Code: "refused_budget", Sentence: `The budget "weekly" is used up: $40.00 of $40.00.`}},
@@ -507,13 +507,13 @@ func TestGolden(t *testing.T) {
 	t.Setenv("AIGW_CONFIG", "")
 
 	broken := filepath.Join(t.TempDir(), "broken.yaml")
-	if writeErr := os.WriteFile(broken, []byte("development: true\nmodelGroup: { all: [\"*\"] }\n"), 0o600); writeErr != nil {
+	if writeErr := os.WriteFile(broken, []byte("development: true\nupstream: { mock: { type: mock } }\n"), 0o600); writeErr != nil {
 		t.Fatal(writeErr)
 	}
 
 	// The local configuration with policies that don't fit it: a rule
-	// routes a model to an upstream nobody configured, and another gives
-	// a group of models that doesn't exist.
+	// routes a model to an upstream nobody configured, and another grants
+	// a name that fits no model.
 	content, readErr := os.ReadFile(local)
 	if readErr != nil {
 		t.Fatal(readErr)
@@ -532,7 +532,7 @@ func TestGolden(t *testing.T) {
 
 	for name, change := range map[string][2]string{
 		"models/main.sigil": {`like "decision-*" => route(reason: own_deployment, via: [Step(upstream: "mock-foundry")])`, `like "decision-*" => route(reason: own_deployment, via: [Step(upstream: "mock-azure")])`},
-		"access/main.sigil": {`groups: ["fable"]`, `groups: ["fabel"]`},
+		"access/main.sigil": {`engineering_builds_with_it, names: ["claude-fable-*"]`, `engineering_builds_with_it, names: ["claude-fabel-*"]`},
 	} {
 		path := filepath.Join(apart, "policies", name)
 

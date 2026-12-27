@@ -70,12 +70,12 @@ func start(t *testing.T) *gateway {
 
 // everyone is the policy about access of these tests: everybody may use
 // every model.
-const everyone = "policy test.access: GatewayAccess@1\n\nwhen true {\n  models(reason: everyone, groups: [\"general\"])\n}\n"
+const everyone = "policy test.access: GatewayAccess@1\n\nwhen true {\n  models(reason: everyone, names: [\"*\"])\n}\n"
 
 // onlyEngineers gives the models to a group that only SCIM sends, and to
 // one nobody has.
-const onlyEngineers = "policy test.access: GatewayAccess@1\n\nwhen \"engineers\" in user.groups {\n  models(reason: engineers, groups: [\"general\"])\n}\n\n" +
-	"when \"nobody-has-this\" in user.groups {\n  models(reason: nobody, groups: [\"general\"])\n}\n"
+const onlyEngineers = "policy test.access: GatewayAccess@1\n\nwhen \"engineers\" in user.groups {\n  models(reason: engineers, names: [\"*\"])\n}\n\n" +
+	"when \"nobody-has-this\" in user.groups {\n  models(reason: nobody, names: [\"*\"])\n}\n"
 
 // scimToken is the static token of the SCIM client in these tests.
 const scimToken = "a-token-only-these-tests-know"
@@ -153,7 +153,6 @@ upstreams:
     models:
       - { model: claude-haiku-5-5, price: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWrite1h: 0.2 } }
 policies: ./policies
-modelGroups: { general: ["*"] }
 models:
   - { name: claude-haiku-5-5 }
 `, address, redisAddress, database.Address, database.Database, database.Username, mockURL, mockURL+"/jwks", mockprovider.Audience, mockURL)

@@ -41,7 +41,6 @@ So the YAML keeps what exists, and Sigil gets what is decided.
 | What | Where it lives |
 |---|---|
 | `upstreams`, `models`, `mcp.servers`, `auth`, `state`, `store` | YAML. They name things and say how to reach them |
-| `modelGroups`, `mcp.groups` | YAML. A group is a name for several things, and rules use the name |
 | Who may use which models and MCP servers | Rules of the kind `GatewayAccess` |
 | Short names, names that move, retired models | Arms of `GatewayModel` that answer with `serve`, and can depend on the person |
 | The upstreams of a model, retention and residency | Rules of the kind `GatewayModel` |
@@ -62,25 +61,27 @@ A rule states a requirement, and the gateway decides whether an upstream meets i
 policy gateway.access: GatewayAccess@1
 
 when true {
-  models(reason: everyone, groups: ["general"])
-  servers(reason: everyone, groups: ["common"])
+  models(reason: everyone, names: ["*"], except: ["claude-fable-*"])
+  servers(reason: everyone, names: ["docs", "github"])
 }
 
 when "engineering" in user.groups {
-  models(reason: engineering_builds_with_it, groups: ["fable"])
+  models(reason: engineering_builds_with_it, names: ["claude-fable-*"])
 }
 
 when "sre" in user.groups {
-  servers(reason: on_call, groups: ["production"])
+  servers(reason: on_call, names: ["deploy"])
 }
 
 when user.id == "github-actions:example-org/code-review" {
-  models(reason: review_pipeline, groups: ["sonnet"])
+  models(reason: review_pipeline, names: ["claude-sonnet-*"])
 }
 ```
 
 Model access and MCP server access are the same decision with two names, in one file.
-A group listed in `restrictedModelGroups` or `mcp.restrictedGroups` in YAML is granted only by a rule that names it.
+A rule names models and MCP servers directly, or by a pattern, and `except` leaves names out of one grant.
+Changed on 2026-12-27, before release 0.1: the first design had named groups in YAML (`modelGroups`, `mcp.groups`) and lists of restricted groups that only a rule by name could grant.
+They were removed in favour of names in the rules, because a reader needed both files to see what a rule gave, and a `let` or a module already names a list.
 A rule under `when true` gives everyone something, and nobody gets anything without a rule.
 The gateway evaluates the policy once per request, in memory.
 
@@ -221,7 +222,7 @@ A rule can only name the sign-in the server is configured for, because the gatew
 A rule that names another sign-in refuses the call, and `aigw config validate` reports it.
 Rules for single tools are of the kind `GatewayTool`.
 Without a rule, the server's configured `auth` applies.
-Without `mcp.groups`, everyone who can sign in may use every server.
+Without a `servers` grant nobody may use a server, as for models.
 
 ## Budgets
 

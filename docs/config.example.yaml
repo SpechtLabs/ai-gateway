@@ -181,26 +181,13 @@ mcp:                                     # MCP servers behind the gateway's sign
     active: "2026-12"
     keys:
       - { id: "2026-12", secret: "gcp-sm://mcp-vault-2026-12" }
-  groups:
-    common: [docs, github]
-    # production: [deploy]
-  # restrictedGroups: [production]       # a pattern such as `*` doesn't give these; only a rule that names the group does
-  # Who may use which group of servers is a rule in ../policies/access, and a
-  # rule in ../policies/server can pick how one person signs in to a server.
+  # Who may use which server is a rule in ../policies/access, and a rule in
+  # ../policies/server can pick how one person signs in to a server. Without
+  # a rule nobody may use a server.
 
-# --- Who may use what -------------------------------------------------------
-
-modelGroups:
-  sonnet: ["claude-sonnet-*"]
-  haiku: ["claude-haiku-*"]
-  fable: ["claude-fable-*"]
-  daybreak: ["gpt-daybreak-*"]
-  general: ["*"]                         # restricted groups stay out, see below
-
-# A group such as `general` covers every model by its pattern. The models of
-# a restricted group are left out of it: only a rule that names the
-# restricted group itself gives them.
-restrictedModelGroups: [fable, daybreak]
+# Who may use which model is a rule in ../policies/access as well. This file
+# has no groups of models: a rule names models, or a pattern such as
+# `claude-*`.
 
 # What a person may spend, in US dollars per user. The budgets, their windows
 # and their defaults are here. Who gets another limit is a rule in
@@ -221,7 +208,7 @@ budgets:
   - name: pipelines                      # no default: only for the ones a rule names
     window: { type: fixed, every: month, timezone: Europe/Berlin }
   - name: fable-weekly
-    models: fable
+    models: ["claude-fable-*"]
     window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
     default: 40
 

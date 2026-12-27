@@ -15,6 +15,19 @@ import (
 // listed is how many keys of a place fit into one advice.
 const listed = 12
 
+// inRules is the advice for a key that named groups of models or of MCP
+// servers. The rules name models and servers themselves now.
+const inRules = "The gateway has no groups of %s anymore. Name them in the rules of the policy about access: `%s(reason: ..., names: [...], except: [...])`."
+
+// moved are keys an earlier version had, by their place and name, with
+// what to do instead.
+var moved = map[string]string{
+	"modelGroups":           fmt.Sprintf(inRules, "models", "models"),
+	"restrictedModelGroups": fmt.Sprintf(inRules, "models", "models"),
+	"mcp.groups":            fmt.Sprintf(inRules, "MCP servers", "servers"),
+	"mcp.restrictedGroups":  fmt.Sprintf(inRules, "MCP servers", "servers"),
+}
+
 // stray is a key in the file that the gateway has no setting for.
 type stray struct {
 	// key is the key as it is written, and place where it is, such as
@@ -151,6 +164,10 @@ func (found stray) advice(named bool) string {
 	text := ""
 	if named {
 		text = fmt.Sprintf("`%s` %s. ", found.key, found.where())
+	}
+
+	if instead, known := moved[join(found.place, found.key)]; known {
+		return text + instead
 	}
 
 	if nearest := found.nearest(); nearest != "" {

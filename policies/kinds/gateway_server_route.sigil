@@ -9,7 +9,6 @@ type User {
 
 type Server {
   name: string
-  groups: list<string>
   auth: string
 }
 

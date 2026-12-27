@@ -165,7 +165,7 @@ func (handler *Handler) checkRules(request *http.Request, view *decide.View, job
 
 	findings, denied, failed := handler.rules.Check(request.Context(), Facts{
 		RequestID: job.RequestID, Principal: job.Principal, Client: job.Client, Format: job.Request.Format, RequestedModel: job.Request.Model,
-		Model: answering, ModelGroups: handler.decider.Groups(answering), Policies: view.Policies(),
+		Model: answering, Policies: view.Policies(),
 		Models: append([]string{job.Request.Model}, job.Request.OtherModels...), MCP: job.Request.MCP, Header: request.Header,
 	})
 

@@ -15,42 +15,39 @@ import (
 const whoMay = `policy test.access: GatewayAccess@1
 
 when user.id != "mock:kim" {
-  servers(reason: everyone, groups: ["common"])
+  servers(reason: everyone, names: ["*"], except: ["deploy", "other"])
 }
 
 when "sre" in user.groups {
-  servers(reason: they_deploy, groups: ["production"])
+  servers(reason: they_deploy, names: ["deploy"])
 }
 
 when user.id == "mock:kim" {
-  servers(reason: her_own, groups: ["production"])
+  servers(reason: her_own, names: ["deploy"])
 }
 `
 
 func TestAllows(t *testing.T) {
 	t.Parallel()
 
-	grouped := config.MCP{
-		Groups:           map[string][]string{"common": {"docs", "git*"}, "production": {"deploy"}},
-		RestrictedGroups: []string{"production"},
-	}
-
 	cases := []struct {
-		name     string
-		settings config.MCP
-		rules    string
-		person   identity.Principal
-		server   string
-		allowed  bool
+		name    string
+		rules   string
+		noRules bool
+		person  identity.Principal
+		server  string
+		allowed bool
 	}{
-		{name: "no groups: open to all", person: identity.Principal{ID: "mock:eva"}, server: "anything", allowed: true},
-		{name: "a group everybody has", settings: grouped, rules: whoMay, person: identity.Principal{ID: "mock:eva"}, server: "github", allowed: true},
-		{name: "a restricted server without a rule", settings: grouped, rules: whoMay, person: identity.Principal{ID: "mock:eva"}, server: "deploy"},
-		{name: "a restricted server with a rule", settings: grouped, rules: whoMay, person: identity.Principal{ID: "mock:ann", Groups: []string{"sre"}}, server: "deploy", allowed: true},
-		{name: "a rule for one person", settings: grouped, rules: whoMay, person: identity.Principal{ID: "mock:kim"}, server: "deploy", allowed: true},
-		{name: "a rule that leaves one person out", settings: grouped, rules: whoMay, person: identity.Principal{ID: "mock:kim"}, server: "docs"},
-		{name: "a server in no group", settings: grouped, rules: whoMay, person: identity.Principal{ID: "mock:ann", Groups: []string{"sre"}}, server: "other"},
-		{name: "groups and no rules: nobody", settings: grouped, person: identity.Principal{ID: "mock:eva"}, server: "docs"},
+		{name: "a grant for everybody", rules: whoMay, person: identity.Principal{ID: "mock:eva"}, server: "github", allowed: true},
+		{name: "a server the wide grant leaves out", rules: whoMay, person: identity.Principal{ID: "mock:eva"}, server: "deploy"},
+		{name: "another rule grants it", rules: whoMay, person: identity.Principal{ID: "mock:ann", Groups: []string{"sre"}}, server: "deploy", allowed: true},
+		{name: "a rule for one person", rules: whoMay, person: identity.Principal{ID: "mock:kim"}, server: "deploy", allowed: true},
+		{name: "a rule that leaves one person out", rules: whoMay, person: identity.Principal{ID: "mock:kim"}, server: "docs"},
+		{name: "a server no rule grants", rules: whoMay, person: identity.Principal{ID: "mock:ann", Groups: []string{"sre"}}, server: "other"},
+		// A server is closed until a rule grants it, as a model is.
+		{name: "no policies: nobody", person: identity.Principal{ID: "mock:eva"}, server: "docs"},
+		{name: "no engine: nobody", noRules: true, person: identity.Principal{ID: "mock:eva"}, server: "docs"},
+		{name: "policies without a grant of servers: nobody", rules: "policy test.access: GatewayAccess@1\n\nwhen true {\n  models(reason: everyone, names: [\"*\"])\n}\n", person: identity.Principal{ID: "mock:eva"}, server: "docs"},
 	}
 
 	for _, tc := range cases {
@@ -62,7 +59,11 @@ func TestAllows(t *testing.T) {
 				engine = policytest.Engine(t, tc.rules)
 			}
 
-			if got := access.New(tc.settings, engine).Allows(tc.person, tc.server); got != tc.allowed {
+			if tc.noRules {
+				engine = nil
+			}
+
+			if got := access.New(config.MCP{}, engine).Allows(tc.person, tc.server); got != tc.allowed {
 				t.Errorf("Allows = %v, want %v", got, tc.allowed)
 			}
 		})

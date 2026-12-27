@@ -271,7 +271,7 @@ func WithDefaultMaxOutput(limits map[string]int64) Option {
 // New returns an executor for this replica. The providers are by upstream.
 func New(store state.Store, providers map[string]provider.Provider, replica string, options ...Option) *Executor {
 	executor := &Executor{
-		store: store, providers: providers, replica: replica, maxConcurrent: 1, budgets: budget.New(nil, nil),
+		store: store, providers: providers, replica: replica, maxConcurrent: 1, budgets: budget.New(nil),
 		metrics: metric.Discard(), logger: otelzap.New(zap.NewNop()), clock: time.Now, linger: defaultLinger,
 	}
 

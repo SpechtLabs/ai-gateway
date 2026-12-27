@@ -19,7 +19,6 @@ This page explains where the line runs, why each question has a kind of policy o
 | What | Where it lives |
 |---|---|
 | Upstreams, models, MCP servers, sign-in, the stores | YAML. They name things and say how to reach them |
-| Model groups and groups of MCP servers | YAML. A group is a name for several things, and rules use the name |
 | The windows of a budget and its default | YAML |
 | Who may use which models and MCP servers | Rules |
 | Short names, names that move, retired models | Rules |
@@ -35,16 +34,21 @@ A decision has a condition, and a condition reads well in a language that was ma
 policy gateway.access: GatewayAccess@1
 
 when "ci" not in user.groups {
-  models(reason: everyone, groups: ["general"])
+  models(reason: everyone, names: ["*"], except: ["claude-fable-*"])
 }
 
 when "engineering" in user.groups {
-  models(reason: engineering_builds_with_it, groups: ["fable"])
+  models(reason: engineering_builds_with_it, names: ["claude-fable-*"])
 }
 ```
 
-`general` and `fable` are model groups from the YAML file.
-The rule says who gets them and why, and it is typed: a field that doesn't exist or a decision the kind doesn't have fails when the policy loads, with the file and the line.
+The rules name the models themselves, or a pattern over their names.
+An earlier design kept named groups of models and of MCP servers in the YAML file, and a second list of the groups that a broad pattern must not hand out.
+A reader then needed both files to see what a rule gave, and the second list changed what a group in the first one meant.
+A group is only a name for a list, and the policy language has names for lists: a `let` in a file, or a module that several files share.
+So the YAML file lists what exists, one model and one server at a time, and everything about who gets which of them is in the rules.
+
+A rule says who gets what and why, and it is typed: a field that doesn't exist or a decision the kind doesn't have fails when the policy loads, with the file and the line.
 
 A third category is neither.
 What the gateway enforces by itself is no rule, because a rule must not be able to switch it off: the proof of zero data retention, the health of an upstream, its quota, the counting of budgets, and the conversion of encrypted reasoning.
@@ -57,7 +61,7 @@ A request passes several questions on its way, and each one is a kind: a contrac
 ```mermaid
 flowchart LR
   Q[Request] --> R[GatewayRequest<br/>may it go ahead?]
-  R --> A[GatewayAccess<br/>which model groups?]
+  R --> A[GatewayAccess<br/>which models?]
   A --> M[GatewayModel<br/>which model answers,<br/>which upstreams, what proof?]
   M --> T[GatewayTranslation<br/>may this format<br/>reach that upstream?]
   T --> B[GatewayBudget<br/>which limit?]
@@ -67,7 +71,7 @@ flowchart LR
 
 The picture leaves out detail that [How a request travels](request-path.md#the-steps) has, such as the models policy being asked first for the model a name stands for.
 MCP has two more: `GatewayTool` decides whether a person sees and calls a tool, and `GatewayServerRoute` which audience a token for a server has.
-A call to an MCP server also asks `GatewayAccess`, for groups of servers, and `SecretFinding`, for its arguments.
+A call to an MCP server also asks `GatewayAccess`, for the servers a person may use, and `SecretFinding`, for its arguments.
 
 The kinds are separate because the questions are.
 The design record gives the example that settled it: a single rule that says "Claude from Codex goes to Bedrock, translated" answers the routing and the translation at once.
@@ -136,7 +140,8 @@ A tree that leaves out the access, models or translation policy therefore serves
 The three kinds that default to letting things through are the ones that only ever take away: a request rule can always deny more, and the limits below it still hold.
 
 A role nobody has gives nothing, so a typo in a group name can't open a model.
-A group listed as restricted in the YAML file is left out of wider groups, so a pattern such as `gpt-6*` in a general group doesn't hand out a model that only a rule by name should give.
+A broad pattern is the one thing that can: `gpt-6*` in a rule for everyone also fits a model that only some people should get.
+The rule itself has to leave that model out with `except`, and the grant for the few is a rule of its own, so both halves can be read in one file.
 
 ## When a rule cannot be evaluated
 
@@ -170,8 +175,8 @@ Three checks look at different halves.
 `aigw policy check` looks at the rules alone: it parses, type-checks and compiles them, and knows nothing of a configuration.
 `aigw policy test` runs the cases next to the policies.
 `aigw config validate` asks the rules about the models, MCP servers and budgets of one configuration.
-It reports a rule that names a model group, a group of MCP servers, an upstream or a budget the configuration doesn't have, a chain of names that is too long or comes back to itself, and a `serve` that ends in a name `models` doesn't have.
-It warns about a model that no rule routes and about a pair of formats that no rule names.
+It reports a rule that names an upstream or a budget the configuration doesn't have, a grant with a malformed pattern, a chain of names that is too long or comes back to itself, and a `serve` that ends in a name `models` doesn't have.
+It warns about a model that no rule routes, about a pair of formats that no rule names, about a name in a grant that fits nothing in the configuration, and about an MCP server that no rule grants.
 
 One thing none of them can know is which groups people really have.
 The file doesn't say, so the running gateway does: the web UI lists rules whose group is neither a SCIM group nor a role anyone signed in with.
@@ -182,7 +187,7 @@ The file doesn't say, so the running gateway does: the web UI lists rules whose 
 ## What this costs
 
 There are two forms to learn and two places to look.
-A question such as "why can't this person use this model" may end in the YAML file, where the model group is defined, or in a rule, where it is granted.
+A question such as "why can't this person use this model" may end in the YAML file, where the model is listed, or in a rule, where it is granted or left out.
 The trace of a request names the rule, which is the answer the design gives to that.
 
 A rule sees facts and never text.

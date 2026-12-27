@@ -52,7 +52,7 @@ func (serving *serving) mcp(ctx context.Context, found *handlers) (*mcpendpoint.
 		pinned = pinned || server.PinsTools()
 
 		servers[key] = mcpendpoint.Server{Client: client, Title: server.Title, Personal: server.Auth == config.MCPAuthUser, Pinned: server.PinsTools()}
-		known[key] = gate.Server{Title: server.Title, Pinned: server.PinsTools(), Groups: policy.GroupsOf(key), Auth: cmp.Or(server.Auth, config.MCPAuthNone)}
+		known[key] = gate.Server{Title: server.Title, Pinned: server.PinsTools(), Auth: cmp.Or(server.Auth, config.MCPAuthNone)}
 	}
 
 	found.registry = serving.registry(found, policy)

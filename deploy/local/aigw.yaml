@@ -360,16 +360,7 @@ upstreams:
 
 # Who may use what, where a model runs, which name stands for another model
 # and what a person may spend are rules in ./policies. This file says what
-# exists: the upstreams above, and the groups and budgets the rules name.
-modelGroups:
-  sonnet: ["claude-sonnet-*"]
-  haiku: ["claude-haiku-*"]
-  fable: ["claude-fable-*"]
-  general: ["*"]
-
-# A group that covers everything doesn't give the models of these groups.
-# Only a rule that names the group itself does.
-restrictedModelGroups: [fable]
+# exists: the upstreams above, and the budgets the rules name.
 
 # US dollars per user. A row of ./limits.csv comes first, then the highest
 # limit a rule of ./policies/budget gives the person, then the default here.

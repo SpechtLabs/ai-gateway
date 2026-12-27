@@ -21,7 +21,6 @@ The gateway evaluates the policy for every tool of a list, and again for every c
 | `user.groups` | list of strings | The person's groups |
 | `client.name`, `client.version`, `client.entrypoint` | string | The program that asks. Its own claim |
 | `server.name` | string | The key of the server under `mcp.servers` |
-| `server.groups` | list of strings | The groups of `mcp.groups` the server belongs to |
 | `server.auth` | string | `none`, `service`, `user`, `signed` or `exchange`, as configured |
 | `tool.name` | string | The name of the tool at its server, without the server in front |
 | `tool.read_only` | bool | The server says the tool changes nothing |

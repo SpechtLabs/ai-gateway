@@ -71,14 +71,6 @@ type Config struct {
 	// clients.
 	Sealing Sealing `mapstructure:"sealing"`
 
-	// ModelGroups name sets of models, as patterns.
-	ModelGroups map[string][]string `mapstructure:"modelGroups"`
-
-	// RestrictedModelGroups are model groups that are only open to people
-	// a rule grants them to by name. Their models are left out of wider
-	// groups such as one with the pattern `*`.
-	RestrictedModelGroups []string `mapstructure:"restrictedModelGroups"`
-
 	// Budgets limit what each user can spend. Every one that matches a
 	// request has to have room.
 	Budgets []Budget `mapstructure:"budgets"`
@@ -873,8 +865,9 @@ type Budget struct {
 	// Name identifies the budget in errors, reports and the limits file.
 	Name string `mapstructure:"name"`
 
-	// Models is a model group. Empty counts every model.
-	Models string `mapstructure:"models"`
+	// Models are the names of the models it counts, or patterns such as
+	// `claude-fable-*`. Empty counts every model.
+	Models []string `mapstructure:"models"`
 
 	// Window says when the budget starts over.
 	Window Window `mapstructure:"window"`
@@ -1065,19 +1058,11 @@ type MCP struct {
 	// of every tool name, and some allow 60 characters for both.
 	Servers map[string]MCPServer `mapstructure:"servers"`
 
-	// Groups name sets of servers, as patterns of their keys.
-	Groups map[string][]string `mapstructure:"groups"`
-
 	// Vault holds the keys that seal what servers hand out for people:
 	// their tokens. It is needed as soon as a server has `auth: user`,
 	// and is a keyset of its own, so that reading stored prompts and
 	// using somebody's sign-in are two different secrets.
 	Vault Sealing `mapstructure:"vault"`
-
-	// RestrictedGroups are groups of servers that are only open to people
-	// a rule grants them to by name. Their servers are left out of wider
-	// groups.
-	RestrictedGroups []string `mapstructure:"restrictedGroups"`
 
 	// Clients lets programs sign in with OAuth that can't get a token
 	// from `aigw`, such as Cursor, VS Code and Gemini CLI.

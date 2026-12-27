@@ -22,11 +22,11 @@ const (
 	whoMay = `policy test.access: GatewayAccess@1
 
 when "ci" not in user.groups {
-  models(reason: everyone, groups: ["general"])
+  models(reason: everyone, names: ["*"], except: ["claude-fable-*"])
 }
 
 when "engineering" in user.groups {
-  models(reason: engineers, groups: ["fable"])
+  models(reason: engineers, names: ["claude-fable-*"])
 }
 `
 
@@ -68,7 +68,7 @@ when "engineering" in user.groups {
 )
 
 // settings has two upstreams with every model, a quota at the first, and a
-// restricted group of models.
+// model that the grant for everyone leaves out.
 func settings() *config.Config {
 	models := []config.UpstreamModel{
 		{Model: "claude-opus-5-5", Formats: []string{"messages"}},
@@ -81,9 +81,7 @@ func settings() *config.Config {
 			"bedrock": {Models: models, Quota: config.Quota{Source: "auto", NewSessionsUntil: 80, RunningSessionsUntil: 95}},
 			"foundry": {Models: models},
 		},
-		ModelGroups:           map[string][]string{"general": {"*"}, "fable": {"claude-fable-*"}},
-		RestrictedModelGroups: []string{"fable"},
-		Models:                []config.Model{{Name: "claude-opus-5-5"}, {Name: "claude-fable-5-2"}, {Name: "gpt-6.1-sol"}, {Name: "opus", DisplayName: "Opus"}},
+		Models: []config.Model{{Name: "claude-opus-5-5"}, {Name: "claude-fable-5-2"}, {Name: "gpt-6.1-sol"}, {Name: "opus", DisplayName: "Opus"}},
 	}
 }
 
@@ -120,18 +118,18 @@ func TestDecide(t *testing.T) {
 		wantLimits  int
 	}{
 		{
-			name: "a rule grants the group that covers the model", principal: anybody, model: "claude-opus-5-5", format: protocol.FormatMessages,
+			name: "a rule grants a pattern that covers the model", principal: anybody, model: "claude-opus-5-5", format: protocol.FormatMessages,
 			want:        "claude-opus-5-5: bedrock messages, foundry messages",
-			wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "general", Detail: "a.sigil:4 (everyone)"},
+			wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "*", Detail: "a.sigil:4 (everyone)"},
 		},
 		{
-			name: "a restricted group needs a rule that names it", principal: anybody, model: "claude-fable-5-2", format: protocol.FormatMessages,
+			name: "what the wide grant leaves out needs a rule that names it", principal: anybody, model: "claude-fable-5-2", format: protocol.FormatMessages,
 			wantStatus: http.StatusForbidden, wantCode: protocol.CodeModelNotAllowed,
 		},
 		{
 			name: "and the rule gives it, with the limit of the group", principal: engineer, model: "claude-fable-5-2", format: protocol.FormatMessages,
 			want:        "claude-fable-5-2: bedrock messages",
-			wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "fable", Detail: "a.sigil:8 (engineers)"}, wantLimits: 1,
+			wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "claude-fable-*", Detail: "a.sigil:8 (engineers)"}, wantLimits: 1,
 		},
 		{
 			name: "nobody without a rule", principal: pipeline, model: "claude-opus-5-5", format: protocol.FormatMessages,
@@ -140,7 +138,7 @@ func TestDecide(t *testing.T) {
 		{
 			name: "a name is answered by the model at the end of the chain", principal: anybody, model: "best", format: protocol.FormatMessages,
 			want:        "claude-opus-5-5: bedrock messages, foundry messages",
-			wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "general", Detail: "a.sigil:4 (everyone)"},
+			wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "*", Detail: "a.sigil:4 (everyone)"},
 		},
 		{
 			name: "a name that stands for a model nobody lists", principal: anybody, model: "loop", format: protocol.FormatMessages,
@@ -154,13 +152,13 @@ func TestDecide(t *testing.T) {
 			// The pair of formats is allowed at one upstream only.
 			name: "an upstream the format may not reach is left out", principal: anybody, model: "gpt-6.1-sol", format: protocol.FormatMessages,
 			want:        "gpt-6.1-sol: foundry responses",
-			wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "general", Detail: "a.sigil:4 (everyone)"},
+			wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "*", Detail: "a.sigil:4 (everyone)"},
 			wantDropped: "bedrock translation_not_allowed",
 		},
 		{
 			name: "the upstream's own format passes everywhere", principal: anybody, model: "gpt-6.1-sol", format: protocol.FormatResponses,
 			want:        "gpt-6.1-sol: bedrock responses, foundry responses",
-			wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "general", Detail: "a.sigil:4 (everyone)"},
+			wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "*", Detail: "a.sigil:4 (everyone)"},
 		},
 		{
 			name: "a format no rule lets through anywhere", principal: anybody, model: "claude-opus-5-5", format: protocol.FormatChat,

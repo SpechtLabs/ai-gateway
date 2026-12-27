@@ -50,7 +50,7 @@ func TestDenials(t *testing.T) {
 		{name: "a served request leaves no record", who: "engineer", model: "opus", wantStatus: 200, wantNone: true},
 		{name: "nobody in particular leaves none", who: "stranger", model: "opus", wantStatus: 401, wantNone: true},
 		{name: "a model nobody granted", who: "other", model: "fable", proof: retention.LevelNone, wantStatus: 403, wantUser: "test:ole",
-			want: state.Reason{Code: state.ReasonRefusedAccess, Name: "fable"}, wantSentence: `No rule of the policy about access grants the person a model group with "fable".`},
+			want: state.Reason{Code: state.ReasonRefusedAccess, Name: "fable"}, wantSentence: `No rule of the policy about access grants the person "fable".`},
 		{name: "an alias of such a model says how the name became it", who: "other", model: "best", proof: retention.LevelNone, wantStatus: 403, wantUser: "test:ole",
 			want: state.Reason{Code: state.ReasonRefusedAccess, Name: "fable"}},
 		{name: "no upstream is proven to keep nothing", who: "engineer", model: "fable", wantStatus: 403, wantUser: "test:eva",

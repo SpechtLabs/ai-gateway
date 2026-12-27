@@ -1697,8 +1697,10 @@ components:
           description: "Name is from the configuration."
           type: string
         models:
-          description: "Models is the model group it counts. Empty means every model."
-          type: string
+          description: "Models are the names of the models it counts, or patterns such as `claude-fable-*`. Empty means every model."
+          type: array
+          items:
+            type: string
         spentMicros:
           description: "SpentMicros is what was spent in this window."
           type: integer
@@ -2929,11 +2931,6 @@ components:
         aliasOf:
           description: "AliasOf is set for a name that a rule answers with another model for the caller, and names that model. Access, limits, price and route are those of that model."
           type: string
-        groups:
-          description: "Groups are the model groups it is in. Budgets and access name them."
-          type: array
-          items:
-            type: string
         allowed:
           description: "Allowed is set when the caller may use the model."
           type: boolean

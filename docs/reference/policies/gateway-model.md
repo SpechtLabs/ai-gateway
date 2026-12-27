@@ -19,7 +19,6 @@ policy gateway.models: GatewayModel@1
 | `user.groups` | list of strings | The person's groups |
 | `model.name` | string | The model the rules are asked about. After a `serve` it is the name that answers |
 | `model.requested` | string | The name the client sent |
-| `model.groups` | list of strings | The groups of `modelGroups` that `model.name` belongs to |
 
 ## Types
 

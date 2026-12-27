@@ -333,30 +333,13 @@ A client reaches the server with the key `docs` at `<gateway>/mcp/docs`.
 | `servers.<key>.private` | boolean | `false` | Allows an address inside a private network. Without it the gateway refuses private, loopback and link-local addresses |
 | `servers.<key>.timeout` | duration | `5m` | The longest one call may take |
 | `servers.<key>.callsPerMinute` | int | `mcp.callsPerMinute` | The same limit for this server. 0 takes the limit off |
-| `groups` | map | empty | Names for lists of patterns over the keys. A rule of the kind [`GatewayAccess`](policies/gateway-access.md) gives a group to people |
-| `restrictedGroups` | list | empty | Groups that are left out of wider groups. Only a rule that names one gives its servers |
 
 A key has 1 to 16 characters of `a-z`, `0-9` and `-`.
 Clients put it in front of every tool name, and Cursor allows 60 characters for both.
 
-Without `groups`, everyone who can sign in may use every server.
-With them, a person may use a server when a rule of the access policy gives them a group that contains it.
+A person may use a server when a rule of the kind [`GatewayAccess`](policies/gateway-access.md) grants it to them, by its key or by a pattern over the keys.
+Without such a rule nobody may use a server.
 For a single person or group, a rule of the kind [`GatewayServerRoute`](policies/gateway-server-route.md) can name another audience for the token of a server with `auth: exchange`.
-
-## `modelGroups` and `restrictedModelGroups`
-
-| Key | Type | Meaning |
-|---|---|---|
-| `modelGroups` | map | From a name to a list of patterns over the names of models. Rules of the kind [`GatewayAccess`](policies/gateway-access.md) give a group to people, and a budget can count one |
-| `restrictedModelGroups` | list | Model groups that are left out of wider groups. A model of a restricted group belongs to a person only when a rule names that group, whatever other pattern matches the model |
-
-```yaml
-modelGroups:
-  fable: ["claude-fable-*"]
-  general: ["*"]                 # without the models of `fable`
-
-restrictedModelGroups: [fable]
-```
 
 ## `budgets`
 
@@ -366,7 +349,7 @@ Every budget that matches a request has to have room; [How budgets are counted](
 | Key | Type | Meaning |
 |---|---|---|
 | `name` | string | Appears in errors, headers, reports and the limits file |
-| `models` | string | One model group. Empty counts every model |
+| `models` | list | Names of models, or patterns such as `claude-fable-*`. Empty counts every model |
 | `window.type` | string | `fixed` follows the calendar, `session` opens with the user's first request |
 | `window.every` | string | `hour`, `day`, `week` or `month`, for fixed windows |
 | `window.start` | string | The weekday a week starts on |

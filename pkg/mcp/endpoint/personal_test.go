@@ -17,6 +17,7 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/envelope/keyring"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/policytest"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 	identitymocks "github.com/spechtlabs/ai-gateway/pkg/identity/mocks"
 	"github.com/spechtlabs/ai-gateway/pkg/mcp/access"
@@ -91,7 +92,7 @@ func newPersonal(t *testing.T) *personal {
 	verifier := &identitymocks.Verifier{Principals: map[string]identity.Principal{evaToken: {ID: "mock:eva"}, benToken: {ID: "mock:ben"}}}
 
 	mux := http.NewServeMux()
-	endpoint.New(verifier, servers, access.New(config.MCP{}, nil), otelzap.New(zap.NewNop()), endpoint.WithDashboard("https://gateway.example/")).Register(mux)
+	endpoint.New(verifier, servers, access.New(config.MCP{}, policytest.Engine(t, policytest.Everyone)), otelzap.New(zap.NewNop()), endpoint.WithDashboard("https://gateway.example/")).Register(mux)
 	built.gateway = httptest.NewServer(mux)
 
 	t.Cleanup(func() {

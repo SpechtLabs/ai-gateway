@@ -69,9 +69,8 @@ func settings(change func(settings *config.Config)) *config.Config {
 		Upstreams: map[string]config.Upstream{"main": {Models: []config.UpstreamModel{{Model: "opus", ID: "vendor-opus", Price: config.Price{Rates: config.Rates{
 			Input: &one, Output: &two, CacheRead: &one, CacheWrite: &one, CacheWrite1h: &one,
 		}}}}}},
-		ModelGroups: map[string][]string{"all": {"*"}},
-		Budgets:     []config.Budget{{Name: "weekly", Window: config.Window{Type: config.WindowSession, Duration: time.Hour}, Default: &config.Limit{Dollars: 40}}},
-		Models:      []config.Model{{Name: "opus"}},
+		Budgets: []config.Budget{{Name: "weekly", Window: config.Window{Type: config.WindowSession, Duration: time.Hour}, Default: &config.Limit{Dollars: 40}}},
+		Models:  []config.Model{{Name: "opus"}},
 	}
 
 	if change != nil {
@@ -105,7 +104,7 @@ func handler(configured *config.Config, engine *policy.Engine, store state.Store
 	gate := retention.NewGate(nil)
 	logger := otelzap.New(zap.NewNop())
 	executor := execute.New(store, map[string]provider.Provider{"main": provider.NewGuarded("main", caller, gate)}, "replica",
-		append([]execute.Option{execute.WithBudgets(budget.New(configured.Budgets, configured.ModelGroups)), execute.WithClock(clock)}, options...)...)
+		append([]execute.Option{execute.WithBudgets(budget.New(configured.Budgets)), execute.WithClock(clock)}, options...)...)
 
 	mux := http.NewServeMux()
 	endpoint.New(verifier, decide.New(configured, engine, gate, nil), executor, logger, noop.NewTracerProvider().Tracer(""), endpoint.WithClock(clock)).Register(mux)
@@ -126,7 +125,7 @@ func TestShadow(t *testing.T) {
 		{name: "the same version"},
 		{name: "a cost bug", change: func(settings *config.Config) { *settings.Upstreams["main"].Models[0].Price.Output = 3 }, wantType: "cost", want: "opus, +33.3%"},
 		{name: "another model string", change: func(settings *config.Config) { settings.Upstreams["main"].Models[0].ID = "other" }, wantType: "route", want: "opus vendor-opus -> opus other"},
-		{name: "a lost access", rules: []string{"policy test.access: GatewayAccess@1\n\nwhen \"staff\" in user.groups {\n  models(reason: staff, groups: [\"all\"])\n}\n"}, wantType: "policy", want: "allow -> 403 permission_error"},
+		{name: "a lost access", rules: []string{"policy test.access: GatewayAccess@1\n\nwhen \"staff\" in user.groups {\n  models(reason: staff, names: [\"*\"])\n}\n"}, wantType: "policy", want: "allow -> 403 permission_error"},
 		{name: "another budget", change: func(settings *config.Config) { settings.Budgets[0].Default = &config.Limit{Dollars: 50} }, wantType: "budget", want: "other budgets or limits for opus"},
 		{name: "a missing upstream", change: func(settings *config.Config) {
 			settings.Upstreams = map[string]config.Upstream{"next": settings.Upstreams["main"]}

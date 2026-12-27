@@ -51,10 +51,8 @@ type Server struct {
 	// Pinned is true for a server whose tools have to be approved.
 	Pinned bool
 
-	// Groups are the groups of servers it belongs to, and Auth how the
-	// gateway signs in to it. Rules can name both.
-	Groups []string
-	Auth   string
+	// Auth is how the gateway signs in to it. Rules can name it.
+	Auth string
 }
 
 // ReasonNotApproved is the reason of a call of a tool no administrator
@@ -250,14 +248,9 @@ func (gate *Gate) decide(ctx context.Context, asking endpoint.Asking, found secr
 func (gate *Gate) input(asking endpoint.Asking, tool policy.Tool, call policy.Call) policy.ToolInput {
 	server := gate.servers[asking.Server]
 
-	groups := server.Groups
-	if groups == nil {
-		groups = []string{}
-	}
-
 	return policy.ToolInput{
 		User: userOf(asking), Client: clientOf(asking),
-		Server: policy.Server{Name: asking.Server, Groups: groups, Auth: server.Auth},
+		Server: policy.Server{Name: asking.Server, Auth: server.Auth},
 		Tool:   tool, Call: call,
 	}
 }

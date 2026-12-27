@@ -33,20 +33,20 @@ func compiled(t *testing.T, sources ...string) *policy.Set {
 const accessRules = `policy gateway.access: GatewayAccess@1
 
 when "ci" not in user.groups {
-  models(reason: everyone, groups: ["general"])
-  servers(reason: everyone, groups: ["common"])
+  models(reason: everyone, names: ["*"], except: ["claude-fable-*"])
+  servers(reason: everyone, names: ["docs", "github"])
 }
 
 when "engineering" in user.groups {
-  models(reason: engineering_builds_with_it, groups: ["general", "fable"])
+  models(reason: engineering_builds_with_it, names: ["claude-fable-*"])
 }
 
 when "sre" in user.groups {
-  servers(reason: on_call, groups: ["production"])
+  servers(reason: on_call, names: ["deploy"])
 }
 
 when user.id == "github-actions:example-org/code-review" or user.name == "eva@example.com" {
-  models(reason: review_pipeline, groups: ["sonnet"])
+  models(reason: review_pipeline, names: ["claude-sonnet-*"])
 }
 `
 
@@ -61,17 +61,17 @@ func TestAccess(t *testing.T) {
 		models  []string
 		servers []string
 	}{
-		{name: "everyone", user: policy.User{ID: "corp:max"}, models: []string{"general everyone a.sigil:4"}, servers: []string{"common everyone a.sigil:5"}},
+		{name: "everyone", user: policy.User{ID: "corp:max"}, models: []string{"* -claude-fable-* everyone a.sigil:4"}, servers: []string{"docs,github everyone a.sigil:5"}},
 		{
 			name: "a group adds to it", user: policy.User{ID: "corp:eva", Groups: []string{"engineering", "sre"}},
-			models:  []string{"general everyone a.sigil:4", "general engineering_builds_with_it a.sigil:9", "fable engineering_builds_with_it a.sigil:9"},
-			servers: []string{"common everyone a.sigil:5", "production on_call a.sigil:13"},
+			models:  []string{"* -claude-fable-* everyone a.sigil:4", "claude-fable-* engineering_builds_with_it a.sigil:9"},
+			servers: []string{"docs,github everyone a.sigil:5", "deploy on_call a.sigil:13"},
 		},
 		{name: "a group that gets nothing", user: policy.User{ID: "github-actions:example-org/other", Groups: []string{"ci"}}},
-		{name: "a single machine", user: policy.User{ID: "github-actions:example-org/code-review", Groups: []string{"ci"}}, models: []string{"sonnet review_pipeline a.sigil:17"}},
+		{name: "a single machine", user: policy.User{ID: "github-actions:example-org/code-review", Groups: []string{"ci"}}, models: []string{"claude-sonnet-* review_pipeline a.sigil:17"}},
 		{
 			name: "a person by sign-in name", user: policy.User{ID: "corp:123", Name: "eva@example.com"},
-			models: []string{"general everyone a.sigil:4", "sonnet review_pipeline a.sigil:17"}, servers: []string{"common everyone a.sigil:5"},
+			models: []string{"* -claude-fable-* everyone a.sigil:4", "claude-sonnet-* review_pipeline a.sigil:17"}, servers: []string{"docs,github everyone a.sigil:5"},
 		},
 	}
 
@@ -98,7 +98,12 @@ func TestAccess(t *testing.T) {
 func grants(found []policy.Grant) []string {
 	lines := make([]string, 0, len(found))
 	for _, grant := range found {
-		lines = append(lines, grant.Group+" "+grant.Reason+" "+grant.Rule)
+		names := strings.Join(grant.Names, ",")
+		if len(grant.Except) > 0 {
+			names += " -" + strings.Join(grant.Except, ",")
+		}
+
+		lines = append(lines, names+" "+grant.Reason+" "+grant.Rule)
 	}
 
 	return lines
@@ -140,7 +145,7 @@ when "eu-only" in user.groups {
   require(reason: eu_contract, residency: "eu")
 }
 
-when "restricted" in model.groups {
+when model.name like "claude-fable-*" or model.name == "claude-opus-5-7" {
   require(reason: checked_with_the_provider, retention: efs, allow: ["new_tool_*"])
 }
 `
@@ -149,14 +154,6 @@ func TestModel(t *testing.T) {
 	t.Parallel()
 
 	set := compiled(t, modelRules)
-	groups := func(model string) []string {
-		if strings.HasPrefix(model, "claude-fable-") || model == "claude-opus-5-7" {
-			return []string{"restricted"}
-		}
-
-		return nil
-	}
-
 	cases := []struct {
 		name      string
 		user      policy.User
@@ -199,7 +196,7 @@ func TestModel(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			plan, planErr := set.Model(t.Context(), tc.user, tc.model, groups)
+			plan, planErr := set.Model(t.Context(), tc.user, tc.model)
 			if tc.problem != "" {
 				if planErr == nil || planErr.Error() != tc.problem || plan.Routed {
 					t.Fatalf("Model = %+v, %v, want the problem %q", plan, planErr, tc.problem)
@@ -260,14 +257,12 @@ func TestModelRulesThatDisagree(t *testing.T) {
 		served = "policy extra: GatewayModel@1\nwhen model.name == \"claude-x\" {\n  serve(reason: renamed, as: \"claude-y\")\n}\n"
 	)
 
-	none := func(string) []string { return nil }
-
-	if plan, planErr := compiled(t, first, same).Model(t.Context(), policy.User{}, "claude-x", none); planErr != nil || !plan.Routed {
+	if plan, planErr := compiled(t, first, same).Model(t.Context(), policy.User{}, "claude-x"); planErr != nil || !plan.Routed {
 		t.Errorf("two rules that agree: %+v, %v", plan, planErr)
 	}
 
 	for name, second := range map[string]string{"another route": other, "a route and a name": served} {
-		plan, planErr := compiled(t, first, second).Model(t.Context(), policy.User{}, "claude-x", none)
+		plan, planErr := compiled(t, first, second).Model(t.Context(), policy.User{}, "claude-x")
 		if planErr == nil || plan.Routed || !strings.Contains(planErr.Error(), `More than one rule answers the model "claude-x": a.sigil:3, b.sigil:3.`) {
 			t.Errorf("%s: %+v, %v, want a refusal that names both rules", name, plan, planErr)
 		}
@@ -460,17 +455,17 @@ func TestLoadKeepsTheKindThatIsBroken(t *testing.T) {
 			return ""
 		}
 
-		return access.Models[0].Group
+		return access.Models[0].Names[0]
 	}
 	routed := func(engine *policy.Engine) bool {
-		plan, _ := engine.Current().Model(t.Context(), policy.User{}, "m", func(string) []string { return nil })
+		plan, _ := engine.Current().Model(t.Context(), policy.User{}, "m")
 
 		return plan.Routed
 	}
 
 	engine := policy.New()
 
-	write("access.sigil", "policy a: GatewayAccess@1\nwhen true { models(reason: everyone, groups: [\"one\"]) }\n")
+	write("access.sigil", "policy a: GatewayAccess@1\nwhen true { models(reason: everyone, names: [\"one\"]) }\n")
 	write("models.sigil", "policy m: GatewayModel@1\nwhen true { route(reason: only, via: [Step(upstream: \"u\")]) }\nwhen")
 
 	if loadErr := engine.Load(directory); loadErr == nil || engine.Version() != "" {
@@ -483,7 +478,7 @@ func TestLoadKeepsTheKindThatIsBroken(t *testing.T) {
 		t.Fatalf("a valid load: %v", loadErr)
 	}
 
-	write("access.sigil", "policy a: GatewayAccess@1\nwhen true { models(reason: everyone, groups: [\"two\"]) }\n")
+	write("access.sigil", "policy a: GatewayAccess@1\nwhen true { models(reason: everyone, names: [\"two\"]) }\n")
 	write("models.sigil", "policy m: GatewayModel@1\nwhen nope { }\n")
 
 	loadErr := engine.Load(directory)

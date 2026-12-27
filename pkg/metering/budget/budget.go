@@ -28,8 +28,9 @@ type Applied struct {
 	// Name is the budget's name.
 	Name string
 
-	// Models is the model group it counts. Empty means every model.
-	Models string
+	// Models are the names or patterns of the models it counts. Empty
+	// means every model.
+	Models []string
 
 	// Limit is the most the user can spend in a window, without grants.
 	Limit cost.Micros
@@ -58,13 +59,12 @@ type Applied struct {
 // Book holds all budgets.
 type Book struct {
 	budgets []config.Budget
-	groups  map[string][]string
 	limits  atomic.Pointer[Limits]
 }
 
 // New returns the budgets of the configuration.
-func New(budgets []config.Budget, groups map[string][]string) *Book {
-	book := &Book{budgets: budgets, groups: groups}
+func New(budgets []config.Budget) *Book {
+	book := &Book{budgets: budgets}
 	book.limits.Store(&Limits{})
 
 	return book
@@ -95,7 +95,7 @@ const (
 // budgets give the person.
 func (book *Book) For(principal identity.Principal, limits []policy.BudgetLimit, model string, now time.Time) []Applied {
 	return book.applied(principal, limits, now, func(budget config.Budget) bool {
-		return budget.Models == "" || match.Any(book.groups[budget.Models], model)
+		return len(budget.Models) == 0 || match.Any(budget.Models, model)
 	})
 }
 

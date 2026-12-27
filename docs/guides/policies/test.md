@@ -24,11 +24,11 @@ A mistake is named with the file, the line and the fix, and the command exits wi
 
 ```console
 $ aigw policy check policies
-policies/access/main.sigil:21:46 (gateway.access): error: decision models has no payload field "group"
+policies/access/main.sigil:25:46 (gateway.access): error: decision models has no payload field "name"
    |
-21 |   models(reason: engineering_builds_with_it, group: ["fable"])
-   |                                              ^^^^^
-   = help: did you mean "groups"? models takes reason: any, and groups: list<string>
+25 |   models(reason: engineering_builds_with_it, name: fable)
+   |                                              ^^^^
+   = help: did you mean "names"? models takes reason: any, names: list<string>, and except: list<string> = []
 ```
 
 `check` looks at the rules alone.
@@ -54,13 +54,13 @@ A file named `*_test.yaml` next to a policy holds cases: an input, and what the 
          outcome_in_order:
            - decision: models
              reason: everyone
-             payload: { groups: [general] }
+             payload: { names: ["*"], except: ["claude-fable-*", "gpt-daybreak-*"] }
            - decision: models
              reason: engineering_builds_with_it
-             payload: { groups: [fable] }
+             payload: { names: ["claude-fable-*"] }
            - decision: servers
              reason: everyone
-             payload: { groups: [common] }
+             payload: { names: [docs, github] }
      - name: a pipeline without a rule of its own gets nothing
        input:
          user: { id: "github-actions:example-org/other", groups: [ci] }
@@ -79,7 +79,7 @@ A file named `*_test.yaml` next to a policy holds cases: an input, and what the 
      - name: without a rule the configured sign-in of the server applies
        input:
          user: { id: "entra:eva", groups: [sre] }
-         server: { name: deploy, groups: [production], auth: user }
+         server: { name: deploy, auth: user }
        expect: { decision: configured, reason: no_rule_matched }
    ```
 
@@ -127,23 +127,29 @@ The input is a JSON or YAML object with the inputs of the kind, on stdin or in a
 ```console
 $ echo '{"user": {"id": "entra:eva", "groups": ["engineering"]}}' | aigw policy eval --policy gateway.access policies
 gateway.access: 3 decisions
-  models(reason: everyone)                    policies/access/main.sigil:16:3 (gateway.access)
-    groups = ["general"]
-  models(reason: engineering_builds_with_it)  policies/access/main.sigil:21:3 (gateway.access)
-    groups = ["fable"]
-  servers(reason: everyone)                   policies/access/main.sigil:17:3 (gateway.access)
-    groups = ["common"]
+  models(reason: everyone)                    policies/access/main.sigil:20:3 (gateway.access)
+    names = ["*"]
+    except = ["claude-fable-*", "gpt-daybreak-*"]
+  models(reason: engineering_builds_with_it)  policies/access/main.sigil:25:3 (gateway.access)
+    names = ["claude-fable-*"]
+    except = []
+  servers(reason: everyone)                   policies/access/main.sigil:21:3 (gateway.access)
+    names = ["docs", "github"]
+    except = []
 
 trace: 3 candidates
-  * models(reason: everyone)                    policies/access/main.sigil:16:3 (gateway.access)
+  * models(reason: everyone)                    policies/access/main.sigil:20:3 (gateway.access)
       when "ci" not in user.groups
-      groups = ["general"]
-  * models(reason: engineering_builds_with_it)  policies/access/main.sigil:21:3 (gateway.access)
+      names = ["*"]
+      except = ["claude-fable-*", "gpt-daybreak-*"]
+  * models(reason: engineering_builds_with_it)  policies/access/main.sigil:25:3 (gateway.access)
       when "engineering" in user.groups
-      groups = ["fable"]
-  * servers(reason: everyone)                   policies/access/main.sigil:17:3 (gateway.access)
+      names = ["claude-fable-*"]
+      except = []
+  * servers(reason: everyone)                   policies/access/main.sigil:21:3 (gateway.access)
       when "ci" not in user.groups
-      groups = ["common"]
+      names = ["docs", "github"]
+      except = []
 ```
 
 For a model, the trace names the arm of the `match` block that won:

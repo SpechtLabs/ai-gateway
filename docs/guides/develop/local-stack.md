@@ -254,9 +254,6 @@ upstreams:
       - model: claude-sonnet-5-5
         price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 }
 
-modelGroups:
-  general: ["*"]
-
 budgets:
   - name: weekly
     window: { type: fixed, every: week }
@@ -268,7 +265,7 @@ models:
   - name: claude-sonnet-5-5
 ```
 
-A model needs three policies: one gives people the model group, one sends the model to the upstream, and one lets the request's format through.
+A model needs three policies: one gives people the model, one sends the model to the upstream, and one lets the request's format through.
 Save them in the directory `local-policies`.
 
 `local-policies/access.sigil`:
@@ -277,7 +274,7 @@ Save them in the directory `local-policies`.
 policy local.access: GatewayAccess@1
 
 when true {
-  models(reason: everyone, groups: ["general"])
+  models(reason: everyone, names: ["*"])
 }
 ```
 

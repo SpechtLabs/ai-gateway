@@ -42,7 +42,7 @@ func TestListsOfLiteLLM(t *testing.T) {
 			opus := gjson.Get(body, `data.#(model_name=="opus").model_info`)
 			for name, want := range map[string]string{
 				"id": "opus", "display_name": "Opus", "setup.priority": "5", "max_input_tokens": "1000000", "max_output_tokens": "128000",
-				"input_cost_per_token": "0.000001", "mode": "chat", "access_groups.0": "all",
+				"input_cost_per_token": "0.000001", "mode": "chat", "access_groups": "[]",
 			} {
 				if got := opus.Get(name).String(); got != want {
 					t.Errorf("%s = %q, want %q in %s", name, got, want, opus.Raw)

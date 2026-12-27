@@ -7,7 +7,7 @@ In this step you write the smallest configuration that serves one model to peopl
 Nothing is started and no provider is called: by the end, `aigw config validate` says the file is valid and `aigw models get` shows one model that everyone may use.
 
 The gateway reads two things.
-One YAML file names what exists: the issuers, the upstreams, the models, groups of models and the budgets.
+One YAML file names what exists: the issuers, the upstreams, the models and the budgets.
 A directory of [Sigil](https://github.com/spechtlabs/sigil) policies decides about them: who gets which model, where it runs, and which API formats reach it.
 You write the file first and the three policies after it, and the check tells you each time what is still missing.
 
@@ -71,9 +71,6 @@ upstreams:
       - model: claude-sonnet-5-5
         price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 }
 
-modelGroups:
-  general: ["*"]
-
 budgets:
   - name: weekly
     window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
@@ -93,7 +90,6 @@ Read it from the top:
 - `sealing` names the key that protects encrypted reasoning on its way through the clients.
 - `auth.issuers` says whose tokens count. `userClaim` has to be a value that never changes for a person, because spend is stored under it, and `groupsClaim` names the claim whose values the rules call a group.
 - `upstreams` are the places a model can run, each with the models it offers and their prices in US dollars per million tokens.
-- `modelGroups` gives a name to several models. The rules about access hand out these names.
 - `budgets` sets a window and the limit of everyone without another one, in US dollars.
 - `models` is the list of what exists. A model that a provider has and this list lacks can't be called.
 
@@ -120,12 +116,13 @@ The file names are yours to choose, because the header says what a file is.
 policy gateway.access: GatewayAccess@1
 
 when true {
-  models(reason: everyone, groups: ["general"])
+  models(reason: everyone, names: ["*"])
 }
 ```
 
 The header says that this is a policy of the kind `GatewayAccess`.
-The one rule holds for everyone, and its decision gives them the model group `general`, with a reason you make up: the trace of a request shows it later.
+The one rule holds for everyone, and its decision gives them every model: `names` takes names of models and patterns, and `*` fits all of them.
+The reason is a name you make up, and the trace of a request shows it later.
 
 Validate again:
 

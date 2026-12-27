@@ -1,4 +1,4 @@
 Model:      claude-opus-5-5
 Asked for:  opus
 Renamed:    The rule at models/main.sigil:6 (short_name) answers the name with "claude-opus-5-5".
-Refused:    No rule of the policy about access grants the person a model group with "claude-opus-5-5". (status 403, model_not_allowed)
+Refused:    No rule of the policy about access grants the person "claude-opus-5-5". (status 403, model_not_allowed)

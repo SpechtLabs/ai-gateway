@@ -46,7 +46,6 @@ func (config *Config) Validate() humane.Error {
 	config.checkProvisioning(found)
 	config.checkModels(found)
 	config.checkUpstreams(found)
-	config.checkAccess(found)
 	config.checkBudgets(found)
 	config.checkServices(found)
 	config.checkMCP(found)
@@ -457,18 +456,6 @@ func (config *Config) checkUpstreamModels(found *problems, name string, upstream
 	}
 }
 
-func (config *Config) checkAccess(found *problems) {
-	for _, name := range slices.Sorted(maps.Keys(config.ModelGroups)) {
-		checkPatterns(found, fmt.Sprintf("model group %q", name), config.ModelGroups[name])
-	}
-
-	for _, name := range config.RestrictedModelGroups {
-		if _, known := config.ModelGroups[name]; !known {
-			found.addf("`restrictedModelGroups` names the model group %q, which is not in `modelGroups`.", name)
-		}
-	}
-}
-
 // serverKey is what a key of `mcp.servers` looks like. It goes into the
 // address and in front of tool names, where clients allow little.
 var serverKey = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,15}$`)
@@ -494,16 +481,6 @@ func (config *Config) checkMCP(found *problems) {
 
 	config.checkMCPClients(found)
 	config.checkMCPRegistry(found)
-
-	for _, name := range slices.Sorted(maps.Keys(config.MCP.Groups)) {
-		checkPatterns(found, fmt.Sprintf("the group %q of `mcp.groups`", name), config.MCP.Groups[name])
-	}
-
-	for _, name := range config.MCP.RestrictedGroups {
-		if _, known := config.MCP.Groups[name]; !known {
-			found.addf("`mcp.restrictedGroups` names the group %q, which is not in `mcp.groups`.", name)
-		}
-	}
 }
 
 // checkMCPRegistry looks at who the registry is open to. A server that

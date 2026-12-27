@@ -20,7 +20,6 @@ Who may use a server is a question for [`GatewayAccess`](gateway-access.md), and
 | `user.id`, `user.name`, `user.issuer` | string | The person, as in [every kind](index.md#what-a-policy-sees) |
 | `user.groups` | list of strings | The person's groups |
 | `server.name` | string | The key of the server under `mcp.servers` |
-| `server.groups` | list of strings | The groups of `mcp.groups` the server belongs to |
 | `server.auth` | string | The configured way to sign in: `none`, `service`, `user`, `signed` or `exchange` |
 
 ## Decisions

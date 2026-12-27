@@ -12,36 +12,23 @@ Use this guide to limit a server to groups of people, to write rules for single 
 
 ## Limit a server to groups
 
-Without `mcp.groups`, everyone who can sign in may use every server.
+A server is open to the people a rule of the access policy grants it to, and to nobody else.
+The rule names servers by their keys under `mcp.servers`, or by a pattern over them:
 
-1. Group the servers in the configuration, as models are grouped:
+```sigil
+policy gateway.access: GatewayAccess@1
 
-   ```yaml
-   mcp:
-     groups:
-       common: [docs, "git*"]
-       production: [deploy]
-     restrictedGroups: [production]
-   ```
+when "ci" not in user.groups {
+  servers(reason: everyone, names: ["docs", "git*"])
+}
 
-   A group is a list of patterns over the keys of the servers.
-   A group under `restrictedGroups` is left out of wider groups, so a pattern such as `*` in `common` doesn't hand out `deploy`, and only a rule that names `production` does.
+when "sre" in user.groups {
+  servers(reason: on_call, names: ["deploy"])
+}
+```
 
-2. Give the groups to people in the access policy:
-
-   ```sigil
-   policy gateway.access: GatewayAccess@1
-
-   when "ci" not in user.groups {
-     servers(reason: everyone, groups: ["common"])
-   }
-
-   when "sre" in user.groups {
-     servers(reason: on_call, groups: ["production"])
-   }
-   ```
-
-Every rule that applies adds its groups, and a person without a rule gets no server.
+A rule with a broad pattern can leave servers out with `except`, as in `servers(reason: everyone, names: ["*"], except: ["deploy"])`.
+Every rule that applies adds what it grants, and a person without a rule gets no server.
 A person who may not use a server gets the same answer as for a server that doesn't exist.
 [Grant models and MCP servers](../policies/access.md#give-a-group-mcp-servers) has the rest.
 
@@ -50,7 +37,7 @@ For a server with `auth: exchange`, a rule can also name another audience for th
 
 ## Write a rule for a tool
 
-Groups decide who may use a server.
+The access policy decides who may use a server.
 A policy of the kind `GatewayTool` decides about every single tool of it: who sees it, who may call it, and with which arguments.
 In the example tree it is `policies/tool/main.sigil`, which allows every tool and flags the calls of tools that are marked as destructive.
 
@@ -186,7 +173,7 @@ cases:
    aigw config validate --config aigw.yaml
    ```
 
-   A rule that names a group of MCP servers the configuration lacks is an error.
+   A name or pattern in a `servers` grant that fits no server of the configuration is a warning.
 
 2. See which conditions led to a decision:
 
@@ -205,7 +192,7 @@ cases:
    The last column names the rule with its file, its line and its reason.
 
 The policies reload while the gateway runs, within about a minute.
-The groups and the limits are configuration and take effect with a new revision.
+The limits are configuration and take effect with a new revision.
 
 ## Related
 

@@ -45,7 +45,7 @@ func budgets() []config.Budget {
 
 	return []config.Budget{
 		{Name: "weekly", Window: week, Default: &config.Limit{Dollars: 150}},
-		{Name: "fable", Models: "fable", Window: week},
+		{Name: "fable", Models: []string{"claude-fable-*", "gpt-daybreak-blue"}, Window: week},
 	}
 }
 
@@ -73,7 +73,7 @@ when user.name == "vip@example.com" {
 func TestFor(t *testing.T) {
 	t.Parallel()
 
-	book := budget.New(budgets(), map[string][]string{"fable": {"claude-fable-*"}})
+	book := budget.New(budgets())
 
 	limits, parseErr := budget.ParseLimits([]byte("user,budget,limit\nCSV@example.com,weekly,20\nentra:7,weekly,unlimited\n"), budgets())
 	if parseErr != nil {
@@ -91,6 +91,8 @@ func TestFor(t *testing.T) {
 		{name: "default", id: "entra:1", model: "claude-fable-5-2", want: []float64{150}},
 		{name: "group", id: "entra:1", groups: "engineering", model: "gpt-6", want: []float64{600}},
 		{name: "two budgets", id: "entra:1", groups: "engineering", model: "claude-fable-5-2", want: []float64{600, 40}},
+		{name: "a budget counts a model by its exact name", id: "entra:1", groups: "engineering", model: "gpt-daybreak-blue", want: []float64{600, 40}},
+		{name: "and not a model that only starts like it", id: "entra:1", groups: "engineering", model: "gpt-daybreak-blue-2", want: []float64{600}},
 		{name: "highest group", id: "entra:1", groups: "intern,engineering", model: "x", want: []float64{600}},
 		{name: "group below the default", id: "entra:1", groups: "intern", model: "x", want: []float64{5}},
 		{name: "unlimited group", id: "entra:1", groups: "ci,intern", model: "x", want: []float64{-1}},
@@ -150,7 +152,7 @@ func TestRuled(t *testing.T) {
 	t.Parallel()
 
 	engine := policytest.Engine(t, rules)
-	book := budget.New(budgets(), map[string][]string{"fable": {"claude-fable-*"}})
+	book := budget.New(budgets())
 	engineer := identity.Principal{ID: "test:eva", Groups: []string{"engineering"}}
 	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 

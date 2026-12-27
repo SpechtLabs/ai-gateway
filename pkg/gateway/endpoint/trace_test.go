@@ -43,7 +43,7 @@ func TestTrace(t *testing.T) {
 	}
 
 	// Who may use a model is a rule of the policy about access.
-	everyone := state.Reason{Code: state.ReasonGrantRule, Name: "all", Detail: "a.sigil:4 (everyone)"}
+	everyone := state.Reason{Code: state.ReasonGrantRule, Name: "*", Detail: "a.sigil:4 (everyone)"}
 
 	cases := []struct {
 		name        string
@@ -67,7 +67,7 @@ func TestTrace(t *testing.T) {
 		{
 			name: "an alias, and a request that moves after a failure", a: dead, b: good, path: "/v1/messages", body: prompt("best", ""),
 			rules:       []string{"policy test.models: GatewayModel@1\n\nmatch model.name {\n  \"best\" => serve(reason: short_name, as: \"opus\")\n  like \"*\" => route(reason: every_model, via: [Step(upstream: \"a\"), Step(upstream: \"b\")])\n}\n"},
-			wantRenamed: state.ReasonAlias, wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "all", Detail: "b.sigil:4 (everyone)"},
+			wantRenamed: state.ReasonAlias, wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "*", Detail: "b.sigil:4 (everyone)"},
 			want:     []candidate{{"a", state.OutcomeCalled, state.ReasonFirst}, {"b", state.OutcomeCalled, state.ReasonFailover}},
 			wantNext: []state.ReasonCode{state.ReasonMoved, ""}, wantChanges: []state.ReasonCode{state.ReasonSealed},
 		},
@@ -97,8 +97,8 @@ func TestTrace(t *testing.T) {
 		},
 		{
 			name: "a grant to the person and a translation", a: good, path: "/v1/responses", body: ask("opus", ""),
-			rules:       []string{"policy test.access: GatewayAccess@1\n\nwhen user.id == \"test:eva\" {\n  models(reason: her_own, groups: [\"all\"])\n}\n"},
-			wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "all", Detail: "a.sigil:4 (her_own)"},
+			rules:       []string{"policy test.access: GatewayAccess@1\n\nwhen user.id == \"test:eva\" {\n  models(reason: her_own, names: [\"*\"])\n}\n"},
+			wantAllowed: state.Reason{Code: state.ReasonGrantRule, Name: "*", Detail: "a.sigil:4 (her_own)"},
 			want:        []candidate{{"a", state.OutcomeCalled, state.ReasonFirst}, {"b", state.OutcomeUnused, state.ReasonNotNeeded}},
 			wantNext:    []state.ReasonCode{""}, wantChanges: []state.ReasonCode{state.ReasonTranslated, state.ReasonMaxOutput, state.ReasonSealed},
 		},

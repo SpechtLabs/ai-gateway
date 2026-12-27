@@ -16,8 +16,13 @@ function shareOf(budget: Budget): number {
   return budget.limitMicros > 0 ? budget.spentMicros / budget.limitMicros : 1;
 }
 
+/** Whether the budget counts only some models. */
+export function scoped(budget: Budget): boolean {
+  return (budget.models?.length ?? 0) > 0;
+}
+
 function covers(budget: Budget): string {
-  return budget.models ? `${budget.models} models` : "all models";
+  return scoped(budget) ? `models named ${budget.models?.join(", ")}` : "all models";
 }
 
 export interface BudgetAnswer {
@@ -52,7 +57,7 @@ export function budgetAnswer(budgets: Budget[], now: number, pace?: number): Bud
 
   const usedUp = limited.find((budget) => shareOf(budget) >= 1);
   if (usedUp) {
-    const rest = limited.length > 1 && usedUp.models ? " Other models still work." : "";
+    const rest = limited.length > 1 && scoped(usedUp) ? " Other models still work." : "";
     return {
       budget: usedUp.name,
       tone: "critical",
@@ -67,7 +72,7 @@ export function budgetAnswer(budgets: Budget[], now: number, pace?: number): Bud
   }
 
   const short = limited.find(
-    (budget) => !budget.models && pace !== undefined && forecast(budget, pace, now)?.beforeReset,
+    (budget) => !scoped(budget) && pace !== undefined && forecast(budget, pace, now)?.beforeReset,
   );
   if (short && pace !== undefined) {
     const runsOut = forecast(short, pace, now)?.runsOutAt ?? now;
@@ -111,7 +116,7 @@ export function Budgets({ budgets, now, pace }: { budgets: Budget[]; now: number
 
 function BudgetRow({ budget, now, pace }: { budget: Budget; now: number; pace?: number }) {
   // A budget for some models only can't be judged by the spend on all of them.
-  const ahead = pace !== undefined && !budget.models ? forecast(budget, pace, now) : undefined;
+  const ahead = pace !== undefined && !scoped(budget) ? forecast(budget, pace, now) : undefined;
   const share = shareOf(budget);
   const usedUp = !budget.unlimited && share >= 1;
   const close = !budget.unlimited && !usedUp && share >= warnFrom;

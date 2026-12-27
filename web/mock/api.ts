@@ -919,7 +919,7 @@ function budgets(data: MockData, user: string, now: number, empty: boolean): Bud
     },
     {
       name: "fable-weekly",
-      models: "fable",
+      models: ["claude-fable-*"],
       spentMicros: user === me ? 40_120_000 : spent(weekStart, "fable"),
       limitMicros: 40_000_000 + granted("fable-weekly"),
       grantedMicros: granted("fable-weekly") || undefined,

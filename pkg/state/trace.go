@@ -36,7 +36,7 @@ const (
 	ReasonAliasSession ReasonCode = "alias_session"
 
 	// ReasonGrantRule is access through a rule of the policy about access:
-	// it grants a model group that covers the model.
+	// it grants a name or a pattern that covers the model.
 	ReasonGrantRule ReasonCode = "grant_rule"
 
 	// ReasonRouteRule is the rule of the policy about models that says
@@ -224,7 +224,7 @@ type Reason struct {
 	// Code names the reason.
 	Code ReasonCode `json:"code"`
 
-	// Name is what the reason is about: a model, a model group, a format, a
+	// Name is what the reason is about: a model, a pattern of model names, a format, a
 	// parameter or an upstream.
 	Name string `json:"name,omitempty"`
 
@@ -425,11 +425,11 @@ var sentences = map[ReasonCode]func(Reason) string{
 	ReasonGrantRule: func(reason Reason) string {
 		switch {
 		case reason.Name == "":
-			return "A rule of the policy about access grants a model group that covers the model."
+			return "A rule of the policy about access grants the model."
 		case reason.Detail == "":
-			return fmt.Sprintf("A rule of the policy about access grants the models of %q.", reason.Name)
+			return fmt.Sprintf("A rule of the policy about access grants %q, which covers the model.", reason.Name)
 		default:
-			return fmt.Sprintf("The rule at %s grants the models of %q.", reason.Detail, reason.Name)
+			return fmt.Sprintf("The rule at %s grants %q, which covers the model.", reason.Detail, reason.Name)
 		}
 	},
 	ReasonRouteRule: func(reason Reason) string {
@@ -505,7 +505,7 @@ var sentences = map[ReasonCode]func(Reason) string{
 	ReasonRedacted:         fixed("A secret in the request was replaced before it left."),
 	ReasonDegraded:         fixed("The shared state did not answer, so this replica decided by itself."),
 
-	ReasonRefusedAccess:         named("No rule of the policy about access grants the person a model group with %q.", "No rule of the policy about access grants the person a model group with the model."),
+	ReasonRefusedAccess:         named("No rule of the policy about access grants the person %q.", "No rule of the policy about access grants the person the model."),
 	ReasonRefusedPolicy:         named("A rule of the request policy refused it: %s", "A rule of the request policy refused it."),
 	ReasonRefusedBudget:         spent,
 	ReasonRefusedBudgetModel:    named("The budget %q has nothing for this model.", "A budget has nothing for this model."),

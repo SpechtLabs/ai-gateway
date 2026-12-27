@@ -23,7 +23,6 @@ type Setup {
 type Model {
   name: string
   requested: string
-  groups: list<string>
 }
 
 type Request {

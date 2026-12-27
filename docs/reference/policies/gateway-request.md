@@ -24,7 +24,6 @@ policy gateway.request: GatewayRequest@1
 | `setup.version` | string | Its version, or empty |
 | `model.name` | string | The model that answers, after names that stand for another model |
 | `model.requested` | string | The name the client sent |
-| `model.groups` | list of strings | The groups of `modelGroups` the model belongs to |
 | `request.format` | `Format` | `messages`, `responses`, `chat` or `systemone` |
 | `request.models` | list of strings | Every model the request names, advisors and fallbacks included |
 | `request.headers` | map of strings | Header names in lower case with the first value of each, cut at 1024 bytes |

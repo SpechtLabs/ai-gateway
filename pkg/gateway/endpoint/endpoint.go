@@ -66,9 +66,6 @@ type Facts struct {
 	// Model is the model behind it.
 	Model string
 
-	// ModelGroups are the groups the model is in.
-	ModelGroups []string
-
 	// Models are all models the request names.
 	Models []string
 

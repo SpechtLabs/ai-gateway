@@ -24,7 +24,6 @@ The gateway asks once per upstream of a request, with the client's format and th
 | `client.entrypoint` | string | How it was started, such as `cli` or `vscode` |
 | `model.name` | string | The model that answers |
 | `model.requested` | string | The name the client sent |
-| `model.groups` | list of strings | The groups of `modelGroups` the model belongs to |
 | `upstream` | string | The name of the upstream from `upstreams` |
 
 The policy sees no person.

@@ -34,9 +34,6 @@ type Server struct {
 	// Name is the configured name, such as `github`.
 	Name string `policy:"name"`
 
-	// Groups are the configured server groups it belongs to.
-	Groups []string `policy:"groups"`
-
 	// Auth is how the gateway signs in to it, as configured: `none`,
 	// `service` for one credential that everyone shares, or `user`.
 	Auth string `policy:"auth"`

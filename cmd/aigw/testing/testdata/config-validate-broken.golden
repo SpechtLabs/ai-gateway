@@ -1,3 +1,3 @@
-Error: The configuration "broken.yaml" has a key the gateway doesn't know: `modelGroup` in line 2.
-  - Did you mean `modelGroups`?
+Error: The configuration "broken.yaml" has a key the gateway doesn't know: `upstream` in line 2.
+  - Did you mean `upstreams`?
   - Every key has to have an effect, so an unknown one is an error. `aigw config schema` prints all of them.

@@ -1,39 +1,43 @@
 // Who may use which models and which MCP servers.
 //
-// A rule gives a person model groups from `modelGroups`, or groups of MCP
-// servers from `mcp.groups`. Every rule that applies adds to what the person
-// has, and nobody gets anything without a rule. A group listed under
-// `restrictedModelGroups` or `mcp.restrictedGroups` is left out of wider
-// groups such as `general`, so only a rule that names it gives it.
+// A rule gives a person models or MCP servers by name, or by a pattern such
+// as `claude-*`. Every rule that applies adds to what the person has, and
+// nobody gets anything without a rule. `except` leaves names out of one
+// grant, so that a rule for everyone can give `*` without the models that
+// only some people get.
 //
 // Check your work with `aigw policy check policies` and
 // `aigw policy test policies`.
 policy gateway.access: GatewayAccess@1
 
+// The models that only some people get. The rule for everyone leaves them
+// out, and a rule further down gives each to the people who should have it.
+let restricted = ["claude-fable-*", "gpt-daybreak-*"]
+
 // Pipelines and applications sign in with a token of the group `ci`. They get
 // nothing here, only what a rule below gives the single pipeline.
 when "ci" not in user.groups {
-  models(reason: everyone, groups: ["general"])
-  servers(reason: everyone, groups: ["common"])
+  models(reason: everyone, names: ["*"], except: restricted)
+  servers(reason: everyone, names: ["docs", "github"])
 }
 
 when "engineering" in user.groups {
-  models(reason: engineering_builds_with_it, groups: ["fable"])
+  models(reason: engineering_builds_with_it, names: ["claude-fable-*"])
 }
 
 when "security" in user.groups {
-  models(reason: security_research, groups: ["daybreak"])
+  models(reason: security_research, names: ["gpt-daybreak-*"])
 }
 
 // With several issuers, a user is written with the name of theirs.
 when user.id == "github-actions:example-org/code-review" {
-  models(reason: review_pipeline, groups: ["sonnet"])
+  models(reason: review_pipeline, names: ["claude-sonnet-*"])
 }
 
 when user.id == "github-actions:example-org/release-notes" {
-  models(reason: release_notes_pipeline, groups: ["haiku"])
+  models(reason: release_notes_pipeline, names: ["claude-haiku-*"])
 }
 
 // when "sre" in user.groups {
-//   servers(reason: on_call, groups: ["production"])
+//   servers(reason: on_call, names: ["deploy"])
 // }

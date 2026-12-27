@@ -31,8 +31,6 @@ func settings() *config.Config {
 				{Model: "unpriced"},
 			}},
 		},
-		ModelGroups:           map[string][]string{"fable": {"claude-fable-*"}, "claude": {"claude-*"}, "general": {"*"}},
-		RestrictedModelGroups: []string{"fable"},
 		Models: []config.Model{
 			{Name: "claude-opus-5-5", DisplayName: "Claude Opus 5.5", Description: "For hard problems."},
 			{Name: "claude-fable-5-2", Vendor: "Anthropic PBC"},
@@ -51,19 +49,19 @@ const (
 	whoMay = `policy test.access: GatewayAccess@1
 
 when "sales" not in user.groups {
-  models(reason: everyone, groups: ["general"])
+  models(reason: everyone, names: ["*"], except: ["claude-fable-*"])
 }
 
 when "research" in user.groups {
-  models(reason: research, groups: ["fable"])
+  models(reason: research, names: ["claude-fable-*"])
 }
 
 when "sales" in user.groups {
-  models(reason: sales, groups: ["claude"])
+  models(reason: sales, names: ["claude-*"], except: ["claude-fable-*"])
 }
 
 when user.name == "eva@example.com" {
-  models(reason: her_own, groups: ["fable"])
+  models(reason: her_own, names: ["claude-fable-*"])
 }
 `
 
@@ -107,11 +105,11 @@ func TestWhoSeesWhat(t *testing.T) {
 	}{
 		// A name for another model that the list has is listed for the
 		// people who see its model.
-		{name: "the default is everything that isn't restricted", want: "claude-opus-5-5 gpt-6.2-sol unpriced unrouted-9 opus-long"},
-		{name: "a restricted model stays hidden from people outside", everything: true, want: "claude-opus-5-5 gpt-6.2-sol unpriced unrouted-9 opus-long"},
+		{name: "the default is what the person may use", want: "claude-opus-5-5 gpt-6.2-sol unpriced unrouted-9 opus-long"},
+		{name: "everything includes what a rule leaves out for them", everything: true, want: "claude-opus-5-5 claude-fable-5-2 gpt-6.2-sol unpriced unrouted-9 opus-long secret-plan"},
 		{name: "research has it", principal: identity.Principal{Groups: []string{"research"}}, want: "claude-opus-5-5 claude-fable-5-2 gpt-6.2-sol unpriced unrouted-9 opus-long secret-plan"},
 		{name: "sales may use less", principal: identity.Principal{Groups: []string{"sales"}}, want: "claude-opus-5-5 opus-long"},
-		{name: "and sees what it could ask for", principal: identity.Principal{Groups: []string{"sales"}}, everything: true, want: "claude-opus-5-5 gpt-6.2-sol unpriced unrouted-9 opus-long"},
+		{name: "and sees what it could ask for", principal: identity.Principal{Groups: []string{"sales"}}, everything: true, want: "claude-opus-5-5 claude-fable-5-2 gpt-6.2-sol unpriced unrouted-9 opus-long secret-plan"},
 	}
 
 	for _, tc := range cases {
@@ -135,20 +133,20 @@ func TestEntries(t *testing.T) {
 		want  string
 	}{
 		{model: "claude-opus-5-5", want: `{"name":"claude-opus-5-5","displayName":"Claude Opus 5.5","description":"For hard problems.","vendor":"Anthropic",` +
-			`"aliases":["opus-long"],"groups":["claude"],"allowed":true,"everyone":true,"grantedTo":["research","sales"],` +
+			`"aliases":["opus-long"],"allowed":true,"everyone":true,"grantedTo":["research","sales"],` +
 			`"contextWindow":200000,"maxOutput":128000,` +
 			`"price":{"input":4,"output":20,"cacheRead":0.4,"cacheWrite":4,"tiers":[{"aboveInputTokens":200000,"input":8,"output":30,"cacheRead":8,"cacheWrite":8}]},` +
 			`"formats":["messages"],"retires":"2027-06-30","route":[` +
 			`{"upstream":"bedrock","type":"bedrock","residency":"eu","retention":"","formats":["messages"],"price":{"input":4,"output":20,"cacheRead":0.4,"cacheWrite":4,"tiers":[{"aboveInputTokens":200000,"input":8,"output":30,"cacheRead":8,"cacheWrite":8}]},"modelId":"eu.anthropic.claude-opus-5-5"},` +
 			`{"upstream":"foundry","type":"foundry","residency":"global","retention":"","formats":["messages"],"price":{"input":5,"output":25,"cacheRead":5,"cacheWrite":5},"modelId":"claude-opus-5-5"}],"routeRule":"b.sigil:6","routeReason":"bedrock_first"}`},
-		{model: "claude-fable-5-2", want: `"vendor":"Anthropic PBC","aliases":["secret-plan"],"groups":["claude","fable"],"allowed":true,"grantedTo":["research"],`},
+		{model: "claude-fable-5-2", want: `"vendor":"Anthropic PBC","aliases":["secret-plan"],"allowed":true,"grantedTo":["research"],`},
 		{model: "gpt-6.2-sol", want: `"vendor":"OpenAI","allowed":true,"everyone":true,"grantedTo":["research"],"price":{"free":true,"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"formats":["responses","chat"]`},
 		{model: "unpriced", want: `"allowed":true,"everyone":true,"grantedTo":["research"],"formats":["messages"],"webSearch":true,"route":[{"upstream":"foundry","type":"foundry","residency":"global","retention":"","formats":["messages"],"modelId":"unpriced"}],"routeRule":"b.sigil:7","routeReason":"only_there"}`},
 		{model: "unrouted-9", want: `{"name":"unrouted-9","displayName":"","allowed":true,"everyone":true,"grantedTo":["research"],"routeRule":"b.sigil:7","routeReason":"only_there"}`},
 		{model: "OPUS-LONG", want: `"name":"opus-long"`},
 		// A listed alias is its model's entry under another name.
 		{model: "opus-long", want: `{"name":"opus-long","displayName":"Opus for long sessions","description":"For hard problems.","vendor":"Anthropic",` +
-			`"aliasOf":"claude-opus-5-5","groups":["claude"],"allowed":true,"everyone":true,"grantedTo":["research","sales"],` +
+			`"aliasOf":"claude-opus-5-5","allowed":true,"everyone":true,"grantedTo":["research","sales"],` +
 			`"contextWindow":200000,"maxOutput":128000,`},
 		{model: "opus-long", want: `"metadata":{"context":"1m"}`},
 	}

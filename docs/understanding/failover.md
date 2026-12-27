@@ -279,7 +279,7 @@ The ones below have no test of their own, because the thing that broke elsewhere
 
 | Elsewhere | Why not here |
 |---|---|
-| A zero-cost model is blocked by a used-up budget, and the fix lets a paid fallback overspend | A budget covers model groups and doesn't look at prices, so a used-up budget stops every model in its groups. A model that should stay usable goes into a group the budget doesn't list. A fallback named in the request is paid from the budgets of the model that was asked, and can overspend them by one request at most, as any request can |
+| A zero-cost model is blocked by a used-up budget, and the fix lets a paid fallback overspend | A budget covers models by name and doesn't look at prices, so a used-up budget stops every model in its groups. A model that should stay usable goes into a group the budget doesn't list. A fallback named in the request is paid from the budgets of the model that was asked, and can overspend them by one request at most, as any request can |
 | Giving a budget a window leaves the lifetime spend in place | Every budget has a window; there is no lifetime spend. A window is counted from its start, so a budget that gets another window starts at zero, and the old window keeps what was charged to it |
 | A 429 inside a stream spins one CPU forever | Nothing is tried again after the first byte reached the client. The error event passes through and the request ends |
 | One client's 429 cools the deployment for everyone | A 429 that the gateway answers itself, for a budget or a limit, is not a failure of an upstream. A provider's 429 is about the gateway's account, which everyone shares, and takes out that one model at that one upstream |

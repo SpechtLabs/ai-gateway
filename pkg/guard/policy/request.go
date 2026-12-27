@@ -93,9 +93,6 @@ type Model struct {
 
 	// Requested is the name the client sent.
 	Requested string `policy:"requested"`
-
-	// Groups are the configured model groups it belongs to.
-	Groups []string `policy:"groups"`
 }
 
 // Request holds the remaining facts.

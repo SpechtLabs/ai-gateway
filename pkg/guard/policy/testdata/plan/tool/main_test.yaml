@@ -31,7 +31,7 @@ cases:
     input: { server: { name: gitlab }, tool: { name: merge_pull_request }, call: { arguments: { base: main } } }
     expect: { decision: allow, reason: no_rule_matched }
   - name: a write to Jira
-    input: { server: { name: jira, groups: [engineering], auth: service }, tool: { name: create_issue }, call: { arguments: { project: OPS } } }
+    input: { server: { name: jira, auth: service }, tool: { name: create_issue }, call: { arguments: { project: OPS } } }
     expect:
       decision: flag
       reason: write_access

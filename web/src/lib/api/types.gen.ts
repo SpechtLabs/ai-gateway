@@ -29,8 +29,8 @@ export interface Support {
 export interface Budget {
   /** Name is from the configuration. */
   name: string;
-  /** Models is the model group it counts. Empty means every model. */
-  models?: string;
+  /** Models are the names of the models it counts, or patterns such as `claude-fable-*`. Empty means every model. */
+  models?: string[];
   /** SpentMicros is what was spent in this window. */
   spentMicros: number;
   /** LimitMicros includes temporary grants. */
@@ -273,8 +273,6 @@ export interface Model {
   aliases?: string[];
   /** AliasOf is set for a name that a rule answers with another model for the caller, and names that model. Access, limits, price and route are those of that model. */
   aliasOf?: string;
-  /** Groups are the model groups it is in. Budgets and access name them. */
-  groups?: string[];
   /** Allowed is set when the caller may use the model. */
   allowed: boolean;
   /** Everyone is set when people need no particular group for the model. */

@@ -4,60 +4,53 @@ icon: mdi:account-group
 ---
 
 Use this guide when a group of people should get models the others don't, a budget of its own, or a higher limit.
-The configuration names the model groups and the budgets, and two policies hand them to people.
+The configuration names the budgets, and two policies say who gets which models and which limit.
 
 ## Before you start
 
 - A configuration with at least one model and a policy tree, as in [Write your first configuration](../../getting-started/first-configuration.md).
 - The names of the groups your identity provider sends. `aigw groups get` lists the ones a running gateway knows, and [Users and groups](../../understanding/users-and-groups.md) explains where they come from.
 
-## Name the model groups and the budgets
+## Add a budget for some models
 
-1. Give a name to the models that belong together, and mark the groups that only a rule by name may give:
+Add a budget that counts a few models only, next to the one that counts all of them:
 
-   ```yaml
-   modelGroups:
-     general: ["*"]
-     frontier: ["claude-fable-*"]
+```yaml
+budgets:
+  - name: weekly
+    window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
+    default: 50
+  - name: frontier-weekly
+    models: ["claude-fable-*"]            # counts these models only
+    window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
+    default: 40
+```
 
-   restrictedModelGroups: [frontier]
-   ```
+`models` takes names of models and patterns, and a budget without it counts every model.
+Limits are US dollars.
+`default` is the limit of everyone without another one.
+[`budgets`](../../reference/configuration.md#budgets) lists the kinds of window.
 
-   A model group is a list of patterns.
-   `restrictedModelGroups` keeps a broad pattern such as `*` from handing out your most expensive model: `general` matches every model, and a model of `frontier` is left out of it all the same.
+## Give a group models and a limit
 
-2. Add a budget that counts these models only:
-
-   ```yaml
-   budgets:
-     - name: weekly
-       window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
-       default: 50
-     - name: frontier-weekly
-       models: frontier                      # counts these models only
-       window: { type: fixed, every: week, start: monday, timezone: Europe/Berlin }
-       default: 40
-   ```
-
-   Limits are US dollars.
-   `default` is the limit of everyone without another one.
-   [`budgets`](../../reference/configuration.md#budgets) lists the kinds of window.
-
-## Hand them to a group
-
-1. Add a rule to the access policy that gives the group the model group:
+1. Add a rule to the access policy that gives the group the models:
 
    ```sigil
    policy gateway.access: GatewayAccess@1
 
+   let frontier = ["claude-fable-*"]
+
    when true {
-     models(reason: everyone, groups: ["general"])
+     models(reason: everyone, names: ["*"], except: frontier)
    }
 
    when "engineering" in user.groups {
-     models(reason: engineering_builds_with_it, groups: ["frontier"])
+     models(reason: engineering_builds_with_it, names: frontier)
    }
    ```
+
+   A rule names models, or patterns such as `claude-fable-*`.
+   `except` keeps the broad `*` from handing out your most expensive model, and the second rule gives it to the one group.
 
 2. Give the group a higher limit with a policy of the kind `GatewayBudget`:
 
@@ -119,7 +112,8 @@ They end with the window.
    aigw config validate --config aigw.yaml
    ```
 
-   A rule that names a model group or a budget the configuration lacks is an error, and the command exits with 1.
+   A rule that names a budget the configuration lacks is an error, and the command exits with 1.
+   A name or pattern in a grant that fits no model of the configuration is a warning, because it is most often a typo.
    The line `Groups the rules were asked for:` lists every group it found in the file and in the rules.
    A group you expected and don't see there is misspelled somewhere.
 
@@ -134,7 +128,7 @@ They end with the window.
 
    [See what a change does before it ships](preview-a-change.md) describes the command.
 
-The model groups and the budgets are configuration, so they take effect with a new revision of the gateway.
+The budgets are configuration, so they take effect with a new revision of the gateway.
 The policies and the user limits reload while the gateway runs, within about a minute.
 
 ## Related

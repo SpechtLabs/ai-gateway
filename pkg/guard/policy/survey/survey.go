@@ -34,8 +34,6 @@ const Note = "The rules were asked for every model, MCP server and budget of the
 type Survey struct {
 	settings *config.Config
 	set      *policy.Set
-	models   *access.Groups
-	servers  *access.Groups
 	people   []policy.User
 }
 
@@ -46,9 +44,7 @@ type Survey struct {
 func New(settings *config.Config, set *policy.Set, groups []string) *Survey {
 	survey := &Survey{
 		settings: settings, set: set,
-		models:  access.New(settings.ModelGroups, settings.RestrictedModelGroups),
-		servers: access.New(settings.MCP.Groups, settings.MCP.RestrictedGroups),
-		people:  []policy.User{{}},
+		people: []policy.User{{}},
 	}
 
 	for _, group := range Groups(settings, slices.Concat(groups, set.Groups())...) {
@@ -101,7 +97,7 @@ func who(user policy.User) string {
 
 // Plan returns what the rules say about a model for one person.
 func (survey *Survey) Plan(ctx context.Context, user policy.User, model string) (policy.Plan, humane.Error) {
-	return survey.set.Model(ctx, user, model, survey.models.Of)
+	return survey.set.Model(ctx, user, model)
 }
 
 // Upstreams returns the upstreams the rules route a model to under its own
@@ -178,7 +174,7 @@ func (survey *Survey) Audience(ctx context.Context) *Audience {
 			group = user.Groups[0]
 		}
 
-		audience.groups, audience.granted = append(audience.groups, group), append(audience.granted, survey.models.For(given.Models))
+		audience.groups, audience.granted = append(audience.groups, group), append(audience.granted, access.For(given.Models))
 	}
 
 	return audience

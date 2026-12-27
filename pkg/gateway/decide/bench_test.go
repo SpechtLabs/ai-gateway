@@ -15,11 +15,11 @@ import (
 const benchAccess = `policy bench.access: GatewayAccess@1
 
 when "ci" not in user.groups {
-  models(reason: everyone, groups: ["general"])
+  models(reason: everyone, names: ["*"], except: ["claude-fable-*"])
 }
 
 when "engineering" in user.groups {
-  models(reason: engineering_builds_with_it, groups: ["fable"])
+  models(reason: engineering_builds_with_it, names: ["claude-fable-*"])
 }
 `
 
@@ -47,15 +47,13 @@ when "engineering" in user.groups {
 `
 
 // benchSettings is a small deployment: two upstreams, both with every
-// model, and a restricted model group.
+// model, and a model the grant for everyone leaves out.
 func benchSettings() *config.Config {
 	models := []config.UpstreamModel{{Model: "claude-opus-5-5", Formats: []string{"messages"}}, {Model: "gpt-6.1-sol", Formats: []string{"responses", "chat"}}}
 
 	return &config.Config{
-		Upstreams:             map[string]config.Upstream{"bedrock": {Models: models}, "foundry": {Models: models}},
-		ModelGroups:           map[string][]string{"general": {"*"}, "fable": {"claude-fable-*"}},
-		RestrictedModelGroups: []string{"fable"},
-		Models:                []config.Model{{Name: "claude-opus-5-5"}, {Name: "gpt-6.1-sol"}, {Name: "opus", DisplayName: "Opus"}},
+		Upstreams: map[string]config.Upstream{"bedrock": {Models: models}, "foundry": {Models: models}},
+		Models:    []config.Model{{Name: "claude-opus-5-5"}, {Name: "gpt-6.1-sol"}, {Name: "opus", DisplayName: "Opus"}},
 	}
 }
 

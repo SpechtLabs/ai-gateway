@@ -67,9 +67,9 @@ Clients don't retry a 403, and the gateway adds `X-Should-Retry: false`.
 ### No access to a model
 
 The message is `Your account doesn't have access to "<model>". You can use <models>.`
-No rule of the access policy gives the person a model group with this model.
+No rule of the access policy gives the person this model.
 The message lists what they can use.
-If they should have it, add a rule for their group; if the group is right and the model is in a group under `restrictedModelGroups`, the rule has to name that model group.
+If they should have it, add a rule for their group; if a rule for their group exists, look for the model in its `except`, or for a pattern in `names` that doesn't fit the name.
 `aigw policy eval --roots GatewayAccess` with the person's groups as the input shows which rules apply to them, as in [Check, test and explain rules](../policies/test.md).
 If everyone gets this for every model, the gateway runs without the setting `policies`, or its tree has no policy of the kind `GatewayAccess`.
 `aigw models get` shows who may use each model.
@@ -150,7 +150,7 @@ For a lasting change, raise the limit in `budgets` or in the limits file.
 ### A budget does not allow the model
 
 The message is `Your budget "<name>" doesn't allow "<model>".`
-The person's limit in a budget for this model group is `0`.
+The person's limit in a budget that counts this model is `0`.
 That is how a budget closes a set of models for someone.
 
 ### Too many requests at once
@@ -284,7 +284,7 @@ The same command and the same view answer for a request that never reached a pro
 ```console
 $ aigw usage explain 01a2b5c0-21e0-79f8-8147-af0b8ef4166f
 Model:    claude-fable-5-2
-Refused:  No rule of the policy about access grants the person a model group with "claude-fable-5-2". (status 403, model_not_allowed)
+Refused:  No rule of the policy about access grants the person "claude-fable-5-2". (status 403, model_not_allowed)
 ```
 
 A refusal that comes before the gateway has a route has no lines for a rule or a provider, as here.

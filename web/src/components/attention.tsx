@@ -7,6 +7,7 @@ import { dayLabel, percent } from "@/lib/format";
 import { availability } from "@/lib/models";
 import { modelHref } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
+import { scoped } from "./budgets";
 
 const day = 86_400_000;
 /** A model that retires later than this isn't news yet. */
@@ -31,7 +32,7 @@ export function notices(
   for (const budget of budgets) {
     if (budget.unlimited) continue;
     const share = budget.limitMicros > 0 ? budget.spentMicros / budget.limitMicros : 1;
-    const ahead: Forecast | undefined = budget.models ? undefined : forecast(budget, pace, now);
+    const ahead: Forecast | undefined = scoped(budget) ? undefined : forecast(budget, pace, now);
     if (share >= 1) {
       found.push({
         id: `budget-${budget.name}`,

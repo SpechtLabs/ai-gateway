@@ -32,9 +32,7 @@ func (config *Config) checkBudgets(found *problems) {
 }
 
 func (config *Config) checkBudget(found *problems, budget Budget) {
-	if _, known := config.ModelGroups[budget.Models]; budget.Models != "" && !known {
-		found.addf("Budget %q counts the model group %q, which is not in `modelGroups`.", budget.Name, budget.Models)
-	}
+	checkPatterns(found, fmt.Sprintf("budget %q", budget.Name), budget.Models)
 
 	checkWindow(found, budget)
 }

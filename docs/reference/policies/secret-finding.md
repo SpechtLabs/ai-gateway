@@ -22,7 +22,6 @@ With `flag`, the default, every finding is recorded and nothing changes.
 | `user.groups` | list of strings | The person's groups |
 | `client.name`, `client.version`, `client.entrypoint` | string | The program that asks. Its own claim |
 | `model.name`, `model.requested` | string | The model that answers, and the name the client sent |
-| `model.groups` | list of strings | The groups of `modelGroups` the model belongs to |
 | `finding.detector` | string | The kind of secret, such as `aws-key` |
 | `finding.fingerprint` | string | The same whenever the same secret turns up, so a rule can allow one value that is known to be harmless |
 | `finding.field` | string | Where in the request it is, such as `messages` or `system` |

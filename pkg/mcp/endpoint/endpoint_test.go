@@ -76,10 +76,9 @@ func newStackWith(t testing.TB, delay time.Duration, options ...endpoint.Option)
 		"gone":     {Client: upstream.New("gone", "http://127.0.0.1:1", doer)},
 	}
 
-	policy := access.New(config.MCP{
-		Groups:           map[string][]string{"open": {"modern", "legacy", "older", "keyed", "gone", "pinned*"}, "inner": {"private"}},
-		RestrictedGroups: []string{"inner"},
-	}, policytest.Engine(t, "policy test.access: GatewayAccess@1\n\nwhen true {\n  servers(reason: everyone, groups: [\"open\"])\n}\n\nwhen \"staff\" in user.groups {\n  servers(reason: staff, groups: [\"inner\"])\n}\n"))
+	policy := access.New(config.MCP{}, policytest.Engine(t, "policy test.access: GatewayAccess@1\n\nwhen true {\n"+
+		"  servers(reason: everyone, names: [\"modern\", \"legacy\", \"older\", \"keyed\", \"gone\", \"pinned*\"])\n}\n\n"+
+		"when \"staff\" in user.groups {\n  servers(reason: staff, names: [\"private\"])\n}\n"))
 
 	verifier := &identitymocks.Verifier{Principals: map[string]identity.Principal{
 		evaToken: {ID: "mock:eva", Groups: []string{"staff"}},

@@ -207,7 +207,7 @@ An upstream's metadata tells the gateway where to send secrets, so it is treated
 
 ## Servers, tools and rules
 
-**Servers are config (MD10).** A server has a key of at most 16 characters from `a-z`, `0-9` and `-`, which keeps the combined name within Cursor's 60 characters and avoids the underscore that Gemini CLI splits on. Access works like model access: groups of servers in the config, rules of the access policy that give a group to directory groups, and `mcp.restrictedGroups` for servers that only a rule by name gives.
+**Servers are config (MD10).** A server has a key of at most 16 characters from `a-z`, `0-9` and `-`, which keeps the combined name within Cursor's 60 characters and avoids the underscore that Gemini CLI splits on. Access works like model access: rules of the access policy give servers to directory groups, by key or by a pattern, and `except` keeps a server out of a broad grant.
 
 Both blocks exist today.
 The second needs `mcp.vault` as well.
@@ -219,13 +219,10 @@ mcp:
       url: https://mcp.docs.example.com/mcp
       auth: service
       credential: gcp-sm://mcp-docs-token
-  groups:
-    common: [docs]
-    production: [deploy]
-  restrictedGroups: [production]
 ```
 
-Who gets a group is a rule of the access policy, such as `servers(reason: everyone, groups: ["common"])`.
+Who gets a server is a rule of the access policy, such as `servers(reason: everyone, names: ["docs"])`.
+Changed on 2026-12-27, before release 0.1: groups of servers in the configuration (`mcp.groups`, `mcp.restrictedGroups`) were removed in favour of names in the rules, and a server without a grant is open to nobody.
 
 ```yaml
 mcp:
@@ -372,7 +369,7 @@ For the clients with no registry setting, `aigw setup` writes the entries and `a
 |---|---|---|
 | MM1 | `pkg/mcp`: JSON-RPC, both revisions towards clients, session IDs, the upstream client with address checks, `auth: none` and `service`, config, a mock MCP server in `aigw-mock` | Claude Code, Codex and OpenCode list and call a tool of the mock through three replicas, and a killed replica loses no session |
 | MM2 | The vault and `auth: user`: connect page, callback bound to the browser session, sealed storage, the single refresher, `aigw mcp connect` and `aigw mcp headers`, `aigw setup` entries | Two replicas refreshing at once keep the sign-in. Replaying another person's link is refused. Emptying Redis loses no connection |
-| MM3 | The pinned catalog, `GatewayTool`, access groups, argument scanning | A changed description is held back. A denied tool is missing from the list and refused when called |
+| MM3 | The pinned catalog, `GatewayTool`, access rules, argument scanning | A changed description is held back. A denied tool is missing from the list and refused when called |
 | MM4 | Events, sessions, the five levers, the four pages, metrics and spans | Ending a session closes an open stream within 2 seconds on every replica. A marker string in an argument appears in no log, span or table |
 | MM5 | The authorization server for clients without a helper | Cursor, VS Code and Gemini CLI connect. The attacks of the Obsidian report and the study above are test cases, and each fails |
 | MM6 | Input requests and list changes across revisions, upstream sessions | A server that elicits works for a client of each revision on different replicas |

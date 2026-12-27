@@ -42,7 +42,7 @@ func plans(t *testing.T, groups []string, models ...string) []policy.Plan {
 	found := make([]policy.Plan, 0, len(models))
 
 	for _, model := range models {
-		plan, planErr := set.Model(t.Context(), policy.User{Groups: groups}, model, func(string) []string { return nil })
+		plan, planErr := set.Model(t.Context(), policy.User{Groups: groups}, model)
 		if planErr != nil {
 			t.Fatal(planErr.Display())
 		}

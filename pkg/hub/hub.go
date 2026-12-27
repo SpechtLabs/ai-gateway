@@ -9,19 +9,16 @@ package hub
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"strings"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
-	"github.com/spechtlabs/ai-gateway/pkg/guard/access"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/policy/survey"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/retention"
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
-	"github.com/spechtlabs/ai-gateway/pkg/match"
 	"github.com/spechtlabs/ai-gateway/pkg/metering/catalog/known"
 	"github.com/spechtlabs/ai-gateway/pkg/routing/route"
 )
@@ -39,7 +36,6 @@ type Entry struct {
 // Catalog answers what the hub shows.
 type Catalog struct {
 	settings *config.Config
-	groups   *access.Groups
 	decider  *decide.Decider
 	engine   *policy.Engine
 	people   func() []string
@@ -64,7 +60,6 @@ func New(settings *config.Config, engine *policy.Engine, options ...Option) *Cat
 
 	catalog := &Catalog{
 		settings: settings,
-		groups:   access.New(settings.ModelGroups, settings.RestrictedModelGroups),
 		decider:  decide.New(settings, engine, retention.NewGate(nil), nil),
 		engine:   engine,
 		people:   func() []string { return nil },
@@ -78,8 +73,7 @@ func New(settings *config.Config, engine *policy.Engine, options ...Option) *Cat
 }
 
 // Models returns the models in the configured order. With everything it
-// includes models the person may not use, so that they can ask for them.
-// Models of a restricted group stay hidden from people outside of it. A
+// includes models the person may not use, so that they can ask for them. A
 // name that a rule answers with another model is that model's entry under
 // the name, with the name's own display name, description and metadata.
 func (catalog *Catalog) Models(ctx context.Context, principal identity.Principal, everything bool) []Entry {
@@ -100,7 +94,7 @@ func (catalog *Catalog) Models(ctx context.Context, principal identity.Principal
 		}
 
 		allowed := view.Allows(ctx, served)
-		if !allowed && (!everything || catalog.groups.Restricted(plan.Model)) {
+		if !allowed && !everything {
 			continue
 		}
 
@@ -133,7 +127,6 @@ func (catalog *Catalog) entry(ctx context.Context, view *decide.View, audience *
 		DisplayName: behind.DisplayName,
 		Description: behind.Description,
 		Vendor:      behind.Vendor,
-		Groups:      catalog.shownGroups(served),
 		Allowed:     allowed,
 		Everyone:    everyone,
 		GrantedTo:   groups,
@@ -214,21 +207,6 @@ func (catalog *Catalog) configured(upstream, model string) config.UpstreamModel 
 	}
 
 	return config.UpstreamModel{}
-}
-
-// shownGroups returns the model groups a model is in, without the groups
-// of everything, which say nothing about a model.
-func (catalog *Catalog) shownGroups(model string) []string {
-	var names []string
-
-	for _, name := range slices.Sorted(maps.Keys(catalog.settings.ModelGroups)) {
-		patterns := catalog.settings.ModelGroups[name]
-		if match.Any(patterns, model) && !slices.Contains(patterns, "*") {
-			names = append(names, name)
-		}
-	}
-
-	return names
 }
 
 func formats(target route.Target) []string {

@@ -11,7 +11,9 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
+	"github.com/spechtlabs/ai-gateway/pkg/guard/access"
 	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
+	"github.com/spechtlabs/ai-gateway/pkg/match"
 	mcpaccess "github.com/spechtlabs/ai-gateway/pkg/mcp/access"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 )
@@ -83,6 +85,14 @@ func (survey *Survey) checkKinds(found *report) {
 }
 
 func (survey *Survey) checkAccess(ctx context.Context, found *report) {
+	models := make([]string, 0, len(survey.settings.Models))
+	for _, model := range survey.settings.Models {
+		models = append(models, model.Name)
+	}
+
+	servers := slices.Sorted(maps.Keys(survey.settings.MCP.Servers))
+	open := map[string]bool{}
+
 	for _, user := range survey.people {
 		given, accessErr := survey.set.Access(ctx, policy.AccessInput{User: user})
 		if accessErr != nil {
@@ -91,15 +101,34 @@ func (survey *Survey) checkAccess(ctx context.Context, found *report) {
 			continue
 		}
 
-		for _, grant := range given.Models {
-			if _, known := survey.settings.ModelGroups[grant.Group]; !known {
-				found.problemf("The rule at %s grants the model group %q, which is not in `modelGroups`.", grant.Rule, grant.Group)
-			}
-		}
+		survey.checkGrants(found, "model", given.Models, models)
+		survey.checkGrants(found, "MCP server", given.Servers, servers)
 
-		for _, grant := range given.Servers {
-			if _, known := survey.settings.MCP.Groups[grant.Group]; !known {
-				found.problemf("The rule at %s grants the group of MCP servers %q, which is not in `mcp.groups`.", grant.Rule, grant.Group)
+		for _, server := range servers {
+			open[server] = open[server] || access.For(given.Servers).Allows(server)
+		}
+	}
+
+	// A server is closed until a rule grants it, so one that nobody gets
+	// is most often a server somebody added without a rule.
+	for _, server := range servers {
+		if !open[server] {
+			found.warnf("No rule grants the MCP server %q to anybody who was asked for, so they can't use it.", server)
+		}
+	}
+}
+
+// checkGrants looks at the names and patterns of the grants: a malformed
+// pattern is a problem, and a name that fits nothing of the configuration
+// is most often a typo.
+func (survey *Survey) checkGrants(found *report, what string, grants []policy.Grant, known []string) {
+	for _, grant := range grants {
+		for _, pattern := range slices.Concat(grant.Names, grant.Except) {
+			switch {
+			case !match.Valid(pattern):
+				found.problemf("The rule at %s names the malformed pattern %q.", grant.Rule, pattern)
+			case !slices.ContainsFunc(known, func(name string) bool { return match.Any([]string{pattern}, name) }):
+				found.warnf("The rule at %s names %q, which fits no %s of the configuration.", grant.Rule, pattern, what)
 			}
 		}
 	}
@@ -286,7 +315,7 @@ func (survey *Survey) checkPairs(ctx context.Context, found *report, user policy
 	for _, from := range clientFormats() {
 		for _, to := range formatsOf(entry) {
 			_, translationErr := survey.set.Translation(ctx, policy.TranslationInput{
-				From: from, To: to, Model: policy.Model{Name: plan.Model, Requested: plan.Model, Groups: survey.models.Of(plan.Model)}, Upstream: upstream,
+				From: from, To: to, Model: policy.Model{Name: plan.Model, Requested: plan.Model}, Upstream: upstream,
 			})
 			if translationErr != nil {
 				found.problemf("The policy about translation fails for %q at the upstream %q and %s: %s", plan.Model, upstream, who(user), translationErr.Error())
@@ -312,7 +341,7 @@ func (survey *Survey) checkFormats(ctx context.Context, found *report, plan poli
 		for _, at := range listing {
 			for _, to := range formatsOf(at.entry) {
 				translation, translationErr := survey.set.Translation(ctx, policy.TranslationInput{
-					From: from, To: to, Model: policy.Model{Name: plan.Model, Requested: plan.Model, Groups: survey.models.Of(plan.Model)}, Upstream: at.upstream,
+					From: from, To: to, Model: policy.Model{Name: plan.Model, Requested: plan.Model}, Upstream: at.upstream,
 				})
 				reaches = reaches || (translationErr == nil && translation.Allowed)
 			}
@@ -368,7 +397,7 @@ func (survey *Survey) checkServers(ctx context.Context, found *report) {
 
 		for _, user := range survey.people {
 			ruled, routeErr := survey.set.Server(ctx, policy.ServerInput{
-				User: user, Server: policy.Server{Name: key, Groups: survey.servers.Of(key), Auth: cmpAuth(server.Auth)},
+				User: user, Server: policy.Server{Name: key, Auth: cmpAuth(server.Auth)},
 			})
 			if routeErr != nil {
 				found.problemf("The policy about routes to MCP servers fails for %q and %s: %s", key, who(user), routeErr.Error())

@@ -1,9 +1,9 @@
-error    The rule at access/main.sigil:11 grants the model group "fabel", which is not in `modelGroups`.
 error    The rule at models/main.sigil:16 routes "decision-1" to the upstream "mock-azure", which is not in `upstreams`.
+warning  The rule at access/main.sigil:10 names "claude-fabel-*", which fits no model of the configuration.
 warning  A request for "gpt-6-luna" in the format messages reaches no upstream of the rule at models/main.sigil:15: no rule of the policy about translation names the pair.
 warning  The rule at models/main.sigil:16 routes "decision-1" to upstreams that don't list it. Run `aigw config resolve`, or list the model under `upstreams`.
 The rules were asked for every model, MCP server and budget of the configuration, for a person without groups and for each known group alone. Rules that depend on anything else, such as a single user, several groups together or the client, are not covered.
 Groups the rules were asked for: admin, engineering, sales, viewer. Name the others with `--group`.
-Error: The policies and loose.yaml disagree in 2 places.
+Error: The policies and loose.yaml disagree in 1 place.
   - Correct the rules or the configuration named above.
   - Run `aigw policy check` on the policies for mistakes in a rule itself.

@@ -64,7 +64,7 @@ A changed rule applies to the next request, with two exceptions that protect run
 A session keeps the model a `serve` gave it, and it stays on the upstream it started on while that one is healthy.
 
 The file with user limits reloads the same way, within a minute.
-The configuration doesn't: a changed model group, budget or upstream takes effect with a new revision, as [Roll out a new version](../deploy/rollout.md) describes.
+The configuration doesn't: a changed model, budget or upstream takes effect with a new revision, as [Roll out a new version](../deploy/rollout.md) describes.
 
 ## Related
 

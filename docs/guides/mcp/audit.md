@@ -194,7 +194,7 @@ Clients of the newest revision send every request on its own, so there is nothin
 Disconnecting a person takes their token away, which is what you want for a stolen laptop.
 A program on that laptop that signed in by itself loses its tokens too, and the audit entry names it.
 They can connect again afterwards.
-To keep them out, block them under People, which also removes their sign-ins at every server, or take the server out of their groups.
+To keep them out, block them under People, which also removes their sign-ins at every server, or change the rule that grants them the server.
 Blocking a user blocks their MCP requests on every replica within the two seconds it takes for inference.
 The command says for each server whether it confirmed that it no longer accepts the token.
 Where a server offers no way to hear that, the person's consent still stands there, and only they can remove it in their account.

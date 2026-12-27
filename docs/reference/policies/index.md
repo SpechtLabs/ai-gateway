@@ -46,7 +46,7 @@ The repository's `policies` directory holds one example per kind, each with a `m
 
 | Kind | Decides | Collects | Without a rule |
 |---|---|---|---|
-| [`GatewayAccess`](gateway-access.md) | Which model groups and groups of MCP servers a person gets | Every rule that applies | The person gets nothing |
+| [`GatewayAccess`](gateway-access.md) | Which models and MCP servers a person gets | Every rule that applies | The person gets nothing |
 | [`GatewayModel`](gateway-model.md) | Where a model runs, which model answers for a name, and what has to be proven about data | Every rule that applies | The model runs nowhere |
 | [`GatewayTranslation`](gateway-translation.md) | Whether a client's format reaches an upstream's format, and which parameters are left out | Every rule that applies | The pair of formats is refused |
 | [`GatewayServerRoute`](gateway-server-route.md) | Which audience the token for an MCP server has for a person | One decision | The server's configured `auth` and audience |
@@ -131,5 +131,5 @@ The metric `aigw_policy_errors_total` counts these.
 
 `aigw policy check` looks at the rules alone.
 `aigw config validate` asks them about the models, MCP servers and budgets of a configuration.
-It reports a rule that names a model group, a group of MCP servers, an upstream or a budget the configuration doesn't have, and a `serve` that ends in a name `models` doesn't have, and exits with 1.
-It warns about a model that no rule routes and about a pair of formats that no rule names.
+It reports a rule that names an upstream or a budget the configuration doesn't have, a grant with a malformed pattern, and a `serve` that ends in a name `models` doesn't have, and exits with 1.
+It warns about a model that no rule routes, about a pair of formats that no rule names, about a name in a grant that fits no model or MCP server, and about an MCP server that no rule grants.

@@ -1,6 +1,6 @@
 // Package access decides which MCP servers a person may use, and how the
 // gateway signs in to a server for them. Both are rules of the policies:
-// the kind GatewayAccess gives people groups of servers, and the kind
+// the kind GatewayAccess gives people servers, and the kind
 // GatewayServerRoute can change the sign-in for some of them.
 package access
 
@@ -18,10 +18,8 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 )
 
-// Policy holds the groups of servers and asks the rules.
+// Policy holds the servers and asks the rules.
 type Policy struct {
-	grouped bool
-	groups  *access.Groups
 	servers map[string]config.MCPServer
 	engine  *rules.Engine
 }
@@ -34,35 +32,19 @@ func New(settings config.MCP, engine *rules.Engine) *Policy {
 	}
 
 	return &Policy{
-		grouped: len(settings.Groups) > 0, groups: access.New(settings.Groups, settings.RestrictedGroups),
 		servers: settings.Servers, engine: engine,
 	}
 }
 
-// GroupsOf returns the groups of servers a server belongs to, by name.
-func (policy *Policy) GroupsOf(server string) []string {
-	return policy.groups.Of(server)
-}
-
-// Allows reports whether the person may use the server. Without any group
-// in `mcp.groups`, every server is open to everyone who can sign in. A
-// server in a restricted group needs a rule that grants one of its
-// restricted groups, whatever else covers it. If the rules can't be
-// evaluated, nobody may use a server.
+// Allows reports whether the person may use the server: a rule of the
+// policy about access has to grant it to them, as for a model. If the
+// rules can't be evaluated, nobody may use a server.
 func (policy *Policy) Allows(principal identity.Principal, server string) bool {
-	if !policy.grouped {
-		return true
-	}
-
 	return policy.AllowedBy(policy.engine.Current(), principal, server)
 }
 
 // AllowedBy is Allows with the given policies instead of the current ones.
 func (policy *Policy) AllowedBy(set *rules.Set, principal identity.Principal, server string) bool {
-	if !policy.grouped {
-		return true
-	}
-
 	// Evaluating a policy is work in memory that ends by itself, so it
 	// needs nothing from the request's context.
 	given, accessErr := set.Access(context.Background(), rules.AccessInput{User: rules.UserOf(principal)})
@@ -70,7 +52,7 @@ func (policy *Policy) AllowedBy(set *rules.Set, principal identity.Principal, se
 		return false
 	}
 
-	return policy.groups.For(given.Servers).Allows(server)
+	return access.For(given.Servers).Allows(server)
 }
 
 // Route is how the gateway signs in to a server for one person.
@@ -97,7 +79,7 @@ func (policy *Policy) Route(ctx context.Context, user rules.User, server string)
 	configured := cmp.Or(policy.servers[server].Auth, config.MCPAuthNone)
 
 	ruled, routeErr := policy.engine.Current().Server(ctx, rules.ServerInput{
-		User: user, Server: rules.Server{Name: server, Groups: policy.groups.Of(server), Auth: configured},
+		User: user, Server: rules.Server{Name: server, Auth: configured},
 	})
 	if routeErr != nil {
 		return Route{}, humane.Wrap(routeErr, fmt.Sprintf("The gateway could not check its rules for the MCP server %q, so it did not call it.", server),

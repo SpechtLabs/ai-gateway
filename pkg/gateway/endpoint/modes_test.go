@@ -104,9 +104,8 @@ func TestModelIsCheckedWithoutContentType(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			fleet := newRuledFleet(respond(200, "application/json", responded), nil, func(settings *config.Config) {
-				settings.ModelGroups = map[string][]string{"claude": {"opus"}}
-			}, []string{"policy test.access: GatewayAccess@1\n\nwhen true {\n  models(reason: everyone, groups: [\"claude\"])\n}\n"})
+			fleet := newRuledFleet(respond(200, "application/json", responded), nil, nil,
+				[]string{"policy test.access: GatewayAccess@1\n\nwhen true {\n  models(reason: everyone, names: [\"opus\"])\n}\n"})
 
 			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/responses", strings.NewReader(ask(tc.model, "")))
 			request.Header.Set("Authorization", "Bearer eva")

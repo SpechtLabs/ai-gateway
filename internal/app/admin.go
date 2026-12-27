@@ -140,7 +140,7 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 // watchDocuments keeps the limits of the file and the policies current.
 // Admins see both as soon as replicas apply them.
 func watchDocuments(settings *config.Config, shared state.Replica, signals *signals) (*budget.Book, *atomic.Pointer[budget.Limits], *policy.Engine, *snapshot.Watcher) {
-	budgets, limited := budget.New(settings.Budgets, settings.ModelGroups), &atomic.Pointer[budget.Limits]{}
+	budgets, limited := budget.New(settings.Budgets), &atomic.Pointer[budget.Limits]{}
 	watcher := snapshot.New(shared, retention.NewGate(nil), signals.Logger)
 
 	watcher.Handle(state.DocumentLimits, func(content []byte) humane.Error {

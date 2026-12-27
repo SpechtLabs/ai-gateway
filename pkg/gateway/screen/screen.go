@@ -28,7 +28,6 @@ type Screen struct {
 	engine  *policy.Engine
 	scanner *secret.Scanner
 	enforce bool
-	groups  func(model string) []string
 	metrics *metric.Request
 	logger  *otelzap.Logger
 
@@ -78,9 +77,9 @@ func WithLogger(logger *otelzap.Logger) Option {
 	return func(screen *Screen) { screen.logger = logger }
 }
 
-// New returns a screen. The function returns the groups of a model.
-func New(engine *policy.Engine, scanner *secret.Scanner, groups func(model string) []string, options ...Option) *Screen {
-	screen := &Screen{engine: engine, scanner: scanner, groups: groups, metrics: metric.Discard(), logger: otelzap.New(zap.NewNop())}
+// New returns a screen.
+func New(engine *policy.Engine, scanner *secret.Scanner, options ...Option) *Screen {
+	screen := &Screen{engine: engine, scanner: scanner, metrics: metric.Discard(), logger: otelzap.New(zap.NewNop())}
 	for _, option := range options {
 		option(screen)
 	}
@@ -115,7 +114,7 @@ func (screen *Screen) policies(decided *policy.Set) *policy.Set {
 func (screen *Screen) Check(ctx context.Context, facts endpoint.Facts) ([]state.Finding, humane.Error, humane.Error) {
 	input := policy.RequestInput{
 		User: policy.UserOf(facts.Principal), Client: clientOf(facts.Client), Setup: policy.Setup{Tool: facts.Client.SetupTool, Version: facts.Client.SetupVersion},
-		Model:   policy.Model{Name: facts.Model, Requested: facts.RequestedModel, Groups: facts.ModelGroups},
+		Model:   policy.Model{Name: facts.Model, Requested: facts.RequestedModel},
 		Request: policy.Request{Format: facts.Format, Models: facts.Models, Headers: policy.Headers(facts.Header)},
 		MCP:     screen.mcpOf(facts.MCP),
 	}
@@ -215,7 +214,7 @@ func (screen *Screen) Inspect(ctx context.Context, job *execute.Job) execute.Ins
 func (screen *Screen) decide(ctx context.Context, job *execute.Job, found secret.Finding) policy.Verdict {
 	verdict, evaluateErr := screen.policies(job.Policies).Secret(ctx, policy.SecretInput{
 		User: policy.UserOf(job.Principal), Client: clientOf(job.Client),
-		Model:   policy.Model{Name: job.Decision.Model, Requested: job.Request.Model, Groups: screen.groups(job.Decision.Model)},
+		Model:   policy.Model{Name: job.Decision.Model, Requested: job.Request.Model},
 		Finding: policy.Finding{Detector: found.Detector, Fingerprint: found.Fingerprint, Field: found.Location.Field},
 	})
 	if evaluateErr != nil {

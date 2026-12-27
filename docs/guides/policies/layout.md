@@ -16,7 +16,7 @@ Use this guide to start a policy tree for your gateway, to split a policy into s
 
    ```text
    policies/
-     access/main.sigil        who gets which model groups and MCP servers
+     access/main.sigil        who gets which models and MCP servers
      models/main.sigil        where a model runs
      translation/main.sigil   which formats reach an upstream
      budget/main.sigil        the limits of people
@@ -37,7 +37,7 @@ Use this guide to start a policy tree for your gateway, to split a policy into s
 
    A gateway without the key `policies` starts, and answers every request for a model with a 403.
 
-3. Replace the names in the examples with yours: the model groups, the upstreams, the budgets and the groups of people.
+3. Replace the names in the examples with yours: the models, the MCP servers, the upstreams, the budgets and the groups of people.
    The other guides of this section take one policy each.
 
 ## Write a rule
@@ -46,7 +46,7 @@ A rule has a condition and one or more decisions, and every decision names a rea
 
 ```sigil
 when "engineering" in user.groups {
-  models(reason: engineering_builds_with_it, groups: ["fable"])
+  models(reason: engineering_builds_with_it, names: ["claude-fable-*"])
 }
 ```
 

@@ -239,7 +239,7 @@ The full example is [config.example.yaml](../config.example.yaml). It was writte
 | Change a drop rule for Codex | A duplicate deployment per model | One `drop` rule |
 | A typo in a key | Ignored | The gateway doesn't start |
 
-The sections are `server`, `auth`, `upstreams`, `failover`, `modelGroups`, `restrictedModelGroups`, `budgets`, `spendAlerts`, `secrets`, `telemetry`, `policies` and `models`. They name what exists, and the decisions about it are Sigil policies, as [Design of pipelines](design-policies.md) describes. Three rules protect against surprises:
+The sections are `server`, `auth`, `upstreams`, `failover`, `budgets`, `spendAlerts`, `secrets`, `telemetry`, `policies` and `models`. They name what exists, and the decisions about it are Sigil policies, as [Design of pipelines](design-policies.md) describes. Three rules protect against surprises:
 
 - **Only models listed under `models` exist.** Without this, a pattern such as `gpt-6*` would give people every new model on the day a provider releases it. Adding a model takes one line.
 - **Lookups happen at deploy time.** `aigw config resolve` asks the providers once and writes the exact model string, price source and context window of every model to a lock file, which is reviewed and deployed with the config. The running gateway never discovers anything, so a new Azure deployment can't change traffic. Only price values are refreshed while it runs.
@@ -645,10 +645,10 @@ Nothing here was run against a real tenant yet.
 
 ### Model access
 
-The access policy decides which models a user may call. Its rules give the model groups of the config to the roles in the token. A rule can also name a single user or a workload such as `ci`.
+The access policy decides which models a user may call. Its rules give models, by name or by a pattern, to the roles in the token. A rule can also name a single user or a workload such as `ci`.
 
 - **Rules add up.** Someone in both sales and security gets the models of both. Nobody gets a model without a rule. To take a model away from a person, remove the role, narrow the condition of the rule, or write a rule of the request policy, which can always deny more.
-- **Restricted groups need a rule that names them.** Without this, a broad pattern leaks: `gpt-6*` in `frontier` also matches GPT-6 Cyber. A model in a group under `restrictedModelGroups` is only available to users a rule gives that group by name, whatever else matches. If it is in two restricted groups, one rule is enough.
+- **A broad pattern leaves out what only some may get.** A broad pattern leaks: `gpt-6*` also matches GPT-6 Cyber. The rule that uses it names the exception in `except`, and another rule grants that model to the people who should have it. Changed on 2026-12-27, before release 0.1: this replaced `modelGroups` and `restrictedModelGroups` in the configuration, where a model of a restricted group was only available through a rule that named the group.
 - **Every model in the request is checked.** Anthropic requests can name further models, as a fallback after a refusal or as an advisor. Those need access too, and so does the real model behind a configured string.
 - **The model list is filtered.** `GET /v1/models` shows each user only what they may call, so model pickers don't offer the rest.
 - **A refusal is a clear 403:** "Your account doesn't have access to claude-fable-5-2. You can use claude-sonnet-5-5." Refusals appear in the request log.
@@ -805,7 +805,7 @@ when finding.detector in ["private-key", "gcp-service-account"] {
 
 I compiled and ran policies like these against Sigil 0.8.3. I also ported three LiteLLM guardrails (a blocked client, a minimum version of the setup tool, and the flag for unconfigured clients), and all eight test cases gave the expected decision. The fourth, which blocks API keys, isn't needed, because the gateway has none. The request policy took about 1 microsecond on an M1 Max.
 
-- **Inputs** are user and groups, client name and version, model and model groups, request format, and headers without credentials. A policy never sees prompt text or a secret's value.
+- **Inputs** are user and groups, client name and version, model, request format, and headers without credentials. A policy never sees prompt text or a secret's value.
 - **Messages** reach the user in their client's own error format. The usage event records the decision, reason, and the file and line of the rule.
 - **`flag`** lets the request through and records what a `deny` would have said. Use it to try a rule on real traffic, then change one word to enforce it.
 - **Client facts** are parsed in Go: name, version, entry point such as CLI or editor extension, and the tool that configured the client, with its version, from a request tag.
@@ -1075,6 +1075,6 @@ The example config was written from one. What changes when such a config moves o
 | Prices typed in by hand | Fetched. The host matters: Azure sells Kimi K3.1 Pro from two hosts at different prices, so the catalog matches on the host too |
 | EU addresses combined with `global.` profiles | `validate --online` reports that these can run outside the EU |
 | Every GPT model at one provider only, because failover breaks on encrypted content | Two upstreams per GPT model, see [Failover and encrypted content](#failover-and-encrypted-content). The second deployment has to exist at the other provider |
-| A "restricted" group whose models are also in the general group | Restricted models need a rule that names their group |
+| A "restricted" group whose models are also in the general group | A rule with a broad pattern leaves those models out with `except`, and a rule of its own grants them |
 | Response cache off, prompt logging off | Same |
 | A content filter and a check for unknown MCP servers that are not on by default | Left out until someone needs them |

@@ -12,7 +12,6 @@ type User {
 type Model {
   name: string
   requested: string
-  groups: list<string>
 }
 
 type Step {

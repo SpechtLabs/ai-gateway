@@ -211,7 +211,7 @@ func newBook() *budget.Ruled {
 		{Name: "weekly", Window: config.Window{Type: config.WindowFixed, Every: "week", Start: "monday", Timezone: "UTC"}, Default: &config.Limit{Dollars: 100}},
 		{Name: "session", Window: config.Window{Type: config.WindowSession, Duration: 5 * time.Hour}, Default: &config.Limit{Dollars: 10}},
 		{Name: "free", Window: config.Window{Type: config.WindowFixed, Every: "day", Timezone: "UTC"}, Default: &config.Limit{Unlimited: true}},
-	}, nil), nil)
+	}), nil)
 }
 
 func newWorld(options ...Option) *world {

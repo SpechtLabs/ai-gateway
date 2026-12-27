@@ -110,11 +110,10 @@ func newRuledFleet(a, b answerFunc, change func(settings *config.Config), source
 		return []config.UpstreamModel{gpt, priced("opus", name+"-opus")}
 	}
 	settings := &config.Config{
-		Upstreams:   map[string]config.Upstream{"a": {Models: entries("a")}, "b": {Models: entries("b")}},
-		ModelGroups: map[string][]string{"all": {"*"}},
-		Budgets:     []config.Budget{{Name: "weekly", Window: config.Window{Type: config.WindowFixed, Every: "week", Start: "monday", Timezone: "UTC"}, Default: &config.Limit{Dollars: 40}}},
-		Models:      []config.Model{{Name: "gpt"}, {Name: "opus"}},
-		Failover:    config.Failover{Retries: config.FailureCounts{RateLimit: 1}, OpenAfter: config.FailureCounts{ServerError: 3}},
+		Upstreams: map[string]config.Upstream{"a": {Models: entries("a")}, "b": {Models: entries("b")}},
+		Budgets:   []config.Budget{{Name: "weekly", Window: config.Window{Type: config.WindowFixed, Every: "week", Start: "monday", Timezone: "UTC"}, Default: &config.Limit{Dollars: 40}}},
+		Models:    []config.Model{{Name: "gpt"}, {Name: "opus"}},
+		Failover:  config.Failover{Retries: config.FailureCounts{RateLimit: 1}, OpenAfter: config.FailureCounts{ServerError: 3}},
 	}
 	if change != nil {
 		change(settings)
@@ -129,7 +128,7 @@ func newRuledFleet(a, b answerFunc, change func(settings *config.Config), source
 
 	converter := convert.New(seal.New(keyring.New("k1", []keyring.Key{{ID: "k1", Secret: []byte(strings.Repeat("k", keyring.KeySize))}})))
 	executor := execute.New(fleet.store, map[string]provider.Provider{"a": provider.NewGuarded("a", fleet.a, gate), "b": provider.NewGuarded("b", fleet.b, gate)}, "replica",
-		append([]execute.Option{execute.WithRefusals(fleet.refusals), execute.WithSealing(converter, false), execute.WithFailover(settings.Failover), execute.WithBudgets(budget.New(settings.Budgets, settings.ModelGroups))}, options...)...)
+		append([]execute.Option{execute.WithRefusals(fleet.refusals), execute.WithSealing(converter, false), execute.WithFailover(settings.Failover), execute.WithBudgets(budget.New(settings.Budgets))}, options...)...)
 
 	mux := http.NewServeMux()
 	fleet.verifier = &identitymocks.Verifier{Principals: map[string]identity.Principal{"eva": {ID: "test:eva"}}}

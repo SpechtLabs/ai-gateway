@@ -46,7 +46,7 @@ func newScreen(t *testing.T, request, secrets string, enforce bool) *screen.Scre
 	engine := policy.New()
 	engine.Use(compile(t, request, secrets))
 
-	return screen.New(engine, secret.New([]byte("key")), func(string) []string { return nil }, screen.WithEnforcement(enforce))
+	return screen.New(engine, secret.New([]byte("key")), screen.WithEnforcement(enforce))
 }
 
 func TestCheck(t *testing.T) {
@@ -123,7 +123,7 @@ func TestMCPServersOutsideTheGateway(t *testing.T) {
 			engine := policy.New()
 			engine.Use(compile(t, denyUnapproved, noSecretRules))
 
-			screening := screen.New(engine, secret.New([]byte("key")), func(string) []string { return nil },
+			screening := screen.New(engine, secret.New([]byte("key")),
 				screen.WithMCP([]string{"docs", "wiki"}, "https://aigw.example.com/"))
 
 			findings, denied, failed := screening.Check(t.Context(), endpoint.Facts{Model: "opus", Format: protocol.FormatMessages, MCP: tc.servers})
@@ -143,7 +143,7 @@ func TestMCPServersOutsideTheGateway(t *testing.T) {
 func TestCheckWithoutPolicies(t *testing.T) {
 	t.Parallel()
 
-	empty := screen.New(policy.New(), secret.New([]byte("key")), func(string) []string { return nil })
+	empty := screen.New(policy.New(), secret.New([]byte("key")))
 	if findings, denied, failed := empty.Check(t.Context(), endpoint.Facts{Model: "opus"}); len(findings) != 0 || denied != nil || failed != nil {
 		t.Errorf("findings = %v, denied = %v, failed = %v", findings, denied, failed)
 	}

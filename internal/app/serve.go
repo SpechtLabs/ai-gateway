@@ -349,10 +349,10 @@ func (handlers *handlers) registerReplay(mux *http.ServeMux) {
 }
 
 // screening is what checks a request against the policies.
-func (serving *serving) screening(engine *policy.Engine, scanner *secret.Scanner, groups func(model string) []string) *screen.Screen {
+func (serving *serving) screening(engine *policy.Engine, scanner *secret.Scanner) *screen.Screen {
 	settings := serving.settings
 
-	return screen.New(engine, scanner, groups,
+	return screen.New(engine, scanner,
 		screen.WithEnforcement(settings.Secrets.Mode == config.SecretsEnforce), screen.WithMetrics(serving.metrics), screen.WithLogger(serving.signals.Logger),
 		screen.WithMCP(slices.Sorted(maps.Keys(settings.MCP.Servers)), settings.GatewayURL()))
 }
@@ -372,10 +372,10 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 
 	engine := policy.New()
 	decider := decide.New(settings, engine, serving.gate, unavailable)
-	budgets := budget.New(settings.Budgets, settings.ModelGroups)
+	budgets := budget.New(settings.Budgets)
 
 	scanner := newScanner(settings.Secrets, keys)
-	screening := serving.screening(engine, scanner, decider.Groups)
+	screening := serving.screening(engine, scanner)
 
 	mirror, mirrorErr := serving.newMirror()
 	if mirrorErr != nil {

@@ -11,12 +11,14 @@ input user: User
 
 decision models {
   reason: any
-  groups: list<string>
+  names: list<string>
+  except: list<string> = []
 }
 
 decision servers {
   reason: any
-  groups: list<string>
+  names: list<string>
+  except: list<string> = []
 }
 
 collect all

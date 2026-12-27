@@ -196,19 +196,18 @@ func (plan Plan) Allowed() []string {
 }
 
 // Model returns the plan for a model and a person. It follows names that
-// stand for another model, at most MaxChain names long. The function
-// returns the model groups of a name. Without a policy of the kind, and
+// stand for another model, at most MaxChain names long. Without a policy of the kind, and
 // when no rule applies, the plan is not routed. With an error the request
 // has to be refused: a rule that can't be evaluated might have been the one
 // that keeps data out of a provider.
-func (set *Set) Model(ctx context.Context, user User, requested string, groups func(string) []string) (Plan, humane.Error) {
+func (set *Set) Model(ctx context.Context, user User, requested string) (Plan, humane.Error) {
 	plan := Plan{Model: requested}
 	if set == nil || set.models == nil {
 		return plan, nil
 	}
 
 	for {
-		input := ModelInput{User: user, Model: Model{Name: plan.Model, Requested: requested, Groups: groups(plan.Model)}}
+		input := ModelInput{User: user, Model: Model{Name: plan.Model, Requested: requested}}
 
 		result, evalErr := set.models.Eval(ctx, input)
 		if evalErr != nil {

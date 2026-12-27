@@ -16,9 +16,8 @@ func TestExplain(t *testing.T) {
 	rate := func(value float64) *float64 { return &value }
 	written := func() *config.Config {
 		return &config.Config{
-			Models:      []config.Model{{Name: "sol"}},
-			ModelGroups: map[string][]string{"frontier": {"sol"}},
-			Auth:        config.Auth{ViewerGroups: []string{"security", "engineering", "sales"}},
+			Models: []config.Model{{Name: "sol"}},
+			Auth:   config.Auth{ViewerGroups: []string{"security", "engineering", "sales"}},
 			Upstreams: map[string]config.Upstream{"foundry": {Residency: "eu", Discount: 10, Models: []config.UpstreamModel{
 				{Model: "sol", Price: config.Price{Rates: config.Rates{Input: rate(4.4)}}},
 			}}},
@@ -32,7 +31,7 @@ func TestExplain(t *testing.T) {
 	locked.Apply(effective)
 
 	rules := policytest.Set(t,
-		"policy test.access: GatewayAccess@1\n\nwhen \"security\" in user.groups or \"engineering\" in user.groups {\n  models(reason: builders, groups: [\"frontier\"])\n}\n",
+		"policy test.access: GatewayAccess@1\n\nwhen \"security\" in user.groups or \"engineering\" in user.groups {\n  models(reason: builders, names: [\"sol\"])\n}\n",
 		"policy test.models: GatewayModel@1\n\nmatch model.name {\n  \"best\" => serve(reason: short_name, as: \"sol\")\n  like \"*\" => route(reason: only_there, via: [Step(upstream: \"foundry\", until: 80)], retention: none)\n}\n",
 	)
 

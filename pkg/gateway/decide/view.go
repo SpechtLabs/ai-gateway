@@ -44,7 +44,7 @@ func (decider *Decider) Under(ctx context.Context, set *policy.Set, principal id
 
 	given, accessErr := set.Access(ctx, policy.AccessInput{User: view.user})
 	// With an error nothing is granted, and Decide refuses the request.
-	view.granted, view.failed = decider.groups.For(given.Models), accessErr
+	view.granted, view.failed = access.For(given.Models), accessErr
 
 	return view
 }
@@ -72,7 +72,7 @@ func (view *View) Plan(ctx context.Context, name string) (policy.Plan, humane.Er
 		}
 	}
 
-	plan, planErr := view.set.Model(ctx, view.user, name, view.decider.groups.Of)
+	plan, planErr := view.set.Model(ctx, view.user, name)
 	view.plans = append(view.plans, planned{name: name, plan: plan, failed: planErr})
 
 	return plan, planErr

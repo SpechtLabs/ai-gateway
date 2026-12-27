@@ -12,13 +12,12 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/guard/policy"
 )
 
-// Everyone gives every person the model group `all` and the group of MCP
-// servers `all`.
+// Everyone gives every person every model and every MCP server.
 const Everyone = `policy test.access: GatewayAccess@1
 
 when true {
-  models(reason: everyone, groups: ["all"])
-  servers(reason: everyone, groups: ["all"])
+  models(reason: everyone, names: ["*"])
+  servers(reason: everyone, names: ["*"])
 }
 `
 

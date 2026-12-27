@@ -91,7 +91,7 @@ The messages are the gateway's own, word for word, with `<...>` where a name goe
 
 | Message | Code | Cause |
 |---|---|---|
-| `Your account doesn't have access to "<model>". You can use <models>.` | `model_not_allowed` | No rule of the access policy gives the person a model group with this model |
+| `Your account doesn't have access to "<model>". You can use <models>.` | `model_not_allowed` | No rule of the access policy gives the person this model |
 | `"<model>" requires zero data retention, and no provider confirms it right now. Your prompt was not sent.` | `retention_unproven` | A route or a `require` rule asks for `retention: none`, and no upstream of the model's route has a valid proof |
 | `Your account is blocked.` | `account_blocked` | An admin blocked the person |
 | The `message` of a rule, followed by `The rule's reason is "<reason>".` | `policy_denied` | A request policy denied the request |
@@ -102,7 +102,7 @@ The messages are the gateway's own, word for word, with `<...>` where a name goe
 | Message | Code | Cause |
 |---|---|---|
 | `Your budget "<name>" is used up ($<spent> of $<limit>). It starts over in <time>, on <day>.` | `budget_exhausted` | The person spent their limit in this window. The day and time are in the budget's `window.timezone`, and in UTC for a budget without one. Amounts below one cent show four decimals |
-| `Your budget "<name>" doesn't allow "<model>".` | `budget_excludes_model` | The person's limit in a budget for this model group is `0` |
+| `Your budget "<name>" doesn't allow "<model>".` | `budget_excludes_model` | The person's limit in a budget that counts this model is `0` |
 | `You have too many requests running at once.` | `too_many_requests` | More than `server.maxConcurrentPerUser` requests of one person are in flight |
 | `Everyone together has used up the quota of "<model>" for the moment.` | `quota_full` | Every upstream of the model is at its tokens-per-minute quota |
 

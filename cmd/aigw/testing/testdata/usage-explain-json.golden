@@ -7,7 +7,7 @@
   },
   "allowed": {
     "code": "grant_rule",
-    "sentence": "The rule at access/main.sigil:6 (everyone) grants the models of \"general\"."
+    "sentence": "The rule at access/main.sigil:6 (everyone) grants \"*\", which covers the model."
   },
   "routed": {
     "code": "route_rule",

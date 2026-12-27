@@ -161,7 +161,7 @@ func merge(server, base string, groups ...string) policy.ToolInput {
 	return policy.ToolInput{
 		User:   policy.User{ID: "corp:eva", Groups: groups},
 		Client: policy.Client{Name: "claude-code", Version: "3.0.0"},
-		Server: policy.Server{Name: server, Groups: []string{"engineering"}, Auth: "user"},
+		Server: policy.Server{Name: server, Auth: "user"},
 		Tool:   policy.Tool{Name: "merge_pull_request"},
 		Call:   policy.Call{Arguments: policy.Arguments([]byte(`{"base":"` + base + `","pull_number":7}`))},
 	}
@@ -696,7 +696,7 @@ func TestPackedPolicies(t *testing.T) {
 	t.Parallel()
 
 	const (
-		access   = "policy a: GatewayAccess@1\n\nwhen true {\n  models(reason: everyone, groups: [\"general\"])\n}\n"
+		access   = "policy a: GatewayAccess@1\n\nwhen true {\n  models(reason: everyone, names: [\"*\"])\n}\n"
 		narrower = "policy a: GatewayAccess@1\n\nwhen \"engineering\" in user.groups {\n  models(reason: engineers, groups: [\"general\"])\n}\n"
 		models   = "policy m: GatewayModel@1\n\nwhen true {\n  route(reason: first, via: [Step(upstream: \"one\")])\n}\n"
 		moved    = "policy m: GatewayModel@1\n\nwhen true {\n  route(reason: second, via: [Step(upstream: \"two\")])\n}\n"
@@ -715,7 +715,7 @@ func TestPackedPolicies(t *testing.T) {
 	}
 
 	upstream := func(engine *policy.Engine) string {
-		plan, planErr := engine.Current().Model(t.Context(), policy.User{}, "m", func(string) []string { return nil })
+		plan, planErr := engine.Current().Model(t.Context(), policy.User{}, "m")
 		if planErr != nil || len(plan.Steps) != 1 {
 			return ""
 		}
@@ -781,8 +781,8 @@ func TestGroupsOfATree(t *testing.T) {
 	t.Parallel()
 
 	set, compileErr := policy.Compile(fstest.MapFS{
-		"a.sigil": &fstest.MapFile{Data: []byte("policy a: GatewayAccess@1\n\nwhen \"sales\" not in user.groups {\n  models(reason: everyone, groups: [\"general\"])\n}\n\n" +
-			"when \"engineering\" in user.groups or \"sre\"  in  user.groups {\n  models(reason: builders, groups: [\"fable\"])\n}\n")},
+		"a.sigil": &fstest.MapFile{Data: []byte("policy a: GatewayAccess@1\n\nwhen \"sales\" not in user.groups {\n  models(reason: everyone, names: [\"*\"])\n}\n\n" +
+			"when \"engineering\" in user.groups or \"sre\"  in  user.groups {\n  models(reason: builders, names: [\"claude-fable-*\"])\n}\n")},
 		"b.sigil": &fstest.MapFile{Data: []byte("policy b: GatewayBudget@1\n\nwhen \"engineering\" in user.groups {\n  limit(reason: plan, budget: \"weekly\", dollars: 600)\n}\n")},
 	})
 	if compileErr != nil {

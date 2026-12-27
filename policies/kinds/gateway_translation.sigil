@@ -12,7 +12,6 @@ type Client {
 type Model {
   name: string
   requested: string
-  groups: list<string>
 }
 
 input from: Format

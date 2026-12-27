@@ -59,7 +59,7 @@ In `allowed`.
 
 | Code | What it says |
 | --- | --- |
-| `grant_rule` | A rule of the policy about access grants a model group that covers the model. |
+| `grant_rule` | A rule of the policy about access grants the model. |
 
 ## Which rule routed it
 
@@ -142,7 +142,7 @@ In `refused`.
 
 | Code | What it says |
 | --- | --- |
-| `refused_model_access` | No rule of the policy about access grants the person a model group with the model. |
+| `refused_model_access` | No rule of the policy about access grants the person the model. |
 | `refused_policy` | A rule of the request policy refused it. |
 | `refused_budget` | A budget is used up. |
 | `refused_budget_model` | A budget has nothing for this model. |

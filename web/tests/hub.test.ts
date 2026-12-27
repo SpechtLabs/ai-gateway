@@ -181,7 +181,7 @@ test("notices name what needs attention, worst first, and only for models the pe
     { name: "spent", spentMicros: 5, limitMicros: 5 },
     {
       name: "fable",
-      models: "fable",
+      models: ["claude-fable-*"],
       spentMicros: 4_000_000,
       limitMicros: 10_000_000,
       resetsAt: new Date(now + 5 * day).toISOString(),

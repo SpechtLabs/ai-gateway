@@ -100,7 +100,7 @@ milestones:
         state: DONE
         requirement: MUST
       - title: Access to models and MCP servers as one policy
-        description: The kind `GatewayAccess` gives people model groups and groups of MCP servers. Every rule that applies adds, and nobody gets anything without a rule.
+        description: The kind `GatewayAccess` gives people models and MCP servers, by name or by a pattern. Every rule that applies adds, and nobody gets anything without a rule.
         state: DONE
         requirement: MUST
       - title: Routes as two small policies

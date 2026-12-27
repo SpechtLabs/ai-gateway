@@ -16,6 +16,7 @@ The local stack has fake servers for every way the gateway can sign in.
 The configuration is `deploy/local/aigw.yaml`.
 Every server is a part of the mock and has the tools `echo`, `whoami` and `slow`.
 `modern` and `legacy` also have `ask` and `link`, with which a server asks the person something in the middle of a call.
+The access policy of the stack, `deploy/local/policies/access/main.sigil`, grants every server to everyone who can sign in.
 
 | Server | Address | Shows |
 |---|---|---|

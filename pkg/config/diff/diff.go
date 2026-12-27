@@ -55,7 +55,7 @@ func newSide(given Side) side {
 
 	return side{
 		settings: given.Settings, set: engine.Current(), decider: decide.New(given.Settings, engine, retention.NewGate(nil), nil),
-		budgets: budget.New(given.Settings.Budgets, given.Settings.ModelGroups),
+		budgets: budget.New(given.Settings.Budgets),
 	}
 }
 

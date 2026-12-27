@@ -39,7 +39,7 @@ The command talks to the admin role, which the local stack has on port 8082, and
 $ export AIGW_ADMIN_URL=http://localhost:8082 AIGW_TOKEN=$RITA
 $ aigw usage explain 01a2b746-3fea-7e43-9ed2-cf8d81c41041
 Model:    claude-fable-5-2
-Refused:  No rule of the policy about access grants the person a model group with "claude-fable-5-2". (status 403, model_not_allowed)
+Refused:  No rule of the policy about access grants the person "claude-fable-5-2". (status 403, model_not_allowed)
 ```
 
 Use the ID of your own request; this one is from another laptop.
@@ -51,38 +51,52 @@ The rules about access are in `deploy/local/policies/access/main.sigil`:
 policy gateway.access: GatewayAccess@1
 
 when "sales" not in user.groups {
-  models(reason: everyone, groups: ["general"])
+  models(reason: everyone, names: ["*"], except: ["claude-fable-*"])
 }
 
-// `fable` is a restricted group, so `general` doesn't give it.
 when "engineering" in user.groups {
-  models(reason: engineering_builds_with_it, groups: ["fable"])
+  models(reason: engineering_builds_with_it, names: ["claude-fable-*"])
 }
 
 when "sales" in user.groups {
-  models(reason: sales_plan, groups: ["sonnet", "haiku"])
+  models(reason: sales_plan, names: ["claude-sonnet-*", "claude-haiku-*"])
+}
+
+// Everybody who can sign in may use the mock MCP servers.
+when true {
+  servers(reason: everyone, names: ["*"])
 }
 ```
 
-`general`, `fable`, `sonnet` and `haiku` are model groups from `deploy/local/aigw.yaml`, the same kind of entry as the `general` you wrote in the step before.
-`general` covers every model by its pattern `*`, and the file also lists `fable` under `restrictedModelGroups`, which takes the Fable models out of every group that doesn't name them.
+A rule names the models it gives: a name from `deploy/local/aigw.yaml`, or a pattern such as `claude-sonnet-*`.
+The first rule gives every model with `*` and leaves the Fable models out with `except`, and the second gives those to the group `engineering` alone.
+The last rule is about MCP servers, which this step doesn't need.
 
 You can ask the policy what it gives Rita without sending a request.
 `aigw policy eval` takes the input of the policy as JSON and prints every decision with the rule it came from:
 
 ```console
 $ echo '{"user": {"id": "mock:rita", "groups": ["research"]}}' | aigw policy eval --policy gateway.access deploy/local/policies
-gateway.access: 1 decision
-  models(reason: everyone)  deploy/local/policies/access/main.sigil:6:3 (gateway.access)
-    groups = ["general"]
+gateway.access: 2 decisions
+  models(reason: everyone)   deploy/local/policies/access/main.sigil:6:3 (gateway.access)
+    names = ["*"]
+    except = ["claude-fable-*"]
+  servers(reason: everyone)  deploy/local/policies/access/main.sigil:19:3 (gateway.access)
+    names = ["*"]
+    except = []
 
-trace: 1 candidate
-  * models(reason: everyone)  deploy/local/policies/access/main.sigil:6:3 (gateway.access)
+trace: 2 candidates
+  * models(reason: everyone)   deploy/local/policies/access/main.sigil:6:3 (gateway.access)
       when "sales" not in user.groups
-      groups = ["general"]
+      names = ["*"]
+      except = ["claude-fable-*"]
+  * servers(reason: everyone)  deploy/local/policies/access/main.sigil:19:3 (gateway.access)
+      when true
+      names = ["*"]
+      except = []
 ```
 
-One rule applies to her, the first, and it gives `general`.
+One rule about models applies to her, the first, and it leaves Fable out.
 
 ## Write the rule
 
@@ -90,7 +104,7 @@ Add this at the end of `deploy/local/policies/access/main.sigil`, with the mista
 
 ```sigil
 when "research" in user.groups {
-  models(reason: research_evaluates_it, group: ["fable"])
+  models(reason: research_evaluates_it, name: ["claude-fable-*"])
 }
 ```
 
@@ -101,24 +115,24 @@ Check the policies:
 
 ```console
 $ aigw policy check deploy/local/policies
-deploy/local/policies/access/main.sigil:19:3 (gateway.access): error: decision models needs field "groups"
+deploy/local/policies/access/main.sigil:23:3 (gateway.access): error: decision models needs field "names"
    |
-19 |   models(reason: research_evaluates_it, group: ["fable"])
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: models takes reason: any, and groups: list<string>
+23 |   models(reason: research_evaluates_it, name: ["claude-fable-*"])
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: models takes reason: any, names: list<string>, and except: list<string> = []
 
-deploy/local/policies/access/main.sigil:19:41 (gateway.access): error: decision models has no payload field "group"
+deploy/local/policies/access/main.sigil:23:41 (gateway.access): error: decision models has no payload field "name"
    |
-19 |   models(reason: research_evaluates_it, group: ["fable"])
-   |                                         ^^^^^
-   = help: did you mean "groups"? models takes reason: any, and groups: list<string>
+23 |   models(reason: research_evaluates_it, name: ["claude-fable-*"])
+   |                                         ^^^^
+   = help: did you mean "names"? models takes reason: any, names: list<string>, and except: list<string> = []
 
 ✗ checked 7 files, 2 errors
 Error: check found 2 errors
   - each diagnostic above says where the problem is and how to fix it
 ```
 
-The field is `groups`.
+The field is `names`.
 A misspelled field is an error with a line number here, where in a list of YAML rules it would be a rule that never matches.
 Correct it and check again:
 
@@ -136,17 +150,20 @@ Save this as `deploy/local/policies/access/main_test.yaml`:
 ```yaml
 roots: GatewayAccess
 cases:
-  - name: research gets the general models and Fable
+  - name: research gets every model, Fable included
     input:
       user: { id: "mock:rita", groups: [research] }
     expect:
       outcome_in_order:
         - decision: models
           reason: everyone
-          payload: { groups: [general] }
+          payload: { names: ["*"], except: ["claude-fable-*"] }
         - decision: models
           reason: research_evaluates_it
-          payload: { groups: [fable] }
+          payload: { names: ["claude-fable-*"] }
+        - decision: servers
+          reason: everyone
+          payload: { names: ["*"] }
   - name: sales still gets Sonnet and Haiku only
     input:
       user: { id: "mock:sam", groups: [sales] }
@@ -154,7 +171,10 @@ cases:
       outcome_in_order:
         - decision: models
           reason: sales_plan
-          payload: { groups: [sonnet, haiku] }
+          payload: { names: ["claude-sonnet-*", "claude-haiku-*"] }
+        - decision: servers
+          reason: everyone
+          payload: { names: ["*"] }
 ```
 
 The first case is your rule.
@@ -170,20 +190,33 @@ Ask the policy about Rita once more:
 
 ```console
 $ echo '{"user": {"id": "mock:rita", "groups": ["research"]}}' | aigw policy eval --policy gateway.access deploy/local/policies
-gateway.access: 2 decisions
+gateway.access: 3 decisions
   models(reason: everyone)               deploy/local/policies/access/main.sigil:6:3 (gateway.access)
-    groups = ["general"]
-  models(reason: research_evaluates_it)  deploy/local/policies/access/main.sigil:19:3 (gateway.access)
-    groups = ["fable"]
+    names = ["*"]
+    except = ["claude-fable-*"]
+  models(reason: research_evaluates_it)  deploy/local/policies/access/main.sigil:23:3 (gateway.access)
+    names = ["claude-fable-*"]
+    except = []
+  servers(reason: everyone)              deploy/local/policies/access/main.sigil:19:3 (gateway.access)
+    names = ["*"]
+    except = []
 
-trace: 2 candidates
+trace: 3 candidates
   * models(reason: everyone)               deploy/local/policies/access/main.sigil:6:3 (gateway.access)
       when "sales" not in user.groups
-      groups = ["general"]
-  * models(reason: research_evaluates_it)  deploy/local/policies/access/main.sigil:19:3 (gateway.access)
+      names = ["*"]
+      except = ["claude-fable-*"]
+  * models(reason: research_evaluates_it)  deploy/local/policies/access/main.sigil:23:3 (gateway.access)
       when "research" in user.groups
-      groups = ["fable"]
+      names = ["claude-fable-*"]
+      except = []
+  * servers(reason: everyone)              deploy/local/policies/access/main.sigil:19:3 (gateway.access)
+      when true
+      names = ["*"]
+      except = []
 ```
+
+The first rule still leaves Fable out of its own grant, and the new rule gives it: what one rule leaves out, another can grant.
 
 ## Send the request again
 
@@ -211,7 +244,7 @@ The first lines name your rule and the reason you gave it:
 ```console
 $ aigw usage explain <request ID>
 Model:    claude-fable-5-2
-Allowed:  The rule at access/main.sigil:19 (research_evaluates_it) grants the models of "fable".
+Allowed:  The rule at access/main.sigil:23 (research_evaluates_it) grants "claude-fable-*", which covers the model.
 Routed:   The rule at models/main.sigil:10 (must_not_be_stored) says where the model runs, and in which order.
 ...
 ```

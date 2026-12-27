@@ -40,6 +40,20 @@ The client's token never reaches the server: the gateway calls it with a credent
    | `signed` | A short token the gateway signs, which names the person | [Tell a server who calls](sign-in.md#tell-a-server-who-calls) |
    | `exchange` | A token of your identity provider, made out for the server | [Tell a server who calls](sign-in.md#tell-a-server-who-calls) |
 
+## Grant the server to people
+
+A server is open to nobody until a rule of the access policy grants it.
+Add the key to a `servers` grant in `policies/access/main.sigil`, or write a rule for the people who should have it:
+
+```sigil
+when "ci" not in user.groups {
+  servers(reason: everyone, names: ["docs", "github"])
+}
+```
+
+A rule whose pattern already fits the key, such as `names: ["*"]`, needs no change.
+[Decide who may use a server and its tools](rules.md#limit-a-server-to-groups) has more on these rules.
+
 ## Send a shared credential
 
 With `auth: service` the gateway sends the secret as `Authorization: Bearer <secret>`.
@@ -141,10 +155,10 @@ A server appears under the gateway's host name, reversed, and its key, so `docs`
 Its one address is `<gateway>/mcp/docs`, and its one version is `1.0.0`.
 
 The list is what the caller may use.
-It takes the same token as everything else, and somebody whose groups don't include a server neither sees it in the list nor learns from its own address in the registry that it exists.
+It takes the same token as everything else, and somebody no rule grants a server to neither sees it in the list nor learns from its own address in the registry that it exists.
 
 A registry tells a client what exists and keeps nobody out.
-What keeps a server out is that it isn't in your access groups, and for the programs themselves an allowlist in their managed settings, as [See what was called and stop it](audit.md#keep-other-servers-out-for-good) shows.
+What keeps a server out is that no rule grants it, and for the programs themselves an allowlist in their managed settings, as [See what was called and stop it](audit.md#keep-other-servers-out-for-good) shows.
 
 Claude Code, Codex and Cursor read no registry.
 They get their entries from `aigw setup`.
@@ -158,6 +172,15 @@ Two things here follow the documentation of the clients and are worth one try wi
    ```bash
    aigw config validate --config aigw.yaml
    ```
+
+   A server that no rule grants shows as a warning:
+
+   ```text
+   warning  No rule grants the MCP server "docs" to anybody who was asked for, so they can't use it.
+   ```
+
+   The command asks the rules for a person without groups and for each group it knows.
+   Name a group it doesn't know with `--group`.
 
 2. Roll the configuration out, as [Roll out a new version](../deploy/rollout.md) describes.
 
@@ -181,6 +204,6 @@ Two things here follow the documentation of the clients and are worth one try wi
 ## Related
 
 - [`mcp`](../../reference/configuration.md#mcp) lists every key of a server, with `timeout` and `description` among them.
-- [Decide who may use a server and its tools](rules.md) limits the server to groups of people.
+- [Decide who may use a server and its tools](rules.md) has the rules for people and for single tools.
 - [How the MCP gateway works](../../understanding/mcp-gateway.md) explains what the gateway does with a request.
 - [Use MCP servers through the gateway](../use/mcp.md) is the page for the people who connect a client.

@@ -38,8 +38,9 @@ type Budget struct {
 	// Name is from the configuration.
 	Name string `json:"name"`
 
-	// Models is the model group it counts. Empty means every model.
-	Models string `json:"models,omitempty"`
+	// Models are the names of the models it counts, or patterns such as
+	// `claude-fable-*`. Empty means every model.
+	Models []string `json:"models,omitempty"`
 
 	// SpentMicros is what was spent in this window.
 	SpentMicros int64 `json:"spentMicros"`
@@ -401,9 +402,6 @@ type Model struct {
 	// the caller, and names that model. Access, limits, price and route
 	// are those of that model.
 	AliasOf string `json:"aliasOf,omitempty"`
-
-	// Groups are the model groups it is in. Budgets and access name them.
-	Groups []string `json:"groups,omitempty"`
 
 	// Allowed is set when the caller may use the model.
 	Allowed bool `json:"allowed"`

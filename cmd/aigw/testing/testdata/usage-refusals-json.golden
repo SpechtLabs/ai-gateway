@@ -12,7 +12,7 @@
       "error": "model_not_allowed",
       "reason": {
         "code": "refused_model_access",
-        "sentence": "No rule of the policy about access grants the person a model group with \"claude-opus-5-5\"."
+        "sentence": "No rule of the policy about access grants the person \"claude-opus-5-5\"."
       }
     },
     {

@@ -30,7 +30,7 @@ test("budgets say how much is left and when they reset", () => {
       now={now}
       budgets={[
         { name: "weekly", spentMicros: 41_200_000, limitMicros: 150_000_000, resetsAt: "2026-12-17T15:00:00Z" },
-        { name: "fable", models: "fable", spentMicros: 40_100_000, limitMicros: 40_000_000 },
+        { name: "fable", models: ["claude-fable-*"], spentMicros: 40_100_000, limitMicros: 40_000_000 },
         { name: "blocked", spentMicros: 0, limitMicros: 0 },
         { name: "free", spentMicros: 5_000_000, limitMicros: 0, unlimited: true },
       ]}

@@ -307,7 +307,7 @@ A program then goes through these steps, all of them part of the MCP specificati
 4. The program gets a token that works at this one server, as this one person, for an hour, and a second one to renew it with.
 
 Everything else stays as it is for a program with the helper.
-Access groups, approved tools, policies, the person's own sign-in at the server, the record of calls and the four switches under [Stop something now](audit.md#stop-something-now) apply to the person, whichever way their program signed in.
+Access rules, approved tools, policies, the person's own sign-in at the server, the record of calls and the four switches under [Stop something now](audit.md#stop-something-now) apply to the person, whichever way their program signed in.
 The token is of no use for models, for the web UI or at another server.
 
 ### Which addresses a program may be answered at

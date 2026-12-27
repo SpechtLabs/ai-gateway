@@ -17,11 +17,11 @@ var listingRules = []string{
 	`policy test.access: GatewayAccess@1
 
 when true {
-  models(reason: everyone, groups: ["all"])
+  models(reason: everyone, names: ["*"], except: ["claude-opus-5-5"])
 }
 
 when "engineering" in user.groups {
-  models(reason: engineers, groups: ["large"])
+  models(reason: engineers, names: ["claude-opus-5-5"])
 }
 `,
 	`policy test.models: GatewayModel@1
@@ -53,8 +53,6 @@ func listing() *fleet {
 		unknown := priced("mystery", "vendor/mystery")
 
 		settings.Upstreams = map[string]config.Upstream{"a": {Models: []config.UpstreamModel{large, small, unknown}}}
-		settings.ModelGroups = map[string][]string{"all": {"*"}, "large": {"claude-opus-5-5"}}
-		settings.RestrictedModelGroups = []string{"large"}
 		settings.Models = []config.Model{
 			{Name: "claude-opus-5-5", DisplayName: "Opus", Metadata: map[string]any{"tool": map[string]any{"tier": "best"}}},
 			{Name: "small"}, {Name: "mystery"},
@@ -145,7 +143,7 @@ func TestAliasesAreListed(t *testing.T) {
 				`data.#(model_name=="opus-long").model_info.tool.tier`:            "",
 				`data.#(model_name=="claude-opus-5-5").model_info.tool.tier`:      "best",
 				`data.#(model_name=="claude-opus-5-5").litellm_params.model`:      "claude-opus-5-5",
-				`data.#(model_name=="opus-long").model_info.access_groups.#`:      "2",
+				`data.#(model_name=="opus-long").model_info.access_groups.#`:      "0",
 				`data.#(model_name=="opus-long").model_info.max_output_tokens`:    "128000",
 				`data.#(model_name=="opus-long").model_info.supports_vision`:      "true",
 				`data.#(model_name=="opus")`:                                      "",
@@ -157,7 +155,7 @@ func TestAliasesAreListed(t *testing.T) {
 			},
 		},
 		{
-			// Without the group, the large model and its alias are gone.
+			// Without the rule for engineers, the large model and its alias are gone.
 			name: "somebody without the model", fleet: listing(), path: "/v1/models",
 			want: map[string]string{"data.#.id": `["small","mystery","tiny"]`},
 		},
