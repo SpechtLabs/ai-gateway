@@ -233,9 +233,9 @@ The highest limit a person gets wins, as today.
 ## Changes to Sigil
 
 These policies need a Sigil that is ahead of version 0.8.
-Changes 1 to 7 are agreed.
-Changes 8 and 9 are proposed with this design and not yet agreed.
-No change makes rules depend on their order in a file or across files.
+Changes 1 to 8 are agreed, and change 9 is proposed with this design.
+Order still never wins between rules or files.
+A `match` is its own block next to `when`, and it states its order where a reader sees it.
 
 | | Change | What it gives this design |
 |---|---|---|
