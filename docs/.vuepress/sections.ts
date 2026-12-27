@@ -38,8 +38,9 @@ const sections: Section[] = [
     icon: "mdi:lightbulb",
     directory: "understanding",
     extra: [
-      { text: "The plan and its reasons", link: "/plan.html", icon: "mdi:map", order: 100 },
-      { text: "The MCP gateway plan", link: "/mcp-plan.html", icon: "mdi:connection", order: 101 },
+      { text: "Design decisions", link: "/plan.html", icon: "mdi:drawing", order: 100 },
+      { text: "Design of the MCP gateway", link: "/mcp-plan.html", icon: "mdi:connection", order: 101 },
+      { text: "Roadmap", link: "/roadmap.html", icon: "mdi:map", order: 102 },
     ],
   },
 ];

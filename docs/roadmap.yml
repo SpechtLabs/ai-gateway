@@ -1,0 +1,142 @@
+# yaml-language-server: $schema=https://schemas.sierrasoftworks.com/roadmap/v1/schema.json
+title: ai-gateway roadmap
+description: |
+  What ai-gateway does today and what comes next.
+  The page is built from `docs/roadmap.yml`, in the [road map format](https://roadmap.sierrasoftworks.com) of Sierra Softworks.
+authors:
+  - name: SpechtLabs
+    contact: https://github.com/SpechtLabs/ai-gateway/issues
+objectives:
+  - title: A gateway people sign in to
+    description: Every request belongs to a person at your identity provider. No key is handed out, and groups decide about models, tools and budgets.
+  - title: Sessions that outlive a provider
+    description: A coding session goes on when its provider fails, runs out of quota or declines to answer.
+  - title: Proof before prompts
+    description: A model that must not be stored is called only where the provider confirms it keeps nothing.
+  - title: One place for models and tools
+    description: MCP servers get the same sign-in, rules and audit trail as the models.
+milestones:
+  - title: Inference gateway
+    description: Company sign-in, budgets, failover and translation for coding agents.
+    deliverables:
+      - title: Sign-in with OIDC and model access by group
+        description: Tokens of any OIDC issuer, several at once. Groups come from the token or from SCIM 2.0.
+        state: DONE
+        requirement: MUST
+      - title: Budgets by hour, day, week, month and session
+        description: Per person or group, for all models or one family, with grants on top and recovery after a lost Valkey.
+        state: DONE
+        requirement: MUST
+      - title: Messages, Responses, Chat Completions and System One
+        description: Translation between the first three in all six directions, with prompt cache points and auto models.
+        state: DONE
+        requirement: MUST
+      - title: Failover that converts a session
+        description: Encrypted reasoning and provider-only content are converted for the next provider. A quota fills the first provider before the second.
+        state: DONE
+        requirement: MUST
+      - title: Zero data retention gate
+        description: A provider is called for a protected model only while its own API confirms that it keeps nothing.
+        state: DONE
+        requirement: MUST
+      - title: Policies and secret detection
+        description: Rules in Sigil decide about requests, and secrets are flagged or kept from leaving.
+        state: DONE
+        requirement: SHOULD
+      - title: Fallback when a model declines
+        description: The next model of the client's `fallbacks` list answers, on providers that have no fallback of their own.
+        state: DONE
+        requirement: SHOULD
+      - title: Web search on every provider
+        description: Searches of Claude Code and Codex are answered by the gateway where the provider has no search.
+        state: DONE
+        requirement: SHOULD
+      - title: Usage API, web UI and decision trace
+        description: Spend by person, session and request, and for every request the providers of its route with the reason each was called or passed over.
+        state: DONE
+        requirement: MUST
+      - title: Shadow runs
+        description: A new version or configuration answers copies of live requests, and a report says what would differ.
+        state: DONE
+        requirement: SHOULD
+      - title: Full shadow mode
+        description: A shadow that calls providers itself, for changes the comparison of decisions can't show.
+        state: TODO
+        requirement: MAY
+  - title: MCP gateway
+    description: MCP servers behind the gateway, with the same sign-in as the models.
+    reference: https://aigw.specht-labs.de/guides/mcp-servers.html
+    deliverables:
+      - title: Servers over streamable HTTP and SSE, for clients of every revision
+        description: One address per server and one for all of them, with sessions shared between replicas.
+        state: DONE
+        requirement: MUST
+      - title: A person's own sign-in at a server
+        description: OAuth tokens are sealed in the gateway and refreshed by one replica at a time.
+        state: DONE
+        requirement: MUST
+      - title: Approved tools, rules and secret detection for tool calls
+        description: Agents see the tools an administrator approved. A changed definition is held back until it is reviewed.
+        state: DONE
+        requirement: MUST
+      - title: Call log, traces and four switches
+        description: Who called what and what the gateway decided. A session, a person, a server or everything is stopped within two seconds.
+        state: DONE
+        requirement: MUST
+      - title: Sign-in for programs without a helper
+        description: The gateway is the OAuth authorization server of its own MCP addresses.
+        state: DONE
+        requirement: SHOULD
+      - title: Registry, tool search and managed settings
+        description: Clients that read an MCP registry find the servers, and many tools fit behind two.
+        state: DONE
+        requirement: SHOULD
+      - title: Tokens that tell a server who calls
+        description: A token the gateway signs, or one it exchanges for the person's own.
+        state: DONE
+        requirement: SHOULD
+      - title: Tool lists that differ per person
+        description: For servers whose tools depend on who asks, the list is read with the person's token and checked against the approved names.
+        state: TODO
+        requirement: SHOULD
+      - title: Questions from servers on the SSE transport
+        description: A server's question to the person, which works for streamable HTTP today.
+        state: TODO
+        requirement: SHOULD
+      - title: Rules for a server's questions
+        description: What a server asks a person passes the same rules as a tool call.
+        state: TODO
+        requirement: MAY
+  - title: Release 0.1
+    description: The first tagged release.
+    deliverables:
+      - title: Binaries and a container image with every release
+        description: Signed binaries for Linux and macOS and the image `ghcr.io/spechtlabs/ai-gateway`.
+        state: DOING
+        requirement: MUST
+      - title: Automated dependency updates
+        description: Renovate opens the updates, and they merge once the checks pass.
+        state: DONE
+        requirement: SHOULD
+  - title: Wider verification
+    description: Entries that are conformance-tested today move to verified. The [compatibility page](/reference/compatibility.html) has the current levels.
+    deliverables:
+      - title: Google Cloud
+        description: The Terraform modules, the sign-ins without stored keys and the staged rollout on Cloud Run, run in a project of ours.
+        state: TODO
+        requirement: MUST
+      - title: SCIM with Microsoft Entra ID
+        description: Provisioning and workload identity federation against a tenant.
+        state: TODO
+        requirement: MUST
+      - title: Vercel AI Gateway and Oracle Cloud
+        description: Both providers with real accounts, the dedicated Oracle endpoint included.
+        state: TODO
+        requirement: SHOULD
+      - title: Kilo Code, Pi and Zed
+        description: Each program started against a gateway with what `aigw setup` writes.
+        state: TODO
+        requirement: SHOULD
+      - title: Cursor, VS Code and Gemini CLI signing in to MCP by themselves
+        state: TODO
+        requirement: SHOULD

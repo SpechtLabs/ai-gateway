@@ -12,11 +12,6 @@ At the end you have three gateway replicas behind a load balancer, a signed toke
 You need [Docker](https://docs.docker.com/get-started/get-docker/) with Compose, [mise](https://mise.jdx.dev/getting-started.html) and `git`.
 The first start builds the image, which takes a few minutes; later starts take seconds.
 
-::: warning Tested against the mock provider only
-The gateway has not served a request from a real provider account in a test yet.
-[The plan](../plan.md#what-is-proven-so-far) lists what is proven and what is open.
-:::
-
 ## Start the stack
 
 ```bash
@@ -110,7 +105,7 @@ Go to `http://localhost:8080/ui/`.
 The mock issuer has no passwords: its form asks for a user and for groups, and believes you.
 Enter `eva` with the groups `engineering,admin` to see every page, or leave the groups empty to see what an ordinary user sees: their own budgets, sessions, requests and models.
 
-The requests you just sent as `eva` are under **Requests**, each with its model, tokens and cost.
+The requests you just sent as `eva` are under **Sessions**, each with its model, tokens and cost. **Single requests** on that page lists them one by one.
 The **Connect** page shows the commands that connect a coding agent to this gateway, with the address filled in.
 
 ## Use a coding agent

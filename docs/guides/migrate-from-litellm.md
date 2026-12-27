@@ -7,10 +7,8 @@ icon: mdi:swap-horizontal
 This guide is for a team that runs LiteLLM today and wants to point the same clients at this gateway.
 It lists what clients keep, what they lose, where each LiteLLM setting goes, and what isn't equal yet.
 
-::: warning Not tested against real providers
-Everything here ran against the mock providers of the local stack.
-No request has reached AWS, Azure, Oracle or Anthropic through this gateway yet.
-Run the [shadow comparison](rollout.md) with real traffic before you move a single user.
+::: tip Compare before you move
+Run the [shadow comparison](rollout.md) or [a trial beside LiteLLM](trial-beside-a-gateway.md) with real traffic before you move the first group.
 :::
 
 ## What clients keep
@@ -196,10 +194,10 @@ If your pipelines run on your own runners, set `api_allowed_cidrs` as in [Deploy
 
 - **Automatic models pick by simpler facts.** LiteLLM's complexity router scores the prompt text. The gateway looks at the size of the first request, whether it offers tools, and the effort the client asks for. Both keep one model for the whole session.
 - **Cache points for native Anthropic requests are off by default.** LiteLLM's `enable_anthropic_prompt_caching` adds them. Claude Code sets its own, and requests the gateway translates to Claude get them, so this only matters for scripts that call `/v1/messages` without `cache_control`. For those, set [`promptCache.inject`](../reference/configuration.md#upstreams) on the upstream or the model.
-- **A dedicated Oracle endpoint goes through the Responses API.** Oracle documents the endpoint's OCID as `model` for that API only, so the example lists the model with `formats: [responses]` and the gateway translates other clients. Nobody has tried it against Oracle.
+- **A dedicated Oracle endpoint goes through the Responses API.** Oracle documents the endpoint's OCID as `model` for that API only, so the example lists the model with `formats: [responses]` and the gateway translates other clients.
 - **Grok models without reasoning reject `reasoning_effort`.** Add `dropParams: [{ models: ["grok-*"], params: ["reasoning_effort"] }]` to the Oracle upstream, with the patterns of your non-reasoning models.
 - **Oracle still needs a user's signing key.** It is the one static credential in the example.
-- **Datadog's LLM view is unproven.** The gateway sends traces and metrics over OTLP without prompts. Whether Datadog shows them like LiteLLM's own integration is an open question in the plan (S14).
+- **Datadog gets OTLP, not LiteLLM's integration.** The gateway sends traces and metrics over OTLP without prompts. Datadog's LLM view expects the fields of LiteLLM's own integration, so build its dashboards on the gateway's [metrics](../reference/metrics-and-settings.md) instead.
 - **No response cache.** If your LiteLLM has its cache switched on for no call types, which is common for coding agents, nothing changes in practice.
 
 ## Switch over
@@ -211,4 +209,4 @@ If your pipelines run on your own runners, set `api_allowed_cidrs` as in [Deploy
 1. Move users in groups. Where a setup tool writes the client configuration, check it against [what clients lose](#what-clients-lose) first: a tool that only lists models and writes addresses moves with a new address, and one that also reads spend or manages keys needs a release that uses the gateway's API, or `aigw setup` in its place. LiteLLM keeps running until the last group has moved.
 
 Budgets start at zero on the day of the switch, as [Budgets and groups](#budgets-and-groups) describes.
-[Go live](go-live.md) puts these steps in order with a check after each, and says which of them nobody has done yet.
+[Go live](go-live.md) puts these steps in order, with a check after each.

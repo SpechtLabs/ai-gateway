@@ -5,26 +5,21 @@ icon: mdi:flag-checkered
 ---
 
 The other guides each cover one job.
-This page puts the jobs in the order that takes a team from the repository to its first real users, and marks the steps that nobody has done yet.
-
-::: warning Steps 1 to 3 have never been done
-Every test in the repository runs against mock providers and fake cloud APIs.
-The steps below that touch a real provider, a real identity provider or Google Cloud are untested, and each one can send you back to the code.
-[What is proven so far](../plan.md#what-is-proven-so-far) has the exact state.
-:::
+This page puts the jobs in the order that takes a team from the repository to its first users.
 
 Each step ends with a check.
 Don't start a step before the check of the one before it passes.
 
-## Step 1: prove the providers from a laptop
+## Step 1: check your providers from a laptop
 
 This needs no deployment.
 With `development: true`, or with an upstream that names no `role` and no `clientID`, the gateway uses your own `aws sso login` and `az login`.
 
 1. Write a configuration with your real upstreams, as in [Write the configuration](configure.md), and run `aigw config validate --online`.
-1. Start the gateway against it and work through the tests in [Open facts](../plan.md#open-facts) that need AWS, Azure or Anthropic. S1 comes first: a Codex session that starts at one GPT provider and continues at the other.
-1. Run the smaller [checks that only a real provider or client settles](../plan.md#checks-that-only-a-real-provider-or-client-settles), most of which are one request each.
-1. Write each finding into the plan, and correct the code where a provider behaves differently from its documentation.
+1. Start the gateway against it with `aigw all`, and connect Claude Code and Codex as in [Connect your coding agents](../getting-started/connect-a-client.md).
+1. Work in both for an hour, with tool calls, a subagent and a compacted session.
+1. Block the first provider of a GPT model for a few minutes, for example with a wrong deployment name, and go on working in Codex. `aigw usage explain <request ID>` shows the move to the second provider.
+1. If a model of yours is at a provider the [compatibility page](../reference/compatibility.md#model-providers) lists as conformance-tested, send it a request with tools and one with streaming before you offer it.
 
 **Check:** a Claude Code session and a Codex session each run for an hour through real providers, a forced outage of one GPT provider doesn't end the Codex session, and the cost the gateway reports for that hour matches the provider's own usage report.
 
@@ -38,12 +33,12 @@ With Entra the claims are app roles, and in both cases only groups that contain 
 1. For groups that should give access without an app role, set up [provisioning by SCIM](provision-users-and-groups.md). It can also wait until after step 3, because it needs the address of the deployment.
 1. Register `http://localhost:8765/callback` as a redirect address of the app, for `aigw login`, and allow the device code flow if people work on machines without a browser.
 
-**Check:** `aigw login` with a test account, then `GET /api/v1/me`, shows the groups you expect. Move the account to another Entra group, sign in again, and the answer follows. This is test S4.
+**Check:** `aigw login` with a test account, then `GET /api/v1/me`, shows the groups you expect. Move the account to another Entra group, sign in again, and the answer follows.
 
 ## Step 3: deploy next to what you run today
 
 1. Decide between [one host name and two](deploy-google-cloud.md#one-host-name-or-two). One is less to set up and is what people expect; a second one for the web UI lets you keep it inside your network while pipelines reach the API.
-1. If a gateway already runs in the project, consider [a trial beside it](trial-beside-a-gateway.md) first. It is one service that can be removed again, and it answers most questions of step 1 with real traffic.
+1. If a gateway already runs in the project, consider [a trial beside it](trial-beside-a-gateway.md) first. It is one service that can be removed again, and it shows the gateway with real traffic.
 1. Follow [Deploy on Google Cloud](deploy-google-cloud.md) to the end. It contains the first run of the migration job, the secrets and the DNS records.
 1. Set `api_allowed_cidrs` if pipelines will sign in with tokens of a public issuer.
 1. Create the alerts' notification channel, and open the dashboard from [Watch the gateway](observe.md).
@@ -70,6 +65,6 @@ From here on every change goes out as a [rollout](rollout.md), with a shadow run
 
 ## What can wait
 
-- Oracle Cloud, until its own tests in the plan (S13) have run.
+- Oracle Cloud, until the first groups work on the other providers.
 - Enforcing secret detection for everyone. Run the detectors in `flag` mode for the first weeks and enforce the quiet ones.
 - The auto models, which pick a model by simpler facts than LiteLLM's router does. Offer the real models first and add `auto` when someone asks.

@@ -1,7 +1,7 @@
 # Contributing to ai-gateway
 
 The binding conventions are in `.claude/rules/`: [Go](.claude/rules/go.md), [command layout](.claude/rules/cmd-layout.md) and [Markdown](.claude/rules/markdown.md).
-The design and its reasons are in [the plan](docs/plan.md).
+The design and its reasons are in [Design decisions](docs/plan.md), and what comes next in [the roadmap](docs/roadmap.yml).
 Read the Go rules before a larger change; the linter enforces most of them.
 
 ## Set up

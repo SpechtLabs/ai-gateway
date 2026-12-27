@@ -18,19 +18,24 @@ export default defineUserConfig({
 
   head: [["link", { rel: "icon", type: "image/png", href: "/images/specht.png" }]],
 
-  bundler: viteBundler(),
+  // The theme and two plugins each install a copy of vue-router. Bundled
+  // apart, the copies don't find each other's router and no page renders.
+  bundler: viteBundler({ viteOptions: { resolve: { dedupe: ["vue", "vue-router"] } } }),
   shouldPrefetch: false,
 
   pagePatterns: ["**/*.md", "!.vuepress", "!node_modules"],
 
   plugins: [
     // The shared SpechtLabs components and the `::: terminal` container.
-    docsKitPlugin({}),
+    // The road map is a file in the format of roadmap.sierrasoftworks.com.
+    docsKitPlugin({ roadmaps: { roadmap: "roadmap.yml" } }),
   ],
 
-  // The plan links to this file, which is not a page.
+  // The design decisions link to this file, which is not a page.
   async onGenerated(app) {
     await copyFile(app.dir.source("config.example.yaml"), app.dir.dest("config.example.yaml"));
+    // The API explorer reads the OpenAPI document the gateway is built from.
+    await copyFile(app.dir.source("../api/schema/openapi.yaml"), app.dir.dest("openapi.yaml"));
   },
 
   theme: plumeTheme({

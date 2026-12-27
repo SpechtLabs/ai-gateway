@@ -27,6 +27,7 @@ var sketches = []string{"docs/plan.md"} //nolint:gochecknoglobals // An immutabl
 var notConfigs = map[string]string{ //nolint:gochecknoglobals // An immutable table.
 	"docs/config.example.lock.yaml":        "the lock file of the example, written by `aigw config lock`",
 	"deploy/local/grafana/dashboards.yaml": "Grafana's list of dashboards",
+	"docs/roadmap.yml":                     "the road map the documentation site renders",
 }
 
 // Editors must accept every configuration in the repository, or people

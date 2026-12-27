@@ -8,11 +8,6 @@ Sending one request to a second provider is easy.
 Sending the tenth turn of a coding session there is hard, because the conversation carries content that only the first provider can read.
 This page explains that problem, what the gateway does about it, and what a move still costs.
 
-::: warning Proven with mock providers only
-The local stack moves a Codex session between two mock providers that refuse each other's encrypted content, with tool calls and a compacted history.
-Whether real providers accept a converted session is an open test, S1 in [the plan](../plan.md#open-facts).
-:::
-
 ## The problem: content that belongs to one provider
 
 Models that reason return part of their reasoning encrypted.

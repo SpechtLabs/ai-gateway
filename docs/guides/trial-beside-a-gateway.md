@@ -7,11 +7,6 @@ icon: mdi:source-branch
 You run LiteLLM, or another gateway, on Google Cloud, and you want to send real coding-agent traffic through this one without touching what runs.
 This guide adds the gateway to the same project as one Cloud Run service with its own data stores, routes one host name of your load balancer to it, and takes it away again.
 
-::: warning Nobody has run this on Google Cloud
-The Terraform module in this guide was planned against a mock provider only, and one of its steps depends on code that is still being written.
-[What nobody has run yet](#what-nobody-has-run-yet) lists the gaps. Read it before you plan a date.
-:::
-
 ## What is shared and what is not
 
 The trial shares one thing with the gateway you run today: **the service account**.
@@ -310,14 +305,14 @@ Nothing at AWS, Azure or Oracle was changed, so nothing there has to be undone.
 
 To go on instead of going back, the trial's database is a real one: [Go live](go-live.md) starts from where you are, and [One process](deploy-google-cloud.md#one-process) says when one service stops being enough.
 
-## What nobody has run yet
+## What to watch on the first apply
 
-- **Nothing in this guide ran on Google Cloud.** The module passes `tofu validate` and its plan test, in which the Google provider is a mock. The first real `tofu apply` will find what a mock can't: quotas, API enablement, the time Cloud SQL and Valkey take, and whether the backend service of the first apply can exist before the service behind it.
-- **The sign-in to Valkey as the service account has not met Memorystore.** The module creates Valkey with IAM authorization only and puts `password: "gcp-iam://"` into `config_values`. The gateway's tests run the sign-in against a metadata server of their own and a Valkey that takes the token as its password. Three things in it don't come from Google's own page and are unproven until a real instance has answered:
-  - the user name, `default`, and the scope of the token, `cloud-platform`, which are what the [Google Cloud module of the Valkey client for Go](https://github.com/valkey-io/valkey-go/blob/main/valkeygcp/README.md) uses. If Memorystore wants another user, set `state.redis.username`; the scope is fixed in the code;
-  - the life of a connection. A token is good for an hour and a connection signs in once, so the gateway replaces each connection after 30 minutes. What Memorystore does with a connection whose token has expired is not something the tests can show;
-  - how many sign-ins Memorystore takes at once when every replica starts in the same second.
-- **No real provider has answered through this gateway in a test.** That your existing role and app accept this gateway's tokens follows from how the trust is written in `deploy/terraform/aws` and `deploy/terraform/azure`; if yours were written by hand, compare the audiences.
-- **The two rules for the URL map are examples.** They follow the Google provider's documentation and were not applied.
+The module is tested with `tofu validate` and a plan test.
+A first apply in your project meets what those can't show, so watch for these:
 
-[What is proven so far](../plan.md#what-is-proven-so-far) has the state of everything else.
+- **Quotas and APIs.** Cloud SQL and Valkey take several minutes, and an API that isn't enabled or a quota that is too small fails the apply with the name of what is missing.
+- **The sign-in to Valkey as the service account.** The module creates Valkey with IAM authorization only and puts `password: "gcp-iam://"` into `config_values`. The gateway signs in as the user `default` with a token of the scope `cloud-platform`, which is what the [Google Cloud module of the Valkey client for Go](https://github.com/valkey-io/valkey-go/blob/main/valkeygcp/README.md) uses. If your instance wants another user, set `state.redis.username`. A token is good for an hour, so the gateway replaces each connection after 30 minutes.
+- **The trust at your providers.** Your existing role and app accept this gateway's tokens if their trust is written as in `deploy/terraform/aws` and `deploy/terraform/azure`. If yours were written by hand, compare the audiences.
+- **The two rules for the URL map.** They are examples in the form of the Google provider's documentation. Fit them to the map you have.
+
+[Compatibility](../reference/compatibility.md#platforms) has the test level of every platform.

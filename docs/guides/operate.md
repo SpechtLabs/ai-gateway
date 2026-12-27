@@ -6,7 +6,7 @@ icon: mdi:heart-pulse
 
 This guide helps when an alert fires, and lists the work that comes back regularly.
 [Metrics and settings](../reference/metrics-and-settings.md) explains every metric.
-[When something fails](../plan.md#when-something-fails) explains why the gateway reacts the way it does.
+[When something fails](../plan.md#when-something-fails), in the design decisions, explains why the gateway reacts the way it does.
 If one person reports one failed request, start with [Troubleshooting](troubleshooting.md), which is ordered by the status and the message they saw.
 
 The gateway is tested with Redis from 7.2 or Valkey from 8, and with Postgres from 17.
@@ -99,7 +99,7 @@ The default node, `HIGHMEM_MEDIUM`, takes 10.4 GB of keys, which is this long:
 
 The alert on waiting events fires first, after 5 minutes, and the one on memory is the last warning before the gateway stops.
 
-The table is arithmetic on a measured event size, and it rests on two assumptions that nobody has checked on Memorystore:
+The table is arithmetic on a measured event size, and it rests on two assumptions about Memorystore. Check both when you set the alert:
 
 - that the alert's metric, `memory/maximum_utilization`, counts against the 10.4 GB that take keys and not against the node's 13 GB. If it counts against the node, the alert fires later than the table says, at about 88% of the space for keys,
 - that a full node refuses writes, which is what `maxmemory-policy: noeviction` asks for, and that the gateway then treats Valkey as away: 5 minutes on its own numbers, then refusals.

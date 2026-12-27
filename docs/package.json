@@ -32,7 +32,7 @@
     "vuepress-theme-plume": "1.0.0-rc.221"
   },
   "dependencies": {
-    "@spechtlabs/docs-kit": "github:SpechtLabs/docs-kit#v0.1.2",
+    "@spechtlabs/docs-kit": "github:SpechtLabs/docs-kit#39b5970d55a7cfed3506bb4541b9dde77926d758",
     "@vue/component-compiler-utils": "^3.3.0",
     "lru-cache": "^11.6.6",
     "markdown-it-emoji": "^3.1.0",

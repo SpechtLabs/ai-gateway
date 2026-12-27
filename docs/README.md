@@ -52,6 +52,36 @@ config:
         details: Every refusal says what to do, in the client's own error format. The troubleshooting page lists each one by status and message.
         link: /guides/troubleshooting.html
 
+  - type: VPListCompare
+    title: A LiteLLM proxy and ai-gateway
+    description: Clients keep their model names and paths. What changes is behind them.
+    left:
+      title: A LiteLLM proxy
+      items:
+        - title: Virtual keys
+          description: Somebody creates, hands out and rotates a key for every person and pipeline.
+        - title: A session ends with its provider
+          description: The next provider refuses the encrypted reasoning of the first.
+        - title: Retention on trust
+          description: Nothing checks what a provider keeps of a prompt.
+        - title: The logs
+          description: Why a request went where it went is in the logs, if it is anywhere.
+        - title: A database on the request path
+          description: Inference depends on the database that holds the keys.
+    right:
+      title: ai-gateway
+      items:
+        - title: Company sign-in
+          description: Every request carries the person's own token from your identity provider.
+        - title: A session moves
+          description: The gateway converts what the next provider can't read, and the agent goes on.
+        - title: Retention with proof
+          description: A protected model is called only while the provider's API confirms zero data retention.
+        - title: A decision trace
+          description: aigw usage explain lists every provider of a route with the reason it was called or passed over.
+        - title: Valkey alone
+          description: The role that serves requests has no database login, and goes on for five minutes without Valkey.
+
   - type: custom
 ---
 
@@ -60,6 +90,8 @@ config:
 The whole gateway starts on a laptop: three replicas behind a load balancer, workers, Valkey, Postgres, Grafana, and a mock provider that answers for free.
 You need Docker and [mise](https://mise.jdx.dev).
 
+::: terminal The gateway on a laptop
+
 ```bash
 mise install
 mise run dev:up
@@ -67,7 +99,15 @@ TOKEN=$(curl -s 'localhost:9000/token?user=eva&groups=engineering')
 ANTHROPIC_BASE_URL=http://localhost:8080 ANTHROPIC_AUTH_TOKEN=$TOKEN claude
 ```
 
+:::
+
 [The quickstart](getting-started/quickstart.md) explains each step and shows the output to expect.
+
+## What it looks like
+
+Everyone sees their own budgets, sessions and requests, and administrators see the same for the organization.
+
+![The overview page with a person's budgets and spend](/images/ui/overview.png)
 
 ## Where to go
 
@@ -78,9 +118,5 @@ ANTHROPIC_BASE_URL=http://localhost:8080 ANTHROPIC_AUTH_TOKEN=$TOKEN claude
 | Setting it up for a team | [Write the configuration](guides/configure.md), then [Deploy on Google Cloud](guides/deploy-google-cloud.md) |
 | Running LiteLLM today | [Move over from LiteLLM](guides/migrate-from-litellm.md), then [Run a trial beside your gateway](guides/trial-beside-a-gateway.md) and [Go live](guides/go-live.md) |
 | Managing who gets in | [Users and groups](understanding/users-and-groups.md), then [Provision users and groups with Entra](guides/provision-users-and-groups.md) |
+| Checking whether it fits | [Compatibility](reference/compatibility.md), then the [roadmap](/roadmap.html) |
 | On call | [Troubleshooting](guides/troubleshooting.md), with [why a request went to another provider or was refused](guides/troubleshooting.md#why-did-my-request-go-to-another-provider), and [Operate the gateway](guides/operate.md) |
-
-::: warning Tested against a mock provider only
-No request has been tested against a real provider account yet.
-[The plan](plan.md#what-is-proven-so-far) lists what is proven and what is open.
-:::

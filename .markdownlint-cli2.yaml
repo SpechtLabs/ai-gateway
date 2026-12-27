@@ -24,6 +24,9 @@ config:
       - p
       - img
       - kbd
+      # Components of @spechtlabs/docs-kit
+      - Roadmap
+      - SwaggerUI
 
   # MD036: Allow bold labels used as pseudo-headings. The generated CLI
   # reference uses them as compact per-command labels, to keep them out of the

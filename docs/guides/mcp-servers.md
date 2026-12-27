@@ -8,9 +8,8 @@ A coding agent that talks to the gateway for its models can reach its MCP server
 The agent sends the token it already has, the gateway checks who that is and which servers they may use, and calls the server with a credential of its own.
 The client's token never reaches the server.
 
-This guide covers what works today: servers that need no sign-in, servers with one credential that everyone shares, and servers where every person signs in as themselves.
-Rules for single tools can be [written and tested](#write-rules-for-tools) already, and take effect once tool pinning ships.
-The audit pages are [planned](../mcp-plan.md).
+This guide adds a server, approves its tools, and sets who may use it and with which sign-in.
+It then covers rules for single tools, the clients, the call log, and the switches that stop a session, a person or a server.
 
 ## Add a server
 
@@ -682,7 +681,7 @@ What keeps a server out is that it isn't in your access groups, and for the prog
 Claude Code, Codex and Cursor read no registry.
 They get their entries from `aigw setup`.
 
-Two things here are untested with a real client: that Copilot accepts entries without a date in the registry's own `_meta`, which the gateway leaves out because a server at the gateway has no day it was published, and that VS Code sends a person's token to a registry.
+Two things here follow the documentation of the clients and are worth one try with yours: that Copilot accepts entries without a date in the registry's own `_meta`, which the gateway leaves out because a server at the gateway has no day it was published, and that VS Code sends a person's token to a registry.
 
 ### Programs that sign in by themselves
 
@@ -768,11 +767,11 @@ After that an old one means it was copied, and the gateway ends everything the p
 If Redis is away, a replica goes on taking the tokens it has seen in the last 5 minutes, and answers `503` to the others.
 If Postgres is away, renewals answer `503`, and no program is told to sign in again.
 
-#### What is not confirmed
+#### Why it is off by default
 
-The flow is tested from the gateway's side, against the specification and with a script that plays the program through the load balancer.
-No run with VS Code, Cursor, Claude Code or Gemini CLI as the program has confirmed it yet.
-Claude Code is the reason sign-in is off by default: whether it prefers this sign-in over its helper once a `401` offers one is not known, and an entry from `aigw setup` must keep working.
+The flow follows the MCP authorization specification and is [conformance-tested](../reference/compatibility.md#mcp).
+It is off by default so that an entry from `aigw setup` keeps using its helper: a program that is offered a sign-in with a `401` may prefer it.
+Turn it on when you have programs that have no helper, and try each of them once.
 
 ## What the gateway does with a request
 

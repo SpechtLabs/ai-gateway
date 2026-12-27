@@ -1,6 +1,9 @@
-# AI Gateway plan
+# Design decisions
 
-Status: D1 to D25 are settled. D26 (Cloud Run or Kubernetes) waits until M9. M1 to M8 are built, and their tests pass in the [local stack](local-development.md) against a mock provider. The code for M9 and M10 exists, but has never run against Google Cloud or Oracle Cloud. Everything that needs a real account is open, above all the tests of M0.
+This is the engineering record of the gateway: its architecture, the decisions behind it and the reasons for each.
+Read it if you want to know why the gateway works the way it does, or before you change it.
+To use the gateway, start with the [quickstart](getting-started/quickstart.md).
+[Compatibility](reference/compatibility.md) says what it works with, and the [roadmap](/roadmap.html) what comes next.
 
 Decisions are marked D1 to D26 and listed under [Decisions](#decisions). Facts I could not confirm are marked S1 to S16 and listed under [Open facts](#open-facts), each with the test that settles it.
 

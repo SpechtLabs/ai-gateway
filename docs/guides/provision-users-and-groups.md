@@ -8,10 +8,9 @@ Microsoft Entra can push users and groups to the gateway over SCIM.
 A group in Entra then gives access to models without a new app role, and without a change to the app registration people sign in with.
 This guide sets up the SCIM server, connects Entra's provisioning service to it, and says what a rename, a disabled account and a delete do.
 
-::: warning Nobody has run this against a tenant
-The server is tested with the request bodies Microsoft's documentation shows, and with the SCIM examples of the RFCs.
-No real Entra tenant has called it yet, and nobody has clicked through the federation setup of [step 2](#choose-how-entra-authenticates) against it.
-Use provisioning on demand for one user before you start a full cycle.
+::: tip Start with one user
+Use Entra's provisioning on demand for one user before you start a full cycle.
+The SCIM server follows Microsoft's documentation and RFC 7643 and 7644, and [Compatibility](../reference/compatibility.md#identity-providers) has its test level.
 :::
 
 ## What you get

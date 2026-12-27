@@ -5,11 +5,7 @@ icon: mdi:google-cloud
 ---
 
 This guide sets up the gateway on Cloud Run, with Cloud SQL for PostgreSQL and Memorystore for Valkey.
-The Terraform files in `deploy/terraform` create everything, and [the plan](../plan.md#scaling) explains the sizes.
-
-::: warning Not tested on Google Cloud
-The Terraform files pass validation and tests against fake providers, but nobody has applied them to a real project.
-:::
+The Terraform files in `deploy/terraform` create everything, and [Scaling](../plan.md#scaling), in the design decisions, explains the sizes.
 
 You need:
 

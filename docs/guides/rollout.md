@@ -8,10 +8,7 @@ Every change of the image or the config creates a new revision next to the runni
 It first gets copies of real requests, then a growing share of the users, and the old revision stays ready until the end.
 `deploy/cloudrun/rollout.sh` does this on Cloud Run.
 
-::: warning Not tested on Google Cloud
-`deploy/cloudrun/rollout_test.sh` runs the script against programs that only record how they were called: it checks the order of the steps, the way back when the canary fails or its error rate can't be read, and the refusal of an image without a digest. Nobody has run the script against Google Cloud.
-The commands behind it, `aigw migrate` and `aigw shadow`, are tested in the local stack.
-:::
+`deploy/cloudrun/rollout_test.sh` tests the script itself: the order of the steps, the way back when the canary fails or its error rate can't be read, and the refusal of an image without a digest.
 
 ## Prepare
 
@@ -77,7 +74,7 @@ The old revision brings its old config with it.
 Requests that are running finish where they are.
 
 The workers and the database schema stay on the new version.
-That's safe as long as every release reads what the one before it wrote, which is why [a changed format takes two releases](../plan.md#what-this-requires-from-the-design).
+That's safe as long as every release reads what the one before it wrote, which is why [a changed format takes two releases](../plan.md#what-this-requires-from-the-design), a rule of the design.
 If the new worker is the problem, run `deploy/cloudrun/rollout.sh deploy` with the old `IMAGE` and `CONFIG`.
 
 ## Roll out from GitHub Actions

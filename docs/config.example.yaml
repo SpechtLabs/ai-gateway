@@ -1,4 +1,4 @@
-# Example config for the AI gateway. See plan.md for the reasons behind it.
+# Example config for the AI gateway. docs/reference/configuration.md explains every key.
 # It serves the models a LiteLLM config for coding agents typically has, with placeholders for accounts and names.
 # Limits in dollars are examples.
 
@@ -26,7 +26,7 @@ store:                                   # usage, only for the admin and worker 
 admin:
   support: { name: "#ai-gateway", url: "https://chat.example.com/channels/ai-gateway" }   # whom the web UI sends people to
 
-sealing:                                 # protects encrypted reasoning, see plan.md
+sealing:                                 # protects encrypted reasoning, see docs/understanding/failover.md
   active: "2026-12"
   keys:
     - { id: "2026-12", secret: "gcp-sm://<project>/aigw-sealing-2026-12" }   # openssl rand -base64 32

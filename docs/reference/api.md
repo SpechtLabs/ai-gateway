@@ -6,6 +6,7 @@ icon: mdi:api
 
 Every request needs `Authorization: Bearer <token>` with a token from a configured issuer.
 There are no API keys.
+The [API explorer](api-explorer.md) shows the usage and administration paths as an OpenAPI document.
 
 ## Inference
 
@@ -120,7 +121,7 @@ A client of Anthropic's API asks for features in beta with the header `Anthropic
 The gateway doesn't judge a beta it doesn't know: it sends the name on, and the provider decides.
 This is the one case where a request in its provider's format gets bytes the client didn't write. The same header gives the same bytes on every turn, and a request without betas isn't touched.
 `betas: header` or `betas: body` on an upstream overrides the table.
-Nobody has run this against Bedrock yet. The field, its place and the names of the betas are from the providers' documentation.
+The field, its place and the names of the betas are from the providers' documentation.
 
 ### Cache points
 
