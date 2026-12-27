@@ -527,17 +527,11 @@ var _ = Describe("providers", func() {
 		Expect(gjson.Get(plain.body, "usage.cache_creation_input_tokens").Int()).To(BeZero(), plain.body)
 	})
 
-	It("answers decisions and picks a model for auto", func() {
-		bearer := token(unique("auto"), "")
+	It("answers decisions", func() {
+		bearer := token(unique("decision"), "")
 
 		decision := ask(bearer, "/v1/systemone", `{"model":"decision-1","state":{"text":"Buy now!"},"questions":{"spam":{"type":"boolean"}}}`)
 		Expect(decision.status).To(Equal(http.StatusOK), decision.body)
-
-		short := ask(bearer, "/v1/messages", prompt("auto", ""))
-		Expect(short.get("model")).To(Equal("claude-haiku-5-5"))
-
-		long := ask(bearer, "/v1/messages", fmt.Sprintf(`{"model":"auto","max_tokens":10,"messages":[{"role":"user","content":%q}]}`, strings.Repeat("long ", 2000)))
-		Expect(long.get("model")).To(Equal("claude-sonnet-5-5"))
 	})
 
 	It("searches the web for Codex, whatever format the model has", func() {

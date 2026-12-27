@@ -92,9 +92,6 @@ func (catalog *Catalog) Models(ctx context.Context, principal identity.Principal
 
 	for _, model := range catalog.settings.Models {
 		served := model.Name
-		if model.Auto != nil {
-			served = model.Auto.Default
-		}
 
 		// A name whose rules can't be evaluated is left out.
 		plan, planErr := view.Plan(ctx, served)
@@ -140,13 +137,12 @@ func (catalog *Catalog) entry(ctx context.Context, view *decide.View, audience *
 		Allowed:     allowed,
 		Everyone:    everyone,
 		GrantedTo:   groups,
-		Auto:        auto(model.Auto),
 		Metadata:    model.Metadata,
 		RouteRule:   plan.Rule,
 		RouteReason: plan.Reason,
 	}}
 
-	if model.Auto == nil && served != model.Name {
+	if served != model.Name {
 		entry.Model.AliasOf = served
 	}
 
@@ -178,10 +174,6 @@ func (catalog *Catalog) entry(ctx context.Context, view *decide.View, audience *
 		}
 	}
 
-	if model.Auto != nil {
-		catalog.narrow(ctx, view, &entry, model.Auto)
-	}
-
 	return entry
 }
 
@@ -189,7 +181,7 @@ func (catalog *Catalog) entry(ctx context.Context, view *decide.View, audience *
 // description and the vendor a name shows: its own, and the ones of the
 // model that answers it where it has none.
 func (catalog *Catalog) described(model config.Model, served string) config.Model {
-	if model.Auto != nil || served == model.Name {
+	if served == model.Name {
 		return model
 	}
 
@@ -212,29 +204,6 @@ func (catalog *Catalog) described(model config.Model, served string) config.Mode
 	}
 
 	return behind
-}
-
-// narrow makes the entry of an auto model say what holds for every model
-// the name can stand for: the smallest limits, and web search only if all
-// of them have it. A rule for a model the person may not use never picks
-// it, so it doesn't count.
-func (catalog *Catalog) narrow(ctx context.Context, view *decide.View, entry *Entry, auto *config.AutoModel) {
-	for _, rule := range auto.Rules {
-		if !view.Allows(ctx, rule.Model) {
-			continue
-		}
-
-		targets, _ := view.Targets(ctx, rule.Model)
-
-		for index, target := range targets {
-			entry.Model.ContextWindow = smaller(entry.Model.ContextWindow, target.ContextWindow)
-			entry.Model.MaxOutput = smaller(entry.Model.MaxOutput, target.MaxOutput)
-
-			if index == 0 {
-				entry.Model.WebSearch = entry.Model.WebSearch && target.WebSearch
-			}
-		}
-	}
 }
 
 func (catalog *Catalog) configured(upstream, model string) config.UpstreamModel {
@@ -260,21 +229,6 @@ func (catalog *Catalog) shownGroups(model string) []string {
 	}
 
 	return names
-}
-
-func auto(configured *config.AutoModel) *v1alpha1.AutoModel {
-	if configured == nil {
-		return nil
-	}
-
-	described := &v1alpha1.AutoModel{Default: configured.Default}
-	for _, rule := range configured.Rules {
-		described.Rules = append(described.Rules, v1alpha1.AutoRule{
-			Model: rule.Model, MaxPromptBytes: rule.MaxPromptBytes, Tools: rule.Tools, Effort: rule.Effort,
-		})
-	}
-
-	return described
 }
 
 func formats(target route.Target) []string {

@@ -7,4 +7,3 @@ gpt-6.1-sol        mock-bedrock, mock-foundry                    everyone but sa
 gpt-6-luna         mock-bedrock, mock-foundry                    everyone but sales
 decision-1         mock-foundry                                  everyone but sales
 haiku              as claude-haiku-5-5, anthropic, vercel, mock  everyone
-auto                                                             everyone but sales

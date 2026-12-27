@@ -68,7 +68,7 @@ func (resolver *Resolver) Resolve(ctx context.Context, settings *config.Config, 
 		upstream := settings.Upstreams[name]
 
 		for _, model := range settings.Models {
-			if model.Auto != nil || !routed(ctx, model.Name, name) {
+			if !routed(ctx, model.Name, name) {
 				continue
 			}
 

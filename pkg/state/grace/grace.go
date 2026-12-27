@@ -345,10 +345,10 @@ func (store *Store) Fail(ctx context.Context, failure state.Failure) humane.Erro
 	return store.inner.Fail(ctx, failure)
 }
 
-// AutoModel implements state.Store.
-func (store *Store) AutoModel(ctx context.Context, session, auto, proposed string) (string, humane.Error) {
+// SessionModel implements state.Store.
+func (store *Store) SessionModel(ctx context.Context, session, name, proposed string) (string, humane.Error) {
 	if store.reachable() {
-		if chosen, chooseErr := store.inner.AutoModel(ctx, session, auto, proposed); chooseErr == nil {
+		if chosen, chooseErr := store.inner.SessionModel(ctx, session, name, proposed); chooseErr == nil {
 			return chosen, nil
 		}
 	}

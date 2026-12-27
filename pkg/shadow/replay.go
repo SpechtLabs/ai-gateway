@@ -153,8 +153,8 @@ func (store *fixedStore) Settle(_ context.Context, settlement state.Settlement) 
 	return nil
 }
 
-// AutoModel implements state.Store. The live gateway already chose.
-func (store *fixedStore) AutoModel(_ context.Context, _, _, proposed string) (string, humane.Error) {
+// SessionModel implements state.Store. The live gateway already chose.
+func (store *fixedStore) SessionModel(_ context.Context, _, _, proposed string) (string, humane.Error) {
 	if store.copied.Event.Model != "" {
 		return store.copied.Event.Model, nil
 	}

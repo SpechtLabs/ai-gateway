@@ -386,6 +386,7 @@ The router prefers an upstream that speaks the client's format. Translation is t
 **Automatic prompt caching.** OpenAI clients don't set Anthropic's cache markers, so a translated Claude request would pay full price every turn. The gateway adds markers when it translates, with a 5 minute lifetime, as LiteLLM can. It leaves requests from native Anthropic clients alone.
 
 **Auto models (D21).** LiteLLM can offer models that pick the real one by how hard the prompt looks, and the example config has two. Here an auto model is a list of real models and a rule. The choice is made once per session, because switching models loses the cache and the reasoning. Access, budgets and retention apply to the chosen model. The first version uses simple rules such as prompt length and tools, with no extra model call.
+Removed before release 0.1: a choice by the first request alone never moves a session to a stronger model when it gets hard, and no auto model is better than a bad one.
 
 ## Providers
 
@@ -971,7 +972,7 @@ You settled D16, D20 and D23 yourself and accepted the rest of D1 to D25 as reco
 | D18 | Fable on Bedrock alone? | Yes, because AWS rejects the call itself. The price is no failover for Fable |
 | D19 | What may someone in no granted group use? | Everything except Fable and Daybreak |
 | D20 | Support Oracle Cloud? | Yes, at low priority, in the last milestone |
-| D21 | Keep the auto models? | Yes, with simple rules, after the core works |
+| D21 | Keep the auto models? | No. Built with simple rules, then removed before release 0.1 until there is a better design |
 | D22 | Turn off encryption of Codex sub-agent messages? | Yes, if S1 confirms that both providers accept it. It removes the cause instead of repairing it |
 | D23 | Do we need SCIM? | Yes, reversed: users and groups arrive by SCIM, so that group access needs no new app role. Roles in the token keep working, and a request sees both |
 | D24 | Web server? | net/http. Gin would be fast enough but adds nothing here |
@@ -994,7 +995,7 @@ Each one ends in something you can run.
 | M3 | Responses and Chat, Foundry, Vercel, sealing, failover, routing by quota | A Codex session that started on Bedrock continues on Foundry after a forced outage, and the same the other way round. The test covers tool calls, subagents and a compacted session. No request is refused for its encrypted content, and no session gets stuck. With an artificially small Bedrock quota, the overflow goes to Azure with fewer than 0.1% 429s |
 | M4 | Sigil policies, secret detection in `flag` mode, then enforcement | An old Claude Code gets the update message, a planted secret is reported, and with enforcement on it never leaves |
 | M5 | Shadow mode and comparison report, with two versions in compose | A planted cost bug shows up in the report, and live budgets stay untouched |
-| M6 | Translation in all six directions, automatic prompt caching, System One, auto models | Conversion tests pass, with recorded streams |
+| M6 | Translation in all six directions, automatic prompt caching, System One | Conversion tests pass, with recorded streams |
 | M7 | Web search interception | Claude Code and Codex search the web through Bedrock and Chat Completions models |
 | M8 | Usage API, UI | A user finds one expensive session by search |
 | M9 | Google Cloud: region, Terraform, federated logins, rollout on Cloud Run, then load and failure tests there | No static provider keys except Vercel. Latency targets hold at twice the expected peak |
@@ -1015,7 +1016,7 @@ Every test in the repository runs against the mock provider, the mock issuer and
 | M3 | E2E: a session kept the way Codex keeps it, with tool calls and a compaction, survives the outage of either mock provider, each of which refuses the other's encrypted content. The Bedrock quota fills first and the rest goes to Foundry | Real encrypted reasoning and real quotas (S1, S2, S3, S5, S16) |
 | M4 | E2E: an old Claude Code is told to update, and a planted secret never leaves | Real traffic in `flag` mode, to see which detectors are quiet enough to enforce |
 | M5 | E2E: the same version shows no difference and charges nobody, and a planted cost bug shows up in the report | What mirroring costs the live version (S9) |
-| M6 | Golden and fuzz tests for all six directions, on streams written from the providers' documentation. E2E: translation with tools, System One and auto models | Streams recorded from real providers, and the fields that name another model (S15) |
+| M6 | Golden and fuzz tests for all six directions, on streams written from the providers' documentation. E2E: translation with tools and System One | Streams recorded from real providers, and the fields that name another model (S15) |
 | M7 | E2E: a search through the fake search service | AgentCore (S12) |
 | M8 | E2E: the usage API finds the expensive session, says whose failure a failed request was, and counts refusals by code. `mise run db:scale` measured the queries on 49 million events | Nothing |
 | M9 | `tofu validate` and `tofu test` with fake providers, `kubeconform` on the Kubernetes files, and `mise run test:rollout`, which runs the rollout script against programs that only record how they were called | Everything on Google Cloud: the first `tofu apply`, the logins without keys (S7, S11), streams during a deploy (S6), the rollout script, which has never run there, and the latency at twice the expected peak |

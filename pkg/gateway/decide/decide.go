@@ -381,58 +381,6 @@ func (view *View) alternative(ctx context.Context) string {
 	return "Try again in a few minutes."
 }
 
-// Facts are what an auto model can look at.
-type Facts struct {
-	// PromptBytes is the size of the request.
-	PromptBytes int64
-
-	// Tools is set when the request offers tools.
-	Tools bool
-
-	// Effort is the effort the request asks for, or empty.
-	Effort string
-}
-
-// Auto proposes the real model for an auto model. The second result is false
-// for every other name.
-func (view *View) Auto(ctx context.Context, name string, facts Facts) (string, bool) {
-	model, _, isAuto := view.Pick(ctx, name, facts)
-
-	return model, isAuto
-}
-
-// Pick is Auto, and says which rule picked with the facts it used.
-func (view *View) Pick(ctx context.Context, name string, facts Facts) (string, state.Reason, bool) {
-	model, exists := view.decider.models[view.Resolve(ctx, name)]
-	if !exists || model.Auto == nil {
-		return "", state.Reason{}, false
-	}
-
-	for index, rule := range model.Auto.Rules {
-		fits := (rule.MaxPromptBytes == 0 || facts.PromptBytes <= rule.MaxPromptBytes) && (rule.Tools == nil || *rule.Tools == facts.Tools) &&
-			(len(rule.Effort) == 0 || slices.Contains(rule.Effort, facts.Effort))
-		if fits && view.granted.Allows(rule.Model) {
-			return rule.Model, state.Reason{Code: state.ReasonAutoRule, Name: rule.Model, Number: int64(index + 1), Used: facts.PromptBytes, Detail: facts.words()}, true
-		}
-	}
-
-	return model.Auto.Default, state.Reason{Code: state.ReasonAutoDefault, Name: model.Auto.Default}, true
-}
-
-// words lists the facts besides the size, separated by commas.
-func (facts Facts) words() string {
-	switch {
-	case facts.Tools && facts.Effort != "":
-		return "tools,effort " + facts.Effort
-	case facts.Tools:
-		return "tools"
-	case facts.Effort != "":
-		return "no tools,effort " + facts.Effort
-	default:
-		return "no tools"
-	}
-}
-
 // checkModel refuses a model that doesn't exist or isn't granted. The name
 // is what the caller asked for, and the model is the one that answers.
 func (view *View) checkModel(ctx context.Context, asked, model string) *Refusal {

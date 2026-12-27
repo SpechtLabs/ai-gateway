@@ -100,7 +100,7 @@ type entry struct {
 func catalog() []entry {
 	return []entry{
 		{Name: "model", Kind: KindText, Description: "The model that answered", Example: `model contains "opus"`, request: "{}model", hourly: true},
-		{Name: "requested_model", Kind: KindText, Description: "The name the client sent, such as an alias", Example: `requested_model == "auto"`, request: "{}requested_model"},
+		{Name: "requested_model", Kind: KindText, Description: "The name the client sent, such as an alias", Example: `requested_model == "sonnet"`, request: "{}requested_model"},
 		{Name: "upstream", Kind: KindText, Description: "The provider that ran it", Example: `upstream == "bedrock"`, request: "{}upstream", hourly: true},
 		{Name: "client", Kind: KindText, Description: "The program that sent it", Example: `client in ["codex", "claude-code"]`, request: "{}client", session: "session.client", hourly: true},
 		{Name: "client_version", Kind: KindText, Description: "The version of that program", Example: `client_version startswith "2.1"`, request: "{}client_version"},

@@ -220,9 +220,7 @@ export function decisionOf(event: UsageEvent): Decision {
   const renamed =
     event.requestedModel === event.model
       ? undefined
-      : event.requestedModel === "auto"
-        ? reason("auto_rule", `Rule 1 of the automatic model picked "${event.model}": the request has 812340 bytes.`)
-        : reason("alias", `The rule at models/main.sigil:18 (short_name) answers the name with "${event.model}".`);
+      : reason("alias", `The rule at models/main.sigil:18 (short_name) answers the name with "${event.model}".`);
 
   const reserved = Math.max(event.costMicros * 3, 250_000);
   return {

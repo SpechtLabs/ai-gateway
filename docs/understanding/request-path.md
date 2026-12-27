@@ -54,7 +54,7 @@ sequenceDiagram
 
 1. **Verify the token.** Signature, issuer, audience, expiry and age are checked against keys the replica holds in memory. A request under another host name than `server.publicURL` is refused before that, with status 421.
 1. **Read the body.** The gateway finds the fields it needs, such as `model`, `stream` and the tools, without decoding the whole JSON document. A replica bounds the bodies it holds at once and answers 503 above that.
-1. **Resolve the model.** A name that the models policy answers with `serve` becomes the model that answers. An auto model becomes a real one, chosen by the first request of the session and kept for all later ones, because another model would lose the cache and the reasoning.
+1. **Resolve the model.** A name that the models policy answers with `serve` becomes the model that answers. A session keeps the model its name stood for when it started, because another model would lose the cache and the reasoning.
 1. **Evaluate the request policy.** A [Sigil](https://github.com/spechtlabs/sigil) policy sees the user's groups, the client and its version, the model, and the headers that can't carry a credential. It never sees the prompt. If the policy fails to evaluate, the request is refused: a broken rule must not open the gateway. The steps below ask policies of other kinds, and [the reference](../reference/policies.md#the-kinds) lists all eight.
 1. **Check model access,** for the model and for every other model the request names, such as an advisor or a fallback. The access policy says which model groups the person has.
 1. **Rule out upstreams.** The models policy names the upstreams of the model in order, with the requirements about retention and residency. Those that break a requirement are dropped, and so are those whose format the translation policy doesn't let the client's format reach. If none is left, the request ends here with a message that says why.
@@ -64,7 +64,7 @@ sequenceDiagram
 1. **Call and stream.** The provider's bytes go to the client as they arrive. If the call fails before the first byte reached the client, the next upstream of the route is tried.
 1. **Settle.** After the last byte, a second script charges the cost, frees the slot and appends the usage event, all at once.
 
-Steps 1 to 6 touch nothing but memory, the evaluation of the policies included, with one exception: a request for an auto model asks Redis which real model its session got.
+Steps 1 to 6 touch nothing but memory, the evaluation of the policies included, with one exception: a request for a name that a `serve` rule answers asks Redis which model its session got.
 The gateway never asks Postgres or a provider's catalog while a request waits.
 Prices, proofs, limits and blocked users reach each replica as one snapshot that the workers publish to Redis.
 
@@ -115,9 +115,6 @@ The tables show each sentence in its general form.
 | --- | --- |
 | `alias` | A rule answers the name with another model. |
 | `alias_session` | The session keeps the model its name stood for when it started. |
-| `auto_rule` | A rule of the automatic model picked the model, from the size of the request, its tools and its effort. |
-| `auto_default` | No rule of the automatic model fit, so its default ran. |
-| `auto_session` | The session keeps the model the automatic model picked for it earlier. |
 
 ### What let the person use it
 

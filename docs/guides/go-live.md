@@ -67,4 +67,3 @@ From here on every change goes out as a [rollout](rollout.md), with a shadow run
 
 - Oracle Cloud, until the first groups work on the other providers.
 - Enforcing secret detection for everyone. Run the detectors in `flag` mode for the first weeks and enforce the quiet ones.
-- The auto models, which pick a model by simpler facts than LiteLLM's router does. Offer the real models first and add `auto` when someone asks.

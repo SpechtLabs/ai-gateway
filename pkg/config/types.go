@@ -690,37 +690,8 @@ type Model struct {
 	// the provider requires one.
 	DefaultMaxOutput int64 `mapstructure:"defaultMaxOutput"`
 
-	// Auto makes this a name that stands for one of several models.
-	Auto *AutoModel `mapstructure:"auto"`
-
 	// Metadata is for tools that read the model list. The gateway ignores it.
 	Metadata map[string]any `mapstructure:"metadata"`
-}
-
-// AutoModel picks a real model once per session. The first rule that matches
-// wins.
-type AutoModel struct {
-	// Rules are tried in order.
-	Rules []AutoRule `mapstructure:"rules"`
-
-	// Default is the model when no rule matches.
-	Default string `mapstructure:"default"`
-}
-
-// AutoRule picks a model by simple facts of the session's first request.
-type AutoRule struct {
-	// Model is the real model.
-	Model string `mapstructure:"model"`
-
-	// MaxPromptBytes matches requests up to this size. 0 matches any.
-	MaxPromptBytes int64 `mapstructure:"maxPromptBytes"`
-
-	// Tools matches requests with tools if true, without if false.
-	Tools *bool `mapstructure:"tools"`
-
-	// Effort matches requests that ask for one of these efforts, such as
-	// `[high, xhigh, max]`. Empty matches any.
-	Effort []string `mapstructure:"effort"`
 }
 
 // Admin configures the `admin` role.

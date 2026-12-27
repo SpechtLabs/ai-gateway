@@ -35,8 +35,7 @@ match model.name {
 }
 
 // listing is a gateway whose lists have everything in them: a model with
-// tiers, a name for another model that is listed and one that isn't, and
-// an auto model over a large and a small model.
+// tiers, and a name for another model that is listed and one that isn't.
 func listing() *fleet {
 	yes, no, cheap, dear := true, false, 1.0, 2.0
 
@@ -59,8 +58,6 @@ func listing() *fleet {
 		settings.Models = []config.Model{
 			{Name: "claude-opus-5-5", DisplayName: "Opus", Metadata: map[string]any{"tool": map[string]any{"tier": "best"}}},
 			{Name: "small"}, {Name: "mystery"},
-			{Name: "auto", Auto: &config.AutoModel{Default: "claude-opus-5-5", Rules: []config.AutoRule{{Model: "small", MaxPromptBytes: 4000}}}},
-			{Name: "auto-small", Auto: &config.AutoModel{Default: "small", Rules: []config.AutoRule{{Model: "claude-opus-5-5", Effort: []string{"max"}}}}},
 			// Names a rule answers with another model. `opus` works as
 			// well and is in no list, because it has no entry here.
 			{Name: "opus-long", DisplayName: "Opus for long sessions", Metadata: map[string]any{"tool": map[string]any{"context": "1m"}}},
@@ -114,7 +111,7 @@ func TestAliasesAreListed(t *testing.T) {
 		{
 			name: "OpenAI's list", fleet: engineer(listing()), path: "/v1/models", names: "data.#.id",
 			want: map[string]string{
-				"data.#.id":                              `["claude-opus-5-5","small","mystery","auto","auto-small","opus-long","tiny"]`,
+				"data.#.id":                              `["claude-opus-5-5","small","mystery","opus-long","tiny"]`,
 				`data.#(id=="opus-long").alias_of`:       "claude-opus-5-5",
 				`data.#(id=="opus-long").display_name`:   "Opus for long sessions",
 				`data.#(id=="opus-long").context_window`: "1000000",
@@ -162,7 +159,7 @@ func TestAliasesAreListed(t *testing.T) {
 		{
 			// Without the group, the large model and its alias are gone.
 			name: "somebody without the model", fleet: listing(), path: "/v1/models",
-			want: map[string]string{"data.#.id": `["small","mystery","auto-small","tiny"]`},
+			want: map[string]string{"data.#.id": `["small","mystery","tiny"]`},
 		},
 	}
 
@@ -226,54 +223,5 @@ func TestModelInfoSaysWhatIsKnown(t *testing.T) {
 		if strings.Contains(body, "vendor/") {
 			t.Errorf("%s names what the provider is sent: %s", path, body)
 		}
-	}
-}
-
-// A client sizes its requests by what the list says about `auto`, and the
-// name can stand for any of its models. So the list has the smallest limit
-// of all of them, and an ability only if every one has it. A model the
-// person may not use is never picked, and doesn't count.
-func TestAutoModelsShowTheirSmallestModel(t *testing.T) {
-	t.Parallel()
-
-	engineer := listing()
-	engineer.verifier.Principals["eva"] = principalOf("test:eva", "engineering")
-
-	cases := []struct {
-		name  string
-		fleet *fleet
-		model string
-		want  map[string]string
-	}{
-		{name: "the default is the large one", fleet: engineer, model: "auto", want: map[string]string{
-			"context_window": "200000", "max_output_tokens": "8000", "supports_vision": "false", "supports_reasoning": "false",
-			"supports_function_calling": "true", "supports_pdf_input": "", "input_modalities": `["text"]`,
-			// The price is the default's: the list has room for one.
-			"input_cost_per_token_above_200k_tokens": "0.000002",
-		}},
-		{name: "the default is the small one", fleet: engineer, model: "auto-small", want: map[string]string{
-			"context_window": "200000", "max_output_tokens": "8000", "supports_vision": "false", "supports_function_calling": "true",
-		}},
-		{name: "a rule for a model the person may not use", fleet: listing(), model: "auto-small", want: map[string]string{
-			"context_window": "200000", "max_output_tokens": "8000", "supports_vision": "false", "supports_reasoning": "false",
-		}},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			info := gjson.Get(tc.fleet.list(t, "/model/info", nil), `data.#(model_name=="`+tc.model+`").model_info`)
-			for name, want := range tc.want {
-				if got := info.Get(name).String(); got != want {
-					t.Errorf("%s = %q, want %q in %s", name, got, want, info.Raw)
-				}
-			}
-		})
-	}
-
-	listed := gjson.Get(engineer.list(t, "/v1/models", nil), `data.#(id=="auto")`)
-	if listed.Get("context_window").Int() != 200_000 || listed.Get("max_output_tokens").Int() != 8_000 {
-		t.Errorf("/v1/models says %s about auto", listed.Raw)
 	}
 }

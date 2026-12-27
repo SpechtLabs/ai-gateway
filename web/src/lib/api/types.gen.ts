@@ -281,8 +281,6 @@ export interface Model {
   everyone?: boolean;
   /** GrantedTo are the groups of people who may use the model. */
   grantedTo?: string[];
-  /** Auto is set for a name that stands for one of several models. */
-  auto?: AutoModel;
   /** ContextWindow is in tokens. 0 means unknown. */
   contextWindow?: number;
   /** MaxOutput is in tokens. 0 means unknown. */
@@ -303,26 +301,6 @@ export interface Model {
   routeReason?: string;
   /** Metadata is passed on from the configuration. */
   metadata?: Record<string, unknown>;
-}
-
-/** AutoModel describes how a name picks its model, once per session. */
-export interface AutoModel {
-  /** Rules are tried in order. */
-  rules?: AutoRule[];
-  /** Default is the model when no rule matches. */
-  default: string;
-}
-
-/** AutoRule picks a model by facts of a session's first request. */
-export interface AutoRule {
-  /** Model is the model the rule picks. */
-  model: string;
-  /** MaxPromptBytes matches requests up to this size. 0 matches any. */
-  maxPromptBytes?: number;
-  /** Tools matches requests with tools if true, without if false. */
-  tools?: boolean;
-  /** Effort matches requests that ask for one of these efforts. */
-  effort?: string[];
 }
 
 /** ModelPrice is in US dollars per million tokens. */
@@ -1339,7 +1317,6 @@ export const arrayFields: ReadonlySet<string> = new Set([
   "changed",
   "changes",
   "differences",
-  "effort",
   "events",
   "examples",
   "failovers",
@@ -1356,7 +1333,6 @@ export const arrayFields: ReadonlySet<string> = new Set([
   "refusals",
   "removed",
   "route",
-  "rules",
   "scopes",
   "secrets",
   "servers",

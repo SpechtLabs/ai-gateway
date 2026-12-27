@@ -92,11 +92,11 @@ type Rules interface {
 	Check(ctx context.Context, facts Facts) (findings []state.Finding, denied, failed humane.Error)
 }
 
-// AutoModels remembers which model an auto model stands for in a session.
-type AutoModels interface {
-	// AutoModel returns the model of the session, and stores the proposed
+// SessionModels remembers which model a name stands for in a session.
+type SessionModels interface {
+	// SessionModel returns the model of the session, and stores the proposed
 	// one if there is none yet.
-	AutoModel(ctx context.Context, session, auto, proposed string) (string, humane.Error)
+	SessionModel(ctx context.Context, session, name, proposed string) (string, humane.Error)
 }
 
 // Handler serves the inference API.
@@ -105,7 +105,7 @@ type Handler struct {
 	decider  *decide.Decider
 	executor *execute.Executor
 	rules    Rules
-	autos    AutoModels
+	pinned   SessionModels
 	bodies   *bodies
 	host     string
 
@@ -141,9 +141,9 @@ func WithRules(rules Rules) Option {
 	return func(handler *Handler) { handler.rules = rules }
 }
 
-// WithAutoModels remembers the choices of auto models.
-func WithAutoModels(autos AutoModels) Option {
-	return func(handler *Handler) { handler.autos = autos }
+// WithSessionModels remembers which model a name stands for in a session.
+func WithSessionModels(pinned SessionModels) Option {
+	return func(handler *Handler) { handler.pinned = pinned }
 }
 
 // WithPublicURL refuses requests for other host names. Old revisions with an

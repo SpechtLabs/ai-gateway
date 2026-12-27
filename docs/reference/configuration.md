@@ -465,7 +465,6 @@ A short name, a name that moves with each release, or the name of a retired mode
 | `models[].description` | string | One sentence about what the model is good for, shown in the model hub and in the pickers |
 | `models[].vendor` | string | Who made it. Empty guesses from the name |
 | `models[].defaultMaxOutput` | number | Used when a translated request has no limit and the provider requires one |
-| `models[].auto` | object | Makes this a name that picks a real model once per session: `default`, and `rules` with `model`, `maxPromptBytes`, `tools` and `effort`. The first rule that fits wins |
 | `models[].metadata` | map | Any keys, returned by the model lists for tools that read them. The gateway reads `priority`, `defaultFor` and `codex` when it builds the list for Codex |
 | `clients.gateway` | string | The address the gateway tells programs to use. Empty uses `server.publicURL` |
 | `clients.codex.catalog` | string | Path of the `models.json` of the Codex release you support, from `codex debug models --bundled` |

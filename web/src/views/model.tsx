@@ -12,14 +12,14 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { LineDisc, ModelSwatch } from "@/components/values";
+import { LineDisc } from "@/components/values";
 import { withParams } from "@/lib/api/client";
 import { useApi } from "@/lib/api/hooks";
-import type { AutoModel, Discovery, Model, ModelList, ModelPrice, UsageSummary } from "@/lib/api/types.gen";
+import type { Discovery, Model, ModelList, ModelPrice, UsageSummary } from "@/lib/api/types.gen";
 import { both, equals, since } from "@/lib/filter/language";
 import { compact, count, dayLabel, duration, money, percent } from "@/lib/format";
 import { type Availability, availability, formatNames, rate, requestCost } from "@/lib/models";
-import { modelHref, searchHref } from "@/lib/navigation";
+import { searchHref } from "@/lib/navigation";
 import { claudeCode, codex, curl, gatewayOf, python } from "@/lib/snippets";
 import { rangeOf } from "@/lib/url-state";
 import { useNow } from "@/lib/use-now";
@@ -59,7 +59,7 @@ export function ModelView() {
           <code className="font-mono text-foreground">{name}</code> is another name for this model.
         </p>
       )}
-      <Details model={model} all={models.data.items} now={now} />
+      <Details model={model} now={now} />
     </>
   );
 }
@@ -71,7 +71,7 @@ const statusLead: Record<Availability, string> = {
   down: "It doesn't answer right now: every provider that runs it failed. The gateway keeps trying.",
 };
 
-function Details({ model, all, now }: { model: Model; all: Model[]; now: number }) {
+function Details({ model, now }: { model: Model; now: number }) {
   const state = availability(model, now);
   return (
     <>
@@ -85,9 +85,7 @@ function Details({ model, all, now }: { model: Model; all: Model[]; now: number 
         }
         lead={
           <span className={state === "down" ? "text-critical" : state === "degraded" ? "text-warning" : undefined}>
-            {model.auto && state === "open"
-              ? "A router: it picks one of several models for each conversation."
-              : statusLead[state]}
+            {statusLead[state]}
           </span>
         }
         description={model.description}
@@ -101,7 +99,7 @@ function Details({ model, all, now }: { model: Model; all: Model[]; now: number 
           </span>
         </Row>
         {model.aliases?.length ? <Row name="Also answers to">{model.aliases.join(", ")}</Row> : null}
-        {!model.auto && <Row name="Made by">{model.vendor || "Not stated"}</Row>}
+        <Row name="Made by">{model.vendor || "Not stated"}</Row>
         {model.retires && (
           <Row name="Retires">
             <Badge variant="warning">
@@ -115,69 +113,56 @@ function Details({ model, all, now }: { model: Model; all: Model[]; now: number 
 
       {!model.allowed && <Locked model={model} />}
 
-      {model.auto ? (
-        <Section
-          title="How it picks"
-          description="The first request of a conversation decides. Later requests stay with that model, so that what it has already read can be reused."
-        >
-          <AutoRules auto={model.auto} all={all} />
-        </Section>
-      ) : (
-        <Section
-          title="Where it runs"
-          description={
-            (model.route?.length ?? 0) > 1
-              ? "Requests go to the first provider. When it fails or its quota is full, the gateway moves on to the next without you noticing."
-              : "One provider runs this model, so nothing takes over when it fails."
-          }
-        >
-          <RouteRail route={model.route ?? []} now={now} model={model.name} />
-        </Section>
-      )}
+      <Section
+        title="Where it runs"
+        description={
+          (model.route?.length ?? 0) > 1
+            ? "Requests go to the first provider. When it fails or its quota is full, the gateway moves on to the next without you noticing."
+            : "One provider runs this model, so nothing takes over when it fails."
+        }
+      >
+        <RouteRail route={model.route ?? []} now={now} model={model.name} />
+      </Section>
 
-      {!model.auto && (
-        <div className="grid gap-10 xl:grid-cols-2">
-          <Section title="What it can do">
-            <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2">
-              <Row name="Reads up to">
-                {model.contextWindow ? `${count(model.contextWindow)} tokens at once` : "Not stated"}
-              </Row>
-              <Row name="Longest answer">{model.maxOutput ? `${count(model.maxOutput)} tokens` : "Not stated"}</Row>
-              <Row name="Web search">{model.webSearch ? "Yes, through the provider or the gateway" : "No"}</Row>
-              <Row name="Open to">
-                {model.everyone
-                  ? "Everyone who can sign in"
-                  : model.grantedTo?.length
-                    ? `The groups ${model.grantedTo.join(", ")}`
-                    : "Nobody yet"}
-              </Row>
-              <Row name="Formats">
-                <ul className="space-y-1">
-                  {(model.formats ?? []).map((format, index) => (
-                    <li key={format}>
-                      <code className="font-mono text-sm">{formatNames[format]?.path ?? format}</code>{" "}
-                      <span className="text-muted-foreground">
-                        {index === 0 ? "its own" : "translated by the gateway"}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </Row>
-            </dl>
+      <div className="grid gap-10 xl:grid-cols-2">
+        <Section title="What it can do">
+          <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2">
+            <Row name="Reads up to">
+              {model.contextWindow ? `${count(model.contextWindow)} tokens at once` : "Not stated"}
+            </Row>
+            <Row name="Longest answer">{model.maxOutput ? `${count(model.maxOutput)} tokens` : "Not stated"}</Row>
+            <Row name="Web search">{model.webSearch ? "Yes, through the provider or the gateway" : "No"}</Row>
+            <Row name="Open to">
+              {model.everyone
+                ? "Everyone who can sign in"
+                : model.grantedTo?.length
+                  ? `The groups ${model.grantedTo.join(", ")}`
+                  : "Nobody yet"}
+            </Row>
+            <Row name="Formats">
+              <ul className="space-y-1">
+                {(model.formats ?? []).map((format, index) => (
+                  <li key={format}>
+                    <code className="font-mono text-sm">{formatNames[format]?.path ?? format}</code>{" "}
+                    <span className="text-muted-foreground">
+                      {index === 0 ? "its own" : "translated by the gateway"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Row>
+          </dl>
+        </Section>
+        {model.price ? (
+          <Section title="What it costs" description="US dollars for a million tokens, as your budget counts them.">
+            <Price price={model.price} />
           </Section>
-          {model.price ? (
-            <Section title="What it costs" description="US dollars for a million tokens, as your budget counts them.">
-              <Price price={model.price} />
-            </Section>
-          ) : (
-            <Section title="What it costs">
-              <p className="text-muted-foreground">
-                No price is configured, so requests to it cost your budget nothing.
-              </p>
-            </Section>
-          )}
-        </div>
-      )}
+        ) : (
+          <Section title="What it costs">
+            <p className="text-muted-foreground">No price is configured, so requests to it cost your budget nothing.</p>
+          </Section>
+        )}
+      </div>
 
       <YourUsage model={model} now={now} />
       {model.allowed && <UseIt model={model} />}
@@ -216,39 +201,6 @@ function Locked({ model }: { model: Model }) {
         </p>
       </div>
     </div>
-  );
-}
-
-function AutoRules({ auto, all }: { auto: AutoModel; all: Model[] }) {
-  const label = (name: string) => all.find((item) => item.name === name)?.displayName || name;
-  const rules = auto.rules ?? [];
-  return (
-    <ol className="max-w-3xl">
-      {rules.map((rule) => {
-        const when = [
-          rule.maxPromptBytes !== undefined && `the prompt is shorter than ${compact(rule.maxPromptBytes)} bytes`,
-          rule.tools === true && "it brings tools",
-          rule.tools === false && "it brings no tools",
-          rule.effort?.length && `the effort is ${rule.effort.join(" or ")}`,
-        ].filter(Boolean);
-        return (
-          <li key={JSON.stringify(rule)} className="grid gap-x-6 border-b py-3 sm:grid-cols-[minmax(0,1fr)_16rem]">
-            <span>When {when.join(" and ") || "anything is asked"}</span>
-            <Link href={modelHref(rule.model)} className="link font-bold">
-              <ModelSwatch model={rule.model} />
-              {label(rule.model)}
-            </Link>
-          </li>
-        );
-      })}
-      <li className="grid gap-x-6 py-3 sm:grid-cols-[minmax(0,1fr)_16rem]">
-        <span>{rules.length ? "In every other case" : "Always"}</span>
-        <Link href={modelHref(auto.default)} className="link font-bold">
-          <ModelSwatch model={auto.default} />
-          {label(auto.default)}
-        </Link>
-      </li>
-    </ol>
   );
 }
 

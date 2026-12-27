@@ -17,9 +17,7 @@ type Offer struct {
 	Groups []string
 
 	// Target is the first upstream that serves it. It is empty if no route
-	// leads anywhere. For an auto model it is the one of its default, with
-	// what holds for every model the name can stand for: the smallest
-	// limits, and an ability only if all of them have it.
+	// leads anywhere.
 	Target route.Target
 
 	// AliasOf is the model that answers a name which a `serve` rule
@@ -63,30 +61,9 @@ func (view *View) Offers(ctx context.Context) []Offer {
 
 // shown returns what the lists say about a model's upstream.
 func (view *View) shown(ctx context.Context, model config.Model) route.Target {
-	if model.Auto == nil {
-		target, _ := view.first(ctx, model.Name)
+	target, _ := view.first(ctx, model.Name)
 
-		return target
-	}
-
-	shown, routed := view.first(ctx, model.Auto.Default)
-	if !routed {
-		return route.Target{}
-	}
-
-	for _, rule := range model.Auto.Rules {
-		// A rule for a model the person may not use never picks it.
-		other, reachable := view.first(ctx, rule.Model)
-		if !reachable || !view.granted.Allows(rule.Model) {
-			continue
-		}
-
-		shown.ContextWindow, shown.MaxOutput = Smaller(shown.ContextWindow, other.ContextWindow), Smaller(shown.MaxOutput, other.MaxOutput)
-		shown.WebSearch = shown.WebSearch && other.WebSearch
-		shown.Abilities = shown.Abilities.With(other.Abilities)
-	}
-
-	return shown
+	return target
 }
 
 // Targets returns the upstreams the rules route a name to for the person,
@@ -122,17 +99,12 @@ func Smaller(left, right int64) int64 {
 }
 
 // Models returns the models the person may use, in the configured order.
-// What counts is the model that answers: the default of an auto model, and
-// the model a `serve` rule answers a name with. A name whose rules can't
+// What counts is the model that answers: the model a `serve` rule answers
+// a name with. A name whose rules can't
 // be evaluated is left out.
 func (view *View) Models(ctx context.Context) []config.Model {
 	return slices.DeleteFunc(slices.Clone(view.decider.settings.Models), func(model config.Model) bool {
-		name := model.Name
-		if model.Auto != nil {
-			name = model.Auto.Default
-		}
-
-		plan, planErr := view.Plan(ctx, name)
+		plan, planErr := view.Plan(ctx, model.Name)
 		if planErr != nil {
 			return true
 		}

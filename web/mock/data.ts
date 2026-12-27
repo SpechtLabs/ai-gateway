@@ -138,21 +138,6 @@ export function modelsFor(role: string, everything: boolean, now: number): Model
       route,
     };
   });
-  list.push({
-    name: "auto",
-    displayName: "Auto",
-    description: "Picks a model by the first request of a conversation, and stays with it.",
-    allowed: true,
-    everyone: true,
-    auto: {
-      default: "claude-sonnet-5-5",
-      rules: [
-        { model: "claude-haiku-5-5", maxPromptBytes: 2_000, tools: false },
-        { model: "claude-opus-5-5", effort: ["high", "xhigh", "max"] },
-      ],
-    },
-    formats: ["messages", "responses", "chat"],
-  });
   // An alias that the operator lists as an entry of its own. It carries what its model has.
   const sonnet = list.find(({ name }) => name === "claude-sonnet-5-5");
   if (sonnet) list.push({ ...sonnet, name: "sonnet", displayName: "sonnet", aliases: undefined, aliasOf: sonnet.name });

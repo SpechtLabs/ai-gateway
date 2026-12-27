@@ -16,7 +16,8 @@ Run the [shadow comparison](rollout.md) or [a trial beside LiteLLM](trial-beside
 A client that speaks one of the three API formats and signs in with a token of your identity provider needs a new address and nothing else.
 A setup tool that was written against LiteLLM is another matter: it keeps the parts below and loses [the ones after them](#what-clients-lose).
 
-- The same model names. `docs/config.example.yaml` and the example policies offer every name of the LiteLLM configuration they were written from, the two short names and the two automatic models included.
+- The same model names. `docs/config.example.yaml` and the example policies offer every name of the LiteLLM configuration they were written from, the two short names included.
+  The two automatic models are not offered, see [what isn't equal yet](#what-isnt-equal-yet).
 - The same paths, with and without `/v1`: `/v1/messages`, `/messages`, `/v1/responses`, `/responses`, `/v1/chat/completions`, `/chat/completions`, `/v1/models` and `/models`.
 - The model lists that setup tools read: `GET /model/info`, `GET /v1/model/info` and `GET /model_group/info`, with the fields in the table below.
 - Your own keys in `model_info`. Whatever you write under `metadata` of a model appears there as you nested it. A tool that reads its settings from a key of its own, such as `model_info.acme.priority`, needs them under that key in your configuration, as in the example below. The gateway doesn't know any tool's key and adds none.
@@ -54,8 +55,6 @@ match model.name {
 | `input_modalities` | `text`, plus `image` and `pdf` where they apply |
 | `mode`, `display_name`, `access_groups`, `alias_of` | `chat` or `responses`, the name for people, the model groups the model belongs to, and the model behind a name that a rule answers with `serve` |
 
-An automatic model shows the smallest context window and output limit of all the models it can pick, and an ability only when every one of them has it.
-
 ## What clients lose
 
 - Virtual keys. The gateway accepts tokens of your identity provider and of GitHub Actions, and nothing else. A request with an `sk-` key gets a 401 that says API keys don't work here.
@@ -80,7 +79,7 @@ List the paths your tool calls before the switch, and try it against a test gate
 | prices in `model_info` | looked up from the providers' price lists and pinned in the lock file; `price` overrides |
 | `cost_discount_config` | `discount` of the upstream |
 | `access_groups` | `modelGroups`, and rules of the access policy |
-| `auto_router/complexity_router` | `auto` of a model |
+| `auto_router/complexity_router` | Nothing. A `serve` rule can answer the old name with one model |
 | `router_settings` | `failover` |
 | `litellm_jwtauth` | `auth.issuers` |
 | `enforce_rbac` with `user_allowed_roles` | One rule of the access policy per role, and none under `when true` |
@@ -215,7 +214,7 @@ If your pipelines run on your own runners, set `api_allowed_cidrs` as in [Deploy
 
 ## What isn't equal yet
 
-- **Automatic models pick by simpler facts.** LiteLLM's complexity router scores the prompt text. The gateway looks at the size of the first request, whether it offers tools, and the effort the client asks for. Both keep one model for the whole session.
+- **There are no automatic models.** LiteLLM's complexity router picks a model by scoring the prompt text. The gateway has nothing like it yet, because a router that picks badly is worse than none. To keep a name such as `claude-auto` working, answer it with one model in a `serve` rule of the models policy.
 - **Cache points for native Anthropic requests are off by default.** LiteLLM's `enable_anthropic_prompt_caching` adds them. Claude Code sets its own, and requests the gateway translates to Claude get them, so this only matters for scripts that call `/v1/messages` without `cache_control`. For those, set [`promptCache.inject`](../reference/configuration.md#upstreams) on the upstream or the model.
 - **A dedicated Oracle endpoint goes through the Responses API.** Oracle documents the endpoint's OCID as `model` for that API only, so the example lists the model with `formats: [responses]` and the gateway translates other clients.
 - **Grok models without reasoning reject `reasoning_effort`.** The example translation policy drops `reasoning_effort` and `reasoning.effort` for both Oracle upstreams. Narrow the rule with `model.name like "grok-*"` if only some of your models there refuse it.

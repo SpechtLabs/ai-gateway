@@ -416,7 +416,7 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 	found := &handlers{verifier: verifier, people: people, engine: engine, scanner: scanner, mirror: mirror, kept: serving.keeper(keys, logger), denied: refused.NewRecorder(serving.denials, refused.WithRecorderLogger(logger), refused.WithDropped(serving.metrics.RefusalDropped))}
 
 	found.inference = endpoint.New(verifier, decider, execute.New(serving.shared, providers, serving.replica, append(slices.Clone(executing), execute.WithMirror(mirror))...),
-		logger, serving.signals.Tracer, limits, endpoint.WithRules(screening), endpoint.WithAutoModels(serving.shared),
+		logger, serving.signals.Tracer, limits, endpoint.WithRules(screening), endpoint.WithSessionModels(serving.shared),
 		endpoint.WithPublicURL(settings.Server.PublicURL), endpoint.WithMetrics(serving.metrics), endpoint.WithRefusals(serving.refusals),
 		endpoint.WithDiscovery(discoveryOf(settings, serving.version)), endpoint.WithCodexCatalog(catalog),
 		endpoint.WithContent(content.New(settings.Telemetry.Content, content.WithScanner(newScanner(config.Secrets{}, keys)))),
@@ -461,7 +461,7 @@ func (replaying *replaying) handler(store state.Store, caller provider.Provider,
 	mux := http.NewServeMux()
 
 	endpoint.New(replaying.verifier, replaying.decider, execute.New(store, recorded, replaying.replica, options...), silent, noop.NewTracerProvider().Tracer(""),
-		replaying.limits, endpoint.WithRules(replaying.screening), endpoint.WithAutoModels(store), endpoint.WithClock(clock)).Register(mux)
+		replaying.limits, endpoint.WithRules(replaying.screening), endpoint.WithSessionModels(store), endpoint.WithClock(clock)).Register(mux)
 
 	return mux
 }

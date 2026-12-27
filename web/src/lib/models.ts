@@ -27,14 +27,14 @@ export function matches(model: Model, text: string): boolean {
 
 export const otherVendor = "Other";
 
-/** Groups models by who made them, biggest group first. Routers come last. */
+/** Groups models by who made them, biggest group first. Models without a vendor come last. */
 export function byVendor(models: Model[]): { vendor: string; models: Model[] }[] {
   const groups = new Map<string, Model[]>();
   for (const model of models) {
-    const vendor = model.auto ? "Routers" : model.vendor || otherVendor;
+    const vendor = model.vendor || otherVendor;
     groups.set(vendor, [...(groups.get(vendor) ?? []), model]);
   }
-  const last = (vendor: string) => (vendor === "Routers" ? 2 : vendor === otherVendor ? 1 : 0);
+  const last = (vendor: string) => (vendor === otherVendor ? 1 : 0);
   return [...groups.entries()]
     .map(([vendor, list]) => ({ vendor, models: list }))
     .sort(

@@ -2945,10 +2945,6 @@ components:
           type: array
           items:
             type: string
-        auto:
-          description: "Auto is set for a name that stands for one of several models."
-          allOf:
-            - $ref: '#/components/schemas/AutoModel'
         contextWindow:
           description: "ContextWindow is in tokens. 0 means unknown."
           type: integer
@@ -2987,39 +2983,6 @@ components:
           description: "Metadata is passed on from the configuration."
           type: object
           additionalProperties: true
-    AutoModel:
-      description: "AutoModel describes how a name picks its model, once per session."
-      type: object
-      required: [default]
-      properties:
-        rules:
-          description: "Rules are tried in order."
-          type: array
-          items:
-            $ref: '#/components/schemas/AutoRule'
-        default:
-          description: "Default is the model when no rule matches."
-          type: string
-    AutoRule:
-      description: "AutoRule picks a model by facts of a session's first request."
-      type: object
-      required: [model]
-      properties:
-        model:
-          description: "Model is the model the rule picks."
-          type: string
-        maxPromptBytes:
-          description: "MaxPromptBytes matches requests up to this size. 0 matches any."
-          type: integer
-          format: int64
-        tools:
-          description: "Tools matches requests with tools if true, without if false."
-          type: boolean
-        effort:
-          description: "Effort matches requests that ask for one of these efforts."
-          type: array
-          items:
-            type: string
     ModelPrice:
       description: "ModelPrice is in US dollars per million tokens."
       type: object

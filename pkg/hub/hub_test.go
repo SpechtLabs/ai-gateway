@@ -39,7 +39,6 @@ func settings() *config.Config {
 			{Name: "gpt-6.2-sol"},
 			{Name: "unpriced"},
 			{Name: "unrouted-9"},
-			{Name: "auto", Auto: &config.AutoModel{Default: "gpt-6.2-sol", Rules: []config.AutoRule{{Model: "claude-opus-5-5", Effort: []string{"high"}}}}},
 			// Names a rule answers with another model. `opus` and `best`
 			// work as well and have no entry.
 			{Name: "opus-long", DisplayName: "Opus for long sessions", Metadata: map[string]any{"context": "1m"}},
@@ -108,11 +107,11 @@ func TestWhoSeesWhat(t *testing.T) {
 	}{
 		// A name for another model that the list has is listed for the
 		// people who see its model.
-		{name: "the default is everything that isn't restricted", want: "claude-opus-5-5 gpt-6.2-sol unpriced unrouted-9 auto opus-long"},
-		{name: "a restricted model stays hidden from people outside", everything: true, want: "claude-opus-5-5 gpt-6.2-sol unpriced unrouted-9 auto opus-long"},
-		{name: "research has it", principal: identity.Principal{Groups: []string{"research"}}, want: "claude-opus-5-5 claude-fable-5-2 gpt-6.2-sol unpriced unrouted-9 auto opus-long secret-plan"},
+		{name: "the default is everything that isn't restricted", want: "claude-opus-5-5 gpt-6.2-sol unpriced unrouted-9 opus-long"},
+		{name: "a restricted model stays hidden from people outside", everything: true, want: "claude-opus-5-5 gpt-6.2-sol unpriced unrouted-9 opus-long"},
+		{name: "research has it", principal: identity.Principal{Groups: []string{"research"}}, want: "claude-opus-5-5 claude-fable-5-2 gpt-6.2-sol unpriced unrouted-9 opus-long secret-plan"},
 		{name: "sales may use less", principal: identity.Principal{Groups: []string{"sales"}}, want: "claude-opus-5-5 opus-long"},
-		{name: "and sees what it could ask for", principal: identity.Principal{Groups: []string{"sales"}}, everything: true, want: "claude-opus-5-5 gpt-6.2-sol unpriced unrouted-9 auto opus-long"},
+		{name: "and sees what it could ask for", principal: identity.Principal{Groups: []string{"sales"}}, everything: true, want: "claude-opus-5-5 gpt-6.2-sol unpriced unrouted-9 opus-long"},
 	}
 
 	for _, tc := range cases {
@@ -152,8 +151,6 @@ func TestEntries(t *testing.T) {
 			`"aliasOf":"claude-opus-5-5","groups":["claude"],"allowed":true,"everyone":true,"grantedTo":["research","sales"],` +
 			`"contextWindow":200000,"maxOutput":128000,`},
 		{model: "opus-long", want: `"metadata":{"context":"1m"}`},
-		// The smallest limit of the models an auto model can stand for.
-		{model: "auto", want: `"auto":{"rules":[{"model":"claude-opus-5-5","effort":["high"]}],"default":"gpt-6.2-sol"},"contextWindow":200000,"maxOutput":128000,"price":{"free":true`},
 	}
 
 	for _, tc := range cases {

@@ -45,9 +45,9 @@ type Store interface {
 	// added, and an estimate never replaces a real cost.
 	Settle(ctx context.Context, settlement Settlement) humane.Error
 
-	// AutoModel returns the model an auto model stands for in a session,
-	// and stores the proposed one if there is none yet.
-	AutoModel(ctx context.Context, session, auto, proposed string) (string, humane.Error)
+	// SessionModel returns the model a name stands for in a session, and
+	// stores the proposed one if there is none yet.
+	SessionModel(ctx context.Context, session, name, proposed string) (string, humane.Error)
 }
 
 // Replica is what keeps a replica alive and informed.

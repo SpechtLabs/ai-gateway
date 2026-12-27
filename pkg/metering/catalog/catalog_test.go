@@ -213,7 +213,7 @@ func TestRoutes(t *testing.T) {
 
 	loaded := &config.Config{
 		Upstreams: map[string]config.Upstream{"b": {Type: config.UpstreamBedrock}, "a": {Type: config.UpstreamFoundry}, "c": {Type: config.UpstreamVercel}},
-		Models:    []config.Model{{Name: "gpt-6-sol"}, {Name: "kimi-k3"}, {Name: "auto", Auto: &config.AutoModel{}}},
+		Models:    []config.Model{{Name: "gpt-6-sol"}, {Name: "kimi-k3"}},
 	}
 
 	// GPT runs at `b` and `a`, and at `c` for one group. Everything else

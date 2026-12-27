@@ -414,9 +414,6 @@ type Model struct {
 	// GrantedTo are the groups of people who may use the model.
 	GrantedTo []string `json:"grantedTo,omitempty"`
 
-	// Auto is set for a name that stands for one of several models.
-	Auto *AutoModel `json:"auto,omitempty"`
-
 	// ContextWindow is in tokens. 0 means unknown.
 	ContextWindow int64 `json:"contextWindow,omitempty"`
 
@@ -450,30 +447,6 @@ type Model struct {
 
 	// Metadata is passed on from the configuration.
 	Metadata map[string]any `json:"metadata,omitempty"`
-}
-
-// AutoModel describes how a name picks its model, once per session.
-type AutoModel struct {
-	// Rules are tried in order.
-	Rules []AutoRule `json:"rules,omitempty"`
-
-	// Default is the model when no rule matches.
-	Default string `json:"default"`
-}
-
-// AutoRule picks a model by facts of a session's first request.
-type AutoRule struct {
-	// Model is the model the rule picks.
-	Model string `json:"model"`
-
-	// MaxPromptBytes matches requests up to this size. 0 matches any.
-	MaxPromptBytes int64 `json:"maxPromptBytes,omitempty"`
-
-	// Tools matches requests with tools if true, without if false.
-	Tools *bool `json:"tools,omitempty"`
-
-	// Effort matches requests that ask for one of these efforts.
-	Effort []string `json:"effort,omitempty"`
 }
 
 // ModelPrice is in US dollars per million tokens.

@@ -24,7 +24,7 @@ export const properties: FilterProperty[] = [
     name: "requested_model",
     kind: "text",
     description: "The name the client sent, such as an alias",
-    example: 'requested_model == "auto"',
+    example: 'requested_model == "sonnet"',
   },
   { name: "upstream", kind: "text", description: "The provider that ran it", example: 'upstream == "bedrock"' },
   {

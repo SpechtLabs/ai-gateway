@@ -138,7 +138,7 @@ func (survey *Survey) Names(ctx context.Context, model string) []string {
 	var names []string
 
 	for _, listed := range survey.settings.Models {
-		if listed.Name == model || listed.Auto != nil {
+		if listed.Name == model {
 			continue
 		}
 

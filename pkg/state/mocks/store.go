@@ -90,8 +90,8 @@ func (store *Store) Fail(_ context.Context, failure state.Failure) humane.Error 
 	return nil
 }
 
-// AutoModel implements state.Store.
-func (*Store) AutoModel(_ context.Context, _, _, proposed string) (string, humane.Error) {
+// SessionModel implements state.Store.
+func (*Store) SessionModel(_ context.Context, _, _, proposed string) (string, humane.Error) {
 	return proposed, nil
 }
 

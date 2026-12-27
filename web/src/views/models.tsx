@@ -190,13 +190,13 @@ function ModelRow({ model, now }: { model: Model; now: number }) {
         </div>
       </TableCell>
       <TableCell numeric className="max-md:hidden">
-        {model.contextWindow ? `${compact(model.contextWindow)} tokens` : <Unknown model={model} />}
+        {model.contextWindow ? `${compact(model.contextWindow)} tokens` : <Unknown />}
       </TableCell>
       <TableCell numeric className="max-sm:hidden">
-        {model.price ? model.price.free ? "Free" : rate(model.price.input) : <Unknown model={model} />}
+        {model.price ? model.price.free ? "Free" : rate(model.price.input) : <Unknown />}
       </TableCell>
       <TableCell numeric className="max-sm:hidden">
-        {model.price ? model.price.free ? "Free" : rate(model.price.output) : <Unknown model={model} />}
+        {model.price ? model.price.free ? "Free" : rate(model.price.output) : <Unknown />}
       </TableCell>
       <TableCell className="pl-4 whitespace-nowrap sm:pl-8">
         <ModelStatus model={model} now={now} />
@@ -205,7 +205,6 @@ function ModelRow({ model, now }: { model: Model; now: number }) {
   );
 }
 
-/** A router has no size or price of its own: they are those of the model it picks. */
-function Unknown({ model }: { model: Model }) {
-  return <span className="text-muted-foreground">{model.auto ? "as picked" : "not stated"}</span>;
+function Unknown() {
+  return <span className="text-muted-foreground">not stated</span>;
 }

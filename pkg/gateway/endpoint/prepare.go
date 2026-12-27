@@ -44,7 +44,7 @@ func (handler *Handler) prepare(writer http.ResponseWriter, request *http.Reques
 
 	denied.RequestedModel = parsed.Model
 
-	if failure = handler.decide(request, job, len(body), denied); failure != nil {
+	if failure = handler.decide(request, job, denied); failure != nil {
 		release()
 
 		return nil, failure
@@ -69,12 +69,12 @@ func bodyCode(status int) protocol.Code {
 
 // decide finds out where the request can go. Everything it asks the
 // policies, it asks the same version of them.
-func (handler *Handler) decide(request *http.Request, job *execute.Job, size int, denied *state.Denial) *protocol.Failure {
+func (handler *Handler) decide(request *http.Request, job *execute.Job, denied *state.Denial) *protocol.Failure {
 	ctx := request.Context()
 	view := handler.decider.For(ctx, job.Principal)
 	job.Policies = view.Policies()
 
-	model := handler.realModel(request, view, job, size)
+	model := handler.realModel(request, view, job)
 	denied.Model, denied.Trace.Renamed = view.Resolve(ctx, model), job.Renamed
 
 	findings, failure := handler.checkRules(request, view, job, model)
@@ -118,38 +118,13 @@ func (handler *Handler) decide(request *http.Request, job *execute.Job, size int
 	return nil
 }
 
-// realModel returns the name to decide about. An auto model becomes a real
-// one, and a name that a rule answers with another model becomes that
-// model, always the same within a session: another model would lose the
-// cache and the reasoning.
-func (handler *Handler) realModel(request *http.Request, view *decide.View, job *execute.Job, size int) string {
-	ctx := request.Context()
+// realModel returns the name to decide about. A name that a rule answers
+// with another model becomes that model, always the same within a session:
+// another model would lose the cache and the reasoning.
+func (handler *Handler) realModel(request *http.Request, view *decide.View, job *execute.Job) string {
+	job.Renamed = view.Renamed(request.Context(), job.Request.Model)
 
-	proposed, picked, isAuto := view.Pick(ctx, job.Request.Model, decide.Facts{PromptBytes: int64(size), Tools: job.Request.Tools, Effort: job.Request.Effort})
-	if !isAuto {
-		job.Renamed = view.Renamed(ctx, job.Request.Model)
-
-		return handler.sameModel(request, view, job)
-	}
-
-	job.Renamed = picked
-
-	if handler.autos == nil {
-		return proposed
-	}
-
-	chosen, chooseErr := handler.autos.AutoModel(ctx, execute.SessionKey(job), view.Resolve(ctx, job.Request.Model), proposed)
-	if chooseErr != nil {
-		handler.logger.Ctx(ctx).Warn("the session's model is unknown", zap.Error(chooseErr))
-
-		return proposed
-	}
-
-	if chosen != proposed {
-		job.Renamed = state.Reason{Code: state.ReasonAutoSession, Name: chosen}
-	}
-
-	return chosen
+	return handler.sameModel(request, view, job)
 }
 
 // sameModel keeps a session on the model its name stood for when it
@@ -158,11 +133,11 @@ func (handler *Handler) realModel(request *http.Request, view *decide.View, job 
 // model needs no memory, and a request outside a session has none.
 func (handler *Handler) sameModel(request *http.Request, view *decide.View, job *execute.Job) string {
 	ctx, name := request.Context(), job.Request.Model
-	if job.Renamed.Code != state.ReasonAlias || handler.autos == nil {
+	if job.Renamed.Code != state.ReasonAlias || handler.pinned == nil {
 		return name
 	}
 
-	chosen, chooseErr := handler.autos.AutoModel(ctx, execute.SessionKey(job), name, job.Renamed.Name)
+	chosen, chooseErr := handler.pinned.SessionModel(ctx, execute.SessionKey(job), name, job.Renamed.Name)
 	if chooseErr != nil {
 		handler.logger.Ctx(ctx).Warn("the session's model is unknown", zap.Error(chooseErr))
 

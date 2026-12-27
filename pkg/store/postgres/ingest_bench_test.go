@@ -34,7 +34,7 @@ func busy(batch int) []state.Charged {
 			RequestID: fmt.Sprintf("bench-%d", number), StartedAt: noon.Add(time.Duration(number) * 2 * time.Millisecond),
 			User: fmt.Sprintf("entra:%d", person), UserName: fmt.Sprintf("Person %d", person), Groups: []string{"engineering", fmt.Sprintf("team-%d", person%40)},
 			Client: "claude-code", Session: fmt.Sprintf("s-%d-%d", person, number/20000), Endpoint: "/v1/messages",
-			RequestedModel: "auto", Model: models[number%len(models)], Upstream: upstream, ModelID: "id-" + models[number%len(models)],
+			RequestedModel: "sonnet", Model: models[number%len(models)], Upstream: upstream, ModelID: "id-" + models[number%len(models)],
 			Retention: "none", Status: 200, Attempts: 1, DurationMillis: 4000, FirstByteMillis: 700,
 			Usage: cost.Usage{Input: 1200, Output: 400, CacheRead: 90_000}, Cost: 48_000, Kind: state.KindFinal,
 			Tried: []state.Attempt{{Upstream: upstream, Status: 200, Millis: 700}},

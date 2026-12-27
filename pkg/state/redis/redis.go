@@ -312,8 +312,8 @@ func (store *Store) Settle(ctx context.Context, settlement state.Settlement) hum
 // sessionLife is how long a conversation is remembered after its last turn.
 const sessionLife = 24 * time.Hour
 
-// AutoModel implements state.Store.
-func (store *Store) AutoModel(ctx context.Context, session, auto, proposed string) (string, humane.Error) {
+// SessionModel implements state.Store.
+func (store *Store) SessionModel(ctx context.Context, session, name, proposed string) (string, humane.Error) {
 	if session == "" {
 		return proposed, nil
 	}
@@ -323,7 +323,7 @@ func (store *Store) AutoModel(ctx context.Context, session, auto, proposed strin
 
 	var chosen *redis.StringCmd
 
-	key, field := "aigw:session:"+session, "auto:"+auto
+	key, field := "aigw:session:"+session, "model:"+name
 
 	_, pipeErr := store.client.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
 		pipe.HSetNX(ctx, key, field, proposed)

@@ -413,10 +413,3 @@ models:
   - name: haiku
     displayName: Haiku (latest)
     metadata: { priority: 100 }
-  - name: auto
-    displayName: Auto
-    description: Picks a model by the first request.
-    auto:
-      default: claude-sonnet-5-5
-      rules:
-        - { model: claude-haiku-5-5, maxPromptBytes: 4000, tools: false }

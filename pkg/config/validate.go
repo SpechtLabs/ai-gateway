@@ -46,7 +46,6 @@ func (config *Config) Validate() humane.Error {
 	config.checkProvisioning(found)
 	config.checkModels(found)
 	config.checkUpstreams(found)
-	config.checkAutos(found)
 	config.checkAccess(found)
 	config.checkBudgets(found)
 	config.checkServices(found)
@@ -454,32 +453,6 @@ func (config *Config) checkUpstreamModels(found *problems, name string, upstream
 
 		if !slices.Contains([]string{"", "runtime", "mantle"}, entry.Endpoint) {
 			found.addf("Set `endpoint` of %q at upstream %q to `runtime` or `mantle`.", entry.Model, name)
-		}
-	}
-}
-
-// checkAutos checks the models that stand for one of several. Whether a
-// rule of the policies routes a model is checked with the policies, see
-// pkg/guard/policy/fit.
-func (config *Config) checkAutos(found *problems) {
-	for _, model := range config.Models {
-		if model.Auto != nil {
-			config.checkAuto(found, model)
-		}
-	}
-}
-
-func (config *Config) checkAuto(found *problems, auto Model) {
-	targets := make([]string, 0, 1+len(auto.Auto.Rules))
-	targets = append(targets, auto.Auto.Default)
-
-	for _, rule := range auto.Auto.Rules {
-		targets = append(targets, rule.Model)
-	}
-
-	for _, target := range targets {
-		if !slices.ContainsFunc(config.Models, func(model Model) bool { return model.Name == target && model.Auto == nil }) {
-			found.addf("The auto model %q names %q, which is not a real model in `models`.", auto.Name, target)
 		}
 	}
 }

@@ -116,9 +116,7 @@ func (survey *Survey) checkModels(ctx context.Context, found *report) {
 	var names []string
 
 	for _, model := range survey.settings.Models {
-		if model.Auto == nil {
-			names = append(names, model.Name)
-		}
+		names = append(names, model.Name)
 	}
 
 	for tried := 0; tried < len(names); tried++ {

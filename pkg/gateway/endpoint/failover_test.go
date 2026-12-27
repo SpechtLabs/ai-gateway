@@ -71,8 +71,8 @@ type sessions struct {
 	models map[string]string
 }
 
-// AutoModel implements endpoint.AutoModels.
-func (sessions *sessions) AutoModel(_ context.Context, session, name, proposed string) (string, humane.Error) {
+// SessionModel implements endpoint.SessionModels.
+func (sessions *sessions) SessionModel(_ context.Context, session, name, proposed string) (string, humane.Error) {
 	sessions.mutex.Lock()
 	defer sessions.mutex.Unlock()
 
@@ -135,7 +135,7 @@ func newRuledFleet(a, b answerFunc, change func(settings *config.Config), source
 	fleet.verifier = &identitymocks.Verifier{Principals: map[string]identity.Principal{"eva": {ID: "test:eva"}}}
 	fleet.rules = rulesOf(settings, sources)
 	endpoint.New(fleet.verifier, decide.New(settings, fleet.rules, gate, nil), executor, logger, tracer,
-		endpoint.WithRefusals(fleet.refusals), endpoint.WithAutoModels(&sessions{models: map[string]string{}})).Register(mux)
+		endpoint.WithRefusals(fleet.refusals), endpoint.WithSessionModels(&sessions{models: map[string]string{}})).Register(mux)
 	fleet.handler = mux
 
 	return fleet

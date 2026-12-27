@@ -110,7 +110,6 @@ test("models are found by any of their names and grouped by maker", () => {
   expect(matches(sonnet, "sonnet gpt")).toBe(false);
 
   const groups = byVendor([
-    model({ name: "auto", auto: { default: "x" } }),
     model({ name: "odd" }),
     model({ name: "a", vendor: "OpenAI" }),
     sonnet,
@@ -120,7 +119,6 @@ test("models are found by any of their names and grouped by maker", () => {
     ["Anthropic", 2],
     ["OpenAI", 1],
     ["Other", 1],
-    ["Routers", 1],
   ]);
 });
 

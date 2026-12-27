@@ -550,11 +550,11 @@ func TestRestore(t *testing.T) {
 func TestSessions(t *testing.T) {
 	store, _, _ := newStore(t)
 
-	first, _ := store.AutoModel(t.Context(), "s1", "auto", "small")
-	second, _ := store.AutoModel(t.Context(), "s1", "auto", "large")
+	first, _ := store.SessionModel(t.Context(), "s1", "sonnet", "small")
+	second, _ := store.SessionModel(t.Context(), "s1", "sonnet", "large")
 
 	if first != "small" || second != "small" {
-		t.Errorf("auto model = %s, then %s", first, second)
+		t.Errorf("the model of the session = %s, then %s", first, second)
 	}
 
 	one, _ := store.Lock(t.Context(), "job", "w1", time.Minute)

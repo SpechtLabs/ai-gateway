@@ -370,19 +370,3 @@ models:
   - name: qwen3.8-27b
     displayName: Qwen3.8 27B
     metadata: { clients: [generic, opencode], priority: 0 }
-  - name: claude-auto                    # picks once per session, by its first request
-    displayName: Claude Auto
-    auto:
-      default: claude-sonnet-5-5
-      rules:                             # the first one that fits
-        - { model: claude-opus-5-5, effort: [xhigh, max] }
-        - { model: claude-haiku-5-5, maxPromptBytes: 4000, tools: false }
-    metadata: { clients: [claude, generic, opencode], priority: 390, claudeBootstrap: { priority: 390, supports_1m: true } }
-  - name: codex-auto
-    displayName: Codex Auto
-    auto:
-      default: gpt-6.2-sol
-      rules:
-        - { model: gpt-6.2-astra, effort: [xhigh, max] }
-        - { model: gpt-6-luna, maxPromptBytes: 4000, tools: false }
-    metadata: { clients: [codex, generic, opencode], priority: 290 }

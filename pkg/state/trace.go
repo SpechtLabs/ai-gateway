@@ -2,7 +2,6 @@ package state
 
 import (
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -30,16 +29,6 @@ const (
 	// ReasonAlias means that a rule answers the name the client sent with
 	// another model.
 	ReasonAlias ReasonCode = "alias"
-
-	// ReasonAutoRule means that a rule of an automatic model picked.
-	ReasonAutoRule ReasonCode = "auto_rule"
-
-	// ReasonAutoDefault means that no rule of an automatic model fit.
-	ReasonAutoDefault ReasonCode = "auto_default"
-
-	// ReasonAutoSession means that the session keeps the model an automatic
-	// model picked for it earlier.
-	ReasonAutoSession ReasonCode = "auto_session"
 
 	// ReasonAliasSession means that the session keeps the model its name
 	// stood for when it started, although the rules now answer the name
@@ -433,20 +422,6 @@ var sentences = map[ReasonCode]func(Reason) string{
 		}
 	},
 	ReasonAliasSession: named("The session keeps %q, which its name stood for when it started.", "The session keeps the model its name stood for when it started."),
-	ReasonAutoRule: func(reason Reason) string {
-		if reason.Name == "" {
-			return "A rule of the automatic model picked the model, from the size of the request, its tools and its effort."
-		}
-
-		facts := []string{fmt.Sprintf("%d bytes", reason.Used)}
-		if reason.Detail != "" {
-			facts = append(facts, strings.Split(reason.Detail, ",")...)
-		}
-
-		return fmt.Sprintf("Rule %d of the automatic model picked %q: the request has %s.", reason.Number, reason.Name, strings.Join(facts, ", "))
-	},
-	ReasonAutoDefault: named("No rule of the automatic model fit, so its default %q ran.", "No rule of the automatic model fit, so its default ran."),
-	ReasonAutoSession: named("The session keeps %q, which the automatic model picked for it earlier.", "The session keeps the model the automatic model picked for it earlier."),
 	ReasonGrantRule: func(reason Reason) string {
 		switch {
 		case reason.Name == "":

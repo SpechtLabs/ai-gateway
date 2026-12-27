@@ -228,7 +228,7 @@ func TestSilentRedis(t *testing.T) {
 		}},
 		{name: "auto model", call: func(t *testing.T) error {
 			t.Helper()
-			_, callErr := store.AutoModel(t.Context(), "u:1", "s1", "opus")
+			_, callErr := store.SessionModel(t.Context(), "u:1", "s1", "opus")
 
 			return callErr
 		}},

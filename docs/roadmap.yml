@@ -28,7 +28,7 @@ milestones:
         state: DONE
         requirement: MUST
       - title: Messages, Responses, Chat Completions and System One
-        description: Translation between the first three in all six directions, with prompt cache points and auto models.
+        description: Translation between the first three in all six directions, with prompt cache points.
         state: DONE
         requirement: MUST
       - title: Failover that converts a session

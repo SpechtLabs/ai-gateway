@@ -24,8 +24,8 @@ export function ConnectView() {
       <Result from={connect} rows={8}>
         {(discovery) => {
           const gateway = gatewayOf(discovery.gateway);
-          const example = models.data?.items.find(({ auto, formats }) => !auto && formats?.[0] === "messages") ??
-            models.data?.items.find(({ auto }) => !auto) ?? { name: "claude-sonnet-5-5", formats: ["messages"] };
+          const example = models.data?.items.find(({ formats }) => formats?.[0] === "messages") ??
+            models.data?.items[0] ?? { name: "claude-sonnet-5-5", formats: ["messages"] };
           return (
             <>
               <Section title="Set up this computer" description="You do this once on each computer you work on.">

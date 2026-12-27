@@ -523,7 +523,7 @@ func TestRegistry(t *testing.T) {
 func TestFound(t *testing.T) {
 	t.Parallel()
 
-	for name, want := range map[string]bool{"claude-opus-5-5": true, "eu.Anthropic.x": true, "gpt-6.2-sol": false, "auto": false} {
+	for name, want := range map[string]bool{"claude-opus-5-5": true, "eu.Anthropic.x": true, "gpt-6.2-sol": false, "made-up": false} {
 		if got := setup.Found(name); got != want {
 			t.Errorf("Found(%q) = %t", name, got)
 		}
