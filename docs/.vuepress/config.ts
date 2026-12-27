@@ -7,6 +7,7 @@ import { defineUserConfig } from "vuepress";
 import { plumeTheme } from "vuepress-theme-plume";
 
 import { missing, sidebar } from "./navigation";
+import sigilGrammar from "./sigil.tmLanguage.json" with { type: "json" };
 
 // A page that is in no group of the navigation can't be found, and an entry
 // without a page leads nowhere. Both stop the build.
@@ -73,6 +74,13 @@ export default defineUserConfig({
     // Each section has its own sidebar, so a reader sees the pages of the
     // kind they are reading and nothing else.
     sidebar,
+
+    // Sigil has no grammar in Shiki, so the ```sigil blocks use the one the
+    // Sigil editor extension ships. A test keeps the copy equal to the
+    // grammar of the Sigil version in go.mod.
+    codeHighlighter: {
+      langs: [sigilGrammar as any],
+    },
 
     markdown: {
       collapse: true,
