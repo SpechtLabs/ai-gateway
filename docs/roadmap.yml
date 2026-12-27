@@ -106,8 +106,27 @@ milestones:
         description: Renovate opens the updates, and they merge once the checks pass.
         state: DONE
         requirement: SHOULD
+  - title: Pipelines in Sigil
+    description: Who may use what and where a request goes become Sigil policies, and the YAML keeps what exists. A pipeline names the upstreams of a request in order, with the translation and the data retention of each.
+    reference: https://aigw.specht-labs.de/pipelines-plan.html
+    deliverables:
+      - title: Access to models and MCP servers as one policy
+        description: The kind `GatewayAccess`, and `aigw config migrate` for the access rules of today.
+        state: TODO
+        requirement: MUST
+      - title: Routes with explicit translation and retention
+        description: The kind `GatewayRoute`. A step names its upstream, its translation and what the upstream must prove.
+        state: TODO
+        requirement: MUST
+      - title: Routes for MCP servers and limits of budgets
+        description: The kinds `GatewayServerRoute` and `GatewayBudget`.
+        state: TODO
+        requirement: SHOULD
+      - title: The YAML keys for decisions are removed
+        state: TODO
+        requirement: SHOULD
   - title: After 0.1
-    description: What is planned for the releases that follow.
+    description: What else is planned for the releases that follow.
     deliverables:
       - title: Tool lists that differ per person
         description: For servers whose tools depend on who asks, the list is read with the person's token and checked against the approved names.

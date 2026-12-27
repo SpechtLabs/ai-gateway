@@ -40,6 +40,7 @@ const sections: Section[] = [
     extra: [
       { text: "Design decisions", link: "/plan.html", icon: "mdi:drawing", order: 100 },
       { text: "Design of the MCP gateway", link: "/mcp-plan.html", icon: "mdi:connection", order: 101 },
+      { text: "Design of pipelines", link: "/pipelines-plan.html", icon: "mdi:pipe", order: 103 },
       { text: "Roadmap", link: "/roadmap.html", icon: "mdi:map", order: 102 },
     ],
   },

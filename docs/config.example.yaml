@@ -206,8 +206,12 @@ mcp:                                     # MCP servers behind the gateway's sign
       - { id: "2026-12", secret: "gcp-sm://mcp-vault-2026-12" }
   groups:
     common: [docs, github]
-  access:
+    # production: [deploy]
+  access:                                # works like `modelAccess` below
     default: [common]
+    # restricted: [production]           # only for a group that names it
+    # grants:
+    #   - { group: sre, servers: [common, production] }
 
 # --- Rules about data -------------------------------------------------------
 
