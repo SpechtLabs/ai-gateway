@@ -404,3 +404,6 @@ jobs:
         env:
           # Authenticates the build-time GitHub API calls of the home page.
           GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Open every page in Chrome
+        run: mise run docs:check

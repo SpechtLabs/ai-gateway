@@ -50,5 +50,8 @@
     "preview": "http-server ./.vuepress/dist",
     "vp-update": "bunx vp-update"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "vue-router": "^5.7.7"
+  }
 }
