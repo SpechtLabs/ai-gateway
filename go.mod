@@ -15,7 +15,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.14.0
 	github.com/onsi/ginkgo/v2 v2.40.3
-	github.com/onsi/gomega v1.47.4
+	github.com/onsi/gomega v1.47.5
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/prometheus/client_golang v1.25.0
 	github.com/redis/go-redis/v9 v9.24.1
@@ -27,7 +27,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	github.com/spf13/viper v1.21.0
-	github.com/tidwall/gjson v1.22.1
+	github.com/tidwall/gjson v1.22.2
 	github.com/tidwall/sjson v1.2.12
 	github.com/zalando/go-keyring v0.2.9
 	go.opentelemetry.io/otel v1.48.0
@@ -106,7 +106,7 @@ require (
 	github.com/spf13/cast v1.10.0 // indirect
 	github.com/subosito/gotenv v1.6.0 // indirect
 	github.com/tetratelabs/wazero v1.12.0 // indirect
-	github.com/tidwall/match v1.2.2 // indirect
+	github.com/tidwall/match v1.2.3 // indirect
 	github.com/tidwall/pretty v1.3.2 // indirect
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
