@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.0...v0.1.1) (2027-01-01)
+
+### New
+
+- Record prompts and answers on the request span in the OpenTelemetry GenAI conventions: with `telemetry.content: redacted` or `full`, the span carries `gen_ai.input.messages`, `gen_ai.output.messages` and `gen_ai.system_instructions`, so a backend such as Grafana Cloud Agent Observability shows each conversation. Every request span also names its provider and its client in `gen_ai.provider.name` and `gen_ai.agent.name`. With `telemetry.content: none`, the default, nothing of a prompt is read. [Docs](https://aigw.specht-labs.de/guides/operate/observe.html)
+- List a person as a user from their first sign-in to the web UI, and not only from their first request. A gateway whose identity provider sends nobody by SCIM now shows everyone who ever signed in, with the name and groups of their token. [Docs](https://aigw.specht-labs.de/understanding/users-and-groups.html)
+  - The database gets one migration. With `store.postgres.migrate: job`, run `aigw migrate` before the rollout as usual.
+
 ## 0.1.0 (2026-12-27)
 
 ### New
