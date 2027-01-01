@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.1.1](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.0...v0.1.1) (2027-01-01)
+
+
+### Features
+
+* a sign-in to the web UI makes the person a user ([7e6a67c](https://github.com/SpechtLabs/ai-gateway/commit/7e6a67cada006730c4039905b82751f9fe7149bc))
+* the conversation on the request span, in the GenAI conventions ([eac9274](https://github.com/SpechtLabs/ai-gateway/commit/eac9274dc17f7495ec5aabec71e0237c9bd2aad8))
+
+
+### Bug Fixes
+
+* **deps:** update ginkgo to v2.40.3 ([#37](https://github.com/SpechtLabs/ai-gateway/issues/37)) ([a9b5b40](https://github.com/SpechtLabs/ai-gateway/commit/a9b5b4004163f456437e724383d624953d1c1cdf))
+* **deps:** update ginkgo to v2.40.4 ([#42](https://github.com/SpechtLabs/ai-gateway/issues/42)) ([8f6029d](https://github.com/SpechtLabs/ai-gateway/commit/8f6029d7a43d0c2a93ecde3d33fd6487353ca9d0))
+* **deps:** update ginkgo to v2.40.5 ([#50](https://github.com/SpechtLabs/ai-gateway/issues/50)) ([3b0923a](https://github.com/SpechtLabs/ai-gateway/commit/3b0923a30599837bebdaf1680939ddd7872aedcd))
+* **deps:** update ginkgo to v2.41.0 ([#52](https://github.com/SpechtLabs/ai-gateway/issues/52)) ([294b9af](https://github.com/SpechtLabs/ai-gateway/commit/294b9af18a1f7445578d6f9e70c24fb16919834e))
+* **deps:** update go modules ([#51](https://github.com/SpechtLabs/ai-gateway/issues/51)) ([144437c](https://github.com/SpechtLabs/ai-gateway/commit/144437c246b0d9d66cb16e98307ebc96ed222e09))
+* **deps:** update module github.com/jackc/pgx/v5 to v5.14.0 ([#34](https://github.com/SpechtLabs/ai-gateway/issues/34)) ([3bab12a](https://github.com/SpechtLabs/ai-gateway/commit/3bab12afe80e244a5debe18cabe212a1eec8d360))
+* **deps:** update module github.com/jackc/pgx/v5 to v5.14.1 ([#49](https://github.com/SpechtLabs/ai-gateway/issues/49)) ([ca8586d](https://github.com/SpechtLabs/ai-gateway/commit/ca8586dd97ad8f26482c61f5ed057378e0681ac3))
+* **deps:** update module github.com/onsi/gomega to v1.47.5 ([#38](https://github.com/SpechtLabs/ai-gateway/issues/38)) ([63ede02](https://github.com/SpechtLabs/ai-gateway/commit/63ede02696c84b519c2b1e15e8c35d6dee693948))
+
 ## 0.1.0 (2026-12-27)
 
 ### New
