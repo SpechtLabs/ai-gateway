@@ -53,6 +53,9 @@ type gateway struct {
 	address string
 	mock    string
 
+	// redis is the address of the shared state.
+	redis string
+
 	// header goes with every request, to send as a program would.
 	header   map[string]string
 	database postgres.Settings
@@ -91,6 +94,17 @@ func startWith(t *testing.T, change func(content string) string) *gateway {
 func startRuled(t *testing.T, change func(content string) string, access string) *gateway {
 	t.Helper()
 
+	running := launch(t, change, access, nil)
+	running.awaitReady(t)
+
+	return running
+}
+
+// launch starts the gateway and doesn't wait for it. seed fills the shared
+// state before, as a deployment that ran earlier left it.
+func launch(t *testing.T, change func(content string) string, access string, seed func(shared *redis.Store)) *gateway {
+	t.Helper()
+
 	redisAddress := cmp.Or(os.Getenv("AIGW_TEST_REDIS_APP"), testRedis)
 
 	client := goredis.NewClient(&goredis.Options{Addr: redisAddress})
@@ -109,6 +123,15 @@ func startRuled(t *testing.T, change func(content string) string, access string)
 
 	if flushErr := client.FlushDB(t.Context()).Err(); flushErr != nil {
 		t.Fatal(flushErr)
+	}
+
+	if seed != nil {
+		earlier := redis.New(redis.Settings{Address: redisAddress})
+		seed(earlier)
+
+		if closeErr := earlier.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
 	}
 
 	database, _ := postgrestest.Empty(t)
@@ -186,12 +209,19 @@ models:
 	}), app.WithRefreshInterval(refresh))
 
 	ctx, stop := context.WithCancel(context.WithoutCancel(t.Context()))
-	running := &gateway{address: "http://" + address, mock: mockURL, database: database, stop: stop, ended: make(chan humane.Error, 1)}
+	running := &gateway{address: "http://" + address, mock: mockURL, redis: redisAddress, database: database, stop: stop, ended: make(chan humane.Error, 1)}
 
 	go func() { running.ended <- application.All(ctx, path, true) }()
 
+	return running
+}
+
+// awaitReady waits until the gateway answers, and stops it with the test.
+func (running *gateway) awaitReady(t *testing.T) {
+	t.Helper()
+
 	t.Cleanup(func() {
-		stop()
+		running.stop()
 
 		select {
 		case runErr := <-running.ended:
@@ -223,7 +253,7 @@ models:
 
 	// On an empty Redis a replica answers from memory until the jobs have set
 	// up the shared state, which is another story than the one told here.
-	shared := redis.New(redis.Settings{Address: redisAddress})
+	shared := redis.New(redis.Settings{Address: running.redis})
 	defer func() { _ = shared.Close() }()
 
 	running.eventually(t, "the shared state is set up", func() bool {
@@ -231,8 +261,6 @@ models:
 
 		return readyErr == nil && complete
 	})
-
-	return running
 }
 
 func freeAddress(t *testing.T) string {

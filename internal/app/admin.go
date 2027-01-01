@@ -98,7 +98,7 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 		return people.failed(ctx, viewErr)
 	}
 
-	budgets, limited, engine, watcher := watchDocuments(settings, shared, signals)
+	budgets, limited, engine, watcher := watchDocuments(settings, shared, signals, connections.own)
 
 	known.show(&view, settings, limited, engine)
 
@@ -141,7 +141,7 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 
 // watchDocuments keeps the limits of the file and the policies current.
 // Admins see both as soon as replicas apply them.
-func watchDocuments(settings *config.Config, shared state.Replica, signals *signals) (*budget.Book, *atomic.Pointer[budget.Limits], *policy.Engine, *snapshot.Watcher) {
+func watchDocuments(settings *config.Config, shared state.Replica, signals *signals, mine *own) (*budget.Book, *atomic.Pointer[budget.Limits], *policy.Engine, *snapshot.Watcher) {
 	budgets, limited := budget.New(settings.Budgets), &atomic.Pointer[budget.Limits]{}
 	watcher := snapshot.New(shared, retention.NewGate(nil), signals.Logger)
 
@@ -156,8 +156,12 @@ func watchDocuments(settings *config.Config, shared state.Replica, signals *sign
 
 		return nil
 	})
+	mine.limit(watcher, state.DocumentLimits)
 
-	return budgets, limited, watchPolicies(settings, watcher, signals), watcher
+	engine := watchPolicies(settings, watcher, signals)
+	mine.limit(watcher, state.DocumentPolicies)
+
+	return budgets, limited, engine, watcher
 }
 
 // watchPolicies keeps the policies current that replicas decide with. The

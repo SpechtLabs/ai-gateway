@@ -82,7 +82,10 @@ Every kind that reads `user` gets the same four fields.
 
 ## Loading
 
-At its start the gateway compiles the whole tree, and a kind that doesn't compile stops the start.
+At its start `aigw all` compiles the whole tree, and a kind that doesn't compile stops the start.
+It decides with the tree it read, from the first request on, and takes no other version from the shared state.
+A `serve` replica has no files: it takes the version the workers published, and isn't ready without one.
+A worker publishes the tree of its files once before it reports ready.
 
 While it runs, a worker looks for a new version of the tree every minute and hands it to the replicas.
 It publishes a tree only when every kind compiles.

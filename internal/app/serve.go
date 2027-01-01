@@ -552,10 +552,12 @@ func (serving *serving) watch(decider *decide.Decider, budgets *budget.Book, eng
 
 			return nil
 		})
+		serving.connections.own.limit(serving.watcher, state.DocumentLimits)
 	}
 
 	if serving.settings.Policies != "" {
 		serving.watcher.Require(state.DocumentPolicies, engine.Follow(keptRules(serving.signals)))
+		serving.connections.own.limit(serving.watcher, state.DocumentPolicies)
 	}
 }
 

@@ -36,6 +36,7 @@ The old version keeps answering while it runs, also while it builds an index on 
 Policies and the file with user limits don't need a rollout.
 The gateway checks for a new version of both every minute, and keeps the old one if a row or a policy is invalid.
 [Publish a change to the rules](../policies/publish.md) has the steps for policies.
+If the new version brings rules that have to apply together with its configuration, read [When the rules change with a rollout](../policies/publish.md#when-the-rules-change-with-a-rollout) first.
 
 ## Roll out
 
@@ -129,6 +130,9 @@ The default rollout takes about 1 hour and 40 minutes, so raise `timeout-minutes
    kubectl -n aigw rollout status deployment/aigw-worker
    kubectl apply -f aigw.yaml
    ```
+
+`rollout status` returns when no old worker is left.
+The new workers publish their policies and limits before they report ready, and an old worker that still ran may have published its own once more in between, so wait a minute before the last command if the new configuration must never meet the old rules.
 
 Old `serve` pods take no new requests and finish their streams, for up to an hour.
 The manifests contain neither a shadow nor a canary.

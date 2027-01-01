@@ -41,6 +41,10 @@ type connections struct {
 
 	// pooled are the stores of a process that runs several roles.
 	pooled pooled
+
+	// own is set in a process that runs the worker's jobs next to the
+	// gateway: it then decides with its own files alone.
+	own *own
 }
 
 func (app *App) newConnections(settings *config.Config) *connections {

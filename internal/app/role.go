@@ -30,6 +30,11 @@ type role struct {
 	// that are no part of answering.
 	work func(ctx context.Context)
 
+	// prepare is what the role does once before it reports ready. The
+	// worker's publishes the policies and the limits of its files, so that
+	// no replica that starts with it finds only older ones.
+	prepare func(ctx context.Context) humane.Error
+
 	// drain ends the streams on which clients wait for news, when the
 	// role stops taking requests. It is nil for a role without such.
 	drain func()
@@ -54,6 +59,7 @@ func (app *App) newRole(ctx context.Context, name string) (*role, humane.Error) 
 		register: func(*http.ServeMux) {},
 		ready:    func() bool { return true },
 		work:     func(context.Context) {},
+		prepare:  func(context.Context) humane.Error { return nil },
 		flush:    func(context.Context) {},
 	}
 	built.later(signals.close)
@@ -89,6 +95,18 @@ func (role *role) start(ctx context.Context) func() {
 		cancel()
 		running.Wait()
 	}
+}
+
+// begin prepares the role and then starts its jobs, as start does. The
+// worker's preparation publishes the policies and the limits of this
+// process before it answers, so that its own roles find them at their first
+// look.
+func (role *role) begin(ctx context.Context) (func(), humane.Error) {
+	if prepareErr := role.prepare(ctx); prepareErr != nil {
+		return nil, prepareErr
+	}
+
+	return role.start(ctx), nil
 }
 
 // failed closes the role and returns the reason it could not be built.

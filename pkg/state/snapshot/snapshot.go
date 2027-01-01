@@ -32,6 +32,12 @@ type Watcher struct {
 	required []string
 	loaded   map[string]string
 	failed   map[string]string
+
+	// accepted limits the versions of a document, and passed is the last
+	// one of each that was left alone.
+	accepted map[string]func(version string) bool
+	passed   map[string]string
+
 	missing  atomic.Int64
 	complete atomic.Bool
 	last     atomic.Pointer[state.Snapshot]
@@ -40,7 +46,7 @@ type Watcher struct {
 
 // New returns a watcher that updates the gate.
 func New(source state.Replica, gate *retention.Gate, logger *otelzap.Logger) *Watcher {
-	return &Watcher{source: source, gate: gate, loaders: map[string]Load{}, loaded: map[string]string{}, failed: map[string]string{}, logger: logger}
+	return &Watcher{source: source, gate: gate, loaders: map[string]Load{}, loaded: map[string]string{}, failed: map[string]string{}, accepted: map[string]func(version string) bool{}, passed: map[string]string{}, logger: logger}
 }
 
 // Handle loads new versions of a document. Call it before the first
@@ -58,6 +64,42 @@ func (watcher *Watcher) Require(document string, load Load) {
 	watcher.missing.Add(1)
 }
 
+// Accept limits which versions of a document the replica takes. A version
+// that accept refuses is left alone: the replica keeps what it has, and one
+// that needs the document and has none stays not ready. It is for a process
+// that reads the document from its own files as well: what another process
+// published from other files must not replace them. Call it before the first
+// Refresh.
+func (watcher *Watcher) Accept(document string, accept func(version string) bool) {
+	watcher.accepted[document] = accept
+}
+
+// wants reports whether a published version is news for this replica: not
+// the one it has, not one that failed before, and one it may take.
+func (watcher *Watcher) wants(ctx context.Context, name, version string) bool {
+	if version == "" || version == watcher.loaded[name] || version == watcher.failed[name] {
+		return false
+	}
+
+	if accept := watcher.accepted[name]; accept != nil && !accept(version) {
+		watcher.pass(ctx, name, version)
+
+		return false
+	}
+
+	return true
+}
+
+// pass notes a version that is not taken, once.
+func (watcher *Watcher) pass(ctx context.Context, name, version string) {
+	if watcher.passed[name] == version {
+		return
+	}
+
+	watcher.passed[name] = version
+	watcher.logger.Ctx(ctx).Info("left a published document alone: it is not the one this process reads from its own files", zap.String("document", name), zap.String("version", version))
+}
+
 // Refresh looks for changes. When Redis is away, everything stays as it is.
 // Proofs then expire by themselves. Only one goroutine may call it.
 func (watcher *Watcher) Refresh(ctx context.Context) humane.Error {
@@ -67,8 +109,7 @@ func (watcher *Watcher) Refresh(ctx context.Context) humane.Error {
 	}
 
 	for name, load := range watcher.loaders {
-		version := current.Versions[name]
-		if version == "" || version == watcher.loaded[name] || version == watcher.failed[name] {
+		if !watcher.wants(ctx, name, current.Versions[name]) {
 			continue
 		}
 

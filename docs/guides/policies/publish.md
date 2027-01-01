@@ -57,6 +57,22 @@ If your change breaks one policy, every replica keeps the whole last version, so
 2. Correct the tree and publish it again.
 
 A gateway doesn't start with a tree that doesn't compile either.
+That holds for `aigw all`, which stops at its start and says which file is wrong, so a rollout with a broken tree ends at its first new process.
+A worker of its own starts anyway, reports the tree as it does while it runs, and keeps the last valid version published.
+
+## When the rules change with a rollout
+
+A rollout can bring new rules together with a new configuration, such as a new issuer and the rule that limits it.
+Which rules decide in the meantime depends on how the gateway runs.
+
+With `aigw all`, each process decides with the rules and the limits file it read itself, from its first request on.
+The process of the deployment before still runs for a moment and publishes its own files every minute.
+The new process leaves those alone, and the old one does the same with the new ones.
+
+With `serve` and the workers apart, a replica has no files and takes what the workers publish.
+Replace the workers first, as [Roll out a new version](../deploy/rollout.md) does, and wait until none of the old ones runs.
+While old and new workers run side by side, each publishes its own tree every minute, so the replicas can go back to the old rules for up to a minute.
+Start the new replicas after that minute if the new configuration must never meet the old rules.
 
 ## When a changed rule applies
 

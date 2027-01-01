@@ -32,6 +32,14 @@ func (app *App) Worker(ctx context.Context, path string) humane.Error {
 	}
 	defer jobs.close(ctx)
 
+	// Published before the worker reports ready, and then every minute. A
+	// worker decides no request, so files it can't use don't stop it: it
+	// says so, keeps the last valid version published, and still stores
+	// what requests cost.
+	if prepareErr := jobs.prepare(ctx); prepareErr != nil {
+		return prepareErr
+	}
+
 	stopped := make(chan struct{})
 
 	go func() {
@@ -118,6 +126,7 @@ func (app *App) openWorker(ctx context.Context, settings *config.Config, path st
 	}
 
 	background.work = jobs.Run
+	background.prepare = jobs.PublishDocuments
 
 	if stored {
 		background.flush = func(ctx context.Context) { storeLast(ctx, shared, signals) }
@@ -197,9 +206,13 @@ func (connections *connections) documents(settings *config.Config) []worker.Docu
 				return connections.files.Read(ctx, settings.UserLimits)
 			},
 			Check: func(content []byte) humane.Error {
-				_, parseErr := budget.ParseLimits(content, settings.Budgets)
+				if _, parseErr := budget.ParseLimits(content, settings.Budgets); parseErr != nil {
+					return parseErr
+				}
 
-				return parseErr
+				connections.own.note(state.DocumentLimits, content)
+
+				return nil
 			},
 		})
 	}
@@ -217,9 +230,13 @@ func (connections *connections) documents(settings *config.Config) []worker.Docu
 			// A tree of which any kind doesn't compile is not shared:
 			// every replica keeps the last version that compiled in full.
 			Check: func(content []byte) humane.Error {
-				_, unusable := policy.Unpack(content)
+				if _, unusable := policy.Unpack(content); unusable != nil {
+					return unusable
+				}
 
-				return unusable
+				connections.own.note(state.DocumentPolicies, content)
+
+				return nil
 			},
 		})
 	}

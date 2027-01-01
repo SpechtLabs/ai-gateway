@@ -161,8 +161,13 @@ With one broken kind, every replica keeps the whole last version, the worker's l
 
 The tree also travels as one file, so an update is never half read.
 
-A gateway that starts is stricter than one that runs: a kind that doesn't compile stops the start.
-The last valid tree is also kept in Postgres, so a new instance can start while the bucket holds a broken one.
+A gateway that starts is stricter than one that runs: `aigw all` stops at its start when a kind doesn't compile or the tree can't be read.
+It would otherwise decide with whatever the deployment before it published, under a configuration that is already the new one.
+A `serve` replica reads no files, and the last valid tree is also kept in Postgres, so a new replica can start while the bucket holds a broken one.
+
+A process that can read the tree decides with the version it read and with no other.
+`aigw all` reads it before it answers anything and publishes it before it reports ready, and it leaves alone what a process with other files publishes.
+That matters during a rollout, when the process before still runs and publishes its own tree every minute: without this, the new process would decide with the older rules until its own next turn.
 
 Rules that change mid-session have one more limit.
 A session keeps the model its name stood for when it started, because a prompt cache and encrypted reasoning belong to one model.

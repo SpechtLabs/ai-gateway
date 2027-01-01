@@ -54,6 +54,11 @@ func (app *App) All(ctx context.Context, path string, migrate bool) humane.Error
 
 	connections.pooled.redis = store
 
+	// Before any role looks at what an earlier deployment published.
+	if readErr := connections.readOwn(ctx, settings); readErr != nil {
+		return readErr
+	}
+
 	inference, inferenceErr := app.openServe(ctx, settings, connections)
 	if inferenceErr != nil {
 		return inferenceErr
@@ -62,19 +67,13 @@ func (app *App) All(ctx context.Context, path string, migrate bool) humane.Error
 
 	logger := inference.signals.Logger
 
-	database, databaseErr := connections.newDatabase(ctx, settings, postgres.WithProgress(func(message string) {
+	database, databaseErr := connections.openStore(ctx, settings, func(message string) {
 		logger.Ctx(ctx).Info("migrating the database", zap.String("step", message))
-	}))
+	})
 	if databaseErr != nil {
 		return databaseErr
 	}
 	defer database.Close()
-
-	if readyErr := ready(ctx, settings, database); readyErr != nil {
-		return readyErr
-	}
-
-	connections.pooled.database = database
 
 	jobs, jobsErr := app.openWorker(ctx, settings, path, connections)
 	if jobsErr != nil {
@@ -89,7 +88,10 @@ func (app *App) All(ctx context.Context, path string, migrate bool) humane.Error
 	defer people.close(ctx)
 
 	// The jobs go on while the last requests finish, and stop after them.
-	stopWork := jobs.start(ctx)
+	stopWork, workErr := jobs.begin(ctx)
+	if workErr != nil {
+		return workErr
+	}
 	defer stopWork()
 
 	server := lifecycle.NewServer(settings.Server.Listen, together(settings, inference, jobs, people), logger,
@@ -104,6 +106,25 @@ func (app *App) All(ctx context.Context, path string, migrate bool) humane.Error
 	stopWork()
 
 	return runErr
+}
+
+// openStore connects to the database, brings its tables up to date where
+// the settings say so, and shares it with the roles of the process.
+func (connections *connections) openStore(ctx context.Context, settings *config.Config, progress func(message string)) (*postgres.Database, humane.Error) {
+	database, databaseErr := connections.newDatabase(ctx, settings, postgres.WithProgress(progress))
+	if databaseErr != nil {
+		return nil, databaseErr
+	}
+
+	if readyErr := ready(ctx, settings, database); readyErr != nil {
+		database.Close()
+
+		return nil, readyErr
+	}
+
+	connections.pooled.database = database
+
+	return database, nil
 }
 
 // together answers on one address what three services answer on theirs.

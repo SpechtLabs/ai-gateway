@@ -130,3 +130,51 @@ func TestRefreshOnAnEmptyRedis(t *testing.T) {
 		})
 	}
 }
+
+// A process that reads a document from its own files takes that version
+// alone. What another process publishes from other files is left alone, and
+// a process that has nothing yet stays not ready.
+func TestRefreshTakesOnlyAcceptedVersions(t *testing.T) {
+	t.Parallel()
+
+	shared := &mocks.Jobs{}
+	watcher := snapshot.New(shared, retention.NewGate(nil), otelzap.New(zap.NewNop()))
+	loaded, mine := "", "new"
+
+	watcher.Require(state.DocumentPolicies, func(content []byte) humane.Error {
+		loaded = string(content)
+
+		return nil
+	})
+	watcher.Accept(state.DocumentPolicies, func(version string) bool { return mine == "" || version == mine })
+
+	steps := []struct {
+		name         string
+		publish      string
+		mine         string
+		wantLoaded   string
+		wantInformed bool
+	}{
+		{name: "the deployment before left its version", publish: "old", mine: "new"},
+		{name: "this process published its own", publish: "new", mine: "new", wantLoaded: "new", wantInformed: true},
+		{name: "the deployment before publishes again", publish: "old", mine: "new", wantLoaded: "new", wantInformed: true},
+		{name: "and again", publish: "old", mine: "new", wantLoaded: "new", wantInformed: true},
+		{name: "this process publishes its own again", publish: "new", mine: "new", wantLoaded: "new", wantInformed: true},
+		{name: "the files of this process changed", publish: "newer", mine: "newer", wantLoaded: "newer", wantInformed: true},
+		{name: "a process that could read no file takes what there is", publish: "old", mine: "", wantLoaded: "old", wantInformed: true},
+	}
+
+	for _, step := range steps {
+		mine = step.mine
+
+		_ = shared.Publish(t.Context(), state.Document{Name: state.DocumentPolicies, Version: step.publish, Content: []byte(step.publish)})
+
+		if refreshErr := watcher.Refresh(t.Context()); refreshErr != nil {
+			t.Fatalf("%s: %v", step.name, refreshErr)
+		}
+
+		if loaded != step.wantLoaded || watcher.Informed() != step.wantInformed {
+			t.Errorf("%s: loaded %q (informed: %t), want %q (informed: %t)", step.name, loaded, watcher.Informed(), step.wantLoaded, step.wantInformed)
+		}
+	}
+}

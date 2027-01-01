@@ -62,9 +62,17 @@ func (worker *Worker) PublishDocuments(ctx context.Context) humane.Error {
 	return nil
 }
 
-func (worker *Worker) publish(ctx context.Context, name string, content []byte) humane.Error {
+// Version names a content. The same content has the same version in every
+// process, so a process can tell whether a published document is the one
+// its own files hold.
+func Version(content []byte) string {
 	sum := sha256.Sum256(content)
-	document := state.Document{Name: name, Version: hex.EncodeToString(sum[:8]), Content: content}
+
+	return hex.EncodeToString(sum[:8])
+}
+
+func (worker *Worker) publish(ctx context.Context, name string, content []byte) humane.Error {
+	document := state.Document{Name: name, Version: Version(content), Content: content}
 
 	current, currentErr := worker.jobs.Published(ctx, name)
 	if currentErr != nil {
