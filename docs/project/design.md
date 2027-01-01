@@ -405,7 +405,7 @@ Removed before release 0.1: a choice by the first request alone never moves a se
 | Foundry | Messages for Claude, Responses, Chat | Google identity token to Entra federated credential |
 | Vercel | Messages, Responses, Chat | API key in Secret Manager |
 
-**Anthropic does not need an API key.** It supports federation from Google service accounts. I recommend that, with a key as a config option (D2).
+**Anthropic does not need an API key.** It supports federation from Google service accounts, and from any other issuer of signed identity tokens, such as a Kubernetes cluster or a SPIFFE trust domain. I recommend that, with a key as a config option (D2).
 
 **Short-lived tokens need care.** LiteLLM mixes up Azure tokens for GPT and for Claude, because its cache ignores the scope, and its cached clients keep tokens past their expiry. The same rules apply here to every provider:
 

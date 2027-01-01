@@ -120,6 +120,21 @@ upstreams:
       - model: kimi-k3.1-pro             # Azure sells it from two hosts at two prices
         price: { input: 2.00, output: 10.00, cacheRead: 0.20 }
 
+  # Anthropic's own API, without a key: Anthropic trades an identity token of
+  # the platform for a token that works for minutes. See
+  # docs/guides/deploy/anthropic-workload-identity.md.
+  # anthropic:
+  #   type: anthropic
+  #   residency: global
+  #   workspace: "wrkspc_<id>"
+  #   workloadIdentity:
+  #     organization: "<organization-id>"
+  #     rule: "fdrl_<id>"
+  #     serviceAccount: "svac_<id>"
+  #     identity: google                 # or kubernetes, spiffe, file:///path
+  #   models:
+  #     - model: claude-sonnet-5-5
+
   # Oracle Cloud. Requests are signed with the API key of a user, which is a
   # static key until S13 finds a way without one. The four values are the ones
   # LiteLLM reads from OCI_TENANCY, OCI_USER, OCI_FINGERPRINT and OCI_KEY.

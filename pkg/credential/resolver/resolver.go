@@ -6,14 +6,16 @@
 //	gcp-sm://project/name[/version]  Google Secret Manager
 //	gcp-iam://                       sign-in to Cloud SQL or Memorystore as the service account
 //	gcp-id://audience                a Google identity token
-//	anthropic-wif://organization/rule[?serviceAccount=svac_...&workspace=wrkspc_...]
+//	anthropic-wif://organization/rule[?serviceAccount=svac_...&workspace=wrkspc_...&identity=google]
 //	azure://[tenant/client]?scope=https://...  Entra, or `az login` without a client
 package resolver
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
@@ -21,6 +23,8 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/credential/anthropic"
 	"github.com/spechtlabs/ai-gateway/pkg/credential/azure"
 	"github.com/spechtlabs/ai-gateway/pkg/credential/google"
+	"github.com/spechtlabs/ai-gateway/pkg/credential/kubernetes"
+	"github.com/spechtlabs/ai-gateway/pkg/credential/spiffe"
 	"github.com/spechtlabs/ai-gateway/pkg/credential/static"
 )
 
@@ -28,13 +32,40 @@ import (
 // platform instead of a secret. A database takes it as the password.
 const PlatformSignIn = "gcp-iam://"
 
+// Where the identity token for Anthropic comes from.
+const (
+	// IdentityGoogle is the Google service account the gateway runs as.
+	IdentityGoogle = "google"
+
+	// IdentityKubernetes is the service account of the gateway's pod.
+	IdentityKubernetes = "kubernetes"
+
+	// IdentitySPIFFE is the workload the SPIFFE agent sees the gateway as.
+	IdentitySPIFFE = "spiffe"
+
+	// identityFile starts a reference to a token that something else
+	// writes and replaces, such as a projected volume.
+	identityFile = "file://"
+)
+
 // Resolver knows every scheme.
 type Resolver struct {
 	account          *google.Account
+	cluster          *kubernetes.Account
+	workload         *spiffe.Workload
 	secrets          *google.Secrets
 	lookup           static.Lookup
 	anthropicOptions []anthropic.Option
 	azureOptions     []azure.Option
+
+	mutex     sync.Mutex
+	federated map[federatedKey]credential.Source
+}
+
+// federatedKey is one login at Anthropic.
+type federatedKey struct {
+	federation anthropic.Federation
+	identity   string
 }
 
 // Option configures a Resolver.
@@ -50,6 +81,16 @@ func WithAnthropic(options ...anthropic.Option) Option {
 	return func(resolver *Resolver) { resolver.anthropicOptions = options }
 }
 
+// WithKubernetes replaces the service account of the gateway's pod.
+func WithKubernetes(cluster *kubernetes.Account) Option {
+	return func(resolver *Resolver) { resolver.cluster = cluster }
+}
+
+// WithSPIFFE replaces the workload the SPIFFE agent sees.
+func WithSPIFFE(workload *spiffe.Workload) Option {
+	return func(resolver *Resolver) { resolver.workload = workload }
+}
+
 // WithAzure configures logins at Entra.
 func WithAzure(options ...azure.Option) Option {
 	return func(resolver *Resolver) { resolver.azureOptions = options }
@@ -58,9 +99,17 @@ func WithAzure(options ...azure.Option) Option {
 // New returns a resolver that reads environment variables with lookup, and
 // logs in to other clouds as the Google account.
 func New(lookup static.Lookup, account *google.Account, options ...Option) *Resolver {
-	resolver := &Resolver{lookup: lookup, account: account}
+	resolver := &Resolver{lookup: lookup, account: account, federated: map[federatedKey]credential.Source{}}
 	for _, option := range options {
 		option(resolver)
+	}
+
+	if resolver.cluster == nil {
+		resolver.cluster = kubernetes.New(lookup)
+	}
+
+	if resolver.workload == nil {
+		resolver.workload = spiffe.New(lookup)
 	}
 
 	if resolver.secrets == nil {
@@ -131,7 +180,55 @@ func (resolver *Resolver) anthropic(rest string) (credential.Source, humane.Erro
 
 	federation := anthropic.Federation{Organization: ids[0], Rule: ids[1], ServiceAccount: query.Get("serviceAccount"), Workspace: query.Get("workspace")}
 
-	return anthropic.New(federation, resolver.account.FreshIdentityToken, resolver.anthropicOptions...), nil
+	identity := query.Get("identity")
+	if identity == "" {
+		identity = IdentityGoogle
+	}
+
+	return resolver.Anthropic(federation, identity)
+}
+
+// KnownIdentity reports whether Anthropic can read the identity: `google`,
+// `kubernetes`, `spiffe` or `file:///path`.
+func KnownIdentity(identity string) bool {
+	path, isFile := strings.CutPrefix(identity, identityFile)
+
+	return identity == IdentityGoogle || identity == IdentityKubernetes || identity == IdentitySPIFFE || (isFile && strings.HasPrefix(path, "/"))
+}
+
+// Anthropic returns the tokens Anthropic hands out for an identity token of
+// the platform. The same login is the same source every time, because a
+// token file can be traded only once and two sources would race for it.
+func (resolver *Resolver) Anthropic(federation anthropic.Federation, identity string) (credential.Source, humane.Error) {
+	var prove anthropic.Identity
+
+	switch {
+	case identity == IdentityGoogle:
+		prove = resolver.account.FreshIdentityToken
+	case identity == IdentityKubernetes:
+		prove = resolver.cluster.IdentityToken
+	case identity == IdentitySPIFFE:
+		prove = resolver.workload.IdentityToken
+	case KnownIdentity(identity):
+		file := static.New(identity, resolver.lookup)
+		prove = func(ctx context.Context, _ string) (string, humane.Error) { return file.Token(ctx) }
+	default:
+		return nil, humane.New("The identity for Anthropic is not one the gateway knows.",
+			"Set `workloadIdentity.identity` to `google`, `kubernetes`, `spiffe` or a token file such as `file:///var/run/secrets/anthropic.com/token`.")
+	}
+
+	resolver.mutex.Lock()
+	defer resolver.mutex.Unlock()
+
+	key := federatedKey{federation: federation, identity: identity}
+	if found, exists := resolver.federated[key]; exists {
+		return found, nil
+	}
+
+	source := anthropic.New(federation, prove, resolver.anthropicOptions...)
+	resolver.federated[key] = source
+
+	return source, nil
 }
 
 func (resolver *Resolver) azure(rest string) (credential.Source, humane.Error) {

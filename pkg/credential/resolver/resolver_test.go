@@ -2,6 +2,7 @@ package resolver_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,8 @@ import (
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
+	"github.com/spechtlabs/ai-gateway/pkg/credential"
+	"github.com/spechtlabs/ai-gateway/pkg/credential/anthropic"
 	"github.com/spechtlabs/ai-gateway/pkg/credential/azure"
 	"github.com/spechtlabs/ai-gateway/pkg/credential/google"
 	"github.com/spechtlabs/ai-gateway/pkg/credential/refresh"
@@ -98,6 +101,8 @@ func TestReferences(t *testing.T) {
 
 	cases := map[string]bool{
 		"anthropic-wif://org/fdrl_1?serviceAccount=svac_1": true,
+		"anthropic-wif://org/fdrl_1?identity=kubernetes":   true,
+		"anthropic-wif://org/fdrl_1?identity=secret-text":  false,
 		"azure://tenant/client?scope=s":                    true,
 		"gcp-id://audience":                                true,
 		"gcp-sm://p/key":                                   true,
@@ -120,6 +125,76 @@ func TestReferences(t *testing.T) {
 
 		if sourceErr != nil && strings.Contains(sourceErr.Display(), "secret-text") {
 			t.Errorf("the error repeats the reference: %s", sourceErr.Display())
+		}
+	}
+}
+
+// Anthropic accepts an identity token once. The provider's client and the
+// proof of retention both log in, so they have to share one source, or the
+// second one would trade a file the first one already used.
+func TestAnthropic(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "token")
+	if writeErr := os.WriteFile(path, []byte("first\n"), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+
+	used := map[string]bool{}
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var asked map[string]string
+		if decodeErr := json.NewDecoder(request.Body).Decode(&asked); decodeErr != nil {
+			t.Error(decodeErr)
+		}
+
+		if used[asked["assertion"]] || asked["workspace_id"] != "wrkspc_1" {
+			writer.WriteHeader(http.StatusUnauthorized)
+
+			return
+		}
+
+		used[asked["assertion"]] = true
+		_, _ = writer.Write([]byte(`{"access_token":"token for ` + asked["assertion"] + `","expires_in":3600}`))
+	}))
+	t.Cleanup(server.Close)
+
+	known := resolver.New(func(string) (string, bool) { return "", false }, google.New(), resolver.WithAnthropic(anthropic.WithTokenURL(server.URL)))
+	federation := anthropic.Federation{Organization: "org", Rule: "fdrl_1", Workspace: "wrkspc_1"}
+
+	for range 2 {
+		source, sourceErr := known.Anthropic(federation, "file://"+path)
+		if sourceErr != nil {
+			t.Fatal(sourceErr.Display())
+		}
+
+		if token, tokenErr := source.Token(t.Context()); tokenErr != nil || token != "token for first" {
+			t.Errorf("token = %q, error %v", token, tokenErr)
+		}
+	}
+
+	// The file is read for every exchange, so a rotated token counts.
+	if writeErr := os.WriteFile(path, []byte("second\n"), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+
+	source, _ := known.Anthropic(federation, "file://"+path)
+	source.(credential.Invalidator).Invalidate("token for first")
+
+	if token, tokenErr := source.Token(t.Context()); tokenErr != nil || token != "token for second" {
+		t.Errorf("token after the rotation = %q, error %v", token, tokenErr)
+	}
+
+	for identity, valid := range map[string]bool{
+		"google": true, "kubernetes": true, "spiffe": true, "file:///var/run/secrets/anthropic.com/token": true,
+		"": false, "env://TOKEN": false, "file://relative": false, "secret-text": false,
+	} {
+		_, sourceErr := known.Anthropic(federation, identity)
+		if (sourceErr == nil) != valid || resolver.KnownIdentity(identity) != valid {
+			t.Errorf("identity %q: error = %v", identity, sourceErr)
+		}
+
+		if sourceErr != nil && strings.Contains(sourceErr.Display(), "secret-text") {
+			t.Errorf("the error repeats the identity: %s", sourceErr.Display())
 		}
 	}
 }

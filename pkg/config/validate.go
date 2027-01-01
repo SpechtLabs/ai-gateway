@@ -372,11 +372,13 @@ func (config *Config) checkUpstreamType(found *problems, name string, upstream U
 		}
 	}
 
+	if upstream.Type != UpstreamAnthropic && upstream.WorkloadIdentity.Set() {
+		found.addf("Remove `workloadIdentity` of upstream %q. Only an upstream of the type `anthropic` logs in with it.", name)
+	}
+
 	switch upstream.Type {
 	case UpstreamAnthropic:
-		if upstream.APIKey == "" && upstream.ClientID == "" {
-			found.addf("Set `apiKey` of upstream %q to a reference, such as `env://ANTHROPIC_API_KEY`, or `clientID` to log in without a key.", name)
-		}
+		checkWorkloadIdentity(found, name, upstream)
 	case UpstreamVercel:
 		require("apiKey", upstream.APIKey)
 	case UpstreamBedrock:
@@ -408,6 +410,35 @@ func (config *Config) checkUpstreamType(found *problems, name string, upstream U
 	if upstream.ProofExpires != "" {
 		if _, parseErr := time.Parse(time.DateOnly, upstream.ProofExpires); parseErr != nil {
 			found.addf("Write `proofExpires` of upstream %q as a date, such as `2027-06-30`.", name)
+		}
+	}
+}
+
+// checkWorkloadIdentity makes sure that an Anthropic upstream has exactly
+// one login.
+func checkWorkloadIdentity(found *problems, name string, upstream Upstream) {
+	identity := upstream.WorkloadIdentity
+
+	switch {
+	case !identity.Set() && upstream.APIKey == "":
+		found.addf("Set `apiKey` of upstream %q to a reference, such as `env://ANTHROPIC_API_KEY`, or `workloadIdentity` to log in without a key.", name)
+	case identity.Set() && upstream.APIKey != "":
+		found.addf("Remove `apiKey` or `workloadIdentity` of upstream %q. A request can only log in one way.", name)
+	case identity.Set():
+		if identity.Organization == "" {
+			found.addf("Set `workloadIdentity.organization` of upstream %q to the ID of your organization at Anthropic.", name)
+		}
+
+		if !strings.HasPrefix(identity.Rule, "fdrl_") {
+			found.addf("Set `workloadIdentity.rule` of upstream %q to the ID of the federation rule, which starts with `fdrl_`.", name)
+		}
+
+		if identity.ServiceAccount != "" && !strings.HasPrefix(identity.ServiceAccount, "svac_") {
+			found.addf("Write `workloadIdentity.serviceAccount` of upstream %q as the ID of the service account, which starts with `svac_`.", name)
+		}
+
+		if path, isFile := strings.CutPrefix(identity.Identity, "file://"); !slices.Contains([]string{"google", "kubernetes", "spiffe"}, identity.Identity) && (!isFile || !strings.HasPrefix(path, "/")) {
+			found.addf("Set `workloadIdentity.identity` of upstream %q to `google`, `kubernetes`, `spiffe` or a token file such as `file:///var/run/secrets/anthropic.com/token`.", name)
 		}
 	}
 }

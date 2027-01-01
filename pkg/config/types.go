@@ -418,6 +418,30 @@ type Signing struct {
 // Set reports whether any of it is configured.
 func (signing Signing) Set() bool { return signing != Signing{} }
 
+// WorkloadIdentity logs in to Anthropic as a service account of the Claude
+// Console, with an identity token of the platform the gateway runs on.
+// https://platform.claude.com/docs/en/manage-claude/workload-identity-federation
+type WorkloadIdentity struct {
+	// Organization is the ID of the organization at Anthropic.
+	Organization string `mapstructure:"organization"`
+
+	// Rule is the ID of the federation rule, `fdrl_...`.
+	Rule string `mapstructure:"rule"`
+
+	// ServiceAccount is who the gateway acts as, `svac_...`. Empty leaves
+	// the choice to the rule.
+	ServiceAccount string `mapstructure:"serviceAccount"`
+
+	// Identity is where the identity token comes from: `google` for the
+	// Google service account, `kubernetes` for the pod's service account,
+	// `spiffe` for the JWT-SVID of the SPIFFE Workload API, or a file that something else keeps fresh, such as
+	// `file:///var/run/secrets/anthropic.com/token`.
+	Identity string `mapstructure:"identity"`
+}
+
+// Set reports whether any of it is configured.
+func (identity WorkloadIdentity) Set() bool { return identity != WorkloadIdentity{} }
+
 // Upstream is a place models run.
 type Upstream struct {
 	// Type is the kind of provider.
@@ -454,11 +478,16 @@ type Upstream struct {
 	// Empty uses the developer's own short-lived login.
 	TenantID string `mapstructure:"tenantID"`
 
-	// ClientID is the Entra app's ID, or Anthropic's service account.
+	// ClientID is the Entra app's ID.
 	ClientID string `mapstructure:"clientID"`
 
-	// Workspace is the Anthropic workspace, to prove its retention.
+	// Workspace is the Anthropic workspace, to prove its retention and to
+	// log in with `workloadIdentity` where the rule covers several.
 	Workspace string `mapstructure:"workspace"`
+
+	// WorkloadIdentity logs in to Anthropic without a key, instead of
+	// `apiKey`.
+	WorkloadIdentity WorkloadIdentity `mapstructure:"workloadIdentity"`
 
 	// Compartment is the Oracle Cloud compartment.
 	Compartment string `mapstructure:"compartment"`

@@ -115,6 +115,7 @@ export const sections: Section[] = [
           page("Deploy on Google Cloud", "deploy/google-cloud", "mdi:google-cloud"),
           page("Run database migrations", "deploy/database-migrations", "mdi:database-arrow-up"),
           page("Provision users and groups with Entra", "deploy/entra", "mdi:account-multiple-plus"),
+          page("Sign in to Anthropic without an API key", "deploy/anthropic-workload-identity", "mdi:key-remove"),
           page("Roll out a new version", "deploy/rollout", "mdi:source-branch-sync"),
           page("Run a trial beside your gateway", "deploy/trial", "mdi:source-branch"),
           page("Move over from LiteLLM", "deploy/migrate-from-litellm", "mdi:swap-horizontal-bold"),

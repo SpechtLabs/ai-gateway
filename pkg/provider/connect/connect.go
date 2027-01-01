@@ -16,6 +16,7 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/credential"
+	federation "github.com/spechtlabs/ai-gateway/pkg/credential/anthropic"
 	"github.com/spechtlabs/ai-gateway/pkg/credential/google"
 	signing "github.com/spechtlabs/ai-gateway/pkg/credential/oracle"
 	"github.com/spechtlabs/ai-gateway/pkg/credential/resolver"
@@ -97,9 +98,9 @@ func (connector *Connector) mock(upstream config.Upstream) provider.Provider {
 
 // keyed builds clients that log in with one secret or one exchanged token.
 func (connector *Connector) keyed(upstream config.Upstream, settings transport.Settings) (provider.Provider, []credential.Source, humane.Error) {
-	source, sourceErr := connector.references.Source(upstream.APIKey)
+	source, federated, sourceErr := connector.key(upstream)
 	if sourceErr != nil {
-		return nil, nil, humane.Wrap(sourceErr, "An upstream's `apiKey` can't be used.", "Correct the reference.")
+		return nil, nil, sourceErr
 	}
 
 	sources := []credential.Source{source}
@@ -118,7 +119,7 @@ func (connector *Connector) keyed(upstream config.Upstream, settings transport.S
 			options = append(options, anthropic.WithBaseURL(upstream.BaseURL))
 		}
 
-		if strings.HasPrefix(upstream.APIKey, "anthropic-wif://") {
+		if federated {
 			return anthropic.NewFederated(source, options...), sources, nil
 		}
 
@@ -216,16 +217,39 @@ func (connector *Connector) Prover(upstream config.Upstream) (retention.Prover, 
 
 // Anthropic returns the login for Anthropic's API.
 func (connector *Connector) Anthropic(upstream config.Upstream) (credential.Login, humane.Error) {
-	source, sourceErr := connector.references.Source(upstream.APIKey)
+	source, federated, sourceErr := connector.key(upstream)
 	if sourceErr != nil {
-		return nil, humane.Wrap(sourceErr, "An upstream's `apiKey` can't be used.", "Correct the reference.")
+		return nil, sourceErr
 	}
 
-	if strings.HasPrefix(upstream.APIKey, "anthropic-wif://") {
+	if federated {
 		return credential.NewBearer(source), nil
 	}
 
 	return credential.NewHeader(source, "X-Api-Key"), nil
+}
+
+// key returns the secret of an upstream that logs in with one, and whether
+// it is a token Anthropic handed out for the platform's identity, which
+// goes into another header than a key.
+func (connector *Connector) key(upstream config.Upstream) (credential.Source, bool, humane.Error) {
+	if identity := upstream.WorkloadIdentity; identity.Set() && upstream.Type == config.UpstreamAnthropic {
+		source, sourceErr := connector.references.Anthropic(federation.Federation{
+			Organization: identity.Organization, Rule: identity.Rule, ServiceAccount: identity.ServiceAccount, Workspace: upstream.Workspace,
+		}, identity.Identity)
+		if sourceErr != nil {
+			return nil, false, humane.Wrap(sourceErr, "An upstream's `workloadIdentity` can't be used.", "Correct `workloadIdentity.identity`.")
+		}
+
+		return source, true, nil
+	}
+
+	source, sourceErr := connector.references.Source(upstream.APIKey)
+	if sourceErr != nil {
+		return nil, false, humane.Wrap(sourceErr, "An upstream's `apiKey` can't be used.", "Correct the reference.")
+	}
+
+	return source, strings.HasPrefix(upstream.APIKey, "anthropic-wif://"), nil
 }
 
 func unknown(upstream config.Upstream) humane.Error {

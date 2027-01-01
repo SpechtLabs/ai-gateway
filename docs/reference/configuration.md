@@ -229,8 +229,9 @@ A map from a name of your choice to a place where models run.
 | `profileScope` | string | bedrock | Which inference profiles to use: `global`, `us`, `eu`, or empty for none |
 | `resource` | string | foundry | Name of the Foundry resource |
 | `subscription`, `resourceGroup` | string | foundry | Locate the resource in Azure, to list its deployments and to prove what it stores |
-| `tenantID`, `clientID` | string | foundry, anthropic | The Entra app the gateway signs in with, or Anthropic's service account in `clientID`. Empty uses the developer's own login |
-| `workspace` | string | anthropic | The workspace whose retention setting is the proof |
+| `tenantID`, `clientID` | string | foundry | The Entra app the gateway signs in with. Empty uses the developer's own login |
+| `workloadIdentity` | object | anthropic | Signs in as a service account of the Claude Console, in place of `apiKey`, below |
+| `workspace` | string | anthropic | The workspace whose retention setting is the proof. With `workloadIdentity` it is also the workspace the gateway signs in to, which a rule that covers several workspaces needs |
 | `compartment`, `project` | string | oracle | OCIDs of the compartment and the Generative AI project |
 | `signing` | object | oracle | The API signing key of a user, in place of `apiKey`: `tenancy`, `user`, `fingerprint` and `privateKey` (a reference to the PEM) |
 | `residency` | string | all | Where the upstream processes data, such as `global`, `us` or `eu`. A `require` rule with `residency` compares against it |
@@ -243,6 +244,27 @@ A map from a name of your choice to a place where models run.
 | `idleTimeout` | duration | all | Longest silence within a response. Default: `2m` |
 | `quota` | object | all | Turns on routing by quota, below |
 | `models` | list | all | The models this upstream runs, below |
+
+### `upstreams.<name>.workloadIdentity`
+
+Anthropic trades an identity token of the platform the gateway runs on for a token that works for minutes, so the gateway stores no key.
+[Sign in to Anthropic without an API key](../guides/deploy/anthropic-workload-identity.md) walks through it.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `organization` | string | The ID of your organization at Anthropic. Required |
+| `rule` | string | The ID of the federation rule, `fdrl_...`. Required |
+| `serviceAccount` | string | The service account the gateway acts as, `svac_...`. Empty leaves the choice to the rule |
+| `identity` | string | Where the identity token comes from. Required |
+
+| `identity` | The token is | The gateway needs |
+|---|---|---|
+| `google` | An identity token of the Google service account it runs as | To run on Google Cloud |
+| `kubernetes` | A token of its pod's service account, asked from the cluster for every sign-in | The right to `create` the resource `serviceaccounts/token` for its own service account |
+| `spiffe` | A JWT-SVID from the SPIFFE Workload API | The agent's socket in the environment variable `SPIFFE_ENDPOINT_SOCKET` |
+| `file:///path` | Whatever is in the file, read for every sign-in | Something that replaces the file before the token in it ends |
+
+The gateway asks for every token with the audience `https://api.anthropic.com`, except for a file, whose writer chooses the audience.
 
 ### `upstreams.<name>.quota`
 

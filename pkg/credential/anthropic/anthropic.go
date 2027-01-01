@@ -1,5 +1,7 @@
-// Package anthropic exchanges a Google identity token for a short-lived
-// token of Anthropic, so that the gateway needs no API key.
+// Package anthropic exchanges an identity token of the platform the gateway
+// runs on for a short-lived token of Anthropic, so that the gateway needs no
+// API key. The identity token comes from Google, from Kubernetes, from the
+// SPIFFE Workload API or from a mounted file.
 //
 // https://platform.claude.com/docs/en/manage-claude/workload-identity-federation
 package anthropic
@@ -81,7 +83,7 @@ func New(federation Federation, identity Identity, options ...Option) *refresh.S
 		assertion, identityErr := identity(ctx, Audience)
 		if identityErr != nil {
 			return refresh.Token{}, humane.Wrap(identityErr, "There is no identity token for Anthropic.",
-				"Run the gateway with a Google service account, or use an API key.")
+				"Check `workloadIdentity.identity` of the upstream, or use an API key.")
 		}
 
 		return exchange(ctx, client, settings, federation, assertion)
@@ -115,7 +117,8 @@ func exchange(ctx context.Context, client *rest.Client, settings *settings, fede
 	}, &answer)
 	if askErr != nil {
 		return refresh.Token{}, humane.Wrap(askErr, "Anthropic refused the login.",
-			"Check the IDs of the organization, the federation rule and the service account, and that the rule trusts the gateway's Google service account.")
+			"Open the authentication history of workload identity in the Claude Console, which names the check that failed.",
+			"Check the IDs of the organization, the federation rule, the service account and the workspace.")
 	}
 
 	if answer.AccessToken == "" || answer.ExpiresIn <= 0 {

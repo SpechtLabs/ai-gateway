@@ -35,6 +35,8 @@ func TestConnect(t *testing.T) {
 		{name: "foundry with a key", upstream: config.Upstream{Type: config.UpstreamFoundry, Resource: "r", Subscription: "s", ResourceGroup: "g", APIKey: "env://KEY"}, wantSources: 1},
 		{name: "anthropic", upstream: config.Upstream{Type: config.UpstreamAnthropic, APIKey: "env://KEY"}, wantSources: 1},
 		{name: "anthropic with a workspace", upstream: config.Upstream{Type: config.UpstreamAnthropic, APIKey: "env://KEY", Workspace: "wrkspc_1"}, wantSources: 1, wantProver: true},
+		{name: "anthropic as a workload", upstream: config.Upstream{Type: config.UpstreamAnthropic, Workspace: "wrkspc_1", WorkloadIdentity: config.WorkloadIdentity{Organization: "org", Rule: "fdrl_1", Identity: "kubernetes"}}, wantSources: 1, wantProver: true},
+		{name: "anthropic with an unknown identity", upstream: config.Upstream{Type: config.UpstreamAnthropic, WorkloadIdentity: config.WorkloadIdentity{Organization: "org", Rule: "fdrl_1", Identity: "env://TOKEN"}}, wantErr: true},
 		{name: "vercel", upstream: config.Upstream{Type: config.UpstreamVercel, APIKey: "env://KEY"}, wantSources: 1, wantProver: true},
 		{name: "oracle", upstream: config.Upstream{Type: config.UpstreamOracle, APIKey: "env://KEY", Region: "eu-frankfurt-1"}, wantSources: 1},
 		{name: "oracle with a signature", upstream: config.Upstream{Type: config.UpstreamOracle, Region: "eu-frankfurt-1", Signing: config.Signing{Tenancy: "t", User: "u", Fingerprint: "f", PrivateKey: "env://KEY"}}, wantSources: 1},
