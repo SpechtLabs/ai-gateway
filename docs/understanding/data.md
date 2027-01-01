@@ -68,6 +68,17 @@ Redaction is a safety net and not a promise: it can't know the names of other pe
 
 For requests that a rule puts under `retention: none`, the setting is ignored and nothing is recorded.
 
+The content is on the span of the request twice.
+`aigw.content.input` and `aigw.content.output` hold the bodies as the program sent and received them, which is what you want when you ask what a request really carried.
+`gen_ai.input.messages`, `gen_ai.output.messages` and `gen_ai.system_instructions` hold the same conversation in the structure of the [OpenTelemetry conventions for generative AI](https://github.com/open-telemetry/semantic-conventions-genai), whatever format the program spoke, so that a backend which knows the conventions can show it as a conversation.
+Files are named by their kind without their bytes, and reasoning is there only where the provider gave readable text: what is sealed for one provider is nothing anyone can read.
+
+Each attribute holds at most 64 KiB and stays valid JSON.
+A program sends the whole conversation with every request, so a long one doesn't fit.
+The oldest messages go first then, and one message with the text `[CUT]` stands in their place, because the last turns are what an investigation needs.
+An answer and the instructions keep their beginning and end in `[CUT]`.
+[The reference](../reference/metrics-and-settings.md#content-on-the-span-of-a-request) lists the attributes.
+
 ## Stored content is a setting
 
 The gateway can keep what requests carried in its own database.

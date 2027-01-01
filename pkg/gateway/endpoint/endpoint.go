@@ -25,6 +25,7 @@ import (
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
 	"github.com/spechtlabs/ai-gateway/pkg/clients/codex"
+	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/decide"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/execute"
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/fallback"
@@ -110,14 +111,15 @@ type Handler struct {
 	discovery *v1alpha1.Discovery
 	codex     *codex.Catalog
 
-	metrics  *metric.Request
-	refusals *refused.Tally
-	content  *content.Recorder
-	keeper   *keep.Keeper
-	denials  *refused.Recorder
-	logger   *otelzap.Logger
-	tracer   trace.Tracer
-	clock    func() time.Time
+	metrics   *metric.Request
+	refusals  *refused.Tally
+	content   *content.Recorder
+	upstreams map[string]config.UpstreamType
+	keeper    *keep.Keeper
+	denials   *refused.Recorder
+	logger    *otelzap.Logger
+	tracer    trace.Tracer
+	clock     func() time.Time
 }
 
 // Option configures a Handler.
@@ -126,6 +128,13 @@ type Option func(*Handler)
 // WithClock injects the clock.
 func WithClock(clock func() time.Time) Option {
 	return func(handler *Handler) { handler.clock = clock }
+}
+
+// WithUpstreamTypes says which kind of provider each upstream is, by its
+// name in the configuration. The span of a request names the provider with
+// it.
+func WithUpstreamTypes(upstreams map[string]config.UpstreamType) Option {
+	return func(handler *Handler) { handler.upstreams = upstreams }
 }
 
 // WithBodyLimits bounds one body, and all bodies held at once, in bytes.
@@ -286,7 +295,7 @@ func (handler *Handler) run(ctx context.Context, writer http.ResponseWriter, job
 
 	kept.End(ctx)
 	finish()
-	annotate(span, event)
+	handler.annotate(span, event)
 	handler.logger.Ctx(ctx).Info("request", zap.Any("event", event), zap.Any("ruled_out", job.Decision.Dropped))
 }
 

@@ -11,6 +11,8 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/gateway/keep"
 	"github.com/spechtlabs/ai-gateway/pkg/protocol"
 	"github.com/spechtlabs/ai-gateway/pkg/telemetry/content"
+	"github.com/spechtlabs/ai-gateway/pkg/translate"
+	"github.com/spechtlabs/ai-gateway/pkg/translate/ir"
 )
 
 // maxCopied bounds the copy of an answer. A longer one isn't recorded,
@@ -32,9 +34,36 @@ func (handler *Handler) recordContent(span trace.Span, writer http.ResponseWrite
 	person := content.Person{Names: []string{job.Principal.Name, short}}
 	handler.content.Input(span, person, func() []byte { return job.Request.Body.Source() })
 
+	// The same again in the structure of the GenAI conventions, for
+	// backends that show a conversation. A body the translator can't read
+	// is recorded above only.
+	format := job.Request.Format
+	handler.content.Conversation(span, person, func() *ir.Request {
+		conversation, readErr := translate.ReadRequest(format, job.Request.Body.Source())
+		if readErr != nil {
+			return nil
+		}
+
+		return conversation
+	})
+
 	copied := &copyingWriter{ResponseWriter: writer}
 
-	return copied, func() { handler.content.Output(span, person, copied.answer) }
+	return copied, func() {
+		handler.content.Output(span, person, copied.answer)
+		handler.content.Answer(span, person, func() *ir.Answer {
+			if copied.tooLong {
+				return nil
+			}
+
+			answer, readErr := translate.ReadAnswer(format, copied.content.Bytes())
+			if readErr != nil {
+				return nil
+			}
+
+			return answer
+		})
+	}
 }
 
 // keep starts the stored copy of a request. A request under a rule of zero

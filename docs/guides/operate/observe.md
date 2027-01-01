@@ -30,6 +30,34 @@ It has to ask the process itself: a request with `X-Forwarded-For` or `Forwarded
 None of the three signals carries a prompt or an answer in the default setting.
 [What is logged and what never is](../../understanding/data.md) has the details.
 
+## Send prompts to a backend that shows conversations
+
+Do this only if the people who use the gateway know that their prompts are read: it puts every prompt and every answer into your traces.
+[Content in traces is a setting](../../understanding/data.md#content-in-traces-is-a-setting) says what that means and what is left out.
+
+1. Set `telemetry.content` in the configuration to `full`, or to `redacted` to have secrets, e-mail addresses, phone numbers and the person's own names removed first.
+
+   ```yaml
+   telemetry: { content: full }
+   ```
+
+1. Start the gateway again.
+   The span of each request now has the conversation in `gen_ai.input.messages`, `gen_ai.output.messages` and `gen_ai.system_instructions`, next to `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.conversation.id` and the token counts it always had.
+
+1. Tell the backend to take the spans, if it asks for that.
+   Grafana Cloud Agent Observability reads only spans that opt in with `agento11y.record=true`, which is a resource attribute you set on the `serve` role:
+
+   ```bash
+   OTEL_RESOURCE_ATTRIBUTES=agento11y.record=true
+   ```
+
+   The gateway sets no attribute of a vendor by itself.
+
+1. Make sure nothing between the gateway and the backend shortens attributes.
+   A collector or a trace store with a limit on the length of an attribute cuts the JSON in the middle, and the backend then shows no conversation.
+
+1. Send one request and look for it in the backend under the program's name, which is in `gen_ai.agent.name`.
+
 ## Get the dashboard
 
 ```bash

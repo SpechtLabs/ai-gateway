@@ -15,6 +15,7 @@ import (
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"github.com/spechtlabs/go-otel-utils/otelzap"
+	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.uber.org/zap"
@@ -166,6 +167,11 @@ const (
 	started  = `data: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}` + "\n\n"
 	delta    = `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"` + answerMarker + `"}}` + "\n\n"
 	ended    = `data: {"type":"message_delta","usage":{"output_tokens":5}}` + "\n\n" + `data: {"type":"message_stop"}` + "\n\n"
+
+	// opened and closed are the events around a text, which a complete
+	// stream has and the shortest one above leaves out.
+	opened = `data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}` + "\n\n"
+	closed = `data: {"type":"content_block_stop","index":0}` + "\n\n" + `data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}` + "\n\n"
 )
 
 func prompt(model, more string) string {
@@ -309,7 +315,7 @@ func TestRecordedContent(t *testing.T) {
 
 			answer := respond(200, "application/json", answered)
 			if tc.stream {
-				answer = respond(200, "text/event-stream", started+delta+ended)
+				answer = respond(200, "text/event-stream", started+opened+delta+closed+ended)
 			}
 
 			recorder := content.New(tc.mode, content.WithScanner(secret.New([]byte("key"))))
@@ -329,6 +335,27 @@ func TestRecordedContent(t *testing.T) {
 				if got := bytes.Contains(spans, []byte(marker)); got != tc.want {
 					t.Errorf("%s in the trace: %t, want %t", marker, got, tc.want)
 				}
+			}
+
+			// The same content in the structure of the GenAI conventions:
+			// there with the raw bodies, and gone with them.
+			written := map[attribute.Key]string{}
+
+			for _, span := range gateway.spans.GetSpans() {
+				for _, entry := range span.Attributes {
+					written[entry.Key] = entry.Value.AsString()
+				}
+			}
+
+			for key, marker := range map[attribute.Key]string{content.AttributeInputMessages: promptMarker, content.AttributeOutputMessages: answerMarker} {
+				value, found := written[key]
+				if found != tc.want || strings.Contains(value, marker) != tc.want || (found && !json.Valid([]byte(value))) {
+					t.Errorf("%s = %q, want it with %s: %t", key, value, marker, tc.want)
+				}
+			}
+
+			if _, found := written[content.AttributeFinishReasons]; found != tc.want {
+				t.Errorf("the trace says why the model stopped: %t, want %t", found, tc.want)
 			}
 
 			if strings.Contains(gateway.logs.String(), "MARKER") {

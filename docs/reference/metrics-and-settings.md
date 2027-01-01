@@ -69,6 +69,26 @@ The workers all watch the same shared state, so combine them with `max` and not 
 | `aigw_redis_evicts` | `policy` | 1 while Redis drops keys when its memory is full, with its `maxmemory-policy` as the label. 0 with `noeviction`, which is what the gateway needs |
 | `aigw_quota_used_ratio` | `upstream`, `model` | Share of a quota used in the last minute. The base is the limit the gateway trusts right now, which is lower for a while after an unexpected 429 |
 
+## Content on the span of a request
+
+The span of a request names the provider in `gen_ai.provider.name` and the program that asked in `gen_ai.agent.name`, with the subagent's name where the program sent one.
+The attributes below exist only with `telemetry.content` at `redacted` or `full`, and never for a request under `retention: none`.
+[Content in traces is a setting](../understanding/data.md#content-in-traces-is-a-setting) explains them.
+
+| Attribute | Holds |
+|---|---|
+| `aigw.content.input` | The request body as the program sent it |
+| `aigw.content.output` | The answer as the program received it, a stream as one list of its texts when it is redacted |
+| `gen_ai.system_instructions` | The instructions before the conversation, as a JSON list of parts |
+| `gen_ai.input.messages` | The conversation, as a JSON list of messages with `role` and `parts` |
+| `gen_ai.output.messages` | The answer, as a JSON list with one message of the role `assistant` and its `finish_reason` |
+| `gen_ai.response.id` | The ID the provider gave the answer |
+| `gen_ai.response.finish_reasons` | Why the model stopped: `stop`, `length`, `tool_call` or `content_filter`. Missing for an answer that broke off |
+
+A part has a `type`: `text`, `reasoning`, `tool_call` with `id`, `name` and `arguments`, `tool_call_response` with `id` and `response`, `server_tool_call` for a web search the provider ran, and `blob` or `uri` with a `modality` for a file, whose bytes are left out.
+The results of tools are messages of the role `tool`.
+The three lists are not written for a body the gateway's translator can't read, and `aigw.content.*` then still holds it.
+
 ## Environment variables
 
 | Variable | Used by | Meaning |

@@ -1,15 +1,28 @@
 package endpoint
 
 import (
+	"cmp"
+
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/spechtlabs/ai-gateway/pkg/config"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 )
 
 // annotate adds the facts of a request to its span, with the names of the
 // OpenTelemetry conventions for generative AI where they exist.
-func annotate(span trace.Span, event state.Event) {
+func (handler *Handler) annotate(span trace.Span, event state.Event) {
+	// The program that asked, and its subagent where it named one. Without
+	// either there is no name worth grouping by.
+	if agent := cmp.Or(event.Agent, event.Client); agent != "" {
+		span.SetAttributes(attribute.String("gen_ai.agent.name", agent))
+	}
+
+	if provider := providerName(handler.upstreams[event.Upstream]); provider != "" {
+		span.SetAttributes(attribute.String("gen_ai.provider.name", provider))
+	}
+
 	findings := make([]string, 0, len(event.Findings))
 	for _, finding := range event.Findings {
 		findings = append(findings, finding.Decision+" "+finding.Reason+finding.Detector)
@@ -43,4 +56,24 @@ func annotate(span trace.Span, event state.Event) {
 		attribute.Int64("aigw.cost_micros", int64(event.Cost)),
 		attribute.String("aigw.cost_kind", string(event.Kind)),
 	)
+}
+
+// providerName returns what the OpenTelemetry conventions for generative AI
+// call a kind of provider. Vercel and the mock have no name there, so they
+// keep their own, which the conventions allow.
+func providerName(kind config.UpstreamType) string {
+	switch kind {
+	case config.UpstreamAnthropic:
+		return "anthropic"
+	case config.UpstreamBedrock:
+		return "aws.bedrock"
+	case config.UpstreamFoundry:
+		return "azure.ai.inference"
+	case config.UpstreamOracle:
+		return "oracle_cloud.generative_ai"
+	case config.UpstreamVercel, config.UpstreamMock:
+		return string(kind)
+	}
+
+	return ""
 }

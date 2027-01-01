@@ -420,7 +420,7 @@ func (serving *serving) handlers(ctx context.Context) (*handlers, humane.Error) 
 		endpoint.WithPublicURL(settings.Server.PublicURL), endpoint.WithMetrics(serving.metrics), endpoint.WithRefusals(serving.refusals),
 		endpoint.WithDiscovery(discoveryOf(settings, serving.version)), endpoint.WithCodexCatalog(catalog),
 		endpoint.WithContent(content.New(settings.Telemetry.Content, content.WithScanner(newScanner(config.Secrets{}, keys)))),
-		endpoint.WithDenials(found.denied),
+		endpoint.WithDenials(found.denied), endpoint.WithUpstreamTypes(upstreamTypes(settings)),
 		endpoint.WithKeeper(found.kept))
 
 	if len(settings.Shadow.Senders) == 0 {
@@ -647,4 +647,15 @@ func private(publicURL string, handler http.Handler) http.Handler {
 
 		handler.ServeHTTP(writer, request)
 	})
+}
+
+// upstreamTypes says which kind of provider each upstream is, for the name
+// of the provider in a request's span.
+func upstreamTypes(settings *config.Config) map[string]config.UpstreamType {
+	kinds := make(map[string]config.UpstreamType, len(settings.Upstreams))
+	for name, upstream := range settings.Upstreams {
+		kinds[name] = upstream.Type
+	}
+
+	return kinds
 }
