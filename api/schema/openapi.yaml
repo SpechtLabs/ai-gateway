@@ -1788,7 +1788,7 @@ components:
           description: "ID is `issuer:user`. Someone who never sent a request has `scim:<ID the gateway gave>` until they do."
           type: string
         source:
-          description: "Source says how the gateway came to know them: `signIn` sent a request and was never sent by the identity provider, `scim` was sent and never sent a request, `both` did both."
+          description: "Source says how the gateway came to know them: `signIn` signed in to the web UI or sent a request and was never sent by the identity provider, `scim` was sent and never sent a request, `both` did both."
           type: string
           enum: [signIn, scim, both]
         active:

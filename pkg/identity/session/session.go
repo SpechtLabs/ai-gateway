@@ -103,6 +103,7 @@ type Manager struct {
 	lifetime   time.Duration
 	logger     *otelzap.Logger
 	apply      func(principal identity.Principal) (identity.Principal, humane.Error)
+	signedIn   func(ctx context.Context, principal identity.Principal, at time.Time)
 
 	mutex    sync.Mutex
 	provider *oidc.Provider
@@ -140,6 +141,13 @@ func WithDirectory(apply func(principal identity.Principal) (identity.Principal,
 	return func(manager *Manager) { manager.apply = apply }
 }
 
+// WithSignedIn sets what is told about every sign-in: the person the token
+// named, and when. The admin role records them as a user with it. It
+// returns nothing, so that no failure there refuses a sign-in.
+func WithSignedIn(signedIn func(ctx context.Context, principal identity.Principal, at time.Time)) Option {
+	return func(manager *Manager) { manager.signedIn = signedIn }
+}
+
 // WithLogger injects the logger.
 func WithLogger(logger *otelzap.Logger) Option {
 	return func(manager *Manager) { manager.logger = logger }
@@ -151,7 +159,8 @@ func New(settings Settings, verifier identity.Verifier, values Values, options .
 		settings: settings, verifier: verifier, values: values,
 		credential: func(context.Context) (Credential, humane.Error) { return Credential{}, nil },
 		clock:      time.Now, idle: defaultIdle, lifetime: defaultLifetime, logger: otelzap.New(zap.NewNop()),
-		apply: func(principal identity.Principal) (identity.Principal, humane.Error) { return principal, nil },
+		apply:    func(principal identity.Principal) (identity.Principal, humane.Error) { return principal, nil },
+		signedIn: func(context.Context, identity.Principal, time.Time) {},
 	}
 	for _, option := range options {
 		option(manager)

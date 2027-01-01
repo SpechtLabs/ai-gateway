@@ -9,6 +9,7 @@ import (
 	humane "github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/ai-gateway/api/v1alpha1"
+	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/store"
 	"github.com/spechtlabs/ai-gateway/pkg/store/postgres"
 	"github.com/spechtlabs/ai-gateway/pkg/store/postgres/postgrestest"
@@ -368,5 +369,99 @@ func TestLinkDirectoryMakesOneUser(t *testing.T) {
 
 	if got, want := ids(), []string{"entra:object-ada both", "github:ada@example.com signIn"}; !slices.Equal(got, want) {
 		t.Errorf("after: %v, want %v", got, want)
+	}
+}
+
+// A gateway without SCIM knows nobody before their first request, unless a
+// sign-in to the web UI makes them a user.
+func TestSignInMakesAUser(t *testing.T) {
+	t.Parallel()
+
+	settings, password := postgrestest.Empty(t)
+
+	database, openErr := postgres.Open(t.Context(), settings, password)
+	if openErr != nil {
+		t.Fatal(openErr.Display())
+	}
+
+	t.Cleanup(database.Close)
+
+	if migrateErr := database.Migrate(t.Context()); migrateErr != nil {
+		t.Fatal(migrateErr.Display())
+	}
+
+	morning := noon.Add(-3 * time.Hour)
+
+	steps := []struct {
+		name    string
+		do      func(t *testing.T)
+		shown   string
+		groups  []string
+		request bool
+	}{
+		{
+			name: "a sign-in makes the person a user without a request",
+			do: func(t *testing.T) {
+				t.Helper()
+
+				if signErr := database.SignedIn(t.Context(), "entra:11", "eva@example.com", []string{"admins"}, morning); signErr != nil {
+					t.Fatal(signErr.Display())
+				}
+			},
+			shown: "eva@example.com", groups: []string{"admins"},
+		},
+		{
+			name: "a sign-in without groups and without a name keeps the name",
+			do: func(t *testing.T) {
+				t.Helper()
+
+				if signErr := database.SignedIn(t.Context(), "entra:11", "", nil, morning.Add(time.Hour)); signErr != nil {
+					t.Fatal(signErr.Display())
+				}
+			},
+			shown: "eva@example.com", groups: []string{},
+		},
+		{
+			name:  "the first request brings its name and groups, and its time",
+			do:    func(t *testing.T) { t.Helper(); ingest(t, database, charged(1, "a", state.KindFinal, 80, 80)) },
+			shown: "Eva Example", groups: []string{"engineering"}, request: true,
+		},
+		{
+			name: "a later sign-in keeps the requests",
+			do: func(t *testing.T) {
+				t.Helper()
+
+				if signErr := database.SignedIn(t.Context(), "entra:11", "eva@example.com", []string{"admins"}, noon.Add(time.Hour)); signErr != nil {
+					t.Fatal(signErr.Display())
+				}
+			},
+			shown: "eva@example.com", groups: []string{"admins"}, request: true,
+		},
+	}
+
+	for _, step := range steps { // In order: each one builds on the one before.
+		step.do(t)
+
+		found, readErr := database.User(t.Context(), "entra:11", noon)
+		if readErr != nil {
+			t.Fatalf("%s: %s", step.name, readErr.Display())
+		}
+
+		if found.Name != step.shown || !slices.Equal(found.Groups, step.groups) || found.Source != v1alpha1.UserSourceSignIn || !found.Active {
+			t.Errorf("%s: user = %+v", step.name, found)
+		}
+
+		if (found.FirstSeen != nil) != step.request || (found.LastSeen != nil) != step.request {
+			t.Errorf("%s: first request %v, last request %v", step.name, found.FirstSeen, found.LastSeen)
+		}
+
+		if step.request && (!found.FirstSeen.Equal(noon) || !found.LastSeen.Equal(noon)) {
+			t.Errorf("%s: first request %v, last request %v, want %v", step.name, found.FirstSeen, found.LastSeen, noon)
+		}
+	}
+
+	list, listErr := database.Users(t.Context(), store.UserFilter{Now: noon})
+	if listErr != nil || len(list.Items) != 1 || list.Items[0].ID != "entra:11" {
+		t.Errorf("users = %+v, %v", list.Items, listErr)
 	}
 }

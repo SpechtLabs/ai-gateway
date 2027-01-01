@@ -109,8 +109,8 @@ type GrantList struct {
 type UserSource string
 
 const (
-	// UserSourceSignIn is someone who sent a request and was never sent by
-	// the identity provider.
+	// UserSourceSignIn is someone who signed in to the web UI or sent a
+	// request, and was never sent by the identity provider.
 	UserSourceSignIn UserSource = "signIn"
 
 	// UserSourceSCIM is someone the identity provider sent, who never sent

@@ -125,6 +125,7 @@ func (manager *Manager) callback(writer http.ResponseWriter, request *http.Reque
 		return
 	}
 
+	manager.signedIn(ctx, principal, manager.clock())
 	manager.setCookie(writer, sessionCookie, identifier, manager.lifetime)
 	redirect(writer, request, started.Return)
 }

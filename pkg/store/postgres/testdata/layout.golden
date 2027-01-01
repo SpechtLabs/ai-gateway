@@ -393,7 +393,8 @@ table users
   id text not null
   name text not null default ''::text
   groups text[] not null default '{}'::text[]
-  first_seen timestamp with time zone not null
-  last_seen timestamp with time zone not null
+  first_seen timestamp with time zone
+  last_seen timestamp with time zone
+  signed_in_at timestamp with time zone
   CREATE INDEX users_by_name ON users USING btree (lower(name) COLLATE "C", id COLLATE "C")
   CREATE UNIQUE INDEX users_pkey ON users USING btree (id)

@@ -346,6 +346,43 @@ func TestSignIn(t *testing.T) {
 	}
 }
 
+// The admin role makes whoever signs in a user. It is told once per sign-in,
+// with what the token said, and never about a sign-in that failed.
+func TestSignInIsTold(t *testing.T) {
+	t.Parallel()
+
+	type told struct {
+		principal identity.Principal
+		at        time.Time
+	}
+
+	var heard []told
+
+	test := newSetup(t, session.WithSignedIn(func(_ context.Context, principal identity.Principal, at time.Time) {
+		heard = append(heard, told{principal: principal, at: at})
+	}))
+
+	if refused := (browser{}).send(test.manager, http.MethodGet, "/auth/callback?state=unknown&code=x", nil); refused.StatusCode != http.StatusBadRequest {
+		t.Fatalf("a callback nobody started = %d", refused.StatusCode)
+	}
+
+	if len(heard) != 0 {
+		t.Fatalf("told about a sign-in that failed: %+v", heard)
+	}
+
+	if response := test.signIn(t, browser{}, "/auth/login"); response.StatusCode != http.StatusSeeOther {
+		t.Fatalf("sign-in = %d", response.StatusCode)
+	}
+
+	if len(heard) != 1 {
+		t.Fatalf("told %d times, want once", len(heard))
+	}
+
+	if got := heard[0]; got.principal.ID != "entra:11" || got.principal.Name != "Eva Example" || len(got.principal.Groups) != 1 || !got.at.Equal(test.now) {
+		t.Errorf("told = %+v", got)
+	}
+}
+
 func TestSessionFixation(t *testing.T) {
 	t.Parallel()
 

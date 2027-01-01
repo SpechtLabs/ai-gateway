@@ -24,7 +24,8 @@ Three kinds of caller sign in this way:
 
 Several issuers work at once, and the first part of the ID keeps their users apart.
 
-With `auth.users.create: signIn`, the default, the first request with a valid token makes the user.
+With `auth.users.create: signIn`, the default, the first request with a valid token makes the user, and so does the first sign-in to the web UI.
+A gateway whose identity provider sends nobody by SCIM therefore still lists everyone who ever signed in, with the name and the groups of their last token.
 With `provisioned`, the identity provider has to send the person by SCIM first, and a valid token of anyone else is refused; `auth.users.serviceAccounts` exempts applications and CI.
 
 ## Where groups come from

@@ -316,7 +316,8 @@ func parseStreamID(text string) (int64, int64, humane.Error) {
 	return first, second, nil
 }
 
-// saveUsers keeps the name and the groups of the last request.
+// saveUsers keeps the name and the groups of the last request. Someone who
+// only signed in so far has no last request, and their first one counts.
 func saveUsers(ctx context.Context, transaction pgx.Tx, rows []row) error {
 	type span struct{ first, last row }
 
@@ -339,8 +340,8 @@ func saveUsers(ctx context.Context, transaction pgx.Tx, rows []row) error {
 			INSERT INTO users (id, name, groups, first_seen, last_seen)
 			VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (id) DO UPDATE SET
-				name       = CASE WHEN excluded.last_seen >= users.last_seen AND excluded.name <> '' THEN excluded.name ELSE users.name END,
-				groups     = CASE WHEN excluded.last_seen >= users.last_seen THEN excluded.groups ELSE users.groups END,
+				name       = CASE WHEN (users.last_seen IS NULL OR excluded.last_seen >= users.last_seen) AND excluded.name <> '' THEN excluded.name ELSE users.name END,
+				groups     = CASE WHEN users.last_seen IS NULL OR excluded.last_seen >= users.last_seen THEN excluded.groups ELSE users.groups END,
 				first_seen = least(users.first_seen, excluded.first_seen),
 				last_seen  = greatest(users.last_seen, excluded.last_seen)`,
 			user, seen[user].last.UserName, seen[user].last.Groups, seen[user].first.StartedAt, seen[user].last.StartedAt)

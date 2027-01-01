@@ -151,7 +151,7 @@ Keep an old one for 90 days after it was last active, because a lost key loses c
 | `contentReaders` | list | Groups whose admins may read the prompts and answers that `store.content` keeps, named like `adminGroups`. Empty means nobody. Every read is written to the audit log |
 | `login` | object | The app people sign in to the web UI with. What it leaves out comes from the first issuer and its first audience |
 | `cli` | object | The public app `aigw login` uses. What it leaves out comes from `login` |
-| `users.create` | string | `signIn` or `provisioned`. `signIn`, the default, makes everyone with a valid token a user at their first request. `provisioned` refuses a valid token of a person the identity provider didn't send by SCIM, with the code `account_not_provisioned`. It needs `scim` |
+| `users.create` | string | `signIn` or `provisioned`. `signIn`, the default, makes everyone with a valid token a user at their first request or their first sign-in to the web UI. `provisioned` refuses a valid token of a person the identity provider didn't send by SCIM, with the code `account_not_provisioned`. It needs `scim` |
 | `users.serviceAccounts` | list | Callers that get in without being provisioned, such as applications with client credentials: a user ID like `entra:<object ID>`, the ID without the issuer, or a sign-in name |
 
 ### `auth.issuers[]`

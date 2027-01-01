@@ -85,6 +85,28 @@ func scanUser(found pgx.CollectableRow) (v1alpha1.User, error) {
 	return user, scanErr
 }
 
+// SignedIn records that a person signed in to the web UI, with the name and
+// the groups of their token, so that they are a user before their first
+// request. A later sign-in replaces both.
+func (database *Database) SignedIn(ctx context.Context, user, name string, groups []string, at time.Time) humane.Error {
+	if groups == nil {
+		groups = []string{}
+	}
+
+	_, execErr := database.pool.Exec(ctx, `
+		INSERT INTO users (id, name, groups, signed_in_at) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (id) DO UPDATE SET
+			name         = CASE WHEN excluded.name <> '' THEN excluded.name ELSE users.name END,
+			groups       = excluded.groups,
+			signed_in_at = excluded.signed_in_at`,
+		user, name, groups, at)
+	if execErr != nil {
+		return humane.Wrap(execErr, "The sign-in could not be recorded.", advice)
+	}
+
+	return nil
+}
+
 // Users implements store.Reader.
 func (database *Database) Users(ctx context.Context, filter store.UserFilter) (v1alpha1.UserList, humane.Error) {
 	after, pageErr := decodePage(filter.Page, 2)

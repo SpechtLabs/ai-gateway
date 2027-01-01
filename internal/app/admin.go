@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"go.uber.org/zap"
@@ -27,6 +28,7 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/shadow"
 	"github.com/spechtlabs/ai-gateway/pkg/state"
 	"github.com/spechtlabs/ai-gateway/pkg/state/snapshot"
+	"github.com/spechtlabs/ai-gateway/pkg/store/postgres"
 	"github.com/spechtlabs/ai-gateway/web"
 )
 
@@ -86,7 +88,7 @@ func (app *App) openAdmin(ctx context.Context, settings *config.Config, path str
 	// A session asks the directory at every use, not only at sign-in.
 	_, known := newProvisioned(settings, jwt.New(settings.Auth.Issuers))
 
-	manager, managerErr := connections.newSignIn(settings, known, shared, signals)
+	manager, managerErr := connections.newSignIn(settings, known, shared, signals, rememberSignIn(database, signals))
 	if managerErr != nil {
 		return people.failed(ctx, managerErr)
 	}
@@ -179,7 +181,19 @@ func keptRules(signals *signals) func(humane.Error) {
 	}
 }
 
-func (connections *connections) newSignIn(settings *config.Config, known provisioned, values session.Values, signals *signals) (*session.Manager, humane.Error) {
+// rememberSignIn makes whoever signs in to the web UI a user, so that an
+// admin finds them before their first request. A gateway without SCIM knows
+// nobody otherwise. A failure is logged and the person is signed in anyway:
+// their first request records them as well.
+func rememberSignIn(database *postgres.Database, signals *signals) session.Option {
+	return session.WithSignedIn(func(ctx context.Context, principal identity.Principal, at time.Time) {
+		if recordErr := database.SignedIn(ctx, principal.ID, principal.Name, principal.Groups, at); recordErr != nil {
+			signals.Logger.Ctx(ctx).Warn("a sign-in could not be recorded, so the person is no user before their first request", zap.Error(recordErr))
+		}
+	})
+}
+
+func (connections *connections) newSignIn(settings *config.Config, known provisioned, values session.Values, signals *signals, more ...session.Option) (*session.Manager, humane.Error) {
 	login, verifier := settings.SignIn(), known.tokens
 	chosen := session.Settings{
 		Name: login.Issuer, Issuer: settings.IssuerURL(login.Issuer), ClientID: login.ClientID, Scopes: login.Scopes,
@@ -210,7 +224,7 @@ func (connections *connections) newSignIn(settings *config.Config, known provisi
 		}))
 	}
 
-	return session.New(chosen, verifier, values, options...), nil
+	return session.New(chosen, verifier, values, append(options, more...)...), nil
 }
 
 func (connections *connections) view(ctx context.Context, path string) (adminapi.ConfigView, humane.Error) {
