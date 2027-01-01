@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.2](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.1...v0.1.2) (2027-01-01)
+
+
+### Features
+
+* issuers whose public keys are in the configuration ([a915777](https://github.com/SpechtLabs/ai-gateway/commit/a91577759534016af13b37e64366327854b80d67))
+
+
+### Bug Fixes
+
+* **deps:** update go modules ([#54](https://github.com/SpechtLabs/ai-gateway/issues/54)) ([0b70b5c](https://github.com/SpechtLabs/ai-gateway/commit/0b70b5cea1d2bb19af2fce9f0198d6c576c5a283))
+* send traces and logs to an OTLP endpoint with a scheme ([0d57e92](https://github.com/SpechtLabs/ai-gateway/commit/0d57e92e6c61f831d23e838977504faeaf9daf20))
+
 ## [0.1.1](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.0...v0.1.1) (2027-01-01)
 
 ### New
