@@ -27,7 +27,7 @@ require (
 	github.com/spf13/pflag v1.1.0
 	github.com/spf13/viper v1.21.0
 	github.com/spiffe/go-spiffe/v2 v2.11.0
-	github.com/tidwall/gjson v1.22.2
+	github.com/tidwall/gjson v1.22.3
 	github.com/tidwall/sjson v1.2.13
 	github.com/zalando/go-keyring v0.2.9
 	go.opentelemetry.io/otel v1.48.0
