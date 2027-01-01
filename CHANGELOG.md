@@ -2,10 +2,11 @@
 
 ## [0.1.3](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.2...v0.1.3) (2027-01-01)
 
+### Fixed
 
-### Bug Fixes
-
-* aigw all decides with its own policies from the first request ([6094e41](https://github.com/SpechtLabs/ai-gateway/commit/6094e41c696c85504f21ebef33792a895ea8c4a5))
+- Decide with the current rules right after a start. A gateway that runs as one process (`aigw all`) used to decide with the previously published policies and limits for up to a minute after a rollout, because the pod it replaced could publish its old files once more. It now reads its own files before it answers, and ignores any other published version. [Docs](https://aigw.specht-labs.de/guides/policies/publish.html)
+  - `aigw all` no longer starts when its policies or its limits file don't compile. Check a tree with `aigw policy check` before a rollout.
+  - With separate `serve` and `worker` roles, replace the workers first and wait a minute before the rest, as the rollout guide now says.
 
 ## [0.1.2](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.1...v0.1.2) (2027-01-01)
 
