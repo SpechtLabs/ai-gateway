@@ -2,16 +2,14 @@
 
 ## [0.1.2](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.1...v0.1.2) (2027-01-01)
 
+### New
 
-### Features
+- Let a server sign in with a key of its own: an issuer in `auth.issuers` can carry its public keys in the configuration (`keys`), for a machine that signs its own short-lived JWTs and has no identity provider near it. The gateway holds no secret for such a caller, fetches nothing, and removing the key revokes it. `maxTokenAge` is required for these issuers, at most one hour. [Docs](https://aigw.specht-labs.de/guides/use/own-key.html)
 
-* issuers whose public keys are in the configuration ([a915777](https://github.com/SpechtLabs/ai-gateway/commit/a91577759534016af13b37e64366327854b80d67))
+### Fixed
 
-
-### Bug Fixes
-
-* **deps:** update go modules ([#54](https://github.com/SpechtLabs/ai-gateway/issues/54)) ([0b70b5c](https://github.com/SpechtLabs/ai-gateway/commit/0b70b5cea1d2bb19af2fce9f0198d6c576c5a283))
-* send traces and logs to an OTLP endpoint with a scheme ([0d57e92](https://github.com/SpechtLabs/ai-gateway/commit/0d57e92e6c61f831d23e838977504faeaf9daf20))
+- Send traces and logs to an `OTEL_EXPORTER_OTLP_ENDPOINT` that has `http://` or `https://` in front. Before, only metrics arrived at such an address, and traces went nowhere without an error. A failed export now shows as one warning in the log, with advice. [Docs](https://aigw.specht-labs.de/guides/operate/observe.html)
+  - An address without a scheme on a port other than 4317 or 4318 used to export no traces. It now uses gRPC.
 
 ## [0.1.1](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.0...v0.1.1) (2027-01-01)
 
