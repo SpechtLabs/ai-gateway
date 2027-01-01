@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.1.4](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.3...v0.1.4) (2027-01-01)
+
+
+### Features
+
+* sign in to Anthropic as a Kubernetes, SPIFFE or file workload ([755d6af](https://github.com/SpechtLabs/ai-gateway/commit/755d6afb7a06f90be651ff94b750e08f93342f5c))
+* the `workloadIdentity` setting for Anthropic upstreams ([1bdf13c](https://github.com/SpechtLabs/ai-gateway/commit/1bdf13c14a89fca357a699b12ddb118b332d947d))
+
+
+### Bug Fixes
+
+* **deps:** update ginkgo to v2.41.1 ([#58](https://github.com/SpechtLabs/ai-gateway/issues/58)) ([8a6c179](https://github.com/SpechtLabs/ai-gateway/commit/8a6c179bfb61f2667a6ca4ac3379b57028726dcd))
+* **deps:** update go modules ([#61](https://github.com/SpechtLabs/ai-gateway/issues/61)) ([24c64fa](https://github.com/SpechtLabs/ai-gateway/commit/24c64fa591d6acfd8635845e07215c534fdab849))
+* **deps:** update module github.com/onsi/gomega to v1.47.7 ([#59](https://github.com/SpechtLabs/ai-gateway/issues/59)) ([b45c15f](https://github.com/SpechtLabs/ai-gateway/commit/b45c15fa8912e0a5551dd90db6f52bc54e7153e4))
+
 ## [0.1.3](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.2...v0.1.3) (2027-01-01)
 
 ### Fixed
