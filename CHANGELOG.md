@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.4](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.3...v0.1.4) (2027-01-01)
+
+### New
+
+- Sign in to Anthropic without an API key from a Kubernetes cluster, a SPIFFE trust domain or a mounted token file. An upstream of the type `anthropic` takes `workloadIdentity` in place of `apiKey`, and Anthropic trades the gateway's identity token for a token that works for minutes. Before, this only worked with a Google service account, through a reference that no page described. [Docs](https://aigw.specht-labs.de/guides/deploy/anthropic-workload-identity.html)
+  - `identity: kubernetes` asks the cluster for a new token of the pod's service account at every sign-in. Give that service account a Role with `create` on `serviceaccounts/token`.
+  - `identity: spiffe` asks the SPIFFE Workload API, with the socket from `SPIFFE_ENDPOINT_SOCKET`.
+
+### Fixed
+
+- Refuse an Anthropic upstream that has `clientID` and no `apiKey`. `aigw config validate` used to accept it and the reference described it, but the gateway then started without a login for that upstream. Use `workloadIdentity`.
+
 ## [0.1.3](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.2...v0.1.3) (2027-01-01)
 
 ### Fixed
