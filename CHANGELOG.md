@@ -2,18 +2,15 @@
 
 ## [0.1.4](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.3...v0.1.4) (2027-01-01)
 
+### New
 
-### Features
+- Sign in to Anthropic without an API key from a Kubernetes cluster, a SPIFFE trust domain or a mounted token file. An upstream of the type `anthropic` takes `workloadIdentity` in place of `apiKey`, and Anthropic trades the gateway's identity token for a token that works for minutes. Before, this only worked with a Google service account, through a reference that no page described. [Docs](https://aigw.specht-labs.de/guides/deploy/anthropic-workload-identity.html)
+  - `identity: kubernetes` asks the cluster for a new token of the pod's service account at every sign-in. Give that service account a Role with `create` on `serviceaccounts/token`.
+  - `identity: spiffe` asks the SPIFFE Workload API, with the socket from `SPIFFE_ENDPOINT_SOCKET`.
 
-* sign in to Anthropic as a Kubernetes, SPIFFE or file workload ([755d6af](https://github.com/SpechtLabs/ai-gateway/commit/755d6afb7a06f90be651ff94b750e08f93342f5c))
-* the `workloadIdentity` setting for Anthropic upstreams ([1bdf13c](https://github.com/SpechtLabs/ai-gateway/commit/1bdf13c14a89fca357a699b12ddb118b332d947d))
+### Fixed
 
-
-### Bug Fixes
-
-* **deps:** update ginkgo to v2.41.1 ([#58](https://github.com/SpechtLabs/ai-gateway/issues/58)) ([8a6c179](https://github.com/SpechtLabs/ai-gateway/commit/8a6c179bfb61f2667a6ca4ac3379b57028726dcd))
-* **deps:** update go modules ([#61](https://github.com/SpechtLabs/ai-gateway/issues/61)) ([24c64fa](https://github.com/SpechtLabs/ai-gateway/commit/24c64fa591d6acfd8635845e07215c534fdab849))
-* **deps:** update module github.com/onsi/gomega to v1.47.7 ([#59](https://github.com/SpechtLabs/ai-gateway/issues/59)) ([b45c15f](https://github.com/SpechtLabs/ai-gateway/commit/b45c15fa8912e0a5551dd90db6f52bc54e7153e4))
+- Refuse an Anthropic upstream that has `clientID` and no `apiKey`. `aigw config validate` used to accept it and the reference described it, but the gateway then started without a login for that upstream. Use `workloadIdentity`.
 
 ## [0.1.3](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.2...v0.1.3) (2027-01-01)
 
