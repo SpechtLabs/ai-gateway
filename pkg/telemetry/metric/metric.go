@@ -13,17 +13,19 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	humane "github.com/sierrasoftworks/humane-errors-go"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	prometheusexporter "go.opentelemetry.io/otel/exporters/prometheus"
 	otelmetric "go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
+
+	"github.com/spechtlabs/ai-gateway/pkg/telemetry"
 )
 
 const scope = "github.com/spechtlabs/ai-gateway"
@@ -52,7 +54,12 @@ func New(ctx context.Context, described *resource.Resource) (*Meters, humane.Err
 	}
 
 	if endpoint := cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"), os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")); endpoint != "" {
-		sender, senderErr := otlpmetricgrpc.New(ctx, destination(endpoint)...)
+		destination, readErr := telemetry.ReadDestination(endpoint, os.Getenv)
+		if readErr != nil {
+			return nil, readErr
+		}
+
+		sender, senderErr := otlpExporter(ctx, destination)
 		if senderErr != nil {
 			return nil, humane.Wrap(senderErr, "The metrics can't be sent.", "Check OTEL_EXPORTER_OTLP_ENDPOINT.")
 		}
@@ -79,19 +86,24 @@ func pace() []sdkmetric.PeriodicReaderOption {
 	return []sdkmetric.PeriodicReaderOption{sdkmetric.WithInterval(sendEvery)}
 }
 
-// destination reads the endpoint as the traces do: host:port, with
-// OTEL_EXPORTER_OTLP_INSECURE for a collector without TLS.
-func destination(endpoint string) []otlpmetricgrpc.Option {
-	if strings.Contains(endpoint, "://") {
-		return []otlpmetricgrpc.Option{otlpmetricgrpc.WithEndpointURL(endpoint)}
+// otlpExporter returns what sends the metrics to a destination, which the
+// traces and the logs read the same way.
+func otlpExporter(ctx context.Context, destination telemetry.Destination) (sdkmetric.Exporter, error) {
+	if destination.HTTP {
+		options := []otlpmetrichttp.Option{otlpmetrichttp.WithEndpoint(destination.Host), otlpmetrichttp.WithURLPath(destination.Path + "/v1/metrics")}
+		if destination.Plain {
+			options = append(options, otlpmetrichttp.WithInsecure())
+		}
+
+		return otlpmetrichttp.New(ctx, options...) //nolint:wrapcheck // New wraps it with advice.
 	}
 
-	options := []otlpmetricgrpc.Option{otlpmetricgrpc.WithEndpoint(endpoint)}
-	if os.Getenv("OTEL_EXPORTER_OTLP_INSECURE") == "true" {
+	options := []otlpmetricgrpc.Option{otlpmetricgrpc.WithEndpoint(destination.Host)}
+	if destination.Plain {
 		options = append(options, otlpmetricgrpc.WithInsecure())
 	}
 
-	return options
+	return otlpmetricgrpc.New(ctx, options...) //nolint:wrapcheck // New wraps it with advice.
 }
 
 // Handler serves `/metrics`.

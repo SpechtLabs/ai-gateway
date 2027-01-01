@@ -21,6 +21,10 @@ OTEL_SERVICE_NAME=aigw
 Traces and metrics go to the endpoint as soon as it is set.
 Logs are a choice of their own, because they name who asked for which model: without `OTEL_LOGS_EXPORTER=otlp` they only go to stderr, as JSON, one line per event.
 An endpoint without a scheme uses TLS unless `OTEL_EXPORTER_OTLP_INSECURE=true`; write `http://` or `https://` in front to say it in the address.
+All three signals read the endpoint the same way, and go over HTTP in place of gRPC when its port is 4318 or `OTEL_EXPORTER_OTLP_PROTOCOL` is `http/protobuf`.
+
+When a signal can't be sent, the log has one line with the level `warn` and the message `telemetry could not be sent` for each kind of failure, and no line for every batch after it.
+Look for it when a dashboard stays empty: a collector without TLS behind an endpoint that asks for TLS is the usual cause.
 
 Prometheus can scrape `/metrics` on each role's port instead.
 It has to ask the process itself: a request with `X-Forwarded-For` or `Forwarded`, which load balancers add, and one for the gateway's public name get a 404, because the metrics name models and costs and need no sign-in.

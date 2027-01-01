@@ -8,8 +8,8 @@ import (
 	"os"
 
 	humane "github.com/sierrasoftworks/humane-errors-go"
-	"github.com/spechtlabs/go-otel-utils/otelprovider"
 	"github.com/spechtlabs/go-otel-utils/otelzap"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -20,6 +20,9 @@ import (
 
 // scope names the gateway in spans.
 const scope = "github.com/spechtlabs/ai-gateway"
+
+// envEndpoint names where traces and logs go.
+const envEndpoint = "OTEL_EXPORTER_OTLP_ENDPOINT"
 
 // Telemetry holds the logger and the tracer of a process.
 type Telemetry struct {
@@ -40,6 +43,7 @@ type Telemetry struct {
 // nowhere when it is not set. Logs go there too with
 // OTEL_LOGS_EXPORTER=otlp. That is a choice of its own, because the logs
 // name the person behind a request and traces and metrics don't.
+// ReadDestination says how the endpoint is read.
 func New(role, version string) (*Telemetry, humane.Error) {
 	settings := zap.NewProductionConfig()
 	settings.Sampling = nil
@@ -51,17 +55,43 @@ func New(role, version string) (*Telemetry, humane.Error) {
 	}
 
 	described := describe(role, version)
-	provider := otelprovider.NewTracer(otelprovider.WithTraceAutomaticEnv(), otelprovider.WithTraceResources(described), otelprovider.WithoutRegisterTraceProvider())
-
-	telemetry := &Telemetry{Tracer: provider.Tracer(scope, trace.WithInstrumentationVersion(version)), Resource: described, provider: provider}
+	tracing := []sdktrace.TracerProviderOption{sdktrace.WithResource(described)}
 	bridge := []otelzap.Option{otelzap.WithMinLevel(zap.InfoLevel)}
 
-	if os.Getenv("OTEL_LOGS_EXPORTER") == "otlp" {
-		telemetry.logs = otelprovider.NewLogger(otelprovider.WithLogAutomaticEnv(), otelprovider.WithLogResources(described), otelprovider.WithoutRegisterLogProvider())
-		bridge = append(bridge, otelzap.WithLoggerProvider(telemetry.logs))
+	var logs *sdklog.LoggerProvider
+
+	if endpoint := os.Getenv(envEndpoint); endpoint != "" {
+		destination, readErr := ReadDestination(endpoint, os.Getenv)
+		if readErr != nil {
+			return nil, readErr
+		}
+
+		// Nothing is connected here: an exporter dials with its first batch.
+		spans, spansErr := traceExporter(context.Background(), destination)
+		if spansErr != nil {
+			return nil, humane.Wrap(spansErr, "The traces can't be sent.", "Check "+envEndpoint+".")
+		}
+
+		tracing = append(tracing, sdktrace.WithBatcher(spans))
+
+		if os.Getenv("OTEL_LOGS_EXPORTER") == "otlp" {
+			records, recordsErr := logProcessor(context.Background(), destination)
+			if recordsErr != nil {
+				return nil, recordsErr
+			}
+
+			logs = sdklog.NewLoggerProvider(sdklog.WithResource(described), sdklog.WithProcessor(records))
+			bridge = append(bridge, otelzap.WithLoggerProvider(logs))
+		}
 	}
 
+	provider := sdktrace.NewTracerProvider(tracing...)
+	telemetry := &Telemetry{Tracer: provider.Tracer(scope, trace.WithInstrumentationVersion(version)), Resource: described, provider: provider, logs: logs}
 	telemetry.Logger = otelzap.New(logger, bridge...)
+
+	// Whatever can't be sent is said once, in the log of the process. The
+	// default would write a line without a level for every failed batch.
+	otel.SetErrorHandler(newFailures(otelzap.New(logger)))
 
 	return telemetry, nil
 }

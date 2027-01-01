@@ -103,8 +103,9 @@ The three lists are not written for a body the gateway's translator can't read, 
 | `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | `setup` | Where Claude Code and Codex keep their settings, if not in `~/.claude` and `~/.codex` |
 | `XDG_STATE_HOME` | `login`, `token`, `logout` | Where the session file lies on a machine without a keychain: `$XDG_STATE_HOME/aigw/session.json`, else `~/.local/state/aigw/session.json` |
 | `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` | `setup`, `usage get` | Where `aigw/setup.json` and `aigw/statusline.json` lie on Linux, if not in `~/.config` and `~/.cache` |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve`, `worker`, `admin` | Where traces and metrics go, over gRPC. `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` sends the metrics elsewhere |
-| `OTEL_EXPORTER_OTLP_INSECURE` | `serve`, `worker`, `admin` | `true` for a collector without TLS, when the endpoint is written as `host:port` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve`, `worker`, `admin` | Where traces and metrics go: `host:port`, which means TLS, or an address with `http://` for plain text or `https://` for TLS in front. `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` sends the metrics elsewhere |
+| `OTEL_EXPORTER_OTLP_INSECURE` | `serve`, `worker`, `admin` | `true` for a collector without TLS, when the endpoint is written as `host:port`. A scheme in the endpoint wins |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `serve`, `worker`, `admin` | `grpc` or `http/protobuf`. Not set, the signals go over gRPC, and over HTTP to port 4318 |
 | `OTEL_SERVICE_NAME` | `serve`, `worker`, `admin` | The name the signals carry. The dashboard expects one that starts with `aigw` |
 | `OTEL_LOGS_EXPORTER` | `serve`, `worker`, `admin` | `otlp` also sends the logs to that endpoint. Not set, they only go to stderr. The logs name who asked for which model, and never hold a prompt or an answer |
 | `OTEL_METRIC_EXPORT_INTERVAL` | `serve`, `worker`, `admin` | Milliseconds between two sends of the metrics. 15000 if not set |
