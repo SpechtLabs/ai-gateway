@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.2...v0.1.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* aigw all decides with its own policies from the first request ([6094e41](https://github.com/SpechtLabs/ai-gateway/commit/6094e41c696c85504f21ebef33792a895ea8c4a5))
+
 ## [0.1.2](https://github.com/SpechtLabs/ai-gateway/compare/v0.1.1...v0.1.2) (2027-01-01)
 
 ### New
