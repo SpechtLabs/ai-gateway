@@ -42,7 +42,12 @@ func newIssuer(settings config.Issuer, clock Clock) *issuer {
 
 // signingAlgorithms are the signatures a public key can check.
 func signingAlgorithms() []string {
-	return []string{oidc.RS256, oidc.RS384, oidc.RS512, oidc.ES256, oidc.ES384, oidc.ES512, oidc.PS256, oidc.PS384, oidc.PS512, oidc.EdDSA}
+	algorithms := make([]string, 0, len(config.SignatureAlgorithms()))
+	for _, algorithm := range config.SignatureAlgorithms() {
+		algorithms = append(algorithms, string(algorithm))
+	}
+
+	return algorithms
 }
 
 // unreachable describes an issuer that doesn't hand out its keys.
@@ -67,6 +72,22 @@ func (issuer *issuer) checker(ctx context.Context) (*oidc.IDTokenVerifier, human
 
 	// The audience is checked in principal, because there can be several.
 	settings := &oidc.Config{SkipClientIDCheck: true, Now: issuer.clock}
+
+	if issuer.settings.OwnKeys() {
+		// The keys are in the configuration. Nobody is asked for anything,
+		// so nothing here can fail later.
+		keys, keysErr := newOwnKeys(issuer.settings)
+		if keysErr != nil {
+			issuer.failedAt, issuer.failure = issuer.clock(), keysErr
+
+			return nil, issuer.failure
+		}
+
+		settings.SupportedSigningAlgs = signingAlgorithms()
+		issuer.ready = oidc.NewVerifier(issuer.settings.Issuer, keys, settings)
+
+		return issuer.ready, nil
+	}
 
 	if issuer.settings.JWKSURL != "" {
 		// Without the issuer's own list, the library takes RS256 alone,

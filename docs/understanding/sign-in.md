@@ -121,6 +121,23 @@ When users come from SCIM alone, with `auth.users.create: provisioned`, a pipeli
 
 The commands of `aigw` that ask the gateway's own API, such as `aigw usage`, read a pipeline's token from `AIGW_TOKEN` in place of a person's session.
 
+### Machines that sign their own tokens
+
+Some servers have no platform that vouches for them: a container on a storage box at home, a machine in a network no identity provider reaches.
+Such a server makes a key pair, keeps the private key, and signs a token of a few minutes for itself.
+The gateway's configuration holds the public key under `auth.issuers[].keys`, and a token is accepted when its signature fits that key.
+
+This keeps the rule that the gateway holds no secret of a caller.
+What is in the configuration can check a signature and can't make one, so a copy of the file lets nobody in.
+The one secret is the private key, and it never leaves the machine that uses it.
+
+It is weaker than a platform's token in one way: nobody but the machine says who it is, so whoever takes its private key is that machine until the key is gone from the configuration.
+That is why `maxTokenAge` is required for these issuers and capped at an hour, why a token without `iat` or `exp` is refused, and why the signature can never be a shared-secret one.
+Removing the key from the configuration locks the machine out as soon as the gateway has loaded the file.
+
+Use a platform's own token where there is one, and this where there is none.
+[Let a server sign in with its own key](../guides/use/own-key.md) has the steps.
+
 ## The same sign-in for MCP
 
 The gateway accepts the same token for MCP servers as for models, checked by the same verifier.

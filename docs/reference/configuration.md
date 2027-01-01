@@ -159,15 +159,25 @@ Keep an old one for 90 days after it was last active, because a lost key loses c
 | Key | Type | Meaning |
 |---|---|---|
 | `name` | string | Identifies the issuer in user IDs and logs, without a colon. A user ID is `name:claim` |
-| `issuer` | string | The exact `iss` claim. It needs `https` outside `development` |
+| `issuer` | string | The exact `iss` claim. It needs `https` outside `development`, unless the issuer has `keys`: then nobody is asked anything there, and it is any text |
 | `jwksURL` | string | Where the signing keys are. Empty asks the issuer's discovery document. The keys are loaded again every hour, and for a token with an unknown signature at most once in 10 seconds |
+| `keys` | list | The public keys of a machine that signs its own tokens, each a JSON Web Key with a `kid` of its own, such as `{ kty: OKP, crv: Ed25519, kid: needle-2027, x: "..." }`. Not together with `jwksURL`. A private key (`d`, `p`, `q` and the like) and a shared secret (`kty: oct`) are refused. See [below](#issuers-with-their-own-keys) |
 | `audiences` | list | Accepted `aud` values, of which one has to match. Required |
 | `userClaim` | string | The claim that identifies a person for good, such as `oid` for Entra. Required |
 | `nameClaim` | string | The claim shown to people |
 | `groupsClaim` | string | The claim that lists the person's groups, such as `roles` for Entra app roles |
 | `groups` | list | Groups given to everyone of this issuer |
 | `match` | map | Claims that must have exactly this value |
-| `maxTokenAge` | duration | Refuses older tokens, whatever their expiry says. Empty accepts any age |
+| `maxTokenAge` | duration | Refuses older tokens, whatever their expiry says, and tokens without the claim `iat`. Empty accepts any age. Required with `keys`, and at most `1h` there |
+
+#### Issuers with their own keys
+
+An issuer with `keys` is a machine that signs its own tokens, as in [Let a server sign in with its own key](../guides/use/own-key.md).
+The gateway checks such a token with the key whose `kid` the token's header names, and fetches nothing.
+The signature has to be one a key pair makes: `EdDSA`, `ES256`, `ES384`, `ES512`, `RS256`, `RS384`, `RS512`, `PS256`, `PS384` or `PS512`.
+A key with `alg` checks that algorithm alone.
+The token needs `exp` and `iat`, and an `iat` more than a minute in the future is refused.
+Such an issuer can't be the one of `auth.login`, `auth.cli` or `scim.issuer`, and can't be the first issuer, which is where people sign in unless `auth.login` says otherwise.
 
 ### `auth.login` and `auth.cli`
 

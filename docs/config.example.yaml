@@ -56,6 +56,16 @@ auth:
       match: { repository_owner_id: "<numeric-id>" }
       userClaim: repository              # each repository has its own budget
       groups: [ci]
+    # A server that signs its own tokens: its public key is here, and the
+    # private key never leaves the server. See docs/guides/use/own-key.md.
+    # - name: needle
+    #   issuer: needle                   # the exact `iss` claim, any text
+    #   audiences: ["https://ai.example.com"]
+    #   userClaim: sub
+    #   groups: [machines]
+    #   maxTokenAge: 10m                 # required with `keys`, at most 1h
+    #   keys:
+    #     - { kty: OKP, crv: Ed25519, kid: needle-2027, x: "<public key>" }
   # Roles of the token by name. A group that arrives by SCIM counts in these
   # two by its object ID only.
   adminGroups: [admin]

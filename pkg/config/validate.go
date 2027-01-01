@@ -142,6 +142,12 @@ func (config *Config) checkIssuer(found *problems, issuer Issuer) {
 		found.addf("Set `userClaim` of issuer %q, for example `oid` for Entra.", issuer.Name)
 	}
 
+	if issuer.OwnKeys() {
+		config.checkOwnKeys(found, issuer)
+
+		return
+	}
+
 	for _, address := range []string{issuer.Issuer, issuer.JWKSURL} {
 		if address == "" && issuer.Issuer != "" {
 			continue
@@ -150,6 +156,35 @@ func (config *Config) checkIssuer(found *problems, issuer Issuer) {
 		if !strings.HasPrefix(address, "https://") && !config.Development {
 			found.addf("Use an https address for issuer %q, not %q. Plain http is for `development: true`.", issuer.Name, address)
 		}
+	}
+}
+
+// checkOwnKeys checks an issuer whose keys are in this file: a machine that
+// signs its own tokens. Nobody is asked for its keys, so its address may be
+// any text, and nobody but the gateway limits how long its tokens live.
+func (config *Config) checkOwnKeys(found *problems, issuer Issuer) {
+	if issuer.Issuer == "" {
+		found.addf("Set `issuer` of %q to the exact `iss` claim of its tokens.", issuer.Name)
+	}
+
+	if issuer.JWKSURL != "" {
+		found.addf("Give issuer %q either `keys` or `jwksURL`, not both. With `keys` the gateway asks nobody for keys.", issuer.Name)
+	}
+
+	if _, keysErr := issuer.PublicKeys(); keysErr != nil {
+		found.addf("%s %s", sentence(keysErr), strings.Join(keysErr.Advice(), " "))
+	}
+
+	if issuer.MaxTokenAge <= 0 || issuer.MaxTokenAge > MaxOwnKeyTokenAge {
+		found.addf("Set `maxTokenAge` of issuer %q to at most %s, not %s. The machine signs its own tokens, so this is the only limit on how long a stolen one works.", issuer.Name, MaxOwnKeyTokenAge, issuer.MaxTokenAge)
+	}
+
+	if issuer.Name == config.SignIn().Issuer || issuer.Name == config.ClientSignIn().Issuer {
+		found.addf("People can't sign in at issuer %q, which has its keys in this file and no sign-in page. Put the issuer people sign in at first in `auth.issuers`, or name it in `auth.login.issuer` and `auth.cli.issuer`.", issuer.Name)
+	}
+
+	if config.SCIM.Enabled() && config.SCIM.Issuer == issuer.Name {
+		found.addf("`scim.issuer` can't be %q, which has its keys in this file: an identity provider sends people, and this is a machine.", issuer.Name)
 	}
 }
 
@@ -774,4 +809,14 @@ func (rates Rates) complete(cacheWrites bool) bool {
 	}
 
 	return !slices.ContainsFunc(needed, func(rate *float64) bool { return rate == nil || *rate < 0 })
+}
+
+// sentence returns what an error says and what its cause says, each as a
+// sentence of its own and without their advice.
+func sentence(problem humane.Error) string {
+	if cause := problem.Cause(); cause != nil {
+		return problem.Error() + " " + cause.Error()
+	}
+
+	return problem.Error()
 }

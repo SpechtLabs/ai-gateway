@@ -64,6 +64,7 @@ export const sections: Section[] = [
         items: [
           page("Connect your coding agents", "use/connect", "mdi:connection"),
           page("Sign in without a browser or a keychain", "use/headless", "mdi:console"),
+          page("Let a server sign in with its own key", "use/own-key", "mdi:key-chain"),
           page("Show your budget in the status line", "use/status-line", "mdi:cash-clock"),
           page("Find out why a request was refused", "use/refused-request", "mdi:help-circle-outline"),
           page("Use MCP servers through the gateway", "use/mcp", "mdi:tools"),

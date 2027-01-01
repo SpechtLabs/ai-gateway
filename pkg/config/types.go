@@ -370,6 +370,12 @@ type Issuer struct {
 	// the issuer's discovery document.
 	JWKSURL string `mapstructure:"jwksURL"`
 
+	// Keys are the public keys of a machine that signs its own tokens, each
+	// a JSON Web Key with a `kid`. With them the gateway asks the issuer
+	// for nothing, and `issuer` is only the value of the `iss` claim. Never
+	// a private key. Not together with `jwksURL`.
+	Keys []map[string]string `mapstructure:"keys"`
+
 	// Audiences are the accepted `aud` values. One has to match.
 	Audiences []string `mapstructure:"audiences"`
 

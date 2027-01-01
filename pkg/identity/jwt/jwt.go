@@ -19,6 +19,10 @@ import (
 	"github.com/spechtlabs/ai-gateway/pkg/identity"
 )
 
+// clockSkew is how far the clock of a machine that signs its own tokens may
+// be ahead.
+const clockSkew = time.Minute
+
 // Clock tells the time.
 type Clock func() time.Time
 
@@ -80,6 +84,10 @@ func (verifier *Verifier) Verify(ctx context.Context, token string) (identity.Pr
 
 // describe explains why a token was refused.
 func describe(verifyErr error) humane.Error {
+	if expired, isExpired := errors.AsType[*oidc.TokenExpiredError](verifyErr); isExpired && expired.Expiry.Unix() <= 0 {
+		return humane.Wrap(verifyErr, "Your token doesn't say when it ends.", "Send the claim `exp` with a time a few minutes after the token was signed, in seconds.")
+	}
+
 	if expired, isExpired := errors.AsType[*oidc.TokenExpiredError](verifyErr); isExpired {
 		return humane.Wrap(verifyErr, fmt.Sprintf("Your token expired at %s.", expired.Expiry.UTC().Format(time.RFC3339)),
 			"Get a new one with `aigw token`.")
@@ -124,6 +132,10 @@ func (issuer *issuer) principal(token *oidc.IDToken, now time.Time) (identity.Pr
 		return identity.Principal{}, humane.New("Your token was issued for another application.", "Get a new one with `aigw token`.")
 	}
 
+	if ageErr := issuer.fresh(token, now); ageErr != nil {
+		return identity.Principal{}, ageErr
+	}
+
 	if settings.MaxTokenAge > 0 && now.Sub(token.IssuedAt) > settings.MaxTokenAge {
 		return identity.Principal{}, humane.New(fmt.Sprintf("Your token is older than %s.", settings.MaxTokenAge), "Get a new one with `aigw token`.")
 	}
@@ -155,6 +167,27 @@ func (issuer *issuer) principal(token *oidc.IDToken, now time.Time) (identity.Pr
 		Issuer: settings.Name,
 		Groups: slices.Compact(groups),
 	}, nil
+}
+
+// fresh checks when a token was issued, where its age counts. A token
+// without the claim `iat` has no age, and one of a machine that signs its
+// own must not be from the future: its expiry is whatever the machine
+// wrote, so the age is the only limit the gateway sets.
+func (issuer *issuer) fresh(token *oidc.IDToken, now time.Time) humane.Error {
+	settings := issuer.settings
+	if settings.MaxTokenAge <= 0 {
+		return nil
+	}
+
+	if token.IssuedAt.IsZero() || token.IssuedAt.Unix() <= 0 {
+		return humane.New("Your token doesn't say when it was issued.", "Send the claim `iat` with the time the token was signed, in seconds.")
+	}
+
+	if settings.OwnKeys() && token.IssuedAt.Sub(now) > clockSkew {
+		return humane.New("Your token says it was issued in the future.", "Set `iat` to the time the token is signed, and check the clock of the machine that signs it.")
+	}
+
+	return nil
 }
 
 // text returns a claim as a string. Numbers count, because some issuers use
